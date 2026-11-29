@@ -349,9 +349,11 @@ function Pad.Apply()
   else
     pcall(ClearOverrideBindings, o)
     Pad.held = {}
+    Pad.raw, Pad.boundAt = {}, {}
     if Pad.pick then Pad.EndPick(true) end
   end
   Pad.bound = want
+  if want then Pad.raw, Pad.rawFresh = {}, true end -- (what's down already isn't a press: Pad.RawScan)
   Pad.ShowMarks(want)
   if want then Pad.MaybeOffer() end
   return want
@@ -1134,6 +1136,7 @@ function Pad.PressKey(key, down)
     end
     return Pad.Run(acts, false)
   end
+  Pad.boundAt[key] = GetTime and GetTime() or 0 -- (our binding's press: Pad.RawScan)
   local downs = Pad.KeysDown()
   local chord, plain = {}, {}
   for _, e in ipairs(entries) do
@@ -1365,11 +1368,23 @@ function Pad.HeldNow(id)
   -- (a button the game's Gamepad settings make a Shift, Ctrl or Alt (LT as Shift, its usual): the game takes it as that
   -- and no binding of ours on it is pressed or held, so it's read from the pad itself; asked 2026-11-16, "When not in
   -- controller UI, LT zoom out doesn't work when holding but zooming in does")
+  -- Any other held control's button too, when its press never reached our binding (Kooki3z's test 2026-11-28 in the
+  -- world map over another map addon: "Zoom out works, zoom in doesn't get recognized as control input": LT, the game's Shift,
+  -- was read from the pad; RT went to the game's own world map controls). Only such a press of its own (Pad.RawScan);
+  -- read from the pad as down whenever it was, the D-pad's right panned with every D-pad press: "no matter the D
+  -- direction the map always pans right ... in addition to the direction being pressed" (his next test, the same day).
   if not t and Pad.HELD[id] then
     local key = Pad.Key(id)
-    if key and not Pad.Split(key) and Pad.GameMods()[key] and Pad.KeysDown()[key] then
-      Pad.SawInput(true)
-      return true
+    if key and not Pad.Split(key) then
+      if Pad.GameMods()[key] then
+        if Pad.KeysDown()[key] then
+          Pad.SawInput(true)
+          return true
+        end
+      elseif not Pad.ChordMods()[key] and Pad.RawHeld(key) then
+        Pad.SawInput(true)
+        return true
+      end
     end
   end
   if not t then return false end
@@ -1380,6 +1395,44 @@ function Pad.HeldNow(id)
     if now - (tonumber(t) or now) < Pad.MOD_HOLD_DELAY then return false end
   end
   return true
+end
+-- The held controls' buttons on the pad itself (C_GamePad's state, Pad.KeysDown), looked at once a tick (Pad.Tick), for
+-- a press that doesn't reach our binding (the game's own controls keep it: RT on the world map with its controller UI).
+-- One counts only when it went down by itself: down already as the pad was bound, at the moment another of our buttons
+-- was pressed (a pad or client that reports a button with another's press), or with its own binding's press (then that
+-- one has it) never. Pad.raw[key] = { at, bad }; Pad.boundAt[key]: our binding's last press of it.
+Pad.RAW_WITH_S = 0.1 -- (seconds: a press this close to another of ours is that one's)
+Pad.raw, Pad.boundAt = {}, {}
+function Pad.RawScan()
+  local downs = Pad.KeysDown()
+  local now = GetTime and GetTime() or 0
+  local keys = {}
+  for id in pairs(Pad.HELD) do
+    local k = Pad.Key(id)
+    if k and not Pad.Split(k) then keys[k] = true end
+  end
+  for k in pairs(keys) do
+    local r = Pad.raw[k]
+    if not downs[k] then
+      Pad.raw[k] = nil
+    elseif not r then
+      Pad.raw[k] = { at = now, bad = Pad.rawFresh or nil } -- (down as the pad was bound: not a press we saw)
+    else
+      r.seen = true -- (from the next tick on: a binding's press in the same frame, after our tick, heard first)
+    end
+  end
+  Pad.rawFresh = nil
+  for k, r in pairs(Pad.raw) do
+    if not r.bad then
+      for bk, at in pairs(Pad.boundAt) do
+        if math.abs(at - r.at) <= Pad.RAW_WITH_S or (bk == k and at >= r.at - Pad.RAW_WITH_S) then r.bad = true end
+      end
+    end
+  end
+end
+function Pad.RawHeld(key)
+  local r = Pad.raw[key]
+  return r ~= nil and r.seen == true and not r.bad
 end
 -- The icon or stop under the crosshair: its tooltip, as the mouse over it shows (asked 2026-11-16: "crosshair on an icon
 -- should show its tool tip when using a controller"). Looked at every HOVER_EVERY; the controller in use only.
@@ -1553,6 +1606,7 @@ function Pad.MoveTick()
 end
 function Pad.Tick(dt)
   if not Pad.bound or not dt or dt <= 0 then return end
+  Pad.RawScan()
   local g = G()
   Pad.HoverTick(dt)
   Pad.PickTick(dt)
@@ -1576,6 +1630,7 @@ function Pad.Tick(dt)
     -- the mouse again stop the map menu highlighting for a selection, its fighting the mouse selection and shows
     -- tooltips")
     if not Pad.focus and Pad.used then Pad.Move(0) end
+    if g.NoMapPadStop then g.NoMapPadStop() end -- (the map's controls let go meanwhile: the other map addon's view stopped)
     return
   end
   local H = Pad.HeldNow
@@ -1591,10 +1646,15 @@ function Pad.Tick(dt)
     Pad.searchDir = nil
   end
   local zIn, zOut = H("zoomIn"), H("zoomOut")
-  if dx ~= 0 or dy ~= 0 then g.PadPan(dx * Pad.PAN_UI * dt, dy * Pad.PAN_UI * dt) end
-  if zOut and not zIn then g.WheelZoom(Pad.ZOOM_TIMES ^ dt) end -- (out: more yards in view)
-  if zIn and not zOut then g.WheelZoom(Pad.ZOOM_TIMES ^ -dt) end
-  if (dx ~= 0 or dy ~= 0 or zIn or zOut) and g.Redraw then g.Redraw() end
+  -- (held: a frame's worth, `dt`; over another map addon's map each moves its view a frame's step, G.NoMapPadMove)
+  if dx ~= 0 or dy ~= 0 then g.PadPan(dx * Pad.PAN_UI * dt, dy * Pad.PAN_UI * dt, dt) end
+  if zOut and not zIn then g.PadZoom(Pad.ZOOM_TIMES ^ dt, dt) end -- (out: more yards in view)
+  if zIn and not zOut then g.PadZoom(Pad.ZOOM_TIMES ^ -dt, dt) end
+  if (dx ~= 0 or dy ~= 0 or zIn or zOut) and g.Redraw then
+    g.Redraw()
+  elseif g.NoMapPadStop then
+    g.NoMapPadStop() -- (let go: the other map addon's view stays where it is)
+  end
 end
 
 -- The route's jumps and swims with the pad (item 96, Kooki3z for 1.4.1: "controller support for the right-click avoids

@@ -3122,7 +3122,7 @@ def test_a_bigger_window_shows_more_of_the_map_not_the_map_bigger(game):
         st.style = "terrain"
         st.size = 450
         G.ApplySettings()
-        # (shown at least as big as the quick buttons need: 480 by default since 1.4.2, G.QuickMinSides; the zoom's
+        # (shown at least as big as the quick buttons need, G.QuickMinSides; the zoom's
         # limit grows past ZOOM_REF_SIZE with the size shown, G.MaxZoom)
         w0 = G.MapSize()[0]
         assert w0 == max(450, G.QuickMinSize())
@@ -3729,6 +3729,7 @@ def test_the_map_is_resized_by_its_corner_when_the_size_isnt_locked(game):
     lua.execute("UIParent.GetWidth = function() return 1920 end UIParent.GetHeight = function() return 1080 end")
     try:
         assert st.lockSize is False and not st.locked  # (on by default)
+        st.freeSize = False  # (square: "Any shape" is on by default since 1.4.3; its drag is the next test's)
         G.ApplySettings()
         grip = G.sizeGrip
         assert grip and grip._shown
@@ -3758,6 +3759,7 @@ def test_the_map_is_resized_by_its_corner_when_the_size_isnt_locked(game):
         assert st.size == 1030  # (let go: no more sizing)
     finally:
         st.lockSize, st.locked, st.size, st.point = False, False, size, point
+        st.freeSize, st.width = True, None  # (the default: on, square till dragged)
         lua.execute("GetCursorPosition = AGPS_OLD_CUR UIParent.GetWidth = nil UIParent.GetHeight = nil")
         G.ApplySettings()
 
@@ -3868,7 +3870,10 @@ def test_the_map_is_square_or_any_shape_up_to_a_4k_screen(game):
     lua.execute("AGPS_OLD_CUR = GetCursorPosition\nGetCursorPosition = function() return AGPS_CX, AGPS_CY end")
     lua.execute("UIParent.GetWidth = function() return 3840 end UIParent.GetHeight = function() return 2160 end")
     try:
-        assert not st.freeSize and tuple(G.MapSize(450)) == (450, 450)  # (square by default, as before)
+        # (square by default, as before: "Any shape" on by default since 1.4.3 (Kooki3z), still square till the corner
+        # is first dragged)
+        assert ns.DEFAULTS.gps.freeSize is True and st.width is None and tuple(G.MapSize(450)) == (450, 450)
+        st.freeSize = False  # (the square drag first)
         assert G.SizeMax() == 2110  # (a 4K screen's whole height, less the title bar and logo over the map)
         st.lockSize, st.locked = False, False
         G.ApplySettings()
@@ -3923,7 +3928,7 @@ def test_a_narrow_any_shape_map_never_grows_taller_and_its_title_bar_stays_on_th
         G.ApplySettings()
         assert G.ScreenKnown() and tuple(G.Screen()) == (1920, 1080)  # (the stand-in's screen)
         minw = G.QuickMinWidth()
-        assert minw == 480 and G.QuickCapacityAt(minw, 450)[1] >= 4 > G.QuickCapacityAt(minw - 10, 450)[1]
+        assert minw == 330 and G.QuickCapacityAt(minw, 450)[1] >= 4 > G.QuickCapacityAt(minw - 10, 450)[1]
         grip = G.sizeGrip
         # (the stand-in's frames: left 100, top 500) the corner 450 down, narrower and narrower
         for w in (400, 360, 350, 300, 250, 200, 150):
@@ -10144,9 +10149,17 @@ def test_orgrimmars_transmogrifier_is_down_in_the_cleft_of_shadow(game):
     pts = [(r.pts[2 * i - 1], r.pts[2 * i]) for i in range(1, n + 1)]
     assert abs(r.fz[n] - tz) <= 3.5  # (on the Cleft's floor, not the ledge 29 yd over it)
     # (round and down into it; or, out of combat with the health hidden (Nav.FALL_SECRET_HEALTH, Kooki3z 2026-11-20:
-    # "you can safely jump down from areas in org"), by a jump down the ledge, a drop)
+    # "you can safely jump down from areas in org"), by a jump down the ledge, a drop. Since 1.4.3 the city's grid
+    # walks it (CityGrid.FloorsNear: the place's floor 3 yd off its own cell's), round by the Drag and down the ramp, 352 yd:
+    # never a floor's jump between two points, no drop)
     kinds = [r.kinds[i] for i in range(1, n)]
-    assert sum(math.dist(pts[k], pts[k + 1]) for k in range(n - 1)) > 400 or R.KIND_DROP in kinds
+    if r.cityGrid == "Orgrimmar":
+        assert R.KIND_DROP not in kinds
+        for i in range(1, n):
+            dz, yd = abs(r.fz[i + 1] - r.fz[i]), math.dist(pts[i - 1], pts[i])
+            assert dz <= max(6.0, 1.2 * yd), (pts[i - 1], pts[i], r.fz[i], r.fz[i + 1])  # (stairs, not a floor jump)
+    else:
+        assert sum(math.dist(pts[k], pts[k + 1]) for k in range(n - 1)) > 400 or R.KIND_DROP in kinds
 
 
 def test_the_minimap_square_is_always_the_seamless_map_whatever_the_style(minimap):
@@ -11331,31 +11344,47 @@ def test_the_mage_trainer_route_climbs_the_walk_recorded_up_the_wizards_sanctum(
     # to the portal": a street's end cut at the stairs' foot was joined onto the turn 22 yd over it, the room under the
     # city was linked to the stairs by the map's distance, and the walk's floors dropped into the room halfway up)
     lua, ns = game
-    N = ns.Nav
+    N, CG = ns.Nav, ns.CityGrid
     lua.execute("AGPS_UFG = UnitFactionGroup UnitFactionGroup = function() return 'Alliance', 'Alliance' end")
     was_pos = lua.eval("{ AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] }")
-    try:
+    was_grid = CG.On()
+
+    def first_walk(t0):
+        N.Clear()
         N.roomIn = None
-        was_faction = ns.CharDB().faction
-        ns.CharDB().faction = 'Alliance'
-        lua.execute("AGPS_POS = { -8990.0, 830.0, 0 }")
         N.SetStops(lua.eval("{ { x = -8990.0, y = 862.9, cont = 0, z = 29.6, name = 'Stormwind Mage Trainer' } }"), False,
                    "red")
         for t in range(6):
-            lua.execute(f"AGPS_T = {900000 + t * 2}")
+            lua.execute(f"AGPS_T = {t0 + t * 2}")
             _redraw(lua, ns)
             N.Status(-8990.0, 830.0, 0)
         first = N.route.parts[1]
         pts = [(first.pts[k], first.pts[k + 1]) for k in range(1, len(first.pts), 2)]
         fz = [first.fz[k] for k in range(1, len(first.fz) + 1)]
-        # (in at the stairs' foot by the door, round both turns of the walk, to the portal at the top)
-        assert min(math.dist(p, (-9010.2, 853.7)) for p in pts) < 1.5
-        for spot in [(-8999.8, 889.0), (-8980.7, 874.5), (-9007.0, 877.9), (-9017.0, 876.6)]:
-            assert min(math.dist(p, spot) for p in pts) < 1.5, spot
         # (climbing all the way: never a floor's jump between two points, never down into the room)
         assert max(abs(b - a) for a, b in zip(fz, fz[1:])) < 5
         assert min(fz) > 100 and fz[-1] > 140
+        return pts
+
+    try:
+        was_faction = ns.CharDB().faction
+        ns.CharDB().faction = 'Alliance'
+        lua.execute("AGPS_POS = { -8990.0, 830.0, 0 }")
+        # (the Router's own roads, the city's grid off: in at the stairs' foot by the door, round both turns of the walk
+        # he recorded, to the portal at the top)
+        CG.Set(False)
+        pts = first_walk(900000)
+        assert min(math.dist(p, (-9010.2, 853.7)) for p in pts) < 1.5
+        for spot in [(-8999.8, 889.0), (-8980.7, 874.5), (-9007.0, 877.9), (-9017.0, 876.6)]:
+            assert min(math.dist(p, spot) for p in pts) < 1.5, spot
+        # (the city's grid, as in the game since 1.4.0 (1.4.3: the portal's floor 2 yd off its own cell's, FloorsNear):
+        # the same way up, round the same turns on the grid's floors, its corners within a few yards of his)
+        CG.Set(True)
+        pts = first_walk(900100)
+        for spot in [(-9010.2, 853.7), (-8999.8, 889.0), (-8980.7, 874.5), (-9007.0, 877.9), (-9017.0, 876.6)]:
+            assert min(math.dist(p, spot) for p in pts) < 9, spot
     finally:
+        CG.Set(was_grid)
         N.Clear()
         N.roomIn = None
         if "was_faction" in locals():
@@ -11394,9 +11423,14 @@ def test_at_the_wizards_sanctum_portal_it_says_the_portal_and_through_it_youve_a
         # (up the walk as drawn, to the top, on the way from the stairs to the portal: the portal, not stairs)
         first = N.route.parts[1]
         walk = [(first.pts[k], first.pts[k + 1]) for k in range(1, len(first.pts), 2)]
-        for x, y in walk[:next(i for i, p in enumerate(walk) if math.dist(p, (-9014.6, 873.0)) < 0.5) + 1]:
+        # (the stairs' last turn on the walk as drawn, the Router's own (his recorded walk) or the city's grid's (1.4.3):
+        # its last point over 3 yd from the portal, then 2 yd on towards it)
+        last = max(i for i, p in enumerate(walk) if math.dist(p, (-9020.1, 880.5)) > 3)
+        for x, y in walk[:last + 1]:
             at(x, y, dt=0.5)
-        at(-9014.6, 873.0, dt=0.5, frames=2)
+        px, py = walk[last]
+        k = 2 / math.dist((px, py), (-9020.1, 880.5))
+        at(px + (-9020.1 - px) * k, py + (880.5 - py) * k, dt=0.5, frames=2)
         _path, man = ns.Turns.Ahead(N.route, "stop")
         assert man[1].kind == "board", man[1].text
         # (through it: 9 yd on in a quarter of a second, 1.4 yd from the landing, the facing anything; arrived)

@@ -1,5 +1,7 @@
-"""What's New in v1.4.0 (WhatsNew.lua, item 34): a picture of a spell jump, a line, 1.4.0's new options live, Reset
-Defaults (lit only while one of THESE differs from its default; resets only these) and Close. A player updating sees
+"""What's New in v1.4.3 (WhatsNew.lua, item 34): a picture of the center map over a city (our own render), a line,
+1.4.3's new settings live (the 3D arrow, the center map's key, turning it with you, textured interior maps; never
+Share my route with Shortest Path's addons, on by default), Reset Defaults (lit only while one of THESE differs from its default; resets only these)
+and Close. A player updating sees
 the popup once; a first install gets the setup with it as the last page instead (Kooki3z), never both; Options >
 Help's What's New and /agps whatsnew open it again; it works with the map in the game's world map too."""
 
@@ -27,8 +29,8 @@ def test_a_player_updating_sees_it_once():
     assert S.Due() is False and W.Due() is True
     _login(lua, ns)
     f = W.window
-    assert W.Shown() and str(f.title._text if hasattr(f, "title") and f.title else "") in ("", "What's new in v1.4.0")
-    assert ns.db.whatsNewSeen == "1.4.0" and S.Shown() is False
+    assert W.Shown() and str(f.title._text if hasattr(f, "title") and f.title else "") in ("", "What's new in v1.4.3")
+    assert ns.db.whatsNewSeen == "1.4.3" and S.Shown() is False
     assert str(f.close._text) == "Close" and str(f.content.reset._text) == "Reset Defaults"
     # (the picture: its own pixels of the canvas, never filtered above LINEAR)
     img = f.content.image
@@ -39,18 +41,33 @@ def test_a_player_updating_sees_it_once():
     assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False  # (not again)
 
 
+@pytest.mark.parametrize("older", ["1.4.0", "1.4.2"])
+def test_a_player_who_saw_an_older_release_s_sees_1_4_3_s_once(older):
+    # (Kooki3z's own client has whatsNewSeen = "1.4.0": 1.4.3's pops up for him once, then never again)
+    saved = UPDATING.replace("chars = {} }", 'chars = {}, whatsNewSeen = "%s" }' % older)
+    lua, ns = _start(saved=saved)
+    W = ns.WhatsNew
+    assert W.VERSION == "1.4.3" and ns.db.whatsNewSeen == older and W.Due() is True
+    _login(lua, ns)
+    assert W.Shown() and ns.db.whatsNewSeen == "1.4.3"
+    _close(W.window)
+    lua, ns = _relog(lua)
+    _login(lua, ns)
+    assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False
+
+
 def test_a_first_install_gets_the_setup_with_what_s_new_as_its_last_page_never_both():
     lua, ns = _start()
     W, S = ns.WhatsNew, ns.Setup
     assert S.Due() is True and W.Due() is False
     _login(lua, ns)
     assert S.Shown() and not W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.0"  # (set as the setup opens)
+    assert ns.db.whatsNewSeen == "1.4.3"  # (set as the setup opens)
     click = lua.globals().AGPS_CLICK
     f = S.window
     click(f.next)
     click(f.next)
-    assert str(f.heading._text) == "What's new in v1.4.0" and f.whatsNew._shown
+    assert str(f.heading._text) == "What's new in v1.4.3" and f.whatsNew._shown
     click(f.next)  # Finish
     lua, ns = _relog(lua)
     _login(lua, ns)
@@ -61,36 +78,185 @@ def _controls(c):
     return {str(ctl.key): ctl for ctl in c.controls.values()}
 
 
+KEY = "bind:AZEROTHGPS_CENTERMAP"
+CHECKS = ("centerMapRotate", "centerMapArt")
+ON = ("centerMapRotate",)  # (on by default; Faint map art off)
+
+
+def _spy(lua):
+    # (what the options' side effects reach: both maps drawn again, Shortest Path's stand-in API synced)
+    lua.execute("""
+      AGPS_REDRAWN, AGPS_SYNCED = 0, 0
+      local G = AGPS_NS.GPS
+      local redraw = G.Redraw
+      G.Redraw = function(...) AGPS_REDRAWN = AGPS_REDRAWN + 1 if redraw then return redraw(...) end end
+      local R = AGPS_NS.RouteApi
+      local sync = R.SyncStandIn
+      R.SyncStandIn = function(...) AGPS_SYNCED = AGPS_SYNCED + 1 return sync(...) end
+    """)
+
+
 def test_the_options_are_live_and_reset_defaults_lights_and_resets_only_these():
     lua, ns = _start(saved=UPDATING)
     W = ns.WhatsNew
     st = ns.settings.gps
+    _spy(lua)
     W.Open()
     c = W.window.content
     ctl = _controls(c)
-    # (the grid system's Cities and World: gone, item 74: always on)
-    assert set(ctl) == {"useClassSpells", "expertJumper", "safeDropYd"}
-    assert str(c.heading._text) == "Jumping"
+    keys = [str(k.key) for k in c.controls.values()]
+    assert keys[:2] == ["arrowStyle", KEY] and [k for k in keys if k in CHECKS] == list(CHECKS)
+    assert str(c.heading._text) == "New settings"
+    # (Share my route with Shortest Path's addons and Textured interior maps: on by default, kept off this popup,
+    # Kooki3z 2026-11-29)
+    assert "shareRouteSpf" not in ctl and "Shortest Path" not in str(c.line._text)
+    assert ns.DEFAULTS.gps.shareRouteSpf is True and st.shareRouteSpf is not False  # (on: never set off here)
+    assert "texturedInteriors" not in ctl and "floor art" not in str(c.line._text)
+    assert ns.DEFAULTS.gps.texturedInteriors is True and st.texturedInteriors is not False
+    assert str(ctl["centerMapRotate"].label._text) == "Turn the center map with me"
+    assert all(ctl[k]._checked for k in ON) and not ctl["centerMapArt"]._checked  # (as their defaults)
+    assert str(ctl["centerMapArt"].label._text) == "Faint map art under the center map"
     assert c.reset._enabled is False  # (everything at its default: not lit)
     click = lua.globals().AGPS_CLICK
-    cb = ctl["expertJumper"]
-    cb._checked = True
+    # (each applied at once, as Options does)
+    cb = ctl["centerMapRotate"]
+    cb._checked = False
     click(cb)
-    assert st.expertJumper is True  # (applied at once, as Options does)
-    assert c.reset._enabled is True
-    s = ctl["safeDropYd"].slider
-    s._scripts.OnValueChanged(s, 55)
-    assert st.safeDropYd == 55
+    assert st.centerMapRotate is False and c.reset._enabled is True
     st.size = 333  # (another setting: never reset here)
     click(c.reset)
-    assert not st.expertJumper and st.safeDropYd == 39 and st.size == 333
+    assert st.centerMapRotate is True and st.size == 333
     assert c.reset._enabled is False
-    # (Expert jumper gray without class spells, as in Options)
-    ctl["useClassSpells"]._checked = False
-    click(ctl["useClassSpells"])
-    assert st.useClassSpells is False and ctl["expertJumper"].agpsOn is False
+    assert all(ctl[k]._checked for k in ON) and not ctl["centerMapArt"]._checked
+    # (Options' own checkbox shows it: changed here, Options refreshed)
+    ns.Options.Show()
+    ctl["centerMapRotate"]._checked = False
+    click(ctl["centerMapRotate"])
+    opt = next(x for x in ns.Options.settingControls.values() if x.key == "centerMapRotate" and not x.mirror)
+    assert not opt.control._checked
     click(c.reset)
-    assert st.useClassSpells is True and ctl["expertJumper"].agpsOn is True
+    assert opt.control._checked
+
+
+def test_use_3d_arrow_is_help_s_own_one_click_switch_with_its_relog_note():
+    # (Kooki3z, 1.4.3: the 3D arrow a highlight, with Options > Help's "Use 3D Arrow" switch: arrowStyle "3d" at once;
+    # until the new art is loaded, a relog after updating, it says so beside the button)
+    lua, ns = _start(saved=UPDATING)
+    W, O = ns.WhatsNew, ns.Options
+    st = ns.settings.gps
+    assert W.ArrowAction() is not None and W.ArrowAction().key == "arrowStyle"
+    W.Open()
+    c = W.window.content
+    arrow = _controls(c)["arrowStyle"]
+    b = arrow.button
+    assert str(b._text) == "Use 3D Arrow" and str(arrow.status._text) == "" and c.reset._enabled is False
+    click = lua.globals().AGPS_CLICK
+    lua.execute("AGPS_KNOWN = false AGPS_NS.GPS.ArtFileKnown = function() return AGPS_KNOWN end")
+    click(b)
+    assert st.arrowStyle == "3d" and ns.Arrow.Style() == "3d"
+    assert str(b._text) == "Use Classic Arrow"
+    assert "Log out and back in to load the new art." in str(arrow.status._text)  # (not loaded yet: the relog)
+    assert c.reset._enabled is True
+    lua.execute("AGPS_KNOWN = true")
+    W.Refresh()
+    assert str(arrow.status._text) == "3D arrow on."  # (loaded: just on)
+    # (Help's own button says the same: one setting)
+    O.Show()
+    help_b = O.newsButtons[1]
+    help_b._scripts.OnClick(help_b)
+    assert st.arrowStyle == "classic"
+    W.Refresh()
+    assert str(b._text) == "Use 3D Arrow"
+    click(b)
+    click(c.reset)  # (Reset Defaults: back to the classic arrow, its default)
+    assert st.arrowStyle == "classic" and str(b._text) == "Use 3D Arrow" and c.reset._enabled is False
+
+
+def test_faint_map_art_is_live_and_the_picture_shows_it():
+    # (Kooki3z 2026-11-29: "Faint map art under the center map" in the popup, off by default; ticked, the picture shows
+    # the center map with the faint art under it, unticked the plain one again; Reset Defaults puts both back)
+    lua, ns = _start(saved=UPDATING)
+    W = ns.WhatsNew
+    st = ns.settings.gps
+    assert ns.DEFAULTS.gps.centerMapArt is False
+    W.Open()
+    c = W.window.content
+    cb = _controls(c)["centerMapArt"]
+    assert not cb._checked and str(c.image._tex).endswith("WhatsNew\\centerMap")
+    click = lua.globals().AGPS_CLICK
+    cb._checked = True
+    click(cb)
+    assert st.centerMapArt is True and ns.GPS.CenterArt() is True  # (the center map's own reading of it)
+    assert str(c.image._tex).endswith("centerMapArt") and str(c.image._filter) == "LINEAR" and c.reset._enabled
+    cb._checked = False
+    click(cb)
+    assert st.centerMapArt is False and str(c.image._tex).endswith("WhatsNew\\centerMap")
+    cb._checked = True
+    click(cb)
+    click(c.reset)
+    assert st.centerMapArt is False and not cb._checked and str(c.image._tex).endswith("WhatsNew\\centerMap")
+    # (set in Options: the popup's picture follows)
+    st.centerMapArt = True
+    W.Refresh()
+    assert str(c.image._tex).endswith("centerMapArt") and cb._checked
+
+
+def test_the_center_map_s_key_is_set_and_cleared_here_as_in_options():
+    lua, ns = _start(saved=UPDATING)
+    W, O = ns.WhatsNew, ns.Options
+    lua.execute("""
+      AGPS_SETBIND, AGPS_SAVED_KEYS = {}, 0
+      SetBinding = function(k, a) AGPS_SETBIND[k] = a return true end
+      SaveBindings = function() AGPS_SAVED_KEYS = AGPS_SAVED_KEYS + 1 end
+      GetBindingKey = function(action)
+        local out = {}
+        for k, a in pairs(AGPS_SETBIND) do if a == action then out[#out + 1] = k end end
+        table.sort(out)
+        return unpack(out)
+      end
+      GetBindingAction = function(k) return AGPS_SETBIND[k] or "" end
+      GetBindingText = function(k) return k end
+    """)
+    O.Show()
+    options_key = O.keyBinds[O.CENTER_MAP_BINDING]
+    lua.execute("AGPS_OPT_KEY = AGPS_NS.Options.keyBinds.AZEROTHGPS_CENTERMAP")
+    W.Open()
+    holder = _controls(W.window.content)[KEY]
+    # (Options' button is still the one it names)
+    assert lua.eval("AGPS_OPT_KEY == AGPS_NS.Options.keyBinds.AZEROTHGPS_CENTERMAP")
+    b = holder.button
+    assert str(b._text) == "Not bound"
+    b._scripts.OnClick(b, "LeftButton")
+    assert str(b._text) == "Press a key..."
+    b._scripts.OnKeyDown(b, "V")
+    assert lua.eval("AGPS_SETBIND.V") == "AZEROTHGPS_CENTERMAP" and lua.eval("AGPS_SAVED_KEYS") > 0
+    assert str(b._text) == "V" and str(options_key.button._text) == "V"  # (Options' own button shows it at once)
+    b._scripts.OnClick(b, "RightButton")  # (right-click clears it)
+    assert lua.eval("AGPS_SETBIND.V") is None and str(b._text) == "Not bound"
+    # (never in combat: the game doesn't allow changing key bindings then)
+    lua.execute("AGPS_OLD_ICL = InCombatLockdown InCombatLockdown = function() return true end")
+    try:
+        b._scripts.OnClick(b, "LeftButton")
+        assert str(b._text) == "Not bound" and "combat" in str(holder.msg._text)
+    finally:
+        lua.execute("InCombatLockdown = AGPS_OLD_ICL")
+    # (Reset Defaults never touches the key: a binding has no default to go back to)
+    b._scripts.OnClick(b, "LeftButton")
+    b._scripts.OnKeyDown(b, "V")
+    lua.globals().AGPS_CLICK(W.window.content.reset)
+    assert lua.eval("AGPS_SETBIND.V") == "AZEROTHGPS_CENTERMAP"
+
+
+def test_options_help_s_what_s_new_is_this_popup_s_release():
+    # (Options > Help's What's new list: the same release, its lines the popup's highlights; release.yml wants it to be
+    # the tag's, so both are 1.4.3 for 1.4.3's release)
+    lua, ns = _start(saved=UPDATING)
+    O, W = ns.Options, ns.WhatsNew
+    assert str(O.WHATS_NEW_VERSION) == str(W.VERSION) == "1.4.3"
+    text = getattr(O, "NewsText", None) or (lambda e: e)
+    news = " ".join(str(text(x)) for x in O.WHATS_NEW.values())
+    assert "Center map" in news and "Textured interior maps" in news and "3D" in news
+    assert "Shortest Path" not in news  # (kept off What's New, Kooki3z 2026-11-29)
 
 
 def test_the_setup_s_skip_puts_back_what_its_what_s_new_page_changed():
@@ -101,18 +267,18 @@ def test_the_setup_s_skip_puts_back_what_its_what_s_new_page_changed():
     click = lua.globals().AGPS_CLICK
     click(S.window.next)
     click(S.window.next)
-    cb = _controls(S.window.whatsNew)["useClassSpells"]
+    cb = _controls(S.window.whatsNew)["centerMapRotate"]
     cb._checked = False
     click(cb)
-    assert st.useClassSpells is False
+    assert st.centerMapRotate is False
     click(S.window.skip)
-    assert st.useClassSpells is not False
+    assert st.centerMapRotate is not False
 
 
 def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mode():
     lua, ns = _start(saved=UPDATING)
     W, O = ns.WhatsNew, ns.Options
-    ns.db.whatsNewSeen = "1.4.0"
+    ns.db.whatsNewSeen = "1.4.3"
     O.Show()
     O.ShowPage("Help")
     click = lua.globals().AGPS_CLICK
@@ -128,12 +294,12 @@ def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mo
     ns.GPS.ApplySettings()
     W.Open()
     assert W.Shown() and lua.eval("AGPS_NS.popups[AGPS_NS.WhatsNew.window] ~= nil")  # (lifted over the map as any popup)
-    cb = _controls(W.window.content)["useClassSpells"]
+    cb = _controls(W.window.content)["centerMapRotate"]
     cb._checked = False
     click(cb)
-    assert st.useClassSpells is False
+    assert st.centerMapRotate is False
     click(W.window.content.reset)
-    assert st.useClassSpells is True
+    assert st.centerMapRotate is True
 
 
 def test_never_in_combat():
@@ -163,7 +329,7 @@ def test_the_layout_picture_centered_settings_under_it_and_the_window_fits(local
     assert at.x == 0 and bt.x == 0  # (both centered)
     assert -at.y >= 30  # (under the line: nothing over its second line)
     assert -bt.y >= -at.y + at.h  # (the settings under the picture, not beside it)
-    assert len(c.glow) >= 2 and str(c.image._tex).endswith("spellJump")  # (the gold edge and the glow round it)
+    assert len(c.glow) >= 2 and str(c.image._tex).endswith("centerMap")  # (the gold edge and the glow round it)
     # (the content ends above the buttons: the window's height holds the top, the content and the bottom row)
     assert f._h >= -f.top + 8 + c.height + 16 + 22 + 14 - 0.5
     assert str(f.close._pt[1]) == "BOTTOMRIGHT" and str(c.reset._pt[1]) == "RIGHT"
@@ -205,23 +371,31 @@ def test_the_setup_s_last_page_shows_only_its_own_widgets_gold_and_done():
     S.Close(False)
 
 
-def test_the_picture_is_kooki3z_s_shot_power_of_two_and_shown_at_its_own_pixels():
-    # (item 94: his shot of a spell jump with its tooltip; at 1:1 in the popup and on the setup's page, so the tooltip's
-    # text stays readable; a power-of-two TGA its pixels in the top left of)
+def test_the_picture_is_our_own_render_power_of_two_and_shown_at_its_own_pixels():
+    # (1.4.3: the center map over a city, whatsnewart.py's render from the addon's own outlines, no game art; a TGA of
+    # exact power-of-two sizes, the picture's pixels in its top left, shown at 1:1 in the popup and on the setup's page)
     from pathlib import Path
     from PIL import Image
+    from azerothgps import whatsnewart
     from azerothgps.gameharness import start
     lua, ns = start(saved=UPDATING)
     W = ns.WhatsNew
-    tga = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Media" / "WhatsNew" / "spellJump.tga"
-    with Image.open(tga) as im:
-        assert im.size == (W.IMAGE_CANVAS[1], W.IMAGE_CANVAS[2]) and im.mode == "RGBA"
-        assert all(n & (n - 1) == 0 for n in im.size)
-        assert W.IMAGE_PX[1] <= im.size[0] and W.IMAGE_PX[2] <= im.size[1]
-        assert im.getpixel((W.IMAGE_PX[1] - 1, W.IMAGE_PX[2] - 1))[3] == 255  # (the picture's last pixel)
-        assert im.getpixel((0, W.IMAGE_PX[2]))[3] == 0  # (and nothing under it)
+    media = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Media" / "WhatsNew"
+    # (the old picture gone with 1.4.0's content; the faint art's beside the plain one)
+    assert sorted(p.name for p in media.iterdir()) == ["centerMap.tga", "centerMapArt.tga"]
+    assert str(W.IMAGE).replace("\\", "/").endswith("Media/WhatsNew/centerMap")
+    assert str(W.IMAGE_ART).replace("\\", "/").endswith("Media/WhatsNew/centerMapArt")
+    for name in ("centerMap.tga", "centerMapArt.tga"):
+        with Image.open(media / name) as im:
+            assert im.format == "TGA" and im.mode == "RGBA", name
+            assert im.size == (W.IMAGE_CANVAS[1], W.IMAGE_CANVAS[2]) == whatsnewart.CANVAS, name
+            assert all(n & (n - 1) == 0 for n in im.size)
+            assert (W.IMAGE_PX[1], W.IMAGE_PX[2]) == whatsnewart.PX
+            assert im.getpixel((W.IMAGE_PX[1] - 1, W.IMAGE_PX[2] - 1))[3] == 255  # (the picture's last pixel)
+            if W.IMAGE_PX[2] < im.size[1]:
+                assert im.getpixel((0, W.IMAGE_PX[2]))[3] == 0  # (and nothing under it)
     W.Open()
-    assert W.window.content.imageAt.w == W.IMAGE_PX[1]
+    assert W.window.content.imageAt.w == W.IMAGE_PX[1] and W.window.content.imageAt.h == W.IMAGE_PX[2]
     S = ns.Setup
     S.Open()
     S.ShowPage(3)

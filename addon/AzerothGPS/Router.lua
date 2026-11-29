@@ -3861,6 +3861,7 @@ function R.Reset()
   end
   warmed, warming = {}, {}
   R.ClearSegMemo()
+  R.ClearSketches()
 end
 
 -- Straight-line terrain checks for off-road legs, remembered: recalculating a route from
@@ -4102,6 +4103,28 @@ function R.DropBackground(keep, also)
   walkJobs = kept
   R.stats = R.stats or {}
   R.stats.dropped = (R.stats.dropped or 0) + n
+  return n
+end
+-- The queued background jobs whose key `match(key)` holds dropped (each told so, `dropped`), the others kept as they
+-- are: Nav's one reroute job at a time (a new stray's job supersedes the background check of the way back on before it,
+-- 1.4.3). Never a road network's build. Returns how many were dropped. (Not from inside a job's own run: from a frame,
+-- or a job's `done`, which runs once it is off the queue.)
+function R.DropJobs(match)
+  local kept, n = {}, 0
+  for _, j in ipairs(walkJobs) do
+    if not j.warm and match(tostring(j.key)) then
+      walkQueued[j.key] = nil
+      n = n + 1
+      if j.dropped then pcall(j.dropped) end
+    else
+      kept[#kept + 1] = j
+    end
+  end
+  if n > 0 then
+    walkJobs = kept
+    R.stats = R.stats or {}
+    R.stats.dropped = (R.stats.dropped or 0) + n
+  end
   return n
 end
 -- Building a road network in the background: it gets more of each frame than searches do.
@@ -6135,14 +6158,121 @@ local RouteBody
 -- for the Router's own; or "pending" for the Router's own marked `pending` (its walk is still worked out: the route is
 -- provisional, worked out again, never remembered as final). Called with pcall, so it must never yield: an error is the
 -- Router's own. None set (as AzerothGPS itself never does): routes are exactly as before.
--- While the world grid works a walk leg out: the straight line, marked `pending` and `standIn` (drawn faded, "Working
--- out the route...", no turns: Nav.StandIn). Never the Router's own route meanwhile (Kooki3z 2026-11-23: "we have to
--- get rid of the fallback option, its fighting routing too much").
-function R.GridWaiting(cont, sx, sy, tx, ty)
+-- While the world grid works a walk leg out: marked `pending` and `standIn` (drawn faded, "Working out the route...",
+-- no turns: Nav.StandIn). Never the Router's own route meanwhile (Kooki3z 2026-11-23: "we have to get rid of the
+-- fallback option, its fighting routing too much"). Since 1.4.3 (Kooki3z: "SPF gives this initial glowing line quickly
+-- and ours stays a faded straight line until worked out, can we give a faded path immediately until confirmed to give
+-- players a general direction to start?") the quick sketch over the map tiles' ways (`sketch`, R.Sketch: WorldHPA.lua's
+-- HP.Sketch), drawn faded with a slow pulse; with none, the straight line marked `unknownLine`: drawn dashed and only
+-- its first yards (GPSFrame's G.UNKNOWN_LINE_YD), a direction, not a way.
+function R.GridWaiting(cont, sx, sy, tx, ty, opts)
+  -- (the walk itself, as the planner weighs it, stays the line: its yards, the ride checks and the plans as before
+  -- 1.4.3; the sketch is what's drawn, `sketchPts`, Nav's part for the map)
   local d = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
-  return { pts = { sx, sy, tx, ty }, kinds = { R.KIND_OFFROAD or 1 }, length = d, road = 0, pending = true,
+  local r = { pts = { sx, sy, tx, ty }, kinds = { R.KIND_OFFROAD or 1 }, length = d, road = 0, pending = true,
     standIn = true, worldGrid = true }
+  local pts = R.Sketch(cont, sx, sy, tx, ty, opts)
+  if pts then
+    local kinds = {}
+    for i = 1, #pts / 2 - 1 do kinds[i] = R.KIND_OFFROAD end
+    r.sketch, r.sketchPts, r.sketchKinds = true, pts, kinds
+  else
+    r.unknownLine = true
+  end
+  return r
 end
+
+-- The quick sketch of the leg from (sx, sy) to (tx, ty) (HP.Sketch), searched once per stop and kept: a later call
+-- from up to SKETCH_JOIN_YD off it joins it ahead (the player moving on while the grid works); from farther, searched
+-- again from there (at most once per SKETCH_AGAIN_YD moved). Searched in the frame within HP.SKETCH_NOW_POPS (most
+-- legs: 1-3 ms on the slow client's clock); past that, in a background job ahead of the searches, its answer drawn
+-- when it lands (Nav's route worked out again: Nav.Invalidate), the straight line meanwhile. nil: none (yet).
+R.SKETCH_JOIN_YD = 200
+R.SKETCH_AGAIN_YD = 150
+R.SKETCH_KEEP = 32 -- (stops' sketches kept at most: then all dropped)
+R.SKETCH_STARTS = 4
+R.SKETCH = true -- (false: the straight line meanwhile, as before 1.4.3)
+local sketches, sketchCount = {}, 0
+R.sketchStats = { now = 0, background = 0, none = 0, joined = 0 }
+-- (pts from (sx, sy) on: joined onto the nearest point of its pieces, if within `reach`)
+local function JoinSketch(pts, sx, sy, reach)
+  local bestD, bi, bx, by = reach * reach, nil, nil, nil
+  for i = 1, #pts - 3, 2 do
+    local ax, ay, cx, cy = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+    local vx, vy = cx - ax, cy - ay
+    local l2 = vx * vx + vy * vy
+    local t = l2 > 0 and math.max(0, math.min(1, ((sx - ax) * vx + (sy - ay) * vy) / l2)) or 0
+    local qx, qy = ax + vx * t, ay + vy * t
+    local d2 = (sx - qx) ^ 2 + (sy - qy) ^ 2
+    if d2 <= bestD then bestD, bi, bx, by = d2, i, qx, qy end
+  end
+  if not bi then return nil end
+  local out = { sx, sy }
+  if (bx - sx) ^ 2 + (by - sy) ^ 2 > 1 then out[3], out[4] = bx, by end
+  for j = bi + 2, #pts do out[#out + 1] = pts[j] end
+  return out
+end
+function R.Sketch(cont, sx, sy, tx, ty, opts)
+  local WG, HP = ns.WorldGrid, ns.WorldHPA
+  if not (R.SKETCH and WG and HP and HP.Sketch and WG.Drops) then return nil end
+  -- (a ride check's side walk with the walk all the way known, Nav's `sideStop`: weighed, never drawn)
+  if opts and opts.side and opts.sideStop then return nil end
+  local drop, slopeDrop = WG.Drops(opts)
+  local key = string.format("%d:%.0f:%.0f:%s:%s", cont, tx, ty, tostring(drop), tostring(slopeDrop))
+  -- (each stop's sketches from a few starts: the player's, a plan's docks and flight masters; R.SKETCH_STARTS at most)
+  local list = sketches[key]
+  if not list then
+    if sketchCount >= R.SKETCH_KEEP then sketches, sketchCount = {}, 0 end
+    list = {}
+    sketches[key] = list
+    sketchCount = sketchCount + 1
+  end
+  for _, sk in ipairs(list) do
+    if sk.pts then
+      local joined = JoinSketch(sk.pts, sx, sy, R.SKETCH_JOIN_YD)
+      if joined then
+        R.sketchStats.joined = R.sketchStats.joined + 1
+        return joined
+      end
+    end
+  end
+  for _, sk in ipairs(list) do
+    -- (being searched in the background from about here, or none from about here: not again till moved on)
+    if (sx - sk.sx) ^ 2 + (sy - sk.sy) ^ 2 < R.SKETCH_AGAIN_YD ^ 2 then return nil end
+  end
+  if #list >= R.SKETCH_STARTS then table.remove(list, 1) end
+  local c = WG.Cont(cont)
+  if not c then return nil end
+  local sk = { sx = sx, sy = sy }
+  list[#list + 1] = sk
+  -- (the tiles' folder not loaded yet this session (AzerothGPS_WGHPA, 2.4 MB: HP.Load): loaded in the job, not the frame)
+  local pts, cut = nil, true
+  if HP.SketchReady(c) then pts, cut = HP.Sketch(c, sx, sy, tx, ty, HP.SKETCH_NOW_POPS, drop, slopeDrop) end
+  if pts then
+    R.sketchStats.now = R.sketchStats.now + 1
+    sk.pts = pts
+    return pts
+  end
+  if not cut then
+    R.sketchStats.none = R.sketchStats.none + 1
+    return nil
+  end
+  -- (a long way round: searched on in the background, ahead of the searches; drawn once it lands, the route worked out
+  -- again from the player only while it shows the line (Nav.UnknownLine): the later stretches and the plan kept)
+  sk.busy = true
+  R.Background("sketch:" .. key .. string.format(":%.0f:%.0f", sx, sy), function()
+    return (HP.Sketch(c, sx, sy, tx, ty, HP.SKETCH_POPS, drop, slopeDrop))
+  end, function(got)
+    sk.busy = nil
+    sk.pts = got
+    R.sketchStats.background = R.sketchStats.background + 1
+    local N = ns.Nav
+    if got and N and N.Invalidate and N.route and N.UnknownLine and N.UnknownLine(N.route) then N.Invalidate(false) end
+  end, true, nil, function() sk.busy = nil end)
+  if sk.pts then return JoinSketch(sk.pts, sx, sy, R.SKETCH_JOIN_YD) end -- (at once in the tests: R.SYNC_WALKS)
+  return nil
+end
+function R.ClearSketches() sketches, sketchCount = {}, 0 end
 local legProvider
 function R.SetLegProvider(fn) legProvider = fn end
 function R.LegProvider() return legProvider end
@@ -6447,7 +6577,9 @@ function R.Route(cont, sx, sy, tx, ty, opts)
     -- (the grid's walk, its "Working out the route..." line, or no way: never the Router's own instead, Kooki3z
     -- 2026-11-23. Its falls off cliffs are the grid's own, WorldGrid.FarDrops: no spell jump of the Router's own)
     local got = WG.Leg(cont, sx, sy, tx, ty, opts or {})
-    if got == "pending" or (type(got) == "table" and got.pending) then return R.GridWaiting(cont, sx, sy, tx, ty) end
+    if got == "pending" or (type(got) == "table" and got.pending) then
+      return R.GridWaiting(cont, sx, sy, tx, ty, opts)
+    end
     if type(got) == "table" then return got end
   end
   -- (1.4.0's city routing, being tested: the city's walk grid inside the six capitals, CityGrid.lua;
@@ -6460,7 +6592,7 @@ function R.Route(cont, sx, sy, tx, ty, opts)
     -- declined a start it had no floor for, and the Router's own straight walk through the rock stood in)
     local grids = WG and WG.On()
     if got == "pending" then
-      if grids then return R.GridWaiting(cont, sx, sy, tx, ty) end
+      if grids then return R.GridWaiting(cont, sx, sy, tx, ty, opts) end
       local r = R.RouteOwn(cont, sx, sy, tx, ty, opts)
       if r then r.pending = true end
       return r

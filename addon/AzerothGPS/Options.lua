@@ -46,9 +46,11 @@ local function Key(key)
   trackKey = key
   if StartGroup then StartGroup("setting") end
 end
+local NewTagTrack -- ("New" tags on the controls made: BuildWindow's)
 local function Track(control, mirror)
   if not trackKey then return end
   O.settingControls[#O.settingControls + 1] = { key = trackKey, page = trackPage, control = control, mirror = mirror }
+  if NewTagTrack and not mirror then NewTagTrack(trackKey, control) end
   trackKey = nil
 end
 local INDENT = 20 -- a dependent option, under its parent
@@ -117,8 +119,12 @@ local function PadOn(binding)
   local P = ns.Pad
   return binding == O.BINDING and P and P.BeginCapture and P.Device and P.Device() ~= nil and P or nil
 end
-local function KeyBind(parent, label, binding, tip)
+-- `opts` (optional): { own = true } a copy elsewhere (What's New's, WhatsNew.lua): not the one O.keyBinds names, not
+-- in this window's controls (holder.Refresh its own); `changed` called when its key is set or cleared.
+local function KeyBind(parent, label, binding, tip, opts)
   binding = binding or O.BINDING
+  local own = opts and opts.own
+  local function Changed() if opts and opts.changed then pcall(opts.changed) end end
   local holder = CreateFrame("Frame", nil, parent)
   holder:SetSize(360, 26)
   local text = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -129,9 +135,11 @@ local function KeyBind(parent, label, binding, tip)
   b:SetPoint("LEFT", text, "RIGHT", 10, 0)
   local msg = holder:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   msg:SetPoint("LEFT", b, "RIGHT", 8, 0)
-  holder.button, holder.msg = b, msg -- (the tests)
-  O.keyBinds = O.keyBinds or {}
-  O.keyBinds[binding] = holder
+  holder.button, holder.msg, holder.label = b, msg, text -- (the tests; the label: a "New" tag's hover)
+  if not own then
+    O.keyBinds = O.keyBinds or {}
+    O.keyBinds[binding] = holder
+  end
   local waiting, padWait = false, nil
   local function Refresh()
     local shown = {}
@@ -195,6 +203,7 @@ local function KeyBind(parent, label, binding, tip)
       end
       SaveKeys()
       Stop()
+      Changed()
       return
     end
     if waiting then Stop() return end
@@ -228,6 +237,7 @@ local function KeyBind(parent, label, binding, tip)
       msg:SetText(L["|cffff6060That key can't be used.|r"])
     end
     Stop()
+    Changed()
   end)
   b:SetScript("OnHide", function() if waiting then Stop() end end)
   -- setting OnKeyDown turns keyboard capture on: off until it's waiting for a key, or
@@ -245,9 +255,11 @@ local function KeyBind(parent, label, binding, tip)
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", GameTooltip_Hide)
-  controls[#controls + 1] = Refresh
+  holder.Refresh = Refresh
+  if not own then controls[#controls + 1] = Refresh end
   return holder
 end
+O.KeyBind = KeyBind
 
 -- `enabled` (optional): a function; the slider is grayed out while it returns false. `tip` (optional): its tooltip.
 local function Slider(parent, label, minV, maxV, step, fmt, get, set, enabled, tip)
@@ -332,6 +344,161 @@ local function Button(parent, label, width, onClick)
 end
 
 ---------------------------------------------------------------------------
+-- "New" tags
+---------------------------------------------------------------------------
+
+-- (1.4.3, Kooki3z 2026-11-28: "a "New" tiny text ... when new settings are added/changed and once player mouses over
+-- it or controller highlights it it goes away") Each id here, a setting's key (or "bind:" and a key binding's name,
+-- for a Set key button), is tagged with the release that added it or changed it a lot. A tag shows only while that
+-- release is the one running or a later one (ns.VERSION: an older release's tags never show) and the player hasn't
+-- seen it at that release: a small "New" after its label, after its section's title while any of the section's is
+-- unseen, and after its page's name in the list while any of the page's is. Hovering the control, or a controller's
+-- highlight on it (PadOptions' PO.SetFocus), marks it seen: ns.db.newSeen[id] = that release, account-wide
+-- (AzerothGPSDB, as the sections' folds are), so the same id tagged again with a later release shows again.
+-- Options > Help's Clear New Tags marks them all. A release's new or changed options: a line each here, its version
+-- the release they ship in.
+O.NEW_TAGS = {
+  -- 1.4.3
+  texturedInteriors = "1.4.3", -- (Map: Textured interior maps)
+  ["bind:AZEROTHGPS_CENTERMAP"] = "1.4.3", -- (Map, Center map: its key)
+  centerMapSize = "1.4.3", centerMapAlpha = "1.4.3", centerMapZoom = "1.4.3",
+  centerMapRotate = "1.4.3", centerMapOutlines = "1.4.3", centerMapArt = "1.4.3",
+  centerMapShape = "1.4.3", centerMapShapeAuto = "1.4.3", centerMapFade = "1.4.3", centerMapKeep = "1.4.3",
+  centerMapUnlocked = "1.4.3", centerMapArtOutside = "1.4.3",
+  -- (not shareRouteSpf, Routing's Share my route with addons made for Shortest Path: on by default, no tag; Kooki3z
+  -- 2026-11-29, kept off What's New too)
+  arrowStyle = "1.4.3", -- (Directions: Arrow style, the 3D arrow)
+}
+O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
+O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
+local function VersionNums(v)
+  local t = {}
+  for d in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(d) end
+  return t
+end
+-- true when version `a` is `b` or later ("1.4.10" after "1.4.9")
+function O.VersionAtLeast(a, b)
+  local x, y = VersionNums(a), VersionNums(b)
+  for i = 1, math.max(#x, #y) do
+    local p, q = x[i] or 0, y[i] or 0
+    if p ~= q then return p > q end
+  end
+  return true
+end
+-- the release `id` is tagged with, while it shows at all (this release's or a later one's); nil otherwise
+function O.NewTagVersion(id)
+  local v = id and O.NEW_TAGS[id]
+  if type(v) ~= "string" then return nil end
+  local running = O.RUNNING_VERSION or ns.VERSION -- (RUNNING_VERSION: the tests')
+  if type(running) == "string" and running:match("^%d") and not O.VersionAtLeast(v, running) then return nil end
+  return v
+end
+local function Seen() return ns.db and type(ns.db.newSeen) == "table" and ns.db.newSeen or nil end
+function O.IsNew(id)
+  local v = O.NewTagVersion(id)
+  if not v then return false end
+  local seen = Seen()
+  return not (seen and seen[id] == v)
+end
+-- (the tag `id` seen: its "New" goes, and its section's and page's when it was their last)
+function O.MarkSeen(id)
+  if not (ns.db and O.IsNew(id)) then return false end
+  if type(ns.db.newSeen) ~= "table" then ns.db.newSeen = {} end
+  ns.db.newSeen[id] = O.NewTagVersion(id)
+  O.RefreshNewTags()
+  return true
+end
+-- Options > Help's Clear New Tags: every tag showing marked seen
+function O.ClearNewTags()
+  if not ns.db then return end
+  if type(ns.db.newSeen) ~= "table" then ns.db.newSeen = {} end
+  for id in pairs(O.NEW_TAGS) do
+    local v = O.NewTagVersion(id)
+    if v then ns.db.newSeen[id] = v end
+  end
+  O.RefreshNewTags()
+end
+-- (the frame a controller's highlight is on, PadOptions: its tag's, or the tag of the control it's part of)
+function O.SeenFrame(f)
+  for _ = 1, 6 do
+    if type(f) ~= "table" then return false end
+    if f.agpsNewId then return O.MarkSeen(f.agpsNewId) end
+    f = f.GetParent and f:GetParent() or nil
+  end
+  return false
+end
+-- The tags made with the window (BuildWindow): `items` { id, label, badge, page, section }; `sections` a section's
+-- { label, badge } by its search group; `tabs` the page list's badges by the page's number.
+O.newTags = { items = {}, sections = {}, tabs = {} }
+function O.NewBadge(parent)
+  local b = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  local ok, file, _, flags = pcall(b.GetFont, b)
+  if ok and type(file) == "string" then b:SetFont(file, O.NEW_TAG_SIZE, flags) end
+  b:SetTextColor(O.NEW_TAG_COLOR[1], O.NEW_TAG_COLOR[2], O.NEW_TAG_COLOR[3])
+  b:SetText(L["New"])
+  b.agpsNewTag = true
+  b:Hide()
+  return b
+end
+-- A hover area over `region` (a label's text, a tag): its OnEnter marks `id` seen. Motion only where the client
+-- can (SetMouseClickEnabled false): a click goes through to what's under it.
+function O.NewHover(parent, region, id)
+  local h = CreateFrame("Frame", nil, parent)
+  h:SetPoint("TOPLEFT", region, "TOPLEFT", -2, 2)
+  h:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 2, -2)
+  if h.SetMouseMotionEnabled and h.SetMouseClickEnabled then
+    h:SetMouseMotionEnabled(true)
+    h:SetMouseClickEnabled(false)
+  else
+    h:EnableMouse(true)
+  end
+  h.agpsNewId = id
+  h.agpsNoPad = true -- (not a control a controller moves to: PadOptions' Collect)
+  h:SetScript("OnEnter", function() O.MarkSeen(id) end)
+  h:Hide()
+  return h
+end
+-- (a badge after a label: on the label's frame, wherever the search has moved it; shown with it, its hover areas too)
+local function ShowBadge(b, label, on, hovers)
+  local parent = label.GetParent and label:GetParent()
+  if parent and b:GetParent() ~= parent then b:SetParent(parent) end
+  local shown = (on and (not label.IsShown or label:IsShown())) and true or false
+  b:SetShown(shown)
+  for _, h in ipairs(hovers or {}) do
+    if parent and h:GetParent() ~= parent then h:SetParent(parent) end
+    h:SetShown(shown)
+  end
+end
+function O.RefreshNewTags()
+  local reg = O.newTags
+  local sections, pages = {}, {}
+  for _, it in ipairs(reg.items) do
+    local on = O.IsNew(it.id)
+    if on then
+      if it.section then sections[it.section] = true end
+      if it.page then pages[it.page] = true end
+    end
+    ShowBadge(it.badge, it.label, on, it.hovers)
+  end
+  for g, s in pairs(reg.sections) do ShowBadge(s.badge, s.label, sections[g]) end
+  local tabs = O.tabs or {}
+  for n in pairs(pages) do
+    local t = tabs[n]
+    if t and t.text and not reg.tabs[n] then reg.tabs[n] = O.NewBadge(t) end
+  end
+  for n, b in pairs(reg.tabs) do
+    local t = tabs[n]
+    if t and pages[n] then
+      -- (after the page's name: its width as shown, kept inside the list)
+      local w = t.text:GetStringWidth() or 0
+      b:ClearAllPoints()
+      b:SetPoint("BOTTOMLEFT", t, "LEFT", math.min(10 + w + 2, (O.LIST_W or 150) - 8 - 24), -1)
+    end
+    b:SetShown(pages[n] and true or false)
+  end
+end
+
+---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
 
@@ -352,16 +519,39 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- prep, like the toc's version (Kooki3z 2026-11-20: "part of release prep like how we update the version number in
 -- the addon in game should be the What's New section in help"): test_options checks it's never older than the toc,
 -- release.yml that it's the tag's.
-O.WHATS_NEW_VERSION = "1.4.2"
+-- An entry is a line, or { text = line, set = action } with a button that changes a setting at once (1.4.3, Kooki3z:
+-- "make a whatsnew item for the new arrow with option to turn it on right then"; O.NewsAction): action = { key, value
+-- (what the button sets), back (what its second click puts back), useLabel, backLabel (the button's text either way),
+-- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
+-- relog), waitText (said then, and in the button's tooltip) }.
+-- (1.4.3: its highlights the What's New popup's too, WhatsNew.lua: the arrow's button and the settings there)
+O.WHATS_NEW_VERSION = "1.4.3"
 O.WHATS_NEW = {
-  L["- Map Layers in the map menu: show or hide each thing the map draws."],
-  L["- Waypoint UI: your next stop becomes its waypoint, and a Ctrl-click pin becomes a stop (Options > Directions)."],
-  L["- FlowUp Route follows each step of your FlowUp guide."],
-  L["- DaylightUI's square minimap is supported like EllesmereUI's, and the directions can use your UI's font."],
-  L["- The GPS minimap's logo can be hidden, or dragged anywhere along the minimap's edge (Options > Minimap)."],
-  L["- As a ghost, the directions show the run to your body and what the Spirit Healer would cost."],
-  L["- Long walks are worked out much faster, and Search Places lists the nearest matches first."],
+  { text = L["- A 3D direction arrow, in the same colors, tipping up or down where the route climbs or drops (Options > Directions: Arrow style)."],
+    set = { key = "arrowStyle", value = "3d", back = "classic", useLabel = L["Use 3D Arrow"], backLabel = L["Use Classic Arrow"],
+      onText = L["3D arrow on."], waitText = L["Log out and back in to load the new art."],
+      ready = function() return ns.Arrow and ns.Arrow.Showing3D and ns.Arrow.Showing3D() end } },
+  L["- Center map: hold a key to see a see-through map in the middle of the screen, turning with you (Options > Map)."],
+  L["- Caves and buildings with no map of their own show the game's floor art (Options > Map: Textured interior maps)."],
+  L["- While a route is worked out, the map shows a faded rough path at once."],
+  L["- Straying a little off the route finds the way back onto it ahead, keeping the rest of the trip."],
+  L["- New and changed settings have a small New tag until you hover them."],
 }
+-- An entry's text (a line, or a table's `text`).
+function O.NewsText(e) return type(e) == "table" and e.text or e end
+-- An action's state: whether its setting has its value now, the button's text, the line beside it and the tooltip.
+function O.NewsAction(a)
+  local st = ns.settings.gps
+  local on = st[a.key] == a.value
+  local waiting = on and a.ready ~= nil and not a.ready()
+  local status = on and (waiting and (a.onText .. " " .. a.waitText) or a.onText) or ""
+  return on, on and a.backLabel or a.useLabel, status, waiting and a.waitText or nil
+end
+-- Its button clicked: the value set, or (already set) put back.
+function O.NewsClick(a)
+  local st = ns.settings.gps
+  st[a.key] = st[a.key] == a.value and a.back or a.value
+end
 -- A page's old id, still asked for by other code and addons (API.ShowOptions): the page it's on now.
 O.PAGE_ALIASES = { ["Help improve"] = "Help" }
 O.CREDIT_TEXT = L["Thanks to |cffffd100jigrobbulus|r, creator of OpenMap, for making it open source, so its stitched world map could be built into AzerothGPS as the OpenMap map style. Click the address to select it, then Ctrl+C to copy it:"]
@@ -564,6 +754,7 @@ end
 -- of settings at a time on the right. New settings go on the page they belong to (or a new
 -- page: one more entry in the list).
 local PAGE_W, LIST_W = 440, 150
+O.LIST_W = LIST_W
 -- Options > Quick buttons' search rows: each part's { x, width } in a row as wide as the page leaves (the page is
 -- PAGE_W - 26 wide, the rows start 16 in); the name gets what's left between the icon and the dropdown.
 do
@@ -1237,6 +1428,7 @@ end
 
 local function BuildWindow()
   O.settingControls, O.pages = {}, {}
+  O.newTags = { items = {}, sections = {}, tabs = {} }
   trackKey = nil
   local ok, f = pcall(CreateFrame, "Frame", "AzerothGPSOptions", UIParent, "PortraitFrameTemplate")
   local framed = ok and f and f.NineSlice
@@ -1331,6 +1523,51 @@ local function BuildWindow()
     w.padRow, w.padY = row.w, row.y
     row.extras = row.extras or {}
     row.extras[#row.extras + 1] = w
+  end
+  -- "New" tags (O.NEW_TAGS): a control's after its label (`label`; hovering one of `frames` marks it seen), and its
+  -- section's after the section's title. Each control made with a Key is offered its tag (Track: NewTagTrack).
+  local function NewTag(id, label, frames, text)
+    if not (O.NEW_TAGS[id] and label and label.GetParent) then return nil end
+    local sec = group and (group.kind == "header" and group or group.section) or nil
+    if sec and not sec.fs then sec = nil end
+    local it = { id = id, label = label, page = pinfo and pinfo.index, section = sec, frames = frames or {} }
+    it.badge = O.NewBadge(label:GetParent())
+    it.badge:SetPoint("BOTTOMLEFT", label, "RIGHT", 2, -1)
+    for _, fr in ipairs(it.frames) do
+      if type(fr) == "table" and fr.HookScript then
+        fr.agpsNewId = id -- (a controller's highlight: O.SeenFrame)
+        fr:HookScript("OnEnter", function() O.MarkSeen(id) end)
+      end
+    end
+    -- (Kooki3z, 2026-11-28: hovering the label's text and the tag itself counts too. A label is a font string, no
+    -- mouse of its own, and a checkbox's box is only 24 wide: a frame over the text and one over the tag, motion
+    -- only (clicks go through), shown only while the tag is: O.RefreshNewTags)
+    -- (a font string only: over a button, the area would take the button's own hover and tooltip. `text`: a label
+    -- of its own when the tag hangs on something else, the key's Set button)
+    it.hovers = { O.NewHover(label:GetParent(), it.badge, id) }
+    for _, r in ipairs({ label, text or false }) do
+      if r and r.GetObjectType and r:GetObjectType() == "FontString" then
+        it.hovers[#it.hovers + 1] = O.NewHover(r:GetParent(), r, id)
+      end
+    end
+    O.newTags.items[#O.newTags.items + 1] = it
+    if sec and not O.newTags.sections[sec] then
+      local b = O.NewBadge(sec.fs:GetParent())
+      b:SetPoint("BOTTOMLEFT", sec.fs, "RIGHT", 3, -1)
+      O.newTags.sections[sec] = { label = sec.fs, badge = b }
+    end
+    return it
+  end
+  NewTagTrack = function(key, control)
+    local frames = {}
+    if control.GetObjectType then
+      frames[1] = control
+      if control.slider then frames[#frames + 1] = control.slider end
+      if control.own then frames[#frames + 1] = control.own end
+    else
+      for _, b in ipairs(control) do frames[#frames + 1] = b end -- (a choice's radio buttons)
+    end
+    NewTag(key, control.label or control.title, frames)
   end
 
   local pages, tabs = {}, {}
@@ -1445,9 +1682,10 @@ local function BuildWindow()
   -- title, asked 2026-11-19; kept account-wide in ns.db.optFold by page id and the section's number: O.ApplyFolds)
   local function header(text, note, folded)
     if col.y < -44 then col.y = col.y - 10 end -- space above a new section
-    StartGroup("header", text, note)
+    local hg = StartGroup("header", text, note)
     local fs = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     fs:SetText(text)
+    if hg then hg.fs = fs end -- (its "New" tag after it: O.RefreshNewTags)
     local p = pinfo
     local foldable = p and page == p.child and not p.whole and trackPage and true or false
     place(fs, 18)
@@ -1624,6 +1862,7 @@ local function BuildWindow()
         b.text:SetFontObject(on and "GameFontHighlightSmall" or "GameFontDisableSmall")
       end
     end
+    buttons.title = title -- (its label: a "New" tag after it)
     Track(buttons)
     return buttons
   end
@@ -1681,6 +1920,7 @@ local function BuildWindow()
       if dd.SetEnabled then dd:SetEnabled(on) end
       title:SetFontObject(on and "GameFontNormalSmall" or "GameFontDisableSmall")
     end
+    dd.title = title -- (its label: a "New" tag after it)
     Track(dd)
     return dd
   end
@@ -1826,6 +2066,7 @@ local function BuildWindow()
         if on then Fill() else list:Hide() end
       end
     end
+    box.title = title -- (its label: a "New" tag after it)
     Track(box)
     return box
   end
@@ -2021,16 +2262,15 @@ local function BuildWindow()
   -- buildings and routing to places inside caves are not supported"; checked in GPSFrame: G.Update drops the inside,
   -- city and cave maps on No Map (their NPCs and floors with them), G.BuildingHover needs the OpenMap style, so a
   -- double-click over a cave is the ground's (G.ClickFloorZ). Over OpenMap's map (G.NoMapView) the view is OpenMap's:
-  -- not following, no zoom near a stop, and a controller's pan (G.PadPan) taken back by the next redraw (Kooki3z:
-  -- "controller panning doesn't work when not using our OpenMap"; every other style pans). Shown only while No Map is
-  -- picked with the GPS map in the world map, its OpenMap line only with the OpenMap addon too. Then "For the No Map
+  -- not following, no zoom near a stop (a controller's pan moves OpenMap's view: G.PadPan). Shown only while No Map
+  -- is picked with the GPS map in the world map, its OpenMap line only with the OpenMap addon too. Then "For the No Map
   -- notice section just put "NOTICE:" in red the rest of the info can be in grey": "NOTICE:" once, at the first line's
   -- start, in the warnings' red (`O.WARN_RED`), the rest in the other notes' gray (GameFontDisableSmall))
   O.WARN_RED = "|cffff4040" -- (the red of Options' other warnings: the size's and the quick buttons')
   local function NoMapPicked() return GPS().style == "none" and WorldMapOn() end
   O.noMapNotice = note(O.WARN_RED .. L["NOTICE:"] .. "|r " .. L["No Map can't show building and cave maps and their floors, the NPCs inside them, or stops placed inside caves."],
     NoMapPicked)
-  O.noMapOpenMapNotice = note(L["Over the OpenMap addon's map, it also can't follow you, zoom in near a stop or pan with a controller."],
+  O.noMapOpenMapNotice = note(L["Over the OpenMap addon's map, it also can't follow you or zoom in near a stop."],
     function() return NoMapPicked() and ns.GPS.OpenMapInstalled and ns.GPS.OpenMapInstalled() or false end)
   O.noMapNotice:SetFontObject("GameFontDisableSmall")
   O.noMapOpenMapNotice:SetFontObject("GameFontDisableSmall")
@@ -2092,6 +2332,16 @@ local function BuildWindow()
   Key("interiors")
   check(L["Building interiors"], L["Inside buildings and caves (e.g. Undercity), the terrain view shows the building's own map, like the minimap."],
     function() return GPS().interiors end, function(v) GPS().interiors = v end)
+  -- (1.4.3, Kooki3z 2026-11-28: look (b) of the mock-ups; GPSFrame's G.LayoutAutoArt, both maps drawn again at once)
+  Key("texturedInteriors")
+  check(L["Textured interior maps"], L["Caves and buildings the game has no map for are drawn from their floors. On: filled with the game's own floor art from a nearby cave or a building of the same style, with dark walls and soft shadows along them. Off: a plain color."],
+    function() return GPS().texturedInteriors ~= false end, function(v)
+      GPS().texturedInteriors = v and true or false
+      for _, g in ipairs({ ns.GPS or false, ns.mapClone or false }) do
+        if g and g.Redraw then g.Redraw() end
+      end
+    end)
+
 
 
   -- (2026-11-18: the OpenMap stages and the inside maps' sliders, fine-tuning, under the everyday options: before, they
@@ -2185,6 +2435,97 @@ local function BuildWindow()
       for _, k in ipairs(KEYS) do moved = moved or GPS()[k] ~= ns.DEFAULTS.gps[k] end
       reset:SetEnabled(OpenMap() and moved)
     end
+  end
+
+  -- (1.4.3, Kooki3z: a see-through map in the middle of the screen while a key is held: GPSFrame's G.center, its key
+  -- Bindings.xml's AZEROTHGPS_CENTERMAP)
+  header(L["Center map"], L["Hold its key to see a see-through map in the middle of the screen, turning with you: the route, stops and icons. Let go and it's gone. It never takes the mouse, and works in combat."] .. " " .. L["Hidden in dungeons and raids."])
+  O.CENTER_MAP_BINDING = "AZEROTHGPS_CENTERMAP"
+  AddText(group, L["Center map key (hold)"])
+  do
+    local kb = KeyBind(page, L["Center map key (hold)"], O.CENTER_MAP_BINDING,
+      L["Click, then press a key (Shift, Ctrl or Alt with it if you like). Hold it to show the center map; let go to hide it. Escape cancels, right-click clears it. Also in the game's Key Bindings, under AddOns."])
+    place(kb)
+    NewTag("bind:" .. O.CENTER_MAP_BINDING, kb.button, { kb.button }, kb.label) -- (after its button: no room by the label)
+  end
+  do
+    local G = ns.GPS
+    local function Pct(v) return ("%d%%"):format(v) end
+    Key("centerMapSize")
+    slider(L["Center map size"], G.CENTER_SIZE_RANGE[1], G.CENTER_SIZE_RANGE[2], 5, Pct,
+      function() return G.CenterNum(GPS().centerMapSize, G.CENTER_SIZE_RANGE, 45) end,
+      function(v) GPS().centerMapSize = v end, nil,
+      L["How big the center map is, as a share of your screen's height."])
+    Key("centerMapAlpha")
+    slider(L["Center map opacity"], G.CENTER_ALPHA_RANGE[1], G.CENTER_ALPHA_RANGE[2], 5, Pct,
+      function() return G.CenterNum(GPS().centerMapAlpha, G.CENTER_ALPHA_RANGE, 50) end,
+      function(v) GPS().centerMapAlpha = v end, nil,
+      L["How solid the center map is: lower shows more of the game world through it."])
+    Key("centerMapZoom")
+    slider(L["Center map zoom"], G.CENTER_ZOOM_RANGE[1], G.CENTER_ZOOM_RANGE[2], 10,
+      function(v) return ns.Nav.FormatDistance(v) end,
+      function() return G.CenterNum(GPS().centerMapZoom, G.CENTER_ZOOM_RANGE, 120) end,
+      function(v) GPS().centerMapZoom = v end, nil,
+      L["How far the center map reaches from you to its edge."])
+  end
+  Key("centerMapRotate")
+  check(L["Turn the center map with me"], L["On: where you face is up on the center map (heading-up), you in its middle. Off: north stays up and your arrow turns."],
+    function() return GPS().centerMapRotate ~= false end, function(v) GPS().centerMapRotate = v and true or false end)
+  Key("centerMapOutlines")
+  check(L["Outline the ground you can walk on"], L["Thin light lines along the edges of the ground you can walk on around you, on your own floor: halls, streets, buildings and caves, and outdoors cliffs, water and buildings."],
+    function() return GPS().centerMapOutlines ~= false end, function(v) GPS().centerMapOutlines = v and true or false end)
+  Key("centerMapArt")
+  check(L["Faint map art under the center map"], L["The terrain map's own art faintly under the center map's route and icons. Off: no map art, the game world shows through."],
+    function() return GPS().centerMapArt == true end, function(v) GPS().centerMapArt = v and true or false end)
+  -- (Kooki3z: "the rest at about a quarter of the opacity of the walkable area": GPSFrame's G.CenterWalkableQuads)
+  Key("centerMapArtOutside")
+  do
+    local G = ns.GPS
+    local s = Slider(page, L["Faint art outside the walkable ground"], G.CENTER_ART_OUTSIDE_RANGE[1],
+      G.CENTER_ART_OUTSIDE_RANGE[2], 5, function(v) return ("%d%%"):format(v) end,
+      function() return math.floor(G.CenterArtOutside() * 100 + 0.5) end, function(v) GPS().centerMapArtOutside = v end,
+      function() return GPS().centerMapArt == true end,
+      L["The faint map art away from the ground you can walk on, as a share of the walkable ground's: lower makes the walkable ground stand out."])
+    AddText(group, L["The faint map art away from the ground you can walk on, as a share of the walkable ground's: lower makes the walkable ground stand out."])
+    place(s, 44, INDENT)
+  end
+  -- (Kooki3z, in testing: "map should have faded edges and round"; GPSFrame's G.CenterFade)
+  Key("centerMapShape")
+  local cornerTip = L["For a center map moved into a screen corner: the two sides against the screen's edges square with only a light fade, the rest faded round like the circle."]
+  Dropdown(L["Center map shape"], {
+    { value = "circle", text = L["Circle"] },
+    { value = "square", text = L["Square"] },
+    { value = "tl", text = L["Top left corner"], tip = cornerTip },
+    { value = "tr", text = L["Top right corner"], tip = cornerTip },
+    { value = "bl", text = L["Bottom left corner"], tip = cornerTip },
+    { value = "br", text = L["Bottom right corner"], tip = cornerTip },
+  }, function() return ns.GPS.CenterShape() end, function(v) GPS().centerMapShape = v end)
+  Key("centerMapShapeAuto")
+  check(L["Match the corner I move it to"], L["Dragged into a screen corner while unlocked, the center map fits flush into it and takes that corner's shape; dragged out again, it's a circle."],
+    function() return GPS().centerMapShapeAuto ~= false end, function(v) GPS().centerMapShapeAuto = v and true or false end, nil, INDENT)
+  do
+    local G = ns.GPS
+    Key("centerMapFade")
+    slider(L["Center map edge fade"], G.CENTER_FADE_RANGE[1], G.CENTER_FADE_RANGE[2], 5,
+      function(v) return ("%d%%"):format(v) end,
+      function() return G.CenterFadePct() end, function(v) GPS().centerMapFade = v end, nil,
+      L["How much of the center map's edge fades away, as a share of its radius."])
+  end
+  -- (Kooki3z: "add option to move it and option to leave it on", "also change its size": CenterMap.lua's CM.Mover)
+  Key("centerMapKeep")
+  check(L["Keep the center map shown"], L["The center map stays on screen without holding its key (the key then changes nothing). It hides while the world map or the flight map is open."] .. " " .. L["Hidden in dungeons and raids."],
+    function() return GPS().centerMapKeep == true end, function(v) GPS().centerMapKeep = v and true or false end)
+  Key("centerMapUnlocked")
+  check(L["Unlock the center map to move it"], L["While unlocked the center map shows with a faint frame: drag it to move it, or drag its bottom-right corner to resize it. Lock it again to make it click-through."],
+    function() return GPS().centerMapUnlocked == true end, function(v) GPS().centerMapUnlocked = v and true or false end)
+  do
+    local CMod = ns.CenterMap
+    local resetPlace = Button(page, L["Reset Position"], 140, function() CMod.ResetPlace() end)
+    place(resetPlace, 30, INDENT + 4)
+    O.centerResetPlace = resetPlace -- (the tests)
+    local resetSize = Button(page, L["Reset Size"], 140, function() CMod.ResetSize() end)
+    place(resetSize, 30, INDENT + 4)
+    O.centerResetSize = resetSize
   end
   ---------------------------------------------------------------- Show on the map
   Page(L["Map icons"], nil, "Layers")
@@ -2500,9 +2841,9 @@ local function BuildWindow()
     function() return not GPS().locked end)
   -- (asked 2026-10-04: "make square default and have a check box ... to freely size the map however")
   Key("freeSize")
-  check(L["Any shape"], L["Dragging the corner sets the map's width and height separately, to any shape (a wide map on a wide or 4K screen, say). Off (the default): the map stays square."],
-    function() return GPS().freeSize == true end, function(v)
-      GPS().freeSize = v
+  check(L["Any shape"], L["Dragging the corner sets the map's width and height separately, to any shape (a wide map on a wide or 4K screen, say). Off: the map stays square."],
+    function() return GPS().freeSize ~= false end, function(v)
+      GPS().freeSize = v and true or false
       GPS().width = v and GPS().size or nil -- (on: from square; off: square again at its height)
     end, function() return not GPS().locked and GPS().lockSize == false end, INDENT)
   -- (asked 2026-10-04: with it on, a note that the corner on the map sizes it too, while the map isn't locked)
@@ -2918,6 +3259,13 @@ local function BuildWindow()
   Key("acceptShared")
   check(L["Accept routes shared by players"], L["Route links other AzerothGPS users post in chat (\"[AzerothGPS Route: 3 stops]\", from the Import and Share window) can be clicked to get their route. Nothing comes in unless you click one, and you're asked before it replaces yours."],
     function() return GPS().acceptShared ~= false end, function(v) GPS().acceptShared = v end)
+  -- (issue #1017, 1.4.3: companions made for Shortest Path Forever's route API read ours; RouteApi.lua)
+  Key("shareRouteSpf")
+  check(L["Share my route with addons made for Shortest Path"], L["While Shortest Path Forever isn't loaded, addons that read its route (a second-screen map, for one) read your AzerothGPS route instead. They can only read it: nothing they do changes your route."],
+    function() return GPS().shareRouteSpf ~= false end, function(v)
+      GPS().shareRouteSpf = v
+      if ns.RouteApi then ns.RouteApi.SyncStandIn() end
+    end)
   place(Button(page, L["Import and Share..."], 200, function() ns.Import.Toggle() end), 30, 4)
   -- (asked 2026-10-03) each zeppelin, boat and the tram, on by default: unticked, never in a route (also: right-click
   -- its dock on the map). Only your faction's (Nav.TransportUsable). Last on the page: the list is long.
@@ -2980,6 +3328,7 @@ local function BuildWindow()
   qcb:SetScript("OnLeave", GameTooltip_Hide)
   controls[#controls + 1] = function() qcb:SetChecked(GPS().questing ~= false) end
   Key("questing")
+  qcb.label = qtext -- (its label: a "New" tag after it)
   Track(qcb)
   header(L["Direction arrow"])
   Key("arrowShown")
@@ -2992,6 +3341,13 @@ local function BuildWindow()
   Key("arrowEase")
   check(L["Smooth arrow turns"], L["A big change of direction (a turn coming up, stairs) swings the arrow round smoothly: slow, then faster, then slow again. Turning yourself, it follows at once."],
     function() return GPS().arrowEase ~= false end, function(v) GPS().arrowEase = v and true or false end, ArrowOn, INDENT)
+  -- (Kooki3z for 1.4.3: "a 3D arrow like it", keeping the arrow's colors: Arrow.lua's A.Style)
+  Key("arrowStyle")
+  Choice(L["Arrow style"], {
+    { value = "classic", text = L["Classic"], tip = L["The flat arrow, as before."] },
+    { value = "3d", text = L["3D"],
+      tip = L["A faceted 3D arrowhead seen from behind you, in the same colors. It tips its nose up or down where the route ahead climbs or drops. New after an update: log out and back in to see it."] },
+  }, function() return GPS().arrowStyle == "3d" and "3d" or "classic" end, function(v) GPS().arrowStyle = v end, ArrowShown)
   Key("arrowPx")
   slider(L["Arrow size"], ns.Arrow.ARROW_PX_MIN, ns.Arrow.ARROW_PX_MAX, 2, L["%d px"],
     function() return GPS().arrowPx or ns.Arrow.ARROW_PX end, function(v) GPS().arrowPx = v end, ArrowShown)
@@ -3542,7 +3898,38 @@ local function BuildWindow()
   Page(L["Help"], nil, "Help")
   pinfo.whole = true
   header(string.format(L["What's new in %s"], O.WHATS_NEW_VERSION))
-  for _, line in ipairs(O.WHATS_NEW) do note(line) end
+  O.newsButtons = {}
+  for _, e in ipairs(O.WHATS_NEW) do
+    note(O.NewsText(e))
+    local a = type(e) == "table" and e.set
+    if a then -- (its button, and what it did beside it: kept up by every refresh)
+      local b = Button(page, a.useLabel, 150, function() O.NewsClick(a) end)
+      local status = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+      status:SetPoint("LEFT", b, "RIGHT", 8, 0)
+      status:SetWidth(PAGE_W - 220)
+      status:SetJustifyH("LEFT")
+      b.status, b.action = status, a
+      b:SetScript("OnEnter", function(self)
+        local _, label, _, tip = O.NewsAction(a)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(label, 1, 1, 1)
+        if tip then GameTooltip:AddLine(tip, nil, nil, nil, true) end
+        GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave", GameTooltip_Hide)
+      local function Sync()
+        local _, label, text = O.NewsAction(a)
+        b:SetText(label)
+        local tw = b.GetTextWidth and b:GetTextWidth()
+        b:SetWidth(math.max(150, (tw or 0) + 24))
+        status:SetText(text)
+      end
+      Sync()
+      controls[#controls + 1] = Sync
+      place(b, 28, 12)
+      O.newsButtons[#O.newsButtons + 1] = b
+    end
+  end
   help.page, help.top = page, col.y
   page.agpsOwnHeight = true -- (LayoutHelp sets it, not FinishPage)
   help.host = CreateFrame("Frame", nil, page)
@@ -3582,6 +3969,9 @@ local function BuildWindow()
     -- (item 48: the FAQ window, Faq.lua; beside What's New)
     O.faqButton = Button(page, L["FAQ"], 120, function() if ns.Faq then ns.Faq.Open() end end)
     O.faqButton:SetPoint("LEFT", O.whatsNewButton, "RIGHT", 6, 0)
+    -- (1.4.3, Kooki3z 2026-11-28: every "New" tag in the options gone at once, O.ClearNewTags)
+    O.clearNewButton = Button(page, L["Clear New Tags"], 170, function() O.ClearNewTags() end)
+    place(O.clearNewButton, 28, 4)
     -- (the map's Search Places help, moved here from its button's tooltip: asked 2026-11-14, "too much text for a
     -- button hover"; not on General, which fits without scrolling)
     header(L["Search Places"])
@@ -4110,8 +4500,19 @@ local function BuildWindow()
     for _, refresh in ipairs(controls) do refresh() end
     O.ApplyAllFolds()
     ShowPage(currentPage)
+    O.RefreshNewTags()
   end)
+  -- ("New" tags follow their rows: a section folded or opened, the search's results)
+  for _, name in ipairs({ "ApplyFolds", "Search" }) do
+    local fn = O[name]
+    local function After(...)
+      O.RefreshNewTags()
+      return ...
+    end
+    O[name] = function(...) return After(fn(...)) end
+  end
   ShowPage(currentPage)
+  O.RefreshNewTags()
   f:Hide()
   return f
 end

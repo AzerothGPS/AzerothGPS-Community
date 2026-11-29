@@ -458,6 +458,10 @@ function N.SwimSpans(part, i)
   if x2 and k == R.KIND_OFFROAD then
     local wet = N.GridWaterSpans(part, i) -- (a grid piece: its grid's own water; else the terrain's cells)
     if wet == nil then wet = P.WaterSpans(part.cont, x1, y1, x2, y2) end
+    -- (from a capital's water, its own cells (CityGrid.InWater: a canal the terrain's 8-yd cells don't see): the swim
+    -- out of it, CityGrid.WayOut, 1.4.3. Only the way out's own pieces, N.WayOutPieces: a bridge over the canal is over
+    -- its water too, 2D, and was drawn and said as a swim, every bridge in Stormwind, Kooki3z 2026-11-29)
+    if not wet and i <= N.WayOutPieces(part) then wet = N.CapitalWaterSpans(part.cont, x1, y1, x2, y2) end
     if wet then
       local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
       for j = 1, #wet - 1, 2 do
@@ -470,6 +474,55 @@ function N.SwimSpans(part, i)
   end
   memo[i] = v
   return v
+end
+-- How many pieces from route part `part`'s start are a way out of a capital's water (CityGrid.WayOut): the part
+-- starting at a spot off the city grid's floors (CityGrid.OffGridSpot, as CityGrid.Leg asks it) in its water, then
+-- each piece starting in the water (the way out's swim, string-pulled over the water, CityGrid.PullSwim; its last
+-- piece ends on the grid's floor). 0: none, every walk on the streets and over the bridges.
+-- (kept with the part's swims, swimSpans[part].wayOut: the file's main chunk is at Lua's 200 locals)
+function N.WayOutPieces(part)
+  local memo = swimSpans[part]
+  if not memo then
+    memo = {}
+    swimSpans[part] = memo
+  end
+  local n = memo.wayOut
+  if n then return n end
+  n = 0
+  local CG, pts = ns.CityGrid, part.pts
+  if CG and CG.InWater and CG.OffGridSpot and pts and pts[3]
+      and CG.InWater(part.cont, pts[1], pts[2]) and CG.OffGridSpot(part.cont, pts[1], pts[2], N.Swimming()) then
+    for k = 1, #pts / 2 - 1 do
+      if not CG.InWater(part.cont, pts[2 * k - 1], pts[2 * k]) then break end
+      n = k
+    end
+  end
+  memo.wayOut = n
+  return n
+end
+-- A piece's stretches in a capital's water (Data/Capitals.lua's `<city>_water`), sampled each GRID_SWIM_STEP yards:
+-- { t1, t2, ... } or false. Looked at only for a piece starting in it (a way out of a canal, CityGrid.WayOut).
+function N.CapitalWaterSpans(cont, x1, y1, x2, y2)
+  local CG = ns.CityGrid
+  if not (CG and CG.InWater and CG.InWater(cont, x1, y1)) then return false end
+  local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+  local n = math.max(1, math.floor(len / N.GRID_SWIM_STEP + 0.5))
+  local out, from
+  for s = 0, n - 1 do
+    local t = (s + 0.5) / n
+    local wet = CG.InWater(cont, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
+    if wet and not from then from = s / n end
+    if not wet and from then
+      out = out or {}
+      out[#out + 1], out[#out + 2] = from, s / n
+      from = nil
+    end
+  end
+  if from then
+    out = out or {}
+    out[#out + 1], out[#out + 2] = from, 1
+  end
+  return out or false
 end
 -- A world-grid piece's swims (part.fz: its floors, the grid's): where the grid's surface at its height is water
 -- (WorldGrid's F_SWIM), sampled every GRID_SWIM_STEP yards: { t1, t2, ... } or false; nil when not a grid piece. The
@@ -1964,9 +2017,11 @@ function N.Clear()
   if ns.Lifts and ns.Lifts.ResetCosts then ns.Lifts.ResetCosts() end
   N.paused, N.pauseWatch = nil, nil
   N.redOk, N.skipLearn, N.noWalk, N.walkKept, N.riskOk, N.riskQuestion, N.riskAsking = {}, {}, {}, {}, {}, nil, nil
+  N.offGridBlocks = {}
   N.hostileSaid, N.noSwim, N.swimBans, N.hostileAsking = {}, nil, {}, nil
   N.avoidUndo = {} -- (N.UndoAvoid: the last route's avoids)
   N.ResetJumps()
+  if N.DropCommit then N.DropCommit("cleared") end -- (no way committed to: N.HoldWay)
   if ns.Router and ns.Router.DropBackground then ns.Router.DropBackground() end -- (its searches with it: item 82h)
   N.trip = N.trip + 1
   N.ClearSkippedRides()
@@ -4802,6 +4857,27 @@ function N.WalkKept(cont, x1, y1, x2, y2)
   local from = c[N.NoWalkCell(x1, y1)]
   return (from and from[to]) or (c["*"] and c["*"][to]) or false
 end
+-- Whether plan leg `leg` is a walk from (sx, sy) on `cont`, a spot off the floors of a city's grid (CityGrid.OffGridSpot,
+-- the player swimming or not: IsSwimming).
+function N.OffGridStart(cont, sx, sy, leg)
+  local CG = ns.CityGrid
+  if not (leg and not leg.ride and leg.cont == cont and leg.x1 == sx and leg.y1 == sy) then return false end
+  if not (CG and CG.On and CG.On() and CG.OffGridSpot) then return false end
+  return CG.OffGridSpot(cont, sx, sy, N.Swimming()) == true
+end
+-- The walks left out from the player's spot off a city's grid floors: { { cont, from cell, to cell }, ... } (N.noWalk's
+-- keys). Once the player at (px, py) is on the grid's floors again: put back, and the route worked out again.
+N.offGridBlocks = {}
+function N.CheckOffGridBlocks(px, py, cont)
+  if not N.offGridBlocks[1] or not px then return false end
+  local CG = ns.CityGrid
+  if CG and CG.OffGridSpot and CG.OffGridSpot(cont, px, py, N.Swimming()) then return false end
+  -- (the planned costs again, N.Invalidate's "costs": the walks left out and kept, and the plan kept to compare the
+  -- next with, the hearth's; with only the canal's walks put back, the plan stayed the hearth's)
+  N.offGridBlocks = {}
+  N.Invalidate(true, "costs")
+  return true
+end
 function N.WithoutBlockedWalks(cont, sx, sy, d, walk, tps, opts, sz, legs, routes, memo)
   local best, bestLegs, bestRoutes, bestAt, exempt
   local tried = {} -- { cont, from cell, to cell }: the walks left out here, in order
@@ -4851,6 +4927,10 @@ function N.WithoutBlockedWalks(cont, sx, sy, d, walk, tps, opts, sz, legs, route
     local from, to = N.NoWalkCell(bad.x1, bad.y1), N.NoWalkCell(bad.x2, bad.y2)
     c[from] = c[from] or {}
     c[from][to] = true
+    -- (from the player's spot off a city's grid floors (in a canal): kept to the spot, put back once the player is on
+    -- the grid again, N.CheckOffGridBlocks. For the trip, it barred every walk from that 200-yd round, and back on the
+    -- street the plan still took the dock or the hearth; 1.4.3)
+    if N.OffGridStart(cont, sx, sy, bad) then N.offGridBlocks[#N.offGridBlocks + 1] = { bad.cont, from, to } end
     tried[#tried + 1] = { bad.cont, from, to, provisional = provisional }
     legs = N.Plan(cont, sx, sy, walk, d, tps)
     if not legs then break end
@@ -5021,20 +5101,24 @@ function N.TrimSpur(a, b)
   return a2, b2, spur * 2
 end
 
-local function Stretch(cont, sx, sy, d, walk, opts, sz)
-  -- (the leg's jumps avoided, N.LegMaxDrop: its walks searched with that drop limit)
+-- A stretch's walk options with stop d's own limits: its jumps avoided (N.LegMaxDrop: its walks searched with that drop
+-- limit) and its swimming avoided (N.AvoidLegSwim). Stretch's, and the way back onto a walk's (Rejoin: the same costs).
+function N.LegLimits(opts, d)
   local cap = N.LegMaxDrop(d)
   if cap then
     opts = WithDrop(opts, cap)
     opts.fixed = WithDrop(opts.fixed or {}, cap)
   end
-  -- (and its swimming avoided, N.AvoidLegSwim)
   if d.avoidSwim then
     opts = WithDrop(opts, opts.maxDrop)
     opts.noSwim = true
     opts.fixed = WithDrop(opts.fixed or {}, opts.fixed and opts.fixed.maxDrop)
     opts.fixed.noSwim = true
   end
+  return opts
+end
+local function Stretch(cont, sx, sy, d, walk, opts, sz)
+  opts = N.LegLimits(opts, d)
   -- from the player's position: the teleports ready now may start the trip
   local tps = opts.teleports -- the teleports this stretch may start with (AssignTeleports)
   local legs, planSecs = N.Plan(cont, sx, sy, walk, d, tps)
@@ -5165,8 +5249,11 @@ local function Stretch(cont, sx, sy, d, walk, opts, sz)
           N.stats.spursTrimmed = (N.stats.spursTrimmed or 0) + 1
         end
       end
-      st.parts[#st.parts + 1] = { cont = leg.cont, pts = lr.pts, kinds = lr.kinds, zs = lr.zs, fz = lr.fz, leg = leg,
-        blocked = lr.blocked, unconnected = lr.unconnected }
+      -- (the world grid's stand-in while it works the walk out, Router.GridWaiting: its quick sketch, or the line with
+      -- none, `unknown`: the map draws them so, GPSFrame's G.SketchLook)
+      st.parts[#st.parts + 1] = { cont = leg.cont, pts = lr.sketchPts or lr.pts, kinds = lr.sketchKinds or lr.kinds,
+        zs = lr.zs, fz = lr.fz, leg = leg, blocked = lr.blocked, unconnected = lr.unconnected, sketch = lr.sketch,
+        unknown = lr.unknownLine }
       st.walk, st.road = st.walk + lr.length, st.road + lr.road
       if lr.pending then st.pending = true end
       leg.yards = lr.length
@@ -5258,7 +5345,271 @@ function N.OffRouteYd(r, i, t)
 end
 N.OFF_ROUTE_YD = OFF_ROUTE_YD
 
-local function Follow(r, px, py, ahead)
+-- Committed to the way (1.4.3, Kooki3z 2026-11-28: "for routing to prevent route flipping mid accent/decent, can we
+-- assume when routing in buildings with floors the route cant change without evidence to do so? im thinking the hall
+-- of thanes problem that cob web tunnel is 2 ways up or down"). Walking up Ironforge's cobwebbed switchback to the
+-- Hall of Thanes, a sample where its upper turn lies over its lower one gave the floor followed as the lower turn's,
+-- and the route worked out again from there went back down and round (the way the player had come up). Where floors
+-- stack along the route by the player (its own turns over each other, the grids' floors over floors, a stair or
+-- ramp: N.StackedHere), the way followed is kept: every recalculation starts on its floor at the player's spot
+-- (N.StartFloor, N.CommitFloorAt), the route's following measures the player against that floor only (Follow), and
+-- a recalculated route that leaves it (back the other way, or from another floor) isn't taken (Apply, N.HoldWay),
+-- however much cheaper. Until there's evidence the player left it (N.CommitEvidence): the floor told by an NPC's
+-- window, the height band (NPCs standing still nearby) or the place's name ruling its floor out, a fall or a lift with
+-- the floor followed elsewhere; more than FLOOR_COMMIT_OFF_YD off its track on its floor; back along it
+-- FLOOR_COMMIT_BACK_YD for FLOOR_COMMIT_SETTLE_SECONDS; the stops changed (its version). Then routed again as ever.
+-- Only recalculations: a fresh route (a stop set) is worked out as before. The floor-side of the rejoin work (a stray
+-- joined again ahead on the walk, not the whole trip again): the way is kept, and the player rejoins it on its floor.
+-- Off for 1.4.3 (Kooki3z 2026-11-28, Orgrimmar: walking up the ramp by the Hall of Legends to the Rogue Trainer the
+-- committed way kept the floor under the ramp, his height lost and the route not worked out again; "lets drop it").
+-- The code stays for a rework; test_floor_commit_143.py switches it on for its own runs.
+N.FLOOR_COMMIT = false -- (true: committed to the way where floors stack)
+N.FLOOR_COMMIT_WINDOW_YD = 40 -- the route this far behind and ahead of the player looked at for floors that stack
+N.FLOOR_COMMIT_AHEAD_YD = 40 -- followed on a committed stretch: the next this many yards of the way only
+N.FLOOR_COMMIT_OFF_YD = 12 -- "well away": further than this across from the way's track (on its floor): left it
+N.FLOOR_COMMIT_BACK_YD = 15 -- back along the way this far ...
+N.FLOOR_COMMIT_SETTLE_SECONDS = 1.5 -- ... or a floor ruled out this long: evidence
+N.FLOOR_COMMIT_PROBE_YD = 12 -- a recalculated route's first yards checked against the way (N.SameWay)
+N.FLOOR_COMMIT_STEP_YD = 3 -- (the route's own turns over turns looked for at points this far apart)
+N.FLOOR_COMMIT_LOOK_YD = 4 -- (the grids' floors at the player looked at again after moving this far)
+-- (the floor followed this far off the way's: set back to it, N.NoteWay; nearer, it's the better height, N.StartFloor)
+N.FLOOR_COMMIT_RESYNC, N.FLOOR_COMMIT_RESYNC_Z = false, 20
+local Follow
+N.FC = {} -- (the commit's state and helpers: a field, the main chunk's 200 locals all taken)
+-- N.FC.commit: { full = the route's first part, route, cum, version, z, x, y, consumed, best, at, evSince, evWhy }
+N.commitLog = {} -- (the tests: why each commit ended, the last few)
+function N.FC.Note(what)
+  local log = N.commitLog
+  log[#log + 1] = what
+  if #log > 20 then table.remove(log, 1) end
+  local D = ns.Debug
+  if D and D.Log then pcall(D.Log, "floor commit", { what = what }) end
+end
+function N.DropCommit(why)
+  if N.FC.commit then
+    N.FC.commit = nil
+    N.FC.Note(why or "dropped")
+  end
+end
+function N.Commit() return N.FC.commit end -- (the tests, /agps route)
+-- The commit, while it's still for the route shown (the stops the same; none shown: the one kept): else dropped, nil.
+-- (a flight, a ride, a route taken in its place that didn't go its way: N.HoldWay's)
+function N.FC.Live()
+  local cm = N.FC.commit
+  if not cm then return nil end
+  local r = N.route or kept
+  if cm.version ~= version or (r and r.fullFirst ~= cm.full) then
+    N.DropCommit(cm.version ~= version and "stops changed" or "replaced")
+    return nil
+  end
+  return cm
+end
+-- The height of route part `full` at its piece i, t of the way along: its floors' (fz, a building's or a capital's; zs,
+-- a dungeon's or the world grid's), or nil.
+function N.FC.WayZ(full, i, t)
+  local f = full.fz or full.zs
+  local a, b = f and f[i], f and f[i + 1]
+  if not (a and b) then return a or b end
+  return a + (b - a) * t
+end
+-- The route's own turns over or under each other: { [piece] = true } for its pieces with a point over or under another
+-- piece's (R.TRACK_OVER_YD across, R.TRACK_OVER_ALONG along, R.LAYER_Z in height; as Router.TurnsOver, by piece).
+-- Kept with the part (worked out once).
+function N.FC.OverPieces(full, cum)
+  if full.overPieces then return full.overPieces end
+  local R = ns.Router
+  local B, ALONG, LZ = R.TRACK_OVER_YD or 6, R.TRACK_OVER_ALONG or 20, R.LAYER_Z or 5
+  local pts, cells, out = full.pts, {}, {}
+  local n = #pts / 2
+  for i = 1, n - 1 do
+    local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+    local len = cum[i + 1] - cum[i]
+    local steps = math.max(1, math.ceil(len / N.FLOOR_COMMIT_STEP_YD))
+    for s = 0, steps - 1 do
+      local t = s / steps
+      local z = N.FC.WayZ(full, i, t)
+      if z then
+        local x, y, al = ax + (bx - ax) * t, ay + (by - ay) * t, cum[i] + len * t
+        local cx, cy = math.floor(x / B), math.floor(y / B)
+        for ix = cx - 1, cx + 1 do
+          for iy = cy - 1, cy + 1 do
+            for _, q in ipairs(cells[ix * 65536 + iy] or {}) do
+              if al - q[4] >= ALONG and math.abs(z - q[3]) >= LZ and (x - q[1]) ^ 2 + (y - q[2]) ^ 2 <= B * B then
+                out[i], out[q[5]] = true, true
+              end
+            end
+          end
+        end
+        local k = cx * 65536 + cy
+        local c = cells[k]
+        if not c then
+          c = {}
+          cells[k] = c
+        end
+        c[#c + 1] = { x, y, z, al, i }
+      end
+    end
+  end
+  full.overPieces = out
+  return out
+end
+-- Whether the route's stretch by the player (its piece i, `along` yards on) is one where floors stack: its own turns
+-- over or under each other, a climb or a descent on a building's or a capital's floors (a stair, a ramp: LAYER_Z or
+-- more within FLOOR_COMMIT_WINDOW_YD), a building's or a layered cave's floors (Router.OnFloors), or the grids' floors
+-- over floors at the player (a city's, a building's, the world grid's: MapExtras.FloorsAt). Only on a route with its
+-- floors' heights (fz, zs).
+function N.StackedHere(r, i, along, px, py)
+  local full, cum = r.fullFirst, r.cum
+  if not (full and cum and (full.fz or full.zs)) then return false end
+  local W = N.FLOOR_COMMIT_WINDOW_YD
+  local over = N.FC.OverPieces(full, cum)
+  local lo, hi
+  local n = #full.pts / 2
+  local a = i
+  while a > 1 and cum[a] > along - W do a = a - 1 end
+  for k = a, n - 1 do
+    if cum[k] > along + W then break end
+    if over[k] then return true end
+    -- (a climb only on a building's or a capital's floors, fz: out on the land the world grid's heights, zs, climb hills)
+    local z = full.fz and full.fz[k]
+    if z then
+      lo, hi = math.min(lo or z, z), math.max(hi or z, z)
+      if hi - lo >= (ns.Router.LAYER_Z or 5) then return true end
+    end
+  end
+  -- (the floors at the player: looked at again only after moving FLOOR_COMMIT_LOOK_YD)
+  local look = full.stackLook
+  if look and (px - look.x) ^ 2 + (py - look.y) ^ 2 < N.FLOOR_COMMIT_LOOK_YD ^ 2 then return look.on end
+  local R, MX = ns.Router, ns.MapExtras
+  local on = (R.OnFloors and R.OnFloors(full.cont, px, py)) or false
+  if not on and MX and MX.FloorsAt then
+    local looks = MX.floorLooks -- (the map's own looks counted: its frame budget's, not these)
+    local ok, fl = pcall(MX.FloorsAt, full.cont, px, py)
+    MX.floorLooks = looks
+    on = ok and fl and #fl >= 2 or false
+  end
+  full.stackLook = { x = px, y = py, on = on }
+  return on
+end
+-- The evidence the player left the committed way's floor `cm.z` at (px, py) on `level`, `tz` the floor followed: why,
+-- else nil. At once: an NPC's window told the floor (Nav.AnchorFloor), or a fall or a lift with the floor followed off
+-- the way's. Held FLOOR_COMMIT_SETTLE_SECONDS: the height band (HeightBand: NPCs standing still nearby) or the place's
+-- name (a city level's rooms, GPSFrame.ZoneTextBand) ruling the way's floor out. The floor followed alone (the trackers'
+-- guess by the grid's surfaces and the roads near) is no evidence: where floors stack one sample over the other turn
+-- takes it there.
+function N.CommitEvidence(cm, level, px, py, tz)
+  local LZ = ns.Router.LAYER_Z or 5
+  local away = tz and math.abs(tz - cm.z) > LZ
+  if away and N.TrackAnchored(level) then return "npc" end
+  if away and N.FellSince(cm.at) then return "fall" end
+  if away and N.AtLift(level, px, py) then return "lift" end
+  local why
+  local HB = ns.HeightBand
+  local band = HB and HB.Here and HB.Here(level, px, py)
+  if band and not HB.InBand(band, cm.z) then why = "height band" end
+  local l = ns.CityLevels and ns.CityLevels[level]
+  if not why and l and not l.instance and ns.GPS and ns.GPS.ZoneTextBand and GetMinimapZoneText then
+    local lo, hi = ns.GPS.ZoneTextBand(Geo.Base(level), px, py, GetMinimapZoneText(), l.wmo)
+    if lo and (cm.z < lo - 1 or cm.z > hi + 1) then why = "place name" end
+  end
+  local now = GetTime()
+  if not why then
+    cm.evSince, cm.evWhy = nil, nil
+    return nil
+  end
+  if cm.evWhy ~= why then cm.evSince, cm.evWhy = now, why end
+  if now - cm.evSince >= N.FLOOR_COMMIT_SETTLE_SECONDS then return why end
+  return nil
+end
+-- The committed way's floor at (px, py) on `level`, while committed (the player within FLOOR_COMMIT_OFF_YD of where
+-- they last were on it, its stops the same): N.StartFloor's, so a recalculation starts on it.
+function N.CommitFloorAt(level, px, py)
+  local cm = N.FLOOR_COMMIT and N.FC.Live()
+  if not (cm and cm.z and cm.full.cont == level and px) then return nil end
+  if (px - cm.x) ^ 2 + (py - cm.y) ^ 2 > N.FLOOR_COMMIT_OFF_YD ^ 2 then return nil end
+  return cm.z
+end
+-- Where (x, y, z) is along the committed way, within FLOOR_COMMIT_OFF_YD across on its floor (SAME_FLOOR_Z and
+-- LAYER_Z) between `from` and `to` yards along: its yards along, else nil.
+function N.FC.AlongWay(cm, x, y, z, from, to)
+  local full, cum = cm.full, cm.cum
+  local pts = full.pts
+  local best, bal
+  for i = 1, #pts / 2 - 1 do
+    if cum[i + 1] >= from and cum[i] <= to then
+      local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+      local vx, vy = bx - ax, by - ay
+      local L2 = vx * vx + vy * vy
+      local t = L2 > 0 and math.max(0, math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) or 0
+      local wz = N.FC.WayZ(full, i, t)
+      if not (z and wz) or math.abs(z - wz) <= (ns.Router.LAYER_Z or 5) then
+        local d2 = (ax + vx * t - x) ^ 2 + (ay + vy * t - y) ^ 2
+        if d2 <= N.FLOOR_COMMIT_OFF_YD ^ 2 and (not best or d2 < best) then
+          best, bal = d2, cum[i] + (cum[i + 1] - cum[i]) * t
+        end
+      end
+    end
+  end
+  return bal
+end
+-- Whether route `new` goes the committed way from the player: its first FLOOR_COMMIT_PROBE_YD on the way's track, on
+-- its floor, not back behind the player along it (a route arriving within them: yes). Its heights unknown: no.
+function N.SameWay(cm, new)
+  local full = new and new.fullFirst
+  if not (full and full.pts and #full.pts >= 4) then return new ~= nil and (new.length or 0) < 3 end
+  local pts = full.pts
+  local n = #pts / 2
+  if not (full.fz or full.zs) then return false end
+  local z0 = N.FC.WayZ(full, 1, 0)
+  if z0 and math.abs(z0 - cm.z) > (ns.Router.LAYER_Z or 5) then return false end
+  local at = cm.consumed or 0
+  local acc, prev = 0, nil
+  for i = 1, n - 1 do
+    local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+    local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+    local steps = math.max(1, math.ceil(len / N.FLOOR_COMMIT_STEP_YD))
+    for s = 1, steps do
+      local t = s / steps
+      acc = acc + len / steps
+      local al = N.FC.AlongWay(cm, ax + (bx - ax) * t, ay + (by - ay) * t, N.FC.WayZ(full, i, t),
+        at - N.FLOOR_COMMIT_BACK_YD, at + N.FLOOR_COMMIT_AHEAD_YD + N.FLOOR_COMMIT_PROBE_YD)
+      if not al then return false end
+      if al < at - N.FLOOR_COMMIT_STEP_YD then return false end -- (back the way the player came)
+      prev = al
+      if acc >= N.FLOOR_COMMIT_PROBE_YD then return true end
+    end
+  end
+  return prev ~= nil or acc < 3
+end
+-- Keep route `old` (or the route committed to) over the recalculated `new`? While committed to its way with no
+-- evidence the player left it (Follow checks it) and `new` doesn't go the same way (N.SameWay). A provisional way (a
+-- search still running: its straight line) isn't held. `new` going the same way takes the commit over.
+function N.HoldWay(old, new, px, py)
+  local cm = N.FC.commit
+  if not (N.FLOOR_COMMIT and cm and new) then return nil end
+  if cm.version ~= version or new.version ~= version then
+    N.DropCommit("stops changed")
+    return nil
+  end
+  if new.fullFirst == cm.full then return nil end -- (the same way, put together again)
+  if not (old and old.fullFirst == cm.full) then old = cm.route end
+  local hold = old and old ~= new and not old.pending and old.fullFirst == cm.full
+  if hold and (not Follow(old, px, py) or N.FC.commit ~= cm) then return nil end -- (left it: Follow dropped the commit)
+  if N.SameWay(cm, new) then
+    -- (the same way, worked out again: followed on it from here, its yards along its own)
+    cm.full, cm.route, cm.cum, cm.consumed, cm.best = new.fullFirst, new, new.cum, nil, nil
+    return nil
+  end
+  if not hold then
+    -- (the way committed to only a stand-in still worked out, or gone: the new route, routed as ever)
+    N.DropCommit("replaced")
+    return nil
+  end
+  N.FC.Note("held")
+  return old
+end
+
+function Follow(r, px, py, ahead)
   local full = r.fullFirst
   if not full then return false end
   local pts, kinds, cum = full.pts, full.kinds, r.cum
@@ -5279,8 +5630,30 @@ local function Follow(r, px, py, ahead)
   -- (swimming: the water's top, the world grid's floor followed; a deck over the water isn't where the player is, and
   -- the route along it overhead was followed from under it, "Make a U-turn onto the road": item 123, Booty Bay)
   if floors and not tz and N.Swimming() then tz = N.GridTrackZ(full.cont) end
-  for i = r.followIdx, #pts / 2 - 1 do
+  -- (committed to this way where floors stack, N.HoldWay: measured against its floor, not the floor followed, the next
+  -- FLOOR_COMMIT_AHEAD_YD of it and a little behind; the evidence the player left it drops the commit)
+  local followedZ = tz
+  local cm = floors and N.FLOOR_COMMIT and N.FC.commit or nil
+  if cm and not (cm.full == full and cm.version == version) then cm = nil end
+  if cm then
+    local why = N.CommitEvidence(cm, full.cont, px, py, tz)
+    if why then
+      N.DropCommit(why)
+      cm = nil
+    end
+  end
+  local from, cmUpTo = r.followIdx, nil
+  if cm then
+    tz = cm.z
+    if cm.consumed then
+      cmUpTo = cm.consumed + N.FLOOR_COMMIT_AHEAD_YD
+      local back = cm.consumed - N.FLOOR_COMMIT_BACK_YD - N.FLOOR_COMMIT_OFF_YD
+      while from > 1 and cum[from] > back do from = from - 1 end
+    end
+  end
+  for i = from, #pts / 2 - 1 do
     if upTo and cum[i] > upTo then break end -- (trimming only: the stretch just ahead)
+    if cmUpTo and cum[i] > cmUpTo then break end
     if hold and i > hold then break end -- (nothing past a jump not taken: the foot is near across, not along)
     local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
     if hold and i == hold then bx, by = ax, ay end -- (on the jump: at its top)
@@ -5296,9 +5669,30 @@ local function Follow(r, px, py, ahead)
       if not best or d2 < best then best, bi, bt = d2, i, t end
     end
   end
-  if not best then return false end
+  if not best then
+    if cm then N.DropCommit("off its floor") end
+    return false
+  end
   local off = N.OffRouteYd(r, bi, bt)
-  if best > off * off then return false end
+  if cm then off = math.min(off, N.FLOOR_COMMIT_OFF_YD) end
+  if best > off * off then
+    if cm then N.DropCommit("away") end
+    return false
+  end
+  -- (back along the committed way FLOOR_COMMIT_BACK_YD and more, for FLOOR_COMMIT_SETTLE_SECONDS: turned round)
+  if cm and cm.best then
+    local at = cum[bi] + (cum[bi + 1] - cum[bi]) * bt
+    if at < cm.best - N.FLOOR_COMMIT_BACK_YD then
+      local now = GetTime()
+      cm.backSince = cm.backSince or now
+      if now - cm.backSince >= N.FLOOR_COMMIT_SETTLE_SECONDS then
+        N.DropCommit("back")
+        return false
+      end
+    else
+      cm.backSince = nil
+    end
+  end
   -- still walking to the road and off that walk: worked out again from here, joining the road
   -- where it's heading from where the player is now (a nearer point on it may be better)
   if best > N.JOIN_REPICK_YD * N.JOIN_REPICK_YD then
@@ -5329,7 +5723,8 @@ local function Follow(r, px, py, ahead)
     nf = { fz[bi] + (fz[bi + 1] - fz[bi]) * bt }
     for i = bi, #pts / 2 - 1 do nf[#nf + 1] = fz[i + 1] end
   end
-  local trimmed = { cont = full.cont, pts = np, kinds = nk, stop = full.stop, zs = nz, fz = nf, leg = full.leg }
+  local trimmed = { cont = full.cont, pts = np, kinds = nk, stop = full.stop, zs = nz, fz = nf, leg = full.leg,
+    sketch = full.sketch, unknown = full.unknown }
   r.parts[1], r.pts, r.kinds = trimmed, np, nk
   r.followIdx, r.consumed = bi, consumed
   local b = r.base
@@ -5339,7 +5734,55 @@ local function Follow(r, px, py, ahead)
   local swum = N.SwimYards(full, bi, bt) -- (the swims behind the player: N.TripSecs)
   r.swimYards = math.max(0, (b.swimYards or 0) - swum)
   r.totalSwim = math.max(0, (b.totalSwim or 0) - swum)
+  if floors and N.FLOOR_COMMIT then N.NoteWay(r, cm, bi, bt, consumed, px, py, followedZ) end
   return true
+end
+-- After following route `r` at its piece bi (bt along, `consumed` yards on), the player at (px, py): the commit kept up
+-- (`cm`: the way's floor here, how far along), dropped where floors no longer stack, or made where they start to: only
+-- on the route shown (or kept) with its stops, and only where the match is the player's floor (`tz`, the floor followed,
+-- on the piece matched; none followed: the match the only one near in x/y, no other floor of the route within
+-- FLOOR_COMMIT_OFF_YD).
+function N.NoteWay(r, cm, bi, bt, consumed, px, py, tz)
+  local full = r.fullFirst
+  local z = N.FC.WayZ(full, bi, bt)
+  local now = GetTime()
+  if cm then
+    if not N.StackedHere(r, bi, consumed, px, py) then
+      N.DropCommit("past the floors")
+      return
+    end
+    cm.z, cm.x, cm.y, cm.at, cm.route, cm.cum = z or cm.z, px, py, now, r, r.cum
+    cm.consumed = consumed
+    cm.best = math.max(cm.best or consumed, consumed)
+    -- (the floor followed set to the way's: a sample over another turn took it there, and from there the trackers'
+    -- next guesses would follow that turn; the city grid's followed again from scratch, from it)
+    if N.FLOOR_COMMIT_RESYNC and tz and z and math.abs(tz - z) > N.FLOOR_COMMIT_RESYNC_Z and N.SetTrackForTests then
+      N.SetTrackForTests(full.cont, px, py, z)
+      if ns.CityGrid then ns.CityGrid.track = nil end
+    end
+    return
+  end
+  if not z or version ~= r.version or not (r == N.route or r == kept) then return end
+  if not N.StackedHere(r, bi, consumed, px, py) then return end
+  local LZ = ns.Router.LAYER_Z or 5
+  if tz then
+    if math.abs(tz - z) > N.SAME_FLOOR_Z then return end
+  else
+    -- (no floor followed: only an unambiguous match)
+    local pts = full.pts
+    for i = 1, #pts / 2 - 1 do
+      local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+      local vx, vy = bx - ax, by - ay
+      local L2 = vx * vx + vy * vy
+      local t = L2 > 0 and math.max(0, math.min(1, ((px - ax) * vx + (py - ay) * vy) / L2)) or 0
+      local wz = N.FC.WayZ(full, i, t)
+      if wz and math.abs(wz - z) > LZ
+          and (ax + vx * t - px) ^ 2 + (ay + vy * t - py) ^ 2 <= N.FLOOR_COMMIT_OFF_YD ^ 2 then return end
+    end
+  end
+  N.FC.commit = { full = full, route = r, cum = r.cum, version = version, z = z, x = px, y = py, consumed = consumed,
+    best = consumed, at = now }
+  N.FC.Note("made")
 end
 
 -- On a flight: the route is the flight to where it lands, then on from there. Nothing is
@@ -5896,6 +6339,14 @@ local Apply, Rejoin
 -- N.GridCandidates), else nothing (the walk's own guess). Compute's and Rejoin's (item 117b: a reroute off the route, and
 -- the short way back onto a long walk, from the cell and the floor the player is on).
 function N.StartFloor(cont, px, py)
+  -- (committed to the way where floors stack: its floor at the player's spot, not the trackers' guess; 1.4.3, the third
+  -- value true so the grids' legs take it over their own floor followed, N.CommitFloorAt)
+  local cz = N.CommitFloorAt(cont, px, py)
+  if cz then
+    local fz = N.FollowedZ(cont)
+    if fz and math.abs(fz - cz) <= N.FLOOR_COMMIT_RESYNC_Z then return fz, nil, true end
+    return cz, nil, true
+  end
   -- (indoors: item 45, a cave's stacked floors, looked up. Out on the land only the floor the status updates followed,
   -- N.GridStartZ: there its surface look-ups in the route's job held the sand-to-Uldum walk back from landing)
   local gridZ = N.Indoors and N.Indoors() and N.TrackGridZ(cont, px, py) or nil
@@ -5908,6 +6359,15 @@ function N.StartFloor(cont, px, py)
   -- and keeps the cheapest, WorldGrid's Ends)
   local zs = not z and N.GridCandidates(cont, px, py) or nil
   return z, zs
+end
+-- The options of a walk from the player at (px, py) on `cont` (Compute's stretch to the next stop, and the way back onto
+-- its walk, Rejoin: the same costs, the floor the player is on). `here`: the instance the player's in (N.OutsideInstances).
+-- `startZ`: the floor to start on (a way back on from a stretch where floors stack: the committed way's, N.HoldWay).
+function N.PlayerWalkOpts(cont, px, py, offroad, here, startZ)
+  local z, zs, committed = N.StartFloor(cont, px, py)
+  if startZ then z, zs, committed = startZ, nil, true end
+  return { offroad = offroad, transient = true, fixed = { offroad = offroad }, indoors = N.Indoors(),
+    swimming = N.Swimming(), here = here, capitalMap = N.InCapitalMap(), z = z, zs = zs, floorCommit = committed }
 end
 -- The jobs of a reroute off the route (N.Route): while one is queued, the pump's bigger slices (GPS.PumpBudget), so the
 -- route from where the player went lands in a few frames, not the 1 ms a frame of a route being kept up.
@@ -5927,7 +6387,9 @@ end
 -- appended as each is done. From Brill with five stops round Lordaeron the first route took 25 times as long, the
 -- stretch to stop 2 worked out with it before anything was drawn).
 N.FIRST_STOP_FIRST = true -- (false: the whole first route at once, the order with it, as before 1.4.0: the tests' yardstick)
-local function Compute(px, py, cont, d, offroad, firstOnly)
+-- `inline`: a reroute off the route's, its walk from the player searched in this job (its bigger slices, N.Rerouting), not
+-- queued at a frame's 1 ms with the stand-in shown till it lands (1.4.3).
+local function Compute(px, py, cont, d, offroad, firstOnly, inline)
   local _, walk = N.Speeds()
   -- (the dungeon or raid the player's in: its insides routed, the others' left out, N.OutsideInstances)
   local here = N.IsInstanceLevel(cont) and cont or nil
@@ -5940,10 +6402,9 @@ local function Compute(px, py, cont, d, offroad, firstOnly)
   local t1 = ns.PerfStart and ns.PerfStart()
   N.noWayCliff = nil -- (set again by the stretches: no way but a cliff)
   N.noWayGrid = nil -- (and no way on the world grid's data)
-  local z, zs = N.StartFloor(cont, px, py)
-  local first = Stretch(cont, px, py, d, walk, { offroad = offroad, transient = true, fixed = { offroad = offroad },
-    teleports = tps, indoors = N.Indoors(), swimming = N.Swimming(), here = here, capitalMap = N.InCapitalMap(),
-    z = z, zs = zs })
+  local o = N.PlayerWalkOpts(cont, px, py, offroad, here)
+  o.teleports, o.inline = tps, inline or nil
+  local first = Stretch(cont, px, py, d, walk, o)
   if t1 then ns.PerfEnd("route calculation: next stop", t1) end
   if not first then return nil end
   if ns.Router.Breathe then ns.Router.Breathe(1, 1) end
@@ -5957,14 +6418,28 @@ local function Compute(px, py, cont, d, offroad, firstOnly)
 end
 
 -- `new` (worked out at (px, py)) as the route; but `old`, when the player is still on it and `new`
--- is clearly longer (KeepOld).
+-- is clearly longer (KeepOld), or off it and `new` still provisional (STRAY_HOLD_SECONDS).
+N.STRAY_HOLD_SECONDS = 60
 function Apply(new, old, px, py, cont, offroad, now, trim)
   local _, walk = N.Speeds()
-  if old and new and old ~= new and N.KeepOld(old, new, walk, now) and Follow(old, px, py) then
+  -- (committed to the way where floors stack, no evidence the player left it: kept unless `new` goes the same way, its
+  -- cost no matter; N.HoldWay)
+  local held = new and N.HoldWay(old, new, px, py)
+  if held then
+    new = held
+  elseif old and new and old ~= new and N.KeepOld(old, new, walk, now) and Follow(old, px, py) then
     old.keptSince = old.keptSince or now
     new = old
+  elseif old and new and old ~= new and new.pending and not old.pending and not old.flying
+      and ns.WorldGrid and ns.WorldGrid.On and ns.WorldGrid.On() and N.Walked()
+      and now - (old.heldSince or now) < N.STRAY_HOLD_SECONDS then
+    -- (off it, the trip worked out again still provisional: the route shown kept, its steps and the arrow back onto it,
+    -- not the stand-in's "Working out the route..." (world routing's, N.StandIn) while its searches land; for
+    -- STRAY_HOLD_SECONDS at most. 1.4.3)
+    old.heldSince = old.heldSince or now
+    new = old
   elseif new then
-    new.keptSince = nil
+    new.keptSince, new.heldSince = nil, nil
     if trim then Follow(new, px, py) end -- (worked out a moment ago, in the background: from where the player is now)
   end
   N.route, kept = new, new
@@ -5977,67 +6452,555 @@ function Apply(new, old, px, py, cont, offroad, now, trim)
   return new
 end
 
--- Off a long walk from the player: back onto it a little ahead of the nearest point (REJOIN_AHEAD_YD),
--- a short way routed from the player, the rest of the walk and the route after it as they were.
--- nil when it doesn't fit (too far off, a city's floors, near the walk's end).
-N.REJOIN_MIN_YD = 1500 -- a walk from the player this long left: rejoined, worked out again in the background
+-- Off the route a little (1.4.3, Kooki3z: "reduce what is recalculated when a player doesnt follow the route exactly.
+-- Simply going around a building on the other side than the route suggests can trigger a reroute of the entire route
+-- to take 10s of seconds before directions come back"): the plan kept, worked out again in steps, each only when the
+-- one before doesn't do (Rejoin, from N.Route's reroute off the route):
+--  1. a short way from the player back onto the walk they were on, joining it ahead: REJOIN_AHEAD_SHARE times how far
+--     off it they are past the nearest point ahead of how far along it they'd got (a slant in, 1.4.3), else
+--     REJOIN_AHEAD_YD past it, then twice and four times as far, searched round the player within
+--     REJOIN_NODES of the world grid's nodes. The walk's rest, its rides, teleports, later stops and their walks as
+--     they were;
+--  2. the walk they were on worked out again from them to its end (a flight master, a dock, the stop), the rest kept;
+--  3. the whole trip (Compute), as before 1.4.3: off by more than LEG_REPLAN_OFF_YD, or the walk again longer by more
+--     than LEG_REPLAN_GROW_YD than what was left of it (heading elsewhere: the plan's rides may be another way now).
+-- 1 and 2 have a walk's own costs (N.PlayerWalkOpts, N.LegLimits: the roads or shortcuts slider, the guards and elites,
+-- zones too high, swims and drops, as Compute's walk from the player). Never back the way the player came (Kooki3z:
+-- "rejoin should follow road preference rules so a rejoin cant tell a player to backtrack"): a way back on that meets
+-- the walk behind the nearest point ahead (round a building, back round its near end), or whose first REJOIN_PROBE_YD
+-- turn back against the way the player is going toward where they left the walk, is skipped for a join further on;
+-- none: 2. Returns the route and "rejoin" or "leg", else nil and "full".
+N.REJOIN_FIRST = true -- (false: off the route, the whole trip worked out again, as before 1.4.3)
+N.REJOIN_OFF_YD = 80 -- off the walk by up to this: joined again ahead (1)
+N.REJOIN_MIN_YD = 1500 -- a walk this long left: joined again from up to REJOIN_MAX_OFF_YD off
 N.REJOIN_MAX_OFF_YD = 250
-N.REJOIN_AHEAD_YD = 60
-function Rejoin(old, px, py, cont, offroad)
-  local full, f0 = old.fullFirst, old.firstStretch
-  if not (full and f0 and old.cum) or full.zs or Geo.Base(full.cont) ~= Geo.Base(cont) then return nil end
-  local pts, cum = full.pts, old.cum
-  local best, bi, bt
-  for i = old.followIdx or 1, #pts / 2 - 1 do
-    local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
-    local vx, vy = bx - ax, by - ay
-    local L2 = vx * vx + vy * vy
-    local t = L2 > 0 and math.max(0, math.min(1, ((px - ax) * vx + (py - ay) * vy) / L2)) or 0
-    local d2 = (ax + vx * t - px) ^ 2 + (ay + vy * t - py) ^ 2
-    if not best or d2 < best then best, bi, bt = d2, i, t end
+N.REJOIN_AHEAD_YD = 20
+-- (and at least this times how far off the walk the player is: the join ahead of them by more than they're beside it,
+-- so the way back on merges at under 45 degrees, never a leg straight across to the walk and a turn onto it. Kooki3z,
+-- 1.4.3, at Road tolerance +0: "the line often suggests a 90 degree angle to get back on the path ... I'd expect a more
+-- diagonal 45 degree-ish leg to merge up ahead". 20 yd ahead from 40-60 yd off was a line at 65-70 degrees, and the
+-- grid's search, its 8 ways from a cell, went straight across first, then the last 20 yd at 45. With the join this far
+-- ahead its cheapest way is diagonal pieces and pieces along the walk only, never one straight across; on a road, its
+-- cheaper yards, it merges onto the road on the way when that's cheaper, by the same search: the walk to the join plus
+-- the walk on from it at their least, the join further on being as cheap or dearer)
+N.REJOIN_AHEAD_SHARE = 1.25
+N.REJOIN_TRIES = 3
+N.REJOIN_NODES = 20000 -- (the world grid's nodes for a way back on: a small area round the player)
+N.REJOIN_DETOUR, N.REJOIN_DETOUR_YD = 2.5, 25 -- a way back on longer than this times the line to its join, plus this: 2
+N.REJOIN_LONG_SHARE = 1.5 -- the walk with it longer than this times what was left of it (plus REJOIN_DETOUR_YD): 2
+N.REJOIN_BACK_YD, N.REJOIN_BACK_SLACK_YD = 3, 5 -- this near the walk more than the slack behind the nearest point: back
+N.REJOIN_PROBE_YD, N.REJOIN_REVERSE_COS = 10, -0.5 -- its first yards turned more than 120 degrees from the way going
+N.REJOIN_ROAD_YD = 60 -- (walking to a road this near ahead: joined on the road)
+N.REJOIN_AWAY_COS = -0.9 -- (going within 25 degrees of straight away from the walk: none looked for, the walk again)
+N.REJOIN_RETRY_YD = 10 -- (none found: not looked for again till the player has moved this far)
+N.LEG_REPLAN_OFF_YD = 300 -- off the walk further than this: the whole trip again (3)
+-- (the walk again longer than what was left of it when the player left it by more than LEG_REPLAN_GROW_YD, or
+-- LEG_REPLAN_GROW of it when that's more: heading elsewhere, the whole trip again (3))
+N.LEG_REPLAN_GROW, N.LEG_REPLAN_GROW_YD = 0.1, 200
+-- The way the player is going: the last few spots they were seen at (N.Route), TRAIL_STEP_YD apart, TRAIL_N of them.
+N.TRAIL_STEP_YD, N.TRAIL_N = 3, 5
+function N.Trail(px, py, cont)
+  local tr = N.trail
+  if not tr or tr.cont ~= cont then
+    tr = { cont = cont }
+    N.trail = tr
   end
-  if not best or best > N.REJOIN_MAX_OFF_YD ^ 2 then return nil end
-  local total = cum[#cum]
-  local along = cum[bi] + (cum[bi + 1] - cum[bi]) * bt + N.REJOIN_AHEAD_YD
-  if along >= total - N.REJOIN_AHEAD_YD then return nil end
-  local j = bi
-  while cum[j + 1] < along do j = j + 1 end
-  local f = (along - cum[j]) / math.max(cum[j + 1] - cum[j], 1e-6)
-  local tx, ty = pts[2 * j - 1] + (pts[2 * j + 1] - pts[2 * j - 1]) * f, pts[2 * j] + (pts[2 * j + 2] - pts[2 * j]) * f
-  -- (from the player's floor: item 117b, as Compute's)
-  local sz, szs
-  if full.cont == cont then sz, szs = N.StartFloor(cont, px, py) end -- (a city's level: its heights its own)
-  local lr = ns.Router.Route(full.cont, px, py, tx, ty, { offroad = offroad, transient = true,
-    maxDrop = N.LegMaxDrop(N.stops[1]), -- (the first leg's jumps avoided: N.AvoidLegJumps)
-    z = sz, zs = szs, indoors = N.Indoors(), swimming = N.Swimming() })
-  if not lr or Unwalkable(lr) then return nil end
-  local np, nk = {}, {}
-  for k = 1, #lr.pts do np[k] = lr.pts[k] end
-  for k = 1, #lr.kinds do nk[k] = lr.kinds[k] end
-  nk[#nk + 1] = full.kinds[j] -- (on from the way back on along the walk)
-  -- (the floors, a building's or a capital's at the walk's end: the way back on's own, else the walk's next)
-  local fz, nf = full.fz, nil
-  if fz then
-    nf = {}
-    for k = 1, #lr.pts / 2 do nf[k] = lr.fz and lr.fz[k] or fz[j + 1] end
+  local last = tr[#tr]
+  local d2 = last and (px - last[1]) ^ 2 + (py - last[2]) ^ 2
+  if last and d2 > N.TRACK_JUMP_YD ^ 2 then -- (a teleport, a hearth: from scratch)
+    for k = #tr, 1, -1 do tr[k] = nil end
+    last = nil
   end
-  for k = j + 1, #pts / 2 do
-    np[#np + 1], np[#np + 2] = pts[2 * k - 1], pts[2 * k]
-    if nf then nf[#nf + 1] = fz[k] end
-    if k < #pts / 2 then nk[#nk + 1] = full.kinds[k] end
+  if not last or d2 >= N.TRAIL_STEP_YD ^ 2 then
+    tr[#tr + 1] = { px, py }
+    if #tr > N.TRAIL_N then table.remove(tr, 1) end
   end
-  local newLen = lr.length + (total - along)
-  local legs, l1 = {}, {}
-  for k, v in pairs(f0.legs[1]) do l1[k] = v end
-  l1.yards = newLen
-  for k, leg in ipairs(f0.legs) do legs[k] = k == 1 and l1 or leg end
-  local part = { cont = full.cont, pts = np, kinds = nk, fz = nf, leg = l1, stop = full.stop }
-  local parts = { part }
-  for k = 2, #f0.parts do parts[k] = f0.parts[k] end
-  local first = { parts = parts, legs = legs, first = f0.first - total + newLen, walk = f0.walk - total + newLen,
-    ride = f0.ride, road = f0.road, pending = lr.pending or f0.pending, inside = f0.inside }
+end
+-- Whether the player walked here (N.Trail has more than the spot itself): not a spot reached at a stroke.
+function N.Walked()
+  local tr = N.trail
+  return tr ~= nil and #tr >= 2
+end
+-- The way the player is going at (px, py): a unit vector, nil when they haven't gone anywhere.
+function N.Heading(px, py)
+  local tr = N.trail
+  local o = tr and tr[1]
+  if not o then return nil end
+  local dx, dy = px - o[1], py - o[2]
+  local l = math.sqrt(dx * dx + dy * dy)
+  if l < N.TRAIL_STEP_YD then return nil end
+  return dx / l, dy / l
+end
+function N.NoteRejoin(why)
+  N.stats = N.stats or {}
+  local k = why == "rejoin" and "rejoins" or why == "leg" and "legReplans" or "fullReplans"
+  N.stats[k] = (N.stats[k] or 0) + 1
+end
+-- None found from about here for this trip (N.rejoinFailed): not looked for again till REJOIN_RETRY_YD on, nor off
+-- the same plan (`old`'s first stretch) till the whole trip worked out again for it is in.
+function N.RejoinDue(px, py, old)
+  -- (and only walked off it: not from a spot reached at a stroke, a teleport or a ride's end (N.Trail started again
+  -- there), where the whole trip is worked out from the new spot as before)
+  if not N.Walked() then return false end
+  local f = N.rejoinFailed
+  if not (f and f[1] == version) then return true end
+  if old and f[4] and old.firstStretch == f[4] then return false end
+  return (px - f[2]) ^ 2 + (py - f[3]) ^ 2 >= N.REJOIN_RETRY_YD ^ 2
+end
+-- A walk from the player at (px, py) on `cont` onto `wcont`'s walk: Compute's own options for it (its costs, the next
+-- stop's limits, the player's floor: only on the walk's own level, a city's heights its own).
+function N.RejoinOpts(cont, px, py, offroad, wcont, startZ)
+  local here = N.IsInstanceLevel(cont) and cont or nil
+  local o = N.PlayerWalkOpts(cont, px, py, offroad, here, startZ)
+  if N.dest then o = N.LegLimits(o, N.dest) end
+  if wcont ~= cont then o.z, o.zs = nil, nil end
+  return o
+end
+-- The walk with options `base` (N.RejoinOpts) to (tx, ty), ending at height endZ: searched in the job asking (`inline`),
+-- within `cap` of the world grid's nodes (nil: a walk's own budget). Nil when there's none.
+function N.RejoinWalk(base, wcont, px, py, tx, ty, endZ, cap)
+  local o = {}
+  for k, v in pairs(base) do o[k] = v end
+  o.tz, o.inline, o.crossCap = endZ, true, cap
+  local lr = ns.Router.Route(wcont, px, py, tx, ty, o)
+  -- (still provisional: not with world routing on, its stand-in would hide the steps; off, the Router's own terrain
+  -- search's line meanwhile, as the whole trip's would be)
+  local WG = ns.WorldGrid
+  if not lr or (lr.pending and WG and WG.On and WG.On()) or Unwalkable(lr) or not lr.pts or #lr.pts < 4 then
+    return nil
+  end
+  return lr
+end
+N.Rejoin = function(...) return Rejoin(...) end -- (the tests')
+-- Whether the walk `lr` from the player at (px, py) to (tx, ty) sends them back: its first REJOIN_PROBE_YD turned more
+-- than 120 degrees from the way they're going (N.Heading), or it's far round (FLOOR_RETRY_DETOUR times the line plus
+-- FLOOR_RETRY_EXTRA_YD).
+N.FLOOR_RETRY_DETOUR, N.FLOOR_RETRY_EXTRA_YD = 3, 40
+function N.WalkBackward(lr, px, py, tx, ty)
+  local line = math.sqrt((tx - px) ^ 2 + (ty - py) ^ 2)
+  if lr.length > N.FLOOR_RETRY_DETOUR * line + N.FLOOR_RETRY_EXTRA_YD then return true end
+  local hx, hy = N.Heading(px, py)
+  if not hx then return false end
+  local lp, walked = lr.pts, 0
+  for k = 1, #lp / 2 - 1 do
+    local ax, ay, bx, by = lp[2 * k - 1], lp[2 * k], lp[2 * k + 1], lp[2 * k + 2]
+    local seg = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+    if seg > 0 and walked + seg >= N.REJOIN_PROBE_YD then
+      local u = (N.REJOIN_PROBE_YD - walked) / seg
+      local vx, vy = ax + (bx - ax) * u - px, ay + (by - ay) * u - py
+      local l = math.sqrt(vx * vx + vy * vy)
+      return l > 1 and (vx * hx + vy * hy) / l < N.REJOIN_REVERSE_COS
+    end
+    walked = walked + seg
+  end
+  return false
+end
+-- The walk again from the player (Rejoin's 2) far round from the floor followed (FLOOR_RETRY_DETOUR times the line to
+-- its end, plus FLOOR_RETRY_EXTRA_YD), where floors stack: the walk from each other floor of the roads within FLOOR_RETRY_NEAR_YD, and the shortest of those that goes on,
+-- when it's under FLOOR_RETRY_SHARE of it, taken, and that floor followed from now on. Nil: the walk as it was. (1.4.3,
+-- Kooki3z in Orgrimmar's Valley of Strength going to the bank: "took the green path now it wants me to merge backwards
+-- on the path to jump down where it wants for me to get to the bank". The trip planned from the passage under the
+-- Valley, up and off a ledge; he walked down the Valley's own way instead, the floor followed stayed the passage's under
+-- him, and every walk again went back up to the ledge, 214 yd for a bank 24 yd off.) Not on a committed way (N.HoldWay:
+-- its floor is kept on purpose).
+N.FLOOR_RETRY_NEAR_YD, N.FLOOR_RETRY_SHARE, N.FLOOR_RETRY_MAX = 15, 0.6, 3
+function N.OtherFloorWalk(lr, base, wcont, level, px, py, tx, ty, endZ)
+  local R = ns.Router
+  -- (only when it's far round, FLOOR_RETRY_DETOUR times the line and more: a walk that merely starts back the way the
+  -- player came, weaving by Brill's buildings, never pays for the other floors' searches; test_frame_budget's)
+  local line = math.sqrt((tx - px) ^ 2 + (ty - py) ^ 2)
+  if not (lr and base.z and not base.floorCommit and R.HeightsNear)
+      or lr.length <= N.FLOOR_RETRY_DETOUR * line + N.FLOOR_RETRY_EXTRA_YD then
+    return nil
+  end
+  local tried, best, bestZ = {}, nil, nil
+  for _, h in ipairs(R.HeightsNear(level, px, py, N.FLOOR_RETRY_NEAR_YD) or {}) do
+    local other = math.abs(h.z - base.z) > N.TRACK_STEP
+    for _, z in ipairs(tried) do
+      if math.abs(h.z - z) <= N.TRACK_STEP then other = false end
+    end
+    if other and #tried < N.FLOOR_RETRY_MAX then
+      tried[#tried + 1] = h.z
+      local o = {}
+      for k, v in pairs(base) do o[k] = v end
+      o.z, o.zs, o.noReuse, o.floorCommit = h.z, nil, true, true -- (that floor, over the grids' own followed)
+      local CG = ns.CityGrid
+      if CG then CG.noReuse = true end
+      local lr2 = N.RejoinWalk(o, wcont, px, py, tx, ty, endZ, nil) -- (no pcall: the search pauses, a coroutine)
+      if CG then CG.noReuse = nil end
+      if lr2 and not N.WalkBackward(lr2, px, py, tx, ty) and (not best or lr2.length < best.length) then
+        best, bestZ = lr2, h.z
+      end
+    end
+  end
+  if not (best and best.length < N.FLOOR_RETRY_SHARE * lr.length) then return nil end
+  N.stats = N.stats or {}
+  N.stats.rejoinOtherFloor = (N.stats.rejoinOtherFloor or 0) + 1
+  N.rejoinWhy = string.format("floor %.0f, not %.0f", bestZ, base.z)
+  -- (that floor followed from here: the next recalculations start on it too)
+  if N.SetTrackForTests and N.TrackCityZ(level, px, py) then
+    N.SetTrackForTests(level, px, py, bestZ)
+    if ns.CityGrid then ns.CityGrid.track = nil end
+  end
+  return best
+end
+-- The floor a way back on from `old`'s walk starts on where floors stack: the way committed to (N.HoldWay, `cm0` the
+-- commit before Follow looked), while it holds, or dropped by Follow only for the player being off its track ("away");
+-- not after evidence they left its floor (an NPC's window, a fall, a lift, the height band).
+function N.RejoinFloor(cm0, old)
+  if not (cm0 and cm0.z and old and cm0.full == old.fullFirst and cm0.version == version) then return nil end
+  if N.FC.commit == cm0 then return cm0.z end
+  local log = N.commitLog
+  return log and log[#log] == "away" and cm0.z or nil
+end
+-- After a way back on (1.4.3, Kooki3z on the rejoin coming out up to ~3% longer than the whole trip worked out again:
+-- "recalculate in the background"): the whole trip worked out again from there, in a low job (after everything else),
+-- and taken only when it's clearly better (N.RejoinBetter), still from where the player is (on its walk within
+-- REJOIN_SWAP_NEAR_YD of them), the route shown still the way back on, and never another way through a stretch where
+-- floors stack the way is committed to (N.HoldWay, N.SameWay). Swapped in place, the directions never blank.
+-- Clearly better: the trip REJOIN_SWAP_SHARE shorter (its walks, its rides at walking speed) or REJOIN_SWAP_SECS sooner;
+-- or, its rides the same, the walk from the player (to the next ride or the stop) REJOIN_SWAP_YD and REJOIN_SWAP_SHARE
+-- shorter (what a way back on changes).
+N.REJOIN_RECHECK = true
+N.REJOIN_FLOOR_SLACK_Z = 12 -- (Rejoin: the floor followed this near the walk's, none of it on its own: the walk's)
+N.REJOIN_SWAP_SHARE, N.REJOIN_SWAP_SECS, N.REJOIN_SWAP_YD = 0.05, 20, 10
+N.REJOIN_SWAP_NEAR_YD = 8
+function N.RouteCost(r, walk) return (r.totalYards or 0) + (r.totalRide or 0) * walk end
+function N.RidesOf(r) -- (the rides of route r, in order; a field: the main chunk's 200 locals all taken)
+  local out = {}
+  for _, l in ipairs(r.legs or {}) do
+    if l.ride then out[#out + 1] = tostring(l.ride[10] or l.ride[8]) .. ">" .. tostring(l.ride[4]) end
+  end
+  return table.concat(out, "|")
+end
+function N.RejoinBetter(cur, new, walk)
+  local a, b = N.RouteCost(cur, walk), N.RouteCost(new, walk)
+  if a - b >= N.REJOIN_SWAP_SHARE * a or a - b >= N.REJOIN_SWAP_SECS * walk then return true end
+  if N.RidesOf(cur) ~= N.RidesOf(new) or N.StretchesIn(new) ~= N.StretchesIn(cur) then return false end
+  local wa, wb = cur.length or 0, new.length or 0
+  return wa - wb >= N.REJOIN_SWAP_YD and wa - wb >= N.REJOIN_SWAP_SHARE * wa and b <= a
+end
+-- The check, once a way back on `rj` is shown (N.Route's reroute off the route).
+function N.CheckRejoin(rj, cont, offroad)
+  local d, px, py = N.dest, N.playerX, N.playerY
+  if not (N.REJOIN_RECHECK and rj and rj.rejoined and d and px) then return end
+  local R = ns.Router
+  local v = version
+  -- (one reroute job at a time: not beside a way back on or the whole trip being worked out already, which is the
+  -- newer answer; N.DropRejoinCheck)
+  local tail = version .. ":" .. tostring(offroad)
+  if R.Queued and (R.Queued("route:" .. tail) or R.Queued("rejoin:" .. tail)) then return end
+  R.Background("rejoin:check:" .. tail, function()
+    return Compute(px, py, cont, d, offroad, nil, true) or false
+  end, function(res)
+    N.stats = N.stats or {}
+    local cur = N.route
+    if v ~= version or type(res) ~= "table" or res.pending or not cur or cur.firstStretch ~= rj.firstStretch then return end
+    local x, y = N.playerX, N.playerY
+    -- (from where the player is now: on its walk, near them)
+    if not (x and Follow(res, x, y)) or (res.pts[1] - x) ^ 2 + (res.pts[2] - y) ^ 2 > N.REJOIN_SWAP_NEAR_YD ^ 2 then
+      N.stats.rejoinChecksMoved = (N.stats.rejoinChecksMoved or 0) + 1
+      return
+    end
+    Follow(cur, x, y)
+    local _, walk = N.Speeds()
+    N.lastRejoinCheck = string.format("cost %.0f -> %.0f, walk %.0f -> %.0f, rides %s / %s, stretches %d / %d",
+      N.RouteCost(cur, walk), N.RouteCost(res, walk), cur.length or 0, res.length or 0, N.RidesOf(cur), N.RidesOf(res),
+      N.StretchesIn(cur), N.StretchesIn(res))
+    if not N.RejoinBetter(cur, res, walk) then
+      N.stats.rejoinChecksKept = (N.stats.rejoinChecksKept or 0) + 1
+      return
+    end
+    -- (committed to the way through floors that stack: not another way through them)
+    local cm = N.FC and N.FC.Live and N.FC.Live()
+    if cm and cm.full == cur.fullFirst and not N.SameWay(cm, res) then
+      N.stats.rejoinChecksHeld = (N.stats.rejoinChecksHeld or 0) + 1
+      return
+    end
+    N.stats.rejoinSwaps = (N.stats.rejoinSwaps or 0) + 1
+    Apply(res, nil, x, y, cont, offroad, GetTime())
+  end, nil, true)
+end
+-- A way back on shown (`cur`), the player on it, and the trip worked out again in the meantime (a ride check's answer
+-- changing for the square the stray reached, a search it queued landing: the background check's own plan queues
+-- them): the way back on kept unless `res` is clearly better (N.RejoinBetter), the background check's own rule. Before,
+-- such a recalculation replaced the way back on whenever it wasn't clearly longer (Apply), the check's bar bypassed.
+-- Only `res` with the same rides and stretches (the later stops' stretches coming in, a ride taken or dropped: as
+-- before); off it, or either still provisional: as before. Returns whether it was kept.
+function N.KeepRejoin(cur, res)
+  local x, y = N.playerX, N.playerY
+  if not (cur and cur.rejoined and not cur.pending and res and not res.pending and x) then return false end
+  if N.RidesOf(cur) ~= N.RidesOf(res) or N.StretchesIn(cur) ~= N.StretchesIn(res) then return false end
+  if not (Follow(cur, x, y) and Follow(res, x, y)) then return false end
   local _, walk = N.Speeds()
-  return Assemble(first, px, py, cont, walk, offroad)
+  if N.RejoinBetter(cur, res, walk) then return false end
+  N.stats = N.stats or {}
+  N.stats.rejoinKeptOverReplan = (N.stats.rejoinKeptOverReplan or 0) + 1
+  if N.route == nil then N.route = cur end
+  return true
+end
+-- The check of a way back on (N.CheckRejoin) asked for once it has stood REJOIN_CHECK_SECONDS (`now`), the route
+-- still that way back on and no other reroute job queued: a player weaving off the walk, a way back on every few
+-- seconds, had the whole trip worked out again after each (and each dropped by the next, N.DropRejoinCheck), its ride
+-- checks from every square they wove through queued with it. 1.4.3, one reroute job at a time.
+N.REJOIN_CHECK_SECONDS = 3
+function N.RejoinCheckDue(now)
+  local due = N.rejoinCheckDue
+  if not due then return end
+  local cur = N.route
+  if due.v ~= version or not (cur and cur.rejoined and cur.firstStretch == due.first) then
+    N.rejoinCheckDue = nil
+    return
+  end
+  if now < due.at then return end
+  local R = ns.Router
+  local tail = version .. ":" .. tostring(due.offroad)
+  if R.Queued and (R.Queued("route:" .. tail) or R.Queued("rejoin:" .. tail)) then return end
+  N.rejoinCheckDue = nil
+  N.CheckRejoin(cur, due.cont, due.offroad)
+end
+-- The background check of a way back on (N.CheckRejoin) dropped, when queued: a newer reroute job (another stray's way
+-- back on, the whole trip worked out again) supersedes it. One reroute job at a time (1.4.3, Kooki3z on the memory
+-- climbing while testing the rejoins: "make sure only 1 reroute is being worked at a time"); each check is the whole
+-- trip worked out again, and one for a way back on already left behind is work and garbage for nothing.
+function N.DropRejoinCheck()
+  local R = ns.Router
+  if not (R and R.DropJobs) then return 0 end
+  local n = R.DropJobs(function(key) return key:find("^rejoin:check:") ~= nil end)
+  if n > 0 then
+    N.stats = N.stats or {}
+    N.stats.rejoinChecksDropped = (N.stats.rejoinChecksDropped or 0) + n
+  end
+  return n
+end
+-- A way back on taken: the commit on `old`'s walk carried onto its walk (the same way on, never "another way" N.HoldWay
+-- would hold off), measured along it afresh.
+function N.CarryCommit(old, rj)
+  local cm = N.FC and N.FC.commit
+  if cm and old and rj and cm.full == old.fullFirst and rj.fullFirst then
+    cm.full, cm.route, cm.cum, cm.consumed, cm.best, cm.backSince = rj.fullFirst, rj, rj.cum, nil, nil, nil
+  end
+end
+-- `startZ`: the committed way's floor where floors stack (N.RejoinFloor): the way back on starts on it, and is
+-- measured against it.
+-- `onCheck`: nil and "on" when the player is still on the walk (within N.OffRouteYd on their floor).
+function Rejoin(old, px, py, cont, offroad, startZ, onCheck)
+  local full, f0, cum, d = old.fullFirst, old.firstStretch, old.cum, N.dest
+  local leg = f0 and f0.legs and f0.legs[1]
+  if not (full and f0 and cum and d and leg and leg.walk and f0.parts[1] == full)
+      or Geo.Base(full.cont) ~= Geo.Base(cont) then
+    N.rejoinWhy = "no walk first"
+    return nil, "full"
+  end
+  local pts, kinds = full.pts, full.kinds
+  local n = #pts / 2
+  if n < 2 then return nil, "full" end
+  local total, s0 = cum[n], old.consumed or 0
+  -- (what the plan's walk had left where the player left it: a walk worked out again by a way back on or 2 counts from
+  -- the plan's own, `leftYards`, not from itself, so strays one after another don't each start the count again)
+  local left = f0.leftYards and math.max(0, f0.leftYards - s0) or total - s0
+  -- (on the player's floor, as Follow: not a stretch of the walk over or under them)
+  local floors = full.fz or full.zs
+  local tz = floors and (startZ or N.FollowedZ(full.cont))
+  if floors and not tz and N.Swimming() then tz = N.GridTrackZ(full.cont) end
+  -- The nearest point to (x, y) on the walk ahead of the player's progress (its pieces from followIdx, those starting
+  -- before `upTo` along): its distance, how far along, its piece.
+  local function Near(x, y, upTo, onFloor)
+    local best, bi, bt
+    for i = old.followIdx or 1, n - 1 do
+      if upTo and cum[i] > upTo then break end
+      local f1, f2 = floors and floors[i], floors and floors[i + 1]
+      if not (onFloor and tz and f1 and f2
+          and (tz < math.min(f1, f2) - N.SAME_FLOOR_Z or tz > math.max(f1, f2) + N.SAME_FLOOR_Z)) then
+        local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+        local vx, vy = bx - ax, by - ay
+        local L2 = vx * vx + vy * vy
+        local t = L2 > 0 and math.max(0, math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) or 0
+        local d2 = (ax + vx * t - x) ^ 2 + (ay + vy * t - y) ^ 2
+        if not best or d2 < best then best, bi, bt = d2, i, t end
+      end
+    end
+    if not best then return nil end
+    return math.sqrt(best), math.max(s0, cum[bi] + (cum[bi + 1] - cum[bi]) * bt), bi
+  end
+  -- (none of it on the player's floor: the walk again, from the floor they're on)
+  local off, sNear, bi = Near(px, py, nil, true)
+  local offFloor = not off
+  if offFloor then off, sNear, bi = Near(px, py, nil, false) end
+  -- (off its floor by the floor followed, but no piece ahead on it and the nearest within REJOIN_FLOOR_SLACK_Z of it:
+  -- the floor followed left behind off the roads (a cave's slope: the Wailing Caverns' spiral, 31 for the walk's 23 by
+  -- the player), so the walk's floor there; the floor commit gave it before it was switched off for 1.4.3)
+  if offFloor and off and tz and not startZ and floors and floors[bi] and floors[bi + 1] then
+    local f = (sNear - cum[bi]) / math.max(cum[bi + 1] - cum[bi], 1e-6)
+    local wz = floors[bi] + (floors[bi + 1] - floors[bi]) * math.max(0, math.min(1, f))
+    if math.abs(wz - tz) <= N.REJOIN_FLOOR_SLACK_Z then startZ, offFloor = wz, false end
+  end
+  if onCheck and not offFloor and off and off <= N.OffRouteYd(old, bi, 0) then return nil, "on" end
+  if not off or off > N.LEG_REPLAN_OFF_YD then
+    N.rejoinWhy = off and string.format("%.0f yd off", off) or "no walk"
+    return nil, "full"
+  end
+  N.rejoinWhy = nil
+  local base = N.RejoinOpts(cont, px, py, offroad, full.cont, startZ)
+  local function Walk(tx, ty, endZ, cap) return N.RejoinWalk(base, full.cont, px, py, tx, ty, endZ, cap) end
+  -- The route with `np`/`nk` (and their floors) as its walk from the player, `newLen` yards.
+  local function Build(np, nk, nf, nz, newLen, why, pending)
+    local l1, legs = {}, {}
+    for k, v in pairs(leg) do l1[k] = v end
+    l1.yards = newLen
+    for k, lg in ipairs(f0.legs) do legs[k] = k == 1 and l1 or lg end
+    local part = { cont = full.cont, pts = np, kinds = nk, fz = nf, zs = nz, leg = l1, stop = full.stop }
+    local parts = { part }
+    for k = 2, #f0.parts do parts[k] = f0.parts[k] end
+    local first = {}
+    for k, v in pairs(f0) do first[k] = v end
+    local was = leg.yards or total
+    first.parts, first.legs = parts, legs
+    first.first, first.walk = f0.first - was + newLen, f0.walk - was + newLen
+    first.pending = f0.pending or pending or nil
+    first.leftYards = left
+    local _, walk = N.Speeds()
+    local r = Assemble(first, px, py, cont, walk, offroad)
+    r.rejoined = why
+    return r
+  end
+  local remain = total - sNear
+  -- 1. back onto the walk ahead. (Walking to the road, off that walk, Follow's JOIN_REPICK_YD: joined on the road, not
+  -- the walk to it, when it's near ahead)
+  local R = ns.Router
+  local toRoad, roadAt = true, nil
+  for i = 1, #kinds do
+    if i <= bi and kinds[i] ~= R.KIND_OFFROAD then toRoad = false break end
+    if i > bi and kinds[i] == R.KIND_ROAD then
+      if cum[i] - sNear <= N.REJOIN_ROAD_YD then roadAt = cum[i] end
+      break
+    end
+  end
+  if not toRoad then roadAt = nil end
+  local offMax = total - s0 >= N.REJOIN_MIN_YD and N.REJOIN_MAX_OFF_YD or N.REJOIN_OFF_YD
+  -- (walking straight away from the walk: any way back on turns back, so none is looked for; the walk again)
+  local hx, hy = N.Heading(px, py)
+  local away = false
+  if hx and off > 1 then
+    local nj = bi
+    local nf = (sNear - cum[nj]) / math.max(cum[nj + 1] - cum[nj], 1e-6)
+    local qx = pts[2 * nj - 1] + (pts[2 * nj + 1] - pts[2 * nj - 1]) * nf
+    local qy = pts[2 * nj] + (pts[2 * nj + 2] - pts[2 * nj]) * nf
+    away = ((qx - px) * hx + (qy - py) * hy) / off < N.REJOIN_AWAY_COS
+    if away then N.rejoinWhy = "walking away from it" end
+  end
+  if off <= offMax and not offFloor and not away then
+    -- (where the player left the walk)
+    local lj = 1
+    while lj < n - 1 and cum[lj + 1] < s0 do lj = lj + 1 end
+    local lf = (s0 - cum[lj]) / math.max(cum[lj + 1] - cum[lj], 1e-6)
+    local lx = pts[2 * lj - 1] + (pts[2 * lj + 1] - pts[2 * lj - 1]) * lf
+    local ly = pts[2 * lj] + (pts[2 * lj + 2] - pts[2 * lj]) * lf
+    -- (back: within REJOIN_BACK_YD of the walk behind the nearest point, looked at every 2 yd along it; or its first
+    -- yards turned back from the way the player's going, toward where they left)
+    local function Back(lr)
+      local lp = lr.pts
+      local walked, qx, qy = 0, nil, nil
+      for k = 1, #lp / 2 - 1 do
+        local ax, ay, bx, by = lp[2 * k - 1], lp[2 * k], lp[2 * k + 1], lp[2 * k + 2]
+        local seg = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+        local steps = math.max(1, math.ceil(seg / 2))
+        for st = 1, steps do
+          local u = st / steps
+          local x, y = ax + (bx - ax) * u, ay + (by - ay) * u
+          local dd, a = Near(x, y, sNear, false)
+          if dd and dd <= N.REJOIN_BACK_YD and a < sNear - N.REJOIN_BACK_SLACK_YD then return true end
+          if not qx and walked + seg * u >= N.REJOIN_PROBE_YD then qx, qy = x, y end
+        end
+        walked = walked + seg
+      end
+      if hx and qx then
+        local vx, vy = qx - px, qy - py
+        local l = math.sqrt(vx * vx + vy * vy)
+        if l > 1 and (vx * hx + vy * hy) / l < N.REJOIN_REVERSE_COS
+            and (qx - lx) ^ 2 + (qy - ly) ^ 2 < (px - lx) ^ 2 + (py - ly) ^ 2 then
+          return true
+        end
+      end
+      return false
+    end
+    -- (the joins tried: the diagonal one first, REJOIN_AHEAD_SHARE times how far off the player is, when that's past
+    -- REJOIN_AHEAD_YD; then, as before, REJOIN_AHEAD_YD on and twice and four times as far: a walk winding through a cave
+    -- or round buildings, whose join further on is back round a bend. Only the diagonal one's failures go on to them)
+    local aheads = {}
+    local diag = N.REJOIN_AHEAD_SHARE * off
+    if diag > N.REJOIN_AHEAD_YD then aheads[1] = diag end
+    for k = 1, N.REJOIN_TRIES do aheads[#aheads + 1] = N.REJOIN_AHEAD_YD * 2 ^ (k - 1) end
+    for k, ahead in ipairs(aheads) do
+      local first = k == 1 and diag > N.REJOIN_AHEAD_YD
+      local along = math.max(sNear + ahead, roadAt and roadAt + 1 or 0)
+      if along >= total - 1 then
+        if not first then break end
+      else
+        local j = bi
+        while j < n - 1 and cum[j + 1] < along do j = j + 1 end
+        local f = (along - cum[j]) / math.max(cum[j + 1] - cum[j], 1e-6)
+        local tx = pts[2 * j - 1] + (pts[2 * j + 1] - pts[2 * j - 1]) * f
+        local ty = pts[2 * j] + (pts[2 * j + 2] - pts[2 * j]) * f
+        local f1, f2 = floors and floors[j], floors and floors[j + 1]
+        local endZ = (f1 and f2 and (f1 + (f2 - f1) * f)) or f1 or nil
+        local lr = Walk(tx, ty, endZ, N.REJOIN_NODES)
+        local line = lr and math.sqrt((tx - px) ^ 2 + (ty - py) ^ 2)
+        local newLen = lr and lr.length + (total - along)
+        if not lr then -- (none within its budget: the walk again)
+          N.rejoinWhy = "no way back on"
+          if not first then break end
+        elseif lr.length > N.REJOIN_DETOUR * line + N.REJOIN_DETOUR_YD
+            or newLen > N.REJOIN_LONG_SHARE * remain + N.REJOIN_DETOUR_YD then
+          N.rejoinWhy = string.format("way back on %.0f yd", lr.length)
+          if not first then break end -- (much longer than the walk left: the walk again)
+        elseif not Back(lr) then
+          local np, nk = {}, {}
+          for q = 1, #lr.pts do np[q] = lr.pts[q] end
+          for q = 1, #lr.kinds do nk[q] = lr.kinds[q] end
+          nk[#nk + 1] = kinds[j] -- (on from the way back on along the walk)
+          -- (the floors: the way back on's own, else the walk's next)
+          local function Floors(own, theirs)
+            if not theirs then return nil end
+            local out = {}
+            for q = 1, #lr.pts / 2 do out[q] = own and own[q] or theirs[j + 1] end
+            for q = j + 1, n do out[#out + 1] = theirs[q] end
+            return out
+          end
+          local nf, nz = Floors(lr.fz, full.fz), Floors(lr.zs, full.zs)
+          for q = j + 1, n do
+            np[#np + 1], np[#np + 2] = pts[2 * q - 1], pts[2 * q]
+            if q < n then nk[#nk + 1] = kinds[q] end
+          end
+          return Build(np, nk, nf, nz, newLen, "rejoin", lr.pending), "rejoin"
+        else
+          N.stats = N.stats or {}
+          N.stats.rejoinsBack = (N.stats.rejoinsBack or 0) + 1
+          N.rejoinWhy = "back the way they came"
+        end
+      end
+    end
+  end
+  -- 2. the walk again, from the player to its end
+  N.rejoinWhy = N.rejoinWhy or (offFloor and "off its floor") or string.format("%.0f yd off", off)
+  local nxt = f0.legs[2]
+  local endZ = (#f0.legs == 1 and N.StopZ(d)) or (nxt and nxt.ride and EndZ(nxt.ride, nxt.from)) or nil
+  local lr = Walk(pts[2 * n - 1], pts[2 * n], endZ, nil)
+  lr = N.OtherFloorWalk(lr, base, full.cont, cont, px, py, pts[2 * n - 1], pts[2 * n], endZ) or lr
+  if not lr or lr.length - left > math.max(N.LEG_REPLAN_GROW_YD, N.LEG_REPLAN_GROW * left) then
+    N.rejoinWhy = (N.rejoinWhy and N.rejoinWhy .. "; " or "") .. (lr and string.format("walk again %.0f yd", lr.length) or "no walk again")
+    return nil, "full"
+  end
+  local np, nk = {}, {}
+  for q = 1, #lr.pts do np[q] = lr.pts[q] end
+  for q = 1, #lr.kinds do nk[q] = lr.kinds[q] end
+  local function Copy(t)
+    if not t then return nil end
+    local out = {}
+    for q = 1, #lr.pts / 2 do out[q] = t[q] end
+    return out
+  end
+  return Build(np, nk, Copy(lr.fz), Copy(lr.zs), lr.length, "leg", lr.pending), "leg"
 end
 
 -- In a city, the floor under the player changing height at a stroke (jumped down, or
@@ -6054,6 +7017,7 @@ function N.Route(px, py, cont)
   N.SyncSwim() -- (swimming allowed or left out: the option, the trip's)
   cont = N.PlayerLevel(cont)
   N.playerX, N.playerY = px, py
+  if px then N.Trail(px, py, cont) end -- (the way they're going: Rejoin's, never back the way they came)
   local d = N.dest
   if not d then return nil end
   if ns.CityLevels and ns.CityLevels[cont] and px and N.CityHeight then
@@ -6073,6 +7037,7 @@ function N.Route(px, py, cont)
   end
   if N.QuestPaused() then return N.route end -- in the stop's quest area, spot reached: waits
   local now = GetTime()
+  N.RejoinCheckDue(now) -- (the background check of a way back on, once it has stood a moment)
   local r = N.route
   -- (roads always: the route joins them where they're heading, from wherever the player is;
   -- Router's JOIN_ALONG. The offroad option is gone from 1.0.8.)
@@ -6178,8 +7143,12 @@ function N.Route(px, py, cont)
   local rerouteSecs, rerouteYd, searchSecs = N.RerouteTiming()
   -- (in a city, the next stop outside it, on the route: kept as it is, N.CityHold)
   -- (not the route of the trip's order before, shown until this one's is in: N.OrderStops' "after")
+  -- (committed to its way where floors stack, N.HoldWay: followed every step, so the evidence the player left it counts
+  -- at once)
+  local cm = N.FC.commit
+  local committed = cm and r and r.fullFirst == cm.full
   if r and r.version == version and N.routeOffroad == offroad and N.routeCont == cont and N.CityHold(px, py, cont)
-      and (moved <= rerouteYd ^ 2 or Follow(r, px, py)) then
+      and ((moved <= rerouteYd ^ 2 and not committed) or Follow(r, px, py)) then
     if moved > rerouteYd ^ 2 then N.routeX, N.routeY, N.trimX, N.trimY = px, py, px, py end
     return r
   end
@@ -6217,8 +7186,8 @@ function N.Route(px, py, cont)
   -- rides, was worked out in the frame, 20 to 40 ms each time, again every REROUTE_SECONDS while off it; with a long
   -- walk, the way back on routed in the frame): first in the queue with the bigger slices (N.Rerouting), the route as
   -- it was shown for those few frames, then the one from where the player went.
-  local long = old and old.fullFirst and old.cum and (old.cum[#old.cum] - (old.consumed or 0)) >= N.REJOIN_MIN_YD
   if ns.Router.WARM and not ns.Router.SYNC_WALKS then -- (as in game; tests: at once)
+    local cm0 = N.FC.commit -- (the way committed to, before Follow looks: N.RejoinFloor)
     local off = old and not Follow(old, px, py)
     -- (a provisional route's recalculation, a search it waited on done, first in the queue too: behind the ride check's
     -- walks, 80 of them from the Wetlands' western marsh, the swim to the bay below Stromgarde landed half a minute
@@ -6229,41 +7198,73 @@ function N.Route(px, py, cont)
       -- "Working out the route..." with no route every few seconds while riding past searched ground)
       N.route = old
     end
+    local R = ns.Router
     local key = "route:" .. version .. ":" .. tostring(offroad)
     -- (nothing of this trip shown: the way to the next stop first)
     local firstOnly = N.FIRST_STOP_FIRST and old == nil and (N.route == nil or N.route.version ~= version)
     local asked = version
-    ns.Router.Background(key, function()
-      return Compute(px, py, cont, d, offroad, firstOnly)
-    end, function(res)
-      -- (no way, worked out for the trip still shown: its stand-in dropped, so it says so ("No way found yet",
-      -- N.noWayGrid) instead of "Working out the route..." for good. Item 82g, Kooki3z on b84cff45: a 550 yd trip in
-      -- the Barrens, its walk leg no way on the grid, pending for minutes with nothing left to wait on)
-      if not res then
-        if asked == version and N.route and N.route.pending then N.route, N.warming = nil, nil end
-        return
+    local function Replan()
+      if not (R.Queued and R.Queued(key)) then N.DropRejoinCheck() end
+      R.Background(key, function()
+        return Compute(px, py, cont, d, offroad, firstOnly, (off and N.Walked()) or nil)
+      end, function(res)
+        -- (no way, worked out for the trip still shown: its stand-in dropped, so it says so ("No way found yet",
+        -- N.noWayGrid) instead of "Working out the route..." for good. Item 82g, Kooki3z on b84cff45: a 550 yd trip in
+        -- the Barrens, its walk leg no way on the grid, pending for minutes with nothing left to wait on)
+        if not res then
+          if asked == version and N.route and N.route.pending then N.route, N.warming = nil, nil end
+          return
+        end
+        -- (still this route's stops: in, unless the one shown is clearly shorter; from where the
+        -- player is now)
+        if res.version ~= version then return end
+        local cur = N.route or kept
+        if cur and not (cur.version == version and cur.cont == res.cont) then cur = nil end
+        -- (a way back on shown, the player on it: kept unless this is clearly better, N.KeepRejoin)
+        if N.KeepRejoin(cur, res) then return end
+        Apply(res, cur, N.playerX or px, N.playerY or py, res.cont, offroad, GetTime(), true)
+      end, first)
+      if off then hurried = { key } end
+    end
+    -- (off the route: back onto it, or its walk again, in a job of its own first in the queue (Rejoin); the whole trip
+    -- only when neither does. Not while the whole trip is being worked out already, nor again from about where none was)
+    local rkey = "rejoin:" .. version .. ":" .. tostring(offroad)
+    if off and R.Queued and R.Queued(rkey) then
+      -- (a way back on being worked out already: that one job, never another beside it; a stray from further on is
+      -- looked at once it lands, and its failure works the whole trip out, Failed)
+      hurried = { rkey }
+    elseif off and N.REJOIN_FIRST and old.fullFirst and not (R.Queued and R.Queued(key)) and N.RejoinDue(px, py, old) then
+      local v = version
+      local startZ = N.RejoinFloor(cm0, old)
+      hurried = { rkey }
+      N.DropRejoinCheck() -- (the check of the way back on before it: superseded)
+      local function Failed()
+        if v ~= version then return end
+        N.rejoinFailed = { v, px, py, old.firstStretch }
+        N.NoteRejoin("full")
+        Replan()
       end
-      -- (still this route's stops: in, unless the one shown is clearly shorter; from where the
-      -- player is now)
-      if res.version ~= version then return end
-      local cur = N.route or kept
-      if cur and not (cur.version == version and cur.cont == res.cont) then cur = nil end
-      Apply(res, cur, N.playerX or px, N.playerY or py, res.cont, offroad, GetTime(), true)
-    end, first)
-    if off then
-      hurried = { key }
-      if long then
-        -- (a short way back onto the long walk, ahead of the route worked out again: queued after it, run before it)
-        local v, rkey = version, "rejoin:" .. version .. ":" .. tostring(offroad)
-        hurried[2] = rkey
-        ns.Router.Background(rkey, function()
-          return Rejoin(old, px, py, cont, offroad) or false
-        end, function(rj)
-          if rj and v == version and (N.route == old or N.route == nil) then
-            Apply(rj, nil, N.playerX or px, N.playerY or py, cont, offroad, GetTime(), true)
+      R.Background(rkey, function()
+        local rj, why = Rejoin(old, px, py, cont, offroad, startZ)
+        return rj or why
+      end, function(rj)
+        if type(rj) ~= "table" then return Failed() end
+        -- (still the route it was worked out from, or the same with more of its later stops in: N.Route's `laterOn`)
+        local cur = N.route
+        if v == version and (cur == nil or cur == old or cur.firstStretch == old.firstStretch) then
+          N.NoteRejoin(rj.rejoined)
+          N.rejoinFailed = nil
+          N.CarryCommit(old, rj)
+          Apply(rj, nil, N.playerX or px, N.playerY or py, cont, offroad, GetTime(), true)
+          -- (the whole trip again, in the background: once the way back on has stood REJOIN_CHECK_SECONDS, N.RejoinCheckDue)
+          if N.route == rj then
+            N.rejoinCheckDue = { v = version, first = rj.firstStretch, at = GetTime() + N.REJOIN_CHECK_SECONDS,
+              cont = cont, offroad = offroad }
           end
-        end, true)
-      end
+        end
+      end, true, nil, Failed)
+    else
+      Replan()
     end
     -- (the trip put in a quick order when set, N.OrderNow: the fastest order worked out now, after the way to its first
     -- stop, before the stretches after it)
@@ -6274,6 +7275,22 @@ function N.Route(px, py, cont)
     -- (queued now, or already: what's shown meanwhile, never worked out in the frame as well)
     N.warming = N.route == nil or nil
     return N.route
+  end
+  -- (in the tests, at once: off the route, back onto it or its walk again first, as in the game)
+  -- (whether they're off it asked of Rejoin itself, `onCheck`: Follow here would trim the route and note its floors
+  -- before the whole trip's recalculation compares with it, which the tests' at-once path never did)
+  local cm0 = N.FC.commit
+  if old and N.REJOIN_FIRST and old.fullFirst and N.RejoinDue(px, py, old) then
+    local t0 = ns.PerfStart and ns.PerfStart()
+    local rj, why = Rejoin(old, px, py, cont, offroad, N.RejoinFloor(cm0, old), true)
+    if t0 and rj then ns.PerfEnd("route calculation", t0) end -- (a recalculation as the whole trip's is)
+    if why ~= "on" then N.NoteRejoin(rj and why or "full") end
+    if rj then
+      N.rejoinFailed = nil
+      N.CarryCommit(old, rj)
+      return Apply(rj, nil, px, py, cont, offroad, now)
+    end
+    if why ~= "on" then N.rejoinFailed = { version, px, py, old.firstStretch } end
   end
   local t0 = ns.PerfStart and ns.PerfStart()
   local new = Compute(px, py, cont, d, offroad)
@@ -6500,12 +7517,34 @@ end
 function N.KeepOld(old, new, walk, now)
   if old.pending and not new.pending then return false end
   if new.pending and not old.pending then return true end
+  -- (both provisional, world routing's stand-ins: its quick sketch over the straight line with none, whatever their
+  -- yards, and never the line back over a sketch; 1.4.3, Router.GridWaiting)
+  if old.pending and new.pending then
+    local oldLine, newLine = N.UnknownLine(old), N.UnknownLine(new)
+    if oldLine and not newLine and N.Sketched(new) then return false end
+    if newLine and not oldLine and N.Sketched(old) then return true end
+  end
   -- (more of the trip's stretches in it than the one shown, the trip's first route coming in a stretch at a time: its
   -- yards aren't the same trip's)
   if N.StretchesIn(new) > N.StretchesIn(old) then return false end
   local function cost(r) return (r.totalYards or 0) + (r.totalRide or 0) * walk end
   if cost(new) <= cost(old) * LONGER_SHARE + LONGER_YD then return false end
   return new.pending or now - (old.keptSince or now) < KEEP_SECONDS
+end
+
+-- Whether route `r` shows world routing's straight line for a walk it has no sketch for yet (a part's `unknown`), or a
+-- quick sketch (`sketch`): Router.GridWaiting.
+function N.UnknownLine(r)
+  for _, p in ipairs(r and r.parts or {}) do
+    if p.unknown then return true end
+  end
+  return false
+end
+function N.Sketched(r)
+  for _, p in ipairs(r and r.parts or {}) do
+    if p.sketch then return true end
+  end
+  return false
 end
 
 -- Background terrain searches finished (GPSFrame pumps them): `fixed` when one was for a
@@ -8558,6 +9597,7 @@ end
 function N.Status(px, py, cont)
   cont = N.PlayerLevel(cont)
   N.TrackCityZ(cont, px, py) -- (down in a city with floors: the player's floor followed as they move)
+  N.CheckOffGridBlocks(px, py, cont) -- (out of a canal: the walks left out from it put back)
   N.TrackRaisedZ(cont, px, py) -- (and onto a bridge drawn over the land, from its end)
   N.NoteFloorEvidence() -- (item 106: a fall seen, for the floors followed)
   N.SampleGridFloor(cont, px, py) -- (and the world grid's floors the player may be on, where its tiles are decoded)

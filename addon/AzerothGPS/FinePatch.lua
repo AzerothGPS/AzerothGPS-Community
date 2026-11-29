@@ -1,0 +1,267 @@
+-- Fine walk-grid patches where the world grid's 8.33 yd cells miss the way (1.4.3, item 146): a cave's mouth on a ledge
+-- the coarse grid has as an island, a floor over a floor, a stair, a path up a slope narrower than a cell.
+--
+-- The patches (the load-on-demand folder AzerothGPS_WGFP, `agps fine-patch bake`, finepatch.py): small boxes of the
+-- world grid's own recipe at 2.08 yd cells over a Recast mesh of the game's terrain at its own detail and the models,
+-- picked by the bake where the coarse grid doesn't serve a stop, a cave's way in or a recorded walk. Encoded as the
+-- building grids (BuildingGrid.lua's BG.Decode reads them), each patch a placement of its own grid in the world's frame.
+-- Each surface's flags: F_DOOR, a door (the coarse grid serves it from every side the patch is walked in from: its walk
+-- takes over there); F_OK, a surface the coarse grid serves (a leg ending on it is the coarse grid's, as before).
+--
+-- Routing (WorldGrid.lua's WG.FineWalk, the open world's legs and a cave's walk to its mouth): a leg whose stop (or
+-- start, with its height) is on a patch's floor the coarse grid doesn't serve walks the coarse grid to the patch's
+-- door and the patch from there; both ends in one patch: the patch alone. The door is the patch's own choice, as a
+-- building's (BG.DoorWalk). Anything the patch can't do: the coarse grid's walk, as before.
+local _, ns = ...
+local FP = {}
+ns.FinePatch = FP
+
+local abs, floor = math.abs, math.floor
+
+FP.F_DOOR, FP.F_OK = 1, 2
+FP.SPOT_Z = 3 -- yards: a patch's floor this near an end's height is its floor (finepatch.SPOT_Z)
+
+function FP.On()
+  local s = ns.settings and ns.settings.gps
+  if s and s.finePatches == false then return false end
+  local WG = ns.WorldGrid
+  return WG ~= nil and WG.On ~= nil and WG.On() and ns.CityGrid ~= nil and ns.BuildingGrid ~= nil
+end
+
+-- A continent's patches (the load-on-demand folder AzerothGPS_WGFP, loaded the first time an end is in one of their
+-- boxes, Data/FinePatches.lua's: a trip that comes near none never loads it, its searches as before): { e, places,
+-- grids }; nil where (x, y) is in no patch's box; false: none (the folder missing, or another bake's).
+FP.FOLDER = "AzerothGPS_WGFP"
+FP.store = {}
+local function InBox(cont, x, y)
+  local b = ns.FinePatchBoxes and ns.FinePatchBoxes[cont]
+  if not b then return false end
+  for i = 1, #b, 4 do
+    if x >= b[i] and y >= b[i + 1] and x < b[i + 2] and y < b[i + 3] then return true end
+  end
+  return false
+end
+FP.InBox = InBox
+function FP.Region(cont, x, y)
+  if not InBox(cont, x, y) then return nil end
+  local got = FP.store[cont]
+  if got ~= nil then return got end
+  local all = rawget(_G, "AzerothGPS_FinePatches")
+  if not (type(all) == "table" and all[cont]) and not FP.loaded then
+    FP.loaded = true -- (once a session: missing or turned off, the coarse grid's walks, as before)
+    local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+    if load then pcall(load, FP.FOLDER) end
+    all = rawget(_G, "AzerothGPS_FinePatches")
+  end
+  local e = type(all) == "table" and all[cont] or nil
+  if type(e) ~= "table" or type(e.m) ~= "table" or type(e.p) ~= "string" or e.bake ~= ns.FinePatchBoxes[cont].bake then
+    FP.store[cont] = false
+    return false
+  end
+  local reg = { e = e, places = {}, grids = {} }
+  for item in e.p:gmatch("[^;]+") do
+    local v, px, py, pz, yaw = item:match("^(%d+),([^,]+),([^,]+),([^,]+),([^,]+)$")
+    v = tonumber(v)
+    local str = v and e.m[v]
+    if str then
+      local _hx, _hy, hw, hh = str:match("^(-?%d+),(-?%d+),(%d+),(%d+)|")
+      local t = math.rad(tonumber(yaw) + 180)
+      px, py = tonumber(px), tonumber(py)
+      reg.places[#reg.places + 1] = { v = v, x = px, y = py, z = tonumber(pz), yaw = tonumber(yaw), c = math.cos(t),
+        s = math.sin(t), bx0 = 0, by0 = 0, bx1 = tonumber(hw) * e.cell, by1 = tonumber(hh) * e.cell, cont = cont,
+        i = #reg.places + 1, wx0 = px, wy0 = py, wx1 = px + tonumber(hw) * e.cell, wy1 = py + tonumber(hh) * e.cell }
+    end
+  end
+  FP.store[cont] = reg
+  return reg
+end
+
+-- A patch's grid: the city grid's `c` (CityGrid.lua reads it as a building's), in the patch's frame (its box's corner
+-- the origin, its heights over the placement's z).
+function FP.Grid(p)
+  if p.grid then return p.grid end
+  local reg = FP.store[p.cont]
+  if not reg then return nil end
+  local BG = ns.BuildingGrid
+  local d = reg.grids[p.v]
+  if d == nil then
+    local e = reg.e
+    d = BG.Decode(e.m[p.v], e.cell, e.zq, e.z0, e.implied or 8) or false
+    reg.grids[p.v] = d
+  end
+  if not d then return nil end
+  local c = { name = "fp:" .. p.v, d = {}, cont = p.cont, lv = -1, cell = d.cell, x0 = d.x0, y0 = d.y0, w = d.w, h = d.h,
+    zmin = d.zmin, zq = d.zq, offs = d.offs, block = d.block, n = d.n, cells = d.cells, s = d.s, base = d.base,
+    flags = d.flags, links = {}, out = {}, first = {}, firstN = 0, nBaked = 0, place = p, building = true,
+    patch = true }
+  c.xmax, c.ymax = c.x0 + c.w * c.cell, c.y0 + c.h * c.cell
+  p.grid = c
+  return c
+end
+
+-- The patch with a floor at (x, y) within SPOT_Z of z, the nearest (`need`: among the floors the coarse grid doesn't
+-- serve only, not F_OK): the placement, its grid and the floor's surface and flags; nil where none.
+function FP.At(cont, x, y, z, need)
+  if not (z and FP.On()) then return nil end
+  local CG, BG = ns.CityGrid, ns.BuildingGrid
+  local reg = FP.Region(cont, x, y)
+  if not reg then return nil end
+  local best, bc, bs, bd
+  for _, p in ipairs(reg.places) do
+    if x >= p.wx0 and y >= p.wy0 and x < p.wx1 and y < p.wy1 then
+      local c = FP.Grid(p)
+      local lx, ly = BG.ToFrame(p, x, y)
+      local ci = c and CG.CellAt(c, lx, ly)
+      if ci then
+        local f = CG.First(c, ci)
+        for k = 0, CG.Count(c, ci) - 1 do
+          local dz = abs(CG.Z(c, f + k) + p.z - z)
+          if dz <= FP.SPOT_Z and (not bd or dz < bd)
+              and not (need and floor(BG.Flags(c, f + k) / FP.F_OK) % 2 == 1) then
+            best, bc, bs, bd = p, c, f + k, dz
+          end
+        end
+      end
+    end
+  end
+  if not best then return nil end
+  return best, bc, bs, BG.Flags(bc, bs)
+end
+
+-- Whether placement p's grid has a floor at (x, y) within SPOT_Z of z.
+function FP.FloorIn(p, x, y, z)
+  local CG, BG = ns.CityGrid, ns.BuildingGrid
+  if not (x >= p.wx0 and y >= p.wy0 and x < p.wx1 and y < p.wy1) then return false end
+  local c = FP.Grid(p)
+  local lx, ly = BG.ToFrame(p, x, y)
+  local ci = c and CG.CellAt(c, lx, ly)
+  if not ci then return false end
+  local f = CG.First(c, ci)
+  for k = 0, CG.Count(c, ci) - 1 do
+    if abs(CG.Z(c, f + k) + p.z - z) <= FP.SPOT_Z then return true end
+  end
+  return false
+end
+
+-- The patch an end at (x, y, z) needs: a patch's floor there the coarse grid doesn't serve (not F_OK). Patches
+-- overlap; one whose bake judged the spot the coarse grid's own (from its box's sides) doesn't overrule one whose
+-- bake was told otherwise (a stop the coverage sweep lists, Auctioneer O'reely's in Booty Bay). p, c or nil.
+function FP.Need(cont, x, y, z)
+  local p, c = FP.At(cont, x, y, z, true)
+  if not p then return nil end
+  return p, c
+end
+
+-- Every patch whose floor at (x, y) within SPOT_Z of z the coarse grid doesn't serve, the nearest in height first:
+-- { { p, c }, ... } (a stop's patch that has no way to it from its doors: the next one over it tried, FP.Walk).
+function FP.Needs(cont, x, y, z)
+  local out = {}
+  if not (z and FP.On()) then return out end
+  local CG, BG = ns.CityGrid, ns.BuildingGrid
+  local reg = FP.Region(cont, x, y)
+  if not reg then return out end
+  for _, p in ipairs(reg.places) do
+    if x >= p.wx0 and y >= p.wy0 and x < p.wx1 and y < p.wy1 then
+      local c = FP.Grid(p)
+      local lx, ly = BG.ToFrame(p, x, y)
+      local ci = c and CG.CellAt(c, lx, ly)
+      if ci then
+        local f, bd = CG.First(c, ci), nil
+        for k = 0, CG.Count(c, ci) - 1 do
+          local dz = abs(CG.Z(c, f + k) + p.z - z)
+          if dz <= FP.SPOT_Z and floor(BG.Flags(c, f + k) / FP.F_OK) % 2 == 0 and (not bd or dz < bd) then bd = dz end
+        end
+        if bd then out[#out + 1] = { p, c, bd } end
+      end
+    end
+  end
+  table.sort(out, function(a, b) return a[3] < b[3] end)
+  return out
+end
+
+FP.stats = { legs = 0, inside = 0, doors = 0, noWay = 0 }
+
+-- The leg through a patch (WorldGrid.lua's WG.FineWalk): a route, "pending", or false (not a patch's leg, or the
+-- patch has no way: the coarse grid's walk as before).
+function FP.Walk(wc, cont, sx, sy, sz, tx, ty, tz, opts)
+  if not FP.On() then return false end
+  local pt, ct = FP.Need(cont, tx, ty, tz)
+  local ps, cs = nil, nil
+  if sz then ps, cs = FP.Need(cont, sx, sy, sz) end
+  if not (pt or ps) then return false end
+  local CG, WG, BG = ns.CityGrid, ns.WorldGrid, ns.BuildingGrid
+  -- (a start in the stop's patch, on a floor of it: the patch's walk alone, its height the start's or, with none, the
+  -- coarse grid's floor there the patch has. Woodpaw Den's recorded walk from its mouth's ledge went down to the
+  -- valley's door and back up; a step off the way up to Blackrock Spire's door went round by a door 40 yd back)
+  if pt and sx >= pt.wx0 and sy >= pt.wy0 and sx < pt.wx1 and sy < pt.wy1 then
+    local zs = {}
+    if sz then zs[1] = sz else
+      for _, f in ipairs(WG.SurfacesAt(wc, sx, sy) or {}) do if f.f % 2 == 0 then zs[#zs + 1] = f.z end end
+    end
+    for _, z0 in ipairs(zs) do
+      if FP.FloorIn(pt, sx, sy, z0) then
+        local fsx, fsy = BG.ToFrame(pt, sx, sy)
+        local ftx, fty = BG.ToFrame(pt, tx, ty)
+        local r = CG.Walk(ct, fsx, fsy, z0 - pt.z, ftx, fty, tz - pt.z, opts and opts.maxDrop or nil)
+        if r == "pending" then return "pending" end
+        if r then
+          FP.stats.legs, FP.stats.inside = FP.stats.legs + 1, FP.stats.inside + 1
+          local out = BG.InWorld(pt, r)
+          out.finePatch, out.buildingGrid = true, nil
+          return out
+        end
+        break
+      end
+    end
+  end
+  FP.stats.legs = FP.stats.legs + 1
+  local head, fromX, fromY, fromZ = nil, sx, sy, sz
+  if ps then
+    local fsx, fsy = BG.ToFrame(ps, sx, sy)
+    local w = BG.DoorWalk(cs, fsx, fsy, sz - ps.z, true, tx, ty)
+    if w == "pending" then return "pending" end
+    if w then
+      head = BG.InWorld(ps, w.route)
+      fromX, fromY = BG.ToWorld(ps, w.door.x, w.door.y)
+      fromZ = w.door.z + ps.z
+    end
+  end
+  local tail, toX, toY, toZ = nil, tx, ty, tz
+  if pt then
+    for _, q in ipairs(FP.Needs(cont, tx, ty, tz)) do
+      local qp, qc = q[1], q[2]
+      local ftx, fty = BG.ToFrame(qp, tx, ty)
+      local w = BG.DoorWalk(qc, ftx, fty, tz - qp.z, false, fromX, fromY)
+      if w == "pending" then return "pending" end
+      if w then
+        tail = BG.InWorld(qp, w.route)
+        toX, toY = BG.ToWorld(qp, w.door.x, w.door.y)
+        toZ = w.door.z + qp.z
+        break
+      end
+    end
+  end
+  if not (head or tail) then
+    FP.stats.noWay = FP.stats.noWay + 1
+    return false
+  end
+  local o2 = {}
+  for k, v in pairs(opts or {}) do o2[k] = v end
+  o2.indoors = nil
+  local mid = WG.Walk(wc, fromX, fromY, fromZ, toX, toY, toZ, o2)
+  if mid == "pending" or mid == nil then return "pending" end
+  if not mid then
+    FP.stats.noWay = FP.stats.noWay + 1
+    return false
+  end
+  local r = mid
+  if head then r = CG.Concat(head, r, false) end
+  if tail then r = CG.Concat(r, tail, false) end
+  r.worldGrid, r.finePatch, r.buildingGrid = true, true, nil
+  FP.stats.doors = FP.stats.doors + 1
+  return r
+end
+
+function FP.Reset()
+  -- (the regions read stay: their data's loaded once; the decoded grids too)
+end

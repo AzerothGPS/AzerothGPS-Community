@@ -685,3 +685,134 @@ function HP.Search(c, starts, goals, tx, ty, x, pre)
       HP.gaveUp[goalSig] = true
   return nil
 end
+
+-- The quick sketch of a leg (1.4.3, Kooki3z: "SPF gives this initial glowing line quickly and ours stays a faded
+-- straight line until worked out, can we give a faded path immediately until confirmed to give players a general
+-- direction to start?"): the route shown while the grid works the leg out (Router.GridWaiting), drawn faded. Over the
+-- sketch's graph (worldsketch.py, `sk` in the folder's Hpa<cont>.lua: each tile's ways in groups it joins inside, the
+-- crossings between those groups as hops), no grid search and no tile's costs decoded (70k Lua instructions a tile,
+-- 4 ms on the slow client): A* from hop to hop, priced by the lines between them (SKETCH_LINE times, a hop's crossing
+-- SKETCH_HOP_YD more), the start's tile's hops by their lines from the start (within SKETCH_START_YD), the stop's
+-- tile reached by any hop into it, its line on to the stop. No guards, zones, road tolerance or swim weight: it's the
+-- general direction, never followed (no turns from it, Nav.StandIn) and never kept (pending). Weighted (SKETCH_W) and
+-- capped (SKETCH_POPS): a few ms by the slow client's instruction clock, once per leg asked for (the Router keeps it,
+-- R.Sketch); none (nil) at another drop limit (`drop`, `slopeDrop`) than the bake's. Returns the points { sx, sy, ...,
+-- tx, ty } (the start, the hops' crossings, the stop), or nil: no graph, the same tile, or nothing found (and true when
+-- it stopped at `cap` pops, default SKETCH_POPS).
+HP.SKETCH_W = 2.0 -- (the heuristic's weight: a sketch needn't be the cheapest)
+HP.SKETCH_LINE = 1.15 -- (inside a tile: the line between two hops, times this)
+HP.SKETCH_HOP_YD = 6 -- (and each hop's crossing)
+HP.SKETCH_POPS = 4000 -- (in the background, R.Sketch; HP.SKETCH_NOW_POPS in the frame)
+HP.SKETCH_NOW_POPS = 80
+HP.SKETCH_BREATHE = 25
+HP.SKETCH_START_YD = 800 -- (the start's tile's hops this far by line at most: about its diagonal)
+-- The continent's sketch graph: { tiles = { [key] = first node }, count = { [key] = nodes }, nf, g, off } or false.
+function HP.SketchGraph(c)
+  if c.sketchG ~= nil then return c.sketchG end
+  c.sketchG = false
+  if not HP.Load(c) then return false end
+  local e = HP.store[c.cont]
+  local sk = type(e) == "table" and e.sk
+  if not (type(sk) == "table" and type(sk.tiles) == "table" and type(sk.nf) == "string" and type(sk.g) == "string") then
+    return false
+  end
+  local first, count = {}, {}
+  local t = sk.tiles
+  for i = 1, #t - 2, 3 do first[t[i]], count[t[i]] = t[i + 1], t[i + 2] end
+  c.sketchG = { first = first, count = count, nf = sk.nf, g = sk.g, off = sk.off or 131072 }
+  return c.sketchG
+end
+-- Whether the sketch's graph is at hand without loading the folder (its first load: in a background job, R.Sketch).
+function HP.SketchReady(c)
+  return c.sketchG ~= nil or HP.store[c.cont] ~= nil or type(rawget(_G, "AzerothGPS_WorldGridHpa")) == "table"
+end
+function HP.Sketch(c, sx, sy, tx, ty, cap, drop, slopeDrop)
+  cap = cap or HP.SKETCH_POPS
+  if WG.hpaOff or not c then return nil end
+  local G = HP.SketchGraph(c)
+  if not G then return nil end
+  -- (only at the bake's own drop limit, as HP.Usable: with a fall spell, walk on air or another Safe drop the tiles'
+  -- ways go round drops the trip jumps, Tanaris's west rim 3.3k round for 870 yd over it)
+  local bake = c.hpaHead.drop
+  if (drop or bake) ~= bake or (slopeDrop or drop or bake) ~= bake then return nil end
+  local cell = c.cell
+  local k0 = WG.CellKey(c, floor(sx / cell), floor(sy / cell))
+  local k1 = WG.CellKey(c, floor(tx / cell), floor(ty / cell))
+  if not (k0 and k1) or k0 == k1 then return nil end
+  local f0, n0 = G.first[k0], G.count[k0]
+  local f1, n1 = G.first[k1], G.count[k1]
+  if not (f0 and f1) then return nil end
+  local nf, gs, off = G.nf, G.g, G.off
+  local W, LINE, HOP = HP.SKETCH_W, HP.SKETCH_LINE, HP.SKETCH_HOP_YD
+  -- (the hops: h's node at gs[9h-8..], its x and y after; a node's first hop at nf[3n-2..])
+  local hx, hy, hto = {}, {}, {}
+  local function Hop(h)
+    local p = 9 * h - 8
+    local a1, a2, a3, b1, b2, b3, c1, c2, c3 = byte(gs, p, p + 8)
+    hto[h] = (DEC[a1] * 64 + DEC[a2]) * 64 + DEC[a3]
+    hx[h] = (DEC[b1] * 64 + DEC[b2]) * 64 + DEC[b3] - off
+    hy[h] = (DEC[c1] * 64 + DEC[c2]) * 64 + DEC[c3] - off
+  end
+  local function First(n) -- (node n's first hop)
+    local a1, a2, a3 = byte(nf, 3 * n - 2, 3 * n)
+    return (DEC[a1] * 64 + DEC[a2]) * 64 + DEC[a3]
+  end
+  local Rt = ns.Router
+  local breathe = Rt and Rt.Breathe
+  local g, parent, closed = {}, {}, {}
+  local hk, hv = {}, {}
+  local pushes = 0
+  local function Relax(h, v, from)
+    if closed[h] then return end
+    if hto[h] == nil then Hop(h) end
+    if g[h] and v >= g[h] then return end
+    g[h], parent[h] = v, from
+    pushes = pushes + 1
+    WG.HeapPush(hk, hv, v + Dist(hx[h], hy[h], tx, ty) * W, h)
+  end
+  for n = f0, f0 + n0 - 1 do
+    for h = First(n), First(n + 1) - 1 do
+      Hop(h)
+      local line = Dist(sx, sy, hx[h], hy[h])
+      if line <= HP.SKETCH_START_YD then Relax(h, line * LINE + HOP, false) end
+    end
+  end
+  local best, bestH = huge, nil
+  local pops = 0
+  while hk[1] do
+    local f, h = WG.HeapPop(hk, hv)
+    if f >= best then break end
+    if not closed[h] then
+      closed[h] = true
+      pops = pops + 1
+      if pops > cap then break end
+      if breathe then breathe(pops, HP.SKETCH_BREATHE) end -- (in the background job, R.Sketch: a pause every so often)
+      local b, px, py, v = hto[h], hx[h], hy[h], g[h]
+      if b >= f1 and b < f1 + n1 then
+        local w = v + Dist(px, py, tx, ty) * LINE
+        if w < best then best, bestH = w, h end
+      else
+        for h2 = First(b), First(b + 1) - 1 do
+          if not closed[h2] then
+            if hto[h2] == nil then Hop(h2) end
+            Relax(h2, v + Dist(px, py, hx[h2], hy[h2]) * LINE + HOP, h)
+          end
+        end
+      end
+    end
+  end
+  HP.lastSketch = { pops = pops, pushes = pushes, found = bestH ~= nil, cut = pops > cap }
+  if not bestH then return nil, pops > cap end
+  local back = {}
+  local h = bestH
+  while h do
+    back[#back + 1] = h
+    h = parent[h] or nil
+  end
+  local pts = { sx, sy }
+  for m = #back, 1, -1 do
+    pts[#pts + 1], pts[#pts + 2] = hx[back[m]], hy[back[m]]
+  end
+  pts[#pts + 1], pts[#pts + 2] = tx, ty
+  return pts
+end

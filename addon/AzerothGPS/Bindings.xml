@@ -10,4 +10,9 @@
   <!-- Target the route's next stop's NPC (1.3.14): the Target button's click, the player's own key (GPSFrame's
        G.MakeTargetButton; it does nothing while the button has no NPC to target). -->
   <Binding name="CLICK AzerothGPSTargetButton:LeftButton" category="ADDONS"/>
+  <!-- The center map (1.4.3): a see-through map in the middle of the screen while the key is held (GPSFrame's
+       G.CenterMapHeld; runOnUp: called again with keystate "up" as it's let go). -->
+  <Binding name="AZEROTHGPS_CENTERMAP" category="ADDONS" runOnUp="true">
+    AzerothGPS_CenterMap(keystate)
+  </Binding>
 </Bindings>

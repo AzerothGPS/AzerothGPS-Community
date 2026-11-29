@@ -5,7 +5,7 @@
 ## Author: AzerothGPS
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 AzerothGPS
-## Version: 1.4.2
+## Version: 1.4.3
 ## IconTexture: Interface\AddOns\AzerothGPS\Media\Device
 ## SavedVariables: AzerothGPSDB
 ## LoadSavedVariablesFirst: 1
@@ -53,6 +53,7 @@ Data\Transit.lua
 Data\DungeonMaps.lua
 Data\InteriorMaps.lua
 Data\AutoMaps.lua
+Data\AutoArt.lua
 Data\InteriorFloors.lua
 Data\CityPlaces.lua
 Data\Hostile.lua
@@ -83,6 +84,7 @@ Data\PlaceNames\ruRU.lua
 Data\PlaceNames\zhCN.lua
 Data\PlaceNames\zhTW.lua
 Data\IconSizes.lua
+Data\FinePatches.lua
 Passability.lua
 Router.lua
 HeightBand.lua
@@ -93,6 +95,7 @@ CityGrid.lua
 WorldGrid.lua
 WorldHPA.lua
 BuildingGrid.lua
+FinePatch.lua
 Unstuck.lua
 Shore.lua
 StopSnap.lua
@@ -109,6 +112,7 @@ WaypointUI.lua
 UIFont.lua
 Layers.lua
 MapExtras.lua
+CenterMap.lua
 GPSFrame.lua
 QuestWays.lua
 OtherPins.lua
@@ -129,6 +133,7 @@ Options.lua
 PadOptions.lua
 Config.lua
 Api.lua
+RouteApi.lua
 Tutorial.lua
 Setup.lua
 WhatsNew.lua

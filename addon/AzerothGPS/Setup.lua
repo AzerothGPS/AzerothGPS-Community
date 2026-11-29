@@ -46,7 +46,7 @@ S.TIP_OWNER = "AzerothGPS tips" -- (Nav.arriveHooks)
 -- The settings the setup can change: taken as it opens, put back by Skip / closing.
 S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "useWorldMap",
   -- (and the What's New page's, WhatsNew.lua: item 34, a first install's last page)
-  "useClassSpells", "expertJumper", "safeDropYd" }
+  "centerMapRotate", "centerMapArt", "arrowStyle" }
 S.SIZES = { { "small", L["Small"] }, { "medium", L["Medium"] }, { "large", L["Large"] } }
 
 local function GPS() return ns.settings.gps end
@@ -78,7 +78,7 @@ function S.BuildPages()
         text = L["The GPS map shows inside the game's world map (M)."],
         -- (as Options' own: not with the game's controller UI on, GPSFrame's G.WorldMapWanted)
         enabled = function() return not (ns.GPS and ns.GPS.ControllerUI and ns.GPS.ControllerUI()) end } } },
-    -- (item 34: the last page, What's New's picture and 1.4.0's new options live, WhatsNew.lua; Kooki3z: "new
+    -- (item 34: the last page, What's New's picture and the release's new options live, WhatsNew.lua; Kooki3z: "new
     -- installs get the welcome only, and the What's New content becomes the welcome's last page")
     { id = "whatsnew", title = string.format(L["What's new in v%s"], ns.WhatsNew and ns.WhatsNew.VERSION or ""),
       whatsNew = true, cards = {}, when = function() return ns.WhatsNew ~= nil end },

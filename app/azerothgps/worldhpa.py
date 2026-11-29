@@ -385,7 +385,8 @@ def bake(cont: int, log=print, lua_ns=None, tiles_only=None, reach_only: bool = 
         tx, ty = k // 64, k % 64
         rk = f"{tx // int(c.rb)}:{ty // int(c.rb)}"
         regions.setdefault(rk, {})[k] = s
-    return {"bake": str(c.d.bake), "road": float(x.road), "swim": float(x.swim), "drop": DROP, "unit": COST_UNIT,
+    return {"bake": str(c.d.bake), "per": int(c.per), "cell": float(c.cell),
+            "road": float(x.road), "swim": float(x.swim), "drop": DROP, "unit": COST_UNIT,
             "regions": regions, "crossings": len(cross), "ways": len(reps), "ins": n_in, "outs": n_out, "nodes": nodes,
             "secs": round(time.time() - t0)}
 
@@ -413,7 +414,12 @@ def hpa_text(cont: int, res: dict, tiles: dict) -> str:
     for k in sorted(tiles):
         lines.append(f'  [{k}] = "{tiles[k]}",')
     lines.append("} }")
-    return "\n".join(lines) + "\n"
+    text = "\n".join(lines) + "\n"
+    # (and the quick sketch's graph from these strings, worldsketch.py: the faded path shown while a leg is worked out)
+    if res.get("per") and res.get("cell"):
+        from . import worldsketch
+        text = worldsketch.with_sketch(text, int(res["per"]), float(res["cell"]))
+    return text
 
 
 def folder_toc(root: Path) -> str:

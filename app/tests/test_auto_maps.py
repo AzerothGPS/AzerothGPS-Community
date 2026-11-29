@@ -95,6 +95,7 @@ def test_the_floor_shown_is_full_and_the_others_faint(game):  # noqa: F811
     art = G.CaveArt(0, TERRORWEB)
     cx, cy = (art.x0 + art.x1) / 2, (art.y0 + art.y1) / 2
     zoom = max(art.x1 - art.x0, art.y1 - art.y0)
+    ns.settings.gps.texturedInteriors = False  # (the plain look; the textured one: test_auto_art.py)
 
     def alphas(floor):
         q = G.LayoutAutoMap(lua.eval("{}"), cx, cy, art, floor, 0, zoom, 200, False)
@@ -116,6 +117,7 @@ def test_the_floor_shown_is_full_and_the_others_faint(game):  # noqa: F811
     # (the outline over the terrain: only round the floor shown)
     o = G.LayoutAutoMap(lua.eval("{}"), cx, cy, art, 1, 0, zoom, 200, True)
     assert len(o) > len(q)
+    ns.settings.gps.texturedInteriors = True
 
 
 def test_standing_in_a_building_with_no_art_shows_its_map(game):  # noqa: F811

@@ -7,7 +7,8 @@ ns.DEFAULTS = {
     -- map window
     shown = true,
     size = 450, -- the window's height in UI units (asked, 2026-10-01: 450 by default)
-    freeSize = false, -- "Any shape": the corner sets the width (`width`) and the height apart (asked 2026-10-04); off: square
+    freeSize = true, -- "Any shape": the corner sets the width (`width`) and the height apart (asked 2026-10-04; on by default
+    -- since 1.4.3, Kooki3z: square till the corner is first dragged, G.SizeFromCursor); off: square
     lockSize = false, -- off (the default since 1.1.1): drag the map's bottom-right corner (GPS.MakeSizeGrip), unless
     -- the map's position is locked (`locked`); on: the size only by the slider
     searchCommonNpcs = false, -- the search finds NPCs met in several places too (Layers.KnownNpcs, asked 2026-10-06)
@@ -23,6 +24,14 @@ ns.DEFAULTS = {
     -- place, size, zoom and minimized logo: extraWindowPoint, extraWindowSize, extraWindowWidth, extraWindowZoom,
     -- extraWindowMinimized, extraWindowMiniAt (none till it's moved: the first window's)
     extraWindow = false,
+    -- the center map (1.4.3, Kooki3z: a see-through map in the middle of the screen while a key is held; GPSFrame's
+    -- G.center): its side a share of the screen's height (%), its opacity (%), its zoom (yards to its edge), heading-up,
+    -- the terrain's ground art under it (faint), the walkable ground's edges outlined (CenterMap.lua)
+    centerMapSize = 45, centerMapAlpha = 50, centerMapZoom = 120, centerMapRotate = true, centerMapArt = false,
+    centerMapOutlines = true,
+    -- (its shape (GPSFrame G.CENTER_SHAPES; Auto: a screen corner's when it's moved into one), its edge faded over this percent of its radius; kept shown without the key; unlocked to be moved and sized
+    -- by its mover (CenterMap.lua CM.Mover), its spot an offset from the screen's middle)
+    centerMapShape = "circle", centerMapShapeAuto = true, centerMapFade = 40, centerMapArtOutside = 25, centerMapKeep = false, centerMapUnlocked = false, centerMapX = 0, centerMapY = 0,
     -- companion addons' buttons (AzerothGPS_StreetView's figure and Street Guess's) at the end of the map menu's
     -- column, not on its row going right (1.4.2, Kooki3z 2026-11-27; GPSFrame's G.SyncCompanions)
     companionsInMenu = false,
@@ -174,6 +183,7 @@ ns.DEFAULTS = {
     acceptWay = true, -- TomTom /way commands (typed or pasted in chat) add route stops
     acceptMapPins = true, -- a map pin link ("[Map Pin Location]") clicked in chat adds a stop there
     acceptShared = true, -- routes other players send (asked before use)
+    shareRouteSpf = true, -- without Shortest Path Forever loaded, its API global answers with our route (RouteApi.lua)
     -- directions
     arrow = true, -- turn-by-turn direction arrow window (TomTom style): either panel on, arrowShown or dirShown
     arrowShown = true, -- the arrow panel itself (Kooki3z 2026-11-24: the arrow and the directions text apart)
@@ -192,6 +202,9 @@ ns.DEFAULTS = {
     -- (item 114, MapExtras.lua) the route's height profile strip on the map, and the floor picker where floors stack
     heightProfile = true,
     floorPicker = true,
+    -- (1.4.3, Kooki3z 2026-11-28) the cell-drawn interior maps (Data/AutoMaps.lua) filled with the game's own interior
+    -- art, tiled, with wall lines and shadows (GPSFrame's G.LayoutAutoArt); off: the plain color
+    texturedInteriors = true,
     charm = "none", -- hanging from the logo: "none" or a charm's key (Looks.CHARMS, or one another addon added)
     charmSwing = true, -- it swings and twists as you go (off: hangs still)
     -- Options > Routing (Router.RoadFactor): below 0 the roads kept more, above 0 open ground. +3 since 1.4.0 (Kooki3z
@@ -202,6 +215,8 @@ ns.DEFAULTS = {
     -- (two panels since 1.1.9, asked 2026-10-30: the arrow and the directions; dirPoint and dirSize made from arrowPoint
     -- and arrowSize the first time, Arrow.FromOld)
     arrowPx = 58, -- the arrow's size
+    arrowStyle = "classic", -- its look: "classic" (the game's flat arrow) or "3d" (our faceted 3D arrowhead, 1.4.3: Arrow.lua's
+    -- A.Style, Media\Arrow3D\Arrow3D.tga, app/azerothgps/arrow3d.py)
     arrowSnap = true, -- the arrow against a side of the directions, the two moved as one (off: each on its own)
     arrowSide = "left", -- that side: "left", "right", "top", "bottom"; "hide": no arrow, the directions alone (asked
     -- 2026-11-17; only while the directions show: Arrow.lua's Hidden)
@@ -375,6 +390,14 @@ end
 BINDING_NAME_AZEROTHGPS_SEARCH = L["Quick Search"]
 -- (the Target button's key, 1.3.14: Bindings.xml's CLICK binding, GPSFrame's G.MakeTargetButton)
 _G["BINDING_NAME_CLICK AzerothGPSTargetButton:LeftButton"] = L["Target the NPC stop"]
+-- (the center map, 1.4.3: shown while the key is held, Bindings.xml's runOnUp; GPSFrame's G.CenterMapHeld. A frame of
+-- our own shown and hidden, nothing secure: in combat too)
+BINDING_NAME_AZEROTHGPS_CENTERMAP = L["Show the center map (hold)"]
+function AzerothGPS_CenterMap(keystate)
+  if not ns.settings then return end
+  local G = ns.GPS
+  if G and G.CenterMapHeld then return G.CenterMapHeld(keystate ~= "up") end
+end
 function AzerothGPS_QuickSearch()
   if not ns.settings then return end
   if ns.GPS and ns.GPS.QuickSearch then return ns.GPS.QuickSearch() end
@@ -2002,6 +2025,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     -- Import From GatherMate2 glow; Layers' L.GM2OnLogin)
     Start("GatherMate2 check", ns.Layers and ns.Layers.GM2OnLogin)
     Start("options", ns.Options and ns.Options.Init)
+    Start("route sharing", ns.RouteApi and ns.RouteApi.Init) -- (the route API's Shortest Path stand-in, by the option)
     Start("seamless map", ns.Atlas and ns.Atlas.Init)
     Start("tutorial", ns.Tutorial and ns.Tutorial.Init)
     Start("setup", ns.Setup and ns.Setup.Init)

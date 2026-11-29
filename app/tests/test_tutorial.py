@@ -1123,7 +1123,8 @@ def test_the_any_shape_step_really_turns_any_shape_on_and_offers_it(tut):
     # (seen in game 2026-11-10: "this step didn't actually enable the any size option to test it")
     lua, ns = tut
     T, G, st = ns.Tutorial, ns.GPS, ns.settings.gps
-    assert not st.freeSize and st.width is None
+    st.freeSize = False  # (a player with Any shape off: on by default since 1.4.3)
+    assert st.width is None
     size = st.size
     assert _ok(T.Start(lua.eval("{ 'window' }"))) is True
     while _where(ns) != ("window", 4):

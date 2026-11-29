@@ -70,6 +70,11 @@ end
 CG.FLOOR_Z = 4 -- yards: a spot's height takes the surfaces this near it (else the nearest, dearer)
 CG.Z_COST = 6 -- (a yard between a spot's height and the surface taken, past FLOOR_Z, costs this many)
 CG.NEAR_CELLS = 2 -- cells round a spot looked at when its own has no surface (a spot against a wall)
+-- (a spot with a height whose own cell has no floor near it, the cells this many round looked at for one: the Wizard's
+-- Sanctum's portal, Stormwind, 2026-11-28, its trigger at 151.6 over a hole in the tower top's floor (149.2) 2 yd off,
+-- its cell's floors the rooms under it, 112.8 and down. Its end was "off the grid" and, with the grids on, every walk to it
+-- from inside the city "no way": the route walked out to the harbor's dock and back, or hearthed to Northshire)
+CG.END_NEAR_CELLS = 1
 CG.SLICE = 150 -- nodes settled between pauses in the background
 CG.MAX_NODES = 300000 -- (a search giving up: no way)
 CG.CLIMB_COST = 0.5 -- each yard up or down costs this many more (the flatter way, when about as short)
@@ -322,6 +327,38 @@ function CG.SurfacesAt(c, x, y, z)
     end
   end
   if z then table.sort(out, function(a, b) return abs(a.z - z) < abs(b.z - z) or (abs(a.z - z) == abs(b.z - z) and a.s < b.s) end) end
+  return out
+end
+
+-- The floors within FLOOR_Z of height z at (x, y): its cell's, else those of the cells END_NEAR_CELLS round it, nearest
+-- (x, y) first (as SurfacesAt's, { s, ci, z, x, y }); none: {}.
+function CG.FloorsNear(c, x, y, z)
+  local out = {}
+  for _, f in ipairs(CG.SurfacesAt(c, x, y, z)) do
+    if abs(f.z - z) <= CG.FLOOR_Z then out[#out + 1] = f end
+  end
+  if out[1] then return out end
+  local i, j = floor((x - c.x0) / c.cell), floor((y - c.y0) / c.cell)
+  for di = -CG.END_NEAR_CELLS, CG.END_NEAR_CELLS do
+    for dj = -CG.END_NEAR_CELLS, CG.END_NEAR_CELLS do
+      local ii, jj = i + di, j + dj
+      if (di ~= 0 or dj ~= 0) and ii >= 0 and jj >= 0 and ii < c.w and jj < c.h then
+        local cell = ii * c.h + jj
+        for k = 0, Count(c, cell) - 1 do
+          local s = First(c, cell) + k
+          local sz = Z(c, s)
+          if abs(sz - z) <= CG.FLOOR_Z then
+            local px, py = Pt(c, s, cell)
+            out[#out + 1] = { s = s, ci = cell, z = sz, x = px, y = py }
+          end
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    local da, db = Dist(x, y, a.x, a.y), Dist(x, y, b.x, b.y)
+    return da < db or (da == db and a.s < b.s)
+  end)
   return out
 end
 
@@ -922,6 +959,13 @@ local function Ends(c, x, y, z, zs)
     end
     if out[1] then return out end
   end
+  -- (a height with no floor near it in its own cell, but one in a cell next to it: those, by their yards; CG.FloorsNear)
+  if z then
+    for _, f in ipairs(CG.FloorsNear(c, x, y, z)) do
+      out[#out + 1] = { s = f.s, ci = f.ci, z = f.z, cost = Dist(x, y, f.x, f.y) }
+    end
+    if out[1] then return out end
+  end
   for _, f in ipairs(CG.SurfacesAt(c, x, y, z)) do
     local dz = z and abs(f.z - z) or 0
     if not z or dz <= CG.FLOOR_Z or not out[1] then
@@ -1071,7 +1115,8 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs)
     tkey, TrackKey())
   local got = CG.routes[key]
   if got then return got.route or false end
-  local reused = not zs and CG.Reuse(c, sx, sy, sz, tkey)
+  -- (CG.noReuse: a walk searched from its own start floor, Nav.OtherFloorWalk; a reused one may be another floor's)
+  local reused = not zs and not CG.noReuse and CG.Reuse(c, sx, sy, sz, tkey)
   if reused then return reused end
   local function Work()
     -- (from or to a lift's end: by its way off, from where it reaches the grid)
@@ -1205,9 +1250,154 @@ local function OffGrid(c, x, y, z)
   for _, f in ipairs(CG.SurfacesAt(c, x, y, z)) do
     if abs(f.z - z) <= CG.OFF_GRID_Z then return false end
   end
-  return true
+  -- (a floor at its height in a cell next to it: on the grid, CG.FloorsNear; the Wizard's Sanctum's portal)
+  return CG.FloorsNear(c, x, y, z)[1] == nil
 end
 CG.OffGrid = OffGrid
+
+-- The player off the grid's floors (1.4.3, Kooki3z 2026-11-28: "guide the player out of the canal"): swimming in a
+-- capital's water (Stormwind's canals, Orgrimmar's, Thunder Bluff's and Darnassus's pools: Data/Capitals.lua's
+-- `<city>_water`), or at a spot with no surface of the grid within NEAR_CELLS (a canal too wide for it, a gap the bake
+-- left). Every walk from there was "no way on the city grid" (Ends had nothing to start on), the plan left those walks
+-- out (N.noWalk, for the whole 200-yd round) and hearthed or walked to a dock. Now the walk goes out first (CG.WayOut):
+-- the Router's own water roads to the nearest way out (the canal's steps and banks, swum), else straight to the nearest
+-- floor of the grid; then on along the grid.
+CG.EXIT_CELLS = 12 -- cells round a spot off the grid looked at for the nearest floor (CG.WayOut's fallback)
+local function InWater(cont, x, y)
+  local P = ns.Passability
+  if not (P and P.OverlayRaw) then return false end
+  local _, o = P.OverlayRaw(cont, x, y)
+  return (o and o.water) and true or false
+end
+CG.InWater = InWater
+-- Whether a walk from the player at (x, y) on `cont` starts off the city grid's floors (see above): `swimming` the game's
+-- IsSwimming (Nav.Swimming). Nil outside every city's grid.
+function CG.OffGridSpot(cont, x, y, swimming)
+  local name = CG.CityFor(cont, x, y)
+  local c = name and CG.City(name)
+  if not c then return nil end
+  if swimming and InWater(cont, x, y) then return true end
+  return CG.SurfacesAt(c, x, y)[1] == nil
+end
+-- The first spot along route r, from its start, out of the water and over a floor of the grid at the route's height: x,
+-- y, z (the floor's), the index of the route's point before it. Nil: none.
+local function ExitCrossing(r, cont, name, c)
+  local pts, hs = r.pts, r.zs or r.fz
+  for i = 1, #pts / 2 - 1 do
+    local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+    local m = max(1, floor(Dist(ax, ay, bx, by) / CG.SPLICE_STEP))
+    for q = 0, m do
+      local t = q / m
+      local x, y = ax + (bx - ax) * t, ay + (by - ay) * t
+      if not InWater(cont, x, y) and CG.CityFor(cont, x, y) == name then
+        local za, zb = hs and hs[i], hs and hs[i + 1]
+        if not (za and zb and za > -9000 and zb > -9000) then za, zb = nil, nil end
+        local z = za and (za + (zb - za) * t) or nil
+        local f = CG.SurfacesAt(c, x, y, z)[1]
+        if f and (not z or abs(f.z - z) <= CG.FLOOR_Z) then return x, y, f.z, i end
+      end
+    end
+  end
+  return nil
+end
+-- A way out's swim (`head`, the water roads' 2-yd steps) string-pulled: straight wherever the line keeps in the water
+-- (sampled each SWIM_PULL_STEP yards), its last point (on the grid's floor) kept. One piece a swim, not hundreds of 2-yd
+-- ones, each under Nav's SWIM_MIN_YD and so never drawn or said as a swim.
+CG.SWIM_PULL_STEP = 1
+local function WetLine(cont, ax, ay, bx, by)
+  local m = max(1, floor(Dist(ax, ay, bx, by) / CG.SWIM_PULL_STEP))
+  for q = 1, m do
+    local t = q / m
+    if not InWater(cont, ax + (bx - ax) * t, ay + (by - ay) * t) then return false end
+  end
+  return true
+end
+function CG.PullSwim(cont, head)
+  local p, hs, n = head.pts, head.zs, #head.pts / 2
+  if n < 3 then return head end
+  local out = { pts = { p[1], p[2] }, kinds = {}, zs = { hs[1] } }
+  local WALK = R().KIND_OFFROAD or 1
+  local a = 1
+  while a < n - 1 do
+    local b = a + 1
+    for j = n - 1, a + 2, -1 do
+      if WetLine(cont, p[2 * a - 1], p[2 * a], p[2 * j - 1], p[2 * j]) then b = j break end
+    end
+    out.pts[#out.pts + 1], out.pts[#out.pts + 2] = p[2 * b - 1], p[2 * b]
+    out.kinds[#out.kinds + 1] = WALK
+    out.zs[#out.zs + 1] = hs[b]
+    a = b
+  end
+  out.pts[#out.pts + 1], out.pts[#out.pts + 2] = p[2 * n - 1], p[2 * n]
+  out.kinds[#out.kinds + 1] = WALK
+  out.zs[#out.zs + 1] = hs[n]
+  return out
+end
+
+-- The nearest floor of the grid to (x, y) within EXIT_CELLS (its height nearest `z` when known, each yard off past
+-- FLOOR_Z at Z_COST): { s, ci, z, x, y } or nil.
+function CG.NearestFloor(c, x, y, z)
+  local i, j = floor((x - c.x0) / c.cell), floor((y - c.y0) / c.cell)
+  local best, bc
+  for di = -CG.EXIT_CELLS, CG.EXIT_CELLS do
+    for dj = -CG.EXIT_CELLS, CG.EXIT_CELLS do
+      local ii, jj = i + di, j + dj
+      if ii >= 0 and jj >= 0 and ii < c.w and jj < c.h then
+        local cell = ii * c.h + jj
+        for k = 0, Count(c, cell) - 1 do
+          local s = First(c, cell) + k
+          local px, py = Pt(c, s, cell)
+          local sz = Z(c, s)
+          local cost = Dist(x, y, px, py) + (z and max(0, abs(sz - z) - CG.FLOOR_Z) * CG.Z_COST or 0)
+          if not bc or cost < bc or (cost == bc and s < best.s) then
+            best, bc = { s = s, ci = cell, z = sz, x = px, y = py }, cost
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+-- The way out from the player at (sx, sy) off the grid in city `c` (CG.OffGridSpot) toward (tx, ty): the route's head,
+-- { pts, kinds, zs, fz }, ending on a floor of the grid, and that end's x, y, z; "pending" while the Router's own is
+-- searched; nil when there's none.
+function CG.WayOut(c, cont, sx, sy, sz, tx, ty, opts)
+  local Rt = R()
+  if opts.swimming and InWater(cont, sx, sy) and Rt.RouteOwn then
+    -- (in the water: the Router's own, whose water roads go swum to the nearest way out, R.SOURCE_SWIM, cut where it
+    -- comes out onto the grid's floor)
+    local o = {}
+    for k, v in pairs(opts) do o[k] = v end
+    o.swimming = true
+    local own = Rt.RouteOwn(cont, sx, sy, tx, ty, o)
+    if own and own.pending then return "pending" end
+    if own and own.pts and #own.pts >= 4 and not own.noWay and not own.unconnected then
+      local x, y, z, i = ExitCrossing(own, cont, c.name, c)
+      if x then
+        local hh = own.zs or own.fz
+        local head = { pts = {}, kinds = {}, zs = {} }
+        for k = 1, i do
+          head.pts[#head.pts + 1], head.pts[#head.pts + 2] = own.pts[2 * k - 1], own.pts[2 * k]
+          -- (off the roads: the swim drawn and said as one, N.SwimSpans: "Swim", then "Walk")
+          if k > 1 then head.kinds[#head.kinds + 1] = Rt.KIND_OFFROAD or 1 end
+          head.zs[#head.zs + 1] = hh and hh[k] or false
+        end
+        head.pts[#head.pts + 1], head.pts[#head.pts + 2] = x, y
+        head.kinds[#head.kinds + 1] = Rt.KIND_OFFROAD or 1
+        head.zs[#head.zs + 1] = z
+        head = CG.PullSwim(cont, head)
+        head.fz = head.zs
+        return x, y, z, head
+      end
+    end
+  end
+  -- (else: straight to the nearest floor of the grid)
+  local f = CG.NearestFloor(c, sx, sy, sz)
+  if not f then return nil end
+  local head = { pts = { sx, sy, f.x, f.y }, kinds = { Rt.KIND_OFFROAD or 1 }, zs = { sz or f.z, f.z } }
+  head.fz = head.zs
+  return f.x, f.y, f.z, head
+end
 
 function CG.Leg(cont, sx, sy, tx, ty, opts)
   if not CG.On() then return nil end
@@ -1222,7 +1412,8 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
     return nil
   end
   local sz = opts.z
-  if a and CG.PlayerStart(cont, sx, sy) then sz = CG.PlayerFloorZ(cont, sx, sy) or sz
+  -- (the floor of the way the player is committed to, Nav.CommitFloorAt: over the grid's floor followed, 1.4.3)
+  if a and CG.PlayerStart(cont, sx, sy) and not (opts.floorCommit and sz) then sz = CG.PlayerFloorZ(cont, sx, sy) or sz
   elseif a and sz and OffGrid(c, sx, sy, sz) then return nil end -- (from such a floor the same: the Router's own)
   -- (no height for the start, not the player's: the nearest road's there, as the Router's own takes it, else the
   -- ground's, where the grid has a floor at it; not every floor at once, the lowest winning: from Orgrimmar's Hall of
@@ -1266,6 +1457,22 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
   local tz = opts.tz
   if b and tz == nil then tz = RoadZ(tx, ty) end
   local md = opts.maxDrop or (ns.Nav and ns.Nav.SafeDrop and ns.Nav.SafeDrop()) or nil
+  -- (the player off the grid's floors, in a canal: out first, CG.WayOut, then the grid's walk from there; never "no
+  -- way", and the plan never leaves the walk out for a hearth or a dock)
+  if a and b and (opts.transient or CG.PlayerStart(cont, sx, sy)) and CG.OffGridSpot(cont, sx, sy, opts.swimming) then
+    local x, y, z, head = CG.WayOut(c, cont, sx, sy, sz, tx, ty, opts)
+    if x == "pending" then return "pending" end
+    if x then
+      local inside = CG.Walk(c, x, y, z, tx, ty, tz, md)
+      if inside == "pending" then return "pending" end
+      if inside then
+        CG.stats.grid = CG.stats.grid + 1
+        local r = Concat(head, inside, c.level ~= nil)
+        r.wayOut = true
+        return r
+      end
+    end
+  end
   if a and b then
     local r = CG.Walk(c, sx, sy, sz, tx, ty, tz, md, zs)
     if r == "pending" then return "pending" end
@@ -1349,6 +1556,7 @@ local InBand = HB.InBand
 -- (CG.track.set) within the yards moved, then those in the band; one left: its height. `navZ`: the floor Nav followed
 -- along the roads (the pick among several when one is near it). Nil when it can't tell.
 CG.TRACK_EVERY = 0.2 -- seconds
+CG.ROAD_ON_YD, CG.ROAD_OVER_GRID_Z = 2, 2 -- (Nav's hook: on a road this near, the grid's floor this far off it and no road there)
 CG.TRACK_JUMP_YD = 40 -- moved this far: from scratch
 CG.TRACK_REACH = 1.5 -- the grid's way from the last surfaces may be this many times the yards moved (and two cells)
 -- (item 106, 1.4.1, SPF parity: a floor the grid has no way from to the new spot is held where it was last seen, not
@@ -1610,6 +1818,22 @@ function CG.HookNav()
     -- (a floor told (Nav.AnchorFloor: an NPC's window, the player's own) kept near where it was told)
     if N.TrackAnchored and N.TrackAnchored(level) then return z end
     local ok, gz = pcall(CG.TrackFloor, level, px, py, z)
+    -- (standing on a road at the floor followed along the roads, none at the grid's: the road's. 1.4.3, Kooki3z
+    -- 2026-11-28 by the Hall of Legends, Orgrimmar: where the grid's cells hold only a surface a few yards under the road
+    -- (the way down to the Cleft of Shadow), the grid's floor slid down it half a yard a step, onto the floor under the
+    -- road where the floors stack, and the route was worked out again from down there: "losing my height")
+    if ok and gz and z and abs(gz - z) > CG.ROAD_OVER_GRID_Z and ns.Router.HeightsNear then
+      local onRoad, onGrid = false, false
+      for _, h in ipairs(ns.Router.HeightsNear(level, px, py, CG.ROAD_ON_YD) or {}) do
+        if abs(h.z - z) <= 1 then onRoad = true end
+        if abs(h.z - gz) <= CG.ROAD_OVER_GRID_Z then onGrid = true end
+      end
+      if onRoad and not onGrid then
+        CG.track = nil -- (followed again from the road's floor)
+        CG.UpdateDebug()
+        return z
+      end
+    end
     if ok and gz then
       if not z or abs(gz - z) > 1 then N.SetTrackForTests(level, px, py, gz) end
       CG.UpdateDebug()

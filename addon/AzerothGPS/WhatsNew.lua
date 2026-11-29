@@ -1,27 +1,41 @@
--- "What's new in v1.4.0" (item 34, Kooki3z 2026-11-24): a picture of a spell jump on the GPS map, a line on what changed,
--- and 1.4.0's new options live (the same settings as Options, applied at once), Reset Defaults (lit only while one of
--- them differs from its default; resets only these) and Close.
+-- "What's new in v1.4.3" (item 34, Kooki3z 2026-11-24; 1.4.3's content 2026-11-28): a picture of the center map over
+-- Stormwind's Trade District with the 3D arrow beside it (cropped from Kooki3z's own screenshots, whatsnewart.py), a
+-- line on what changed, and 1.4.3's new settings live (the same settings as Options, applied at once): Use 3D Arrow
+-- (Help's own entry), the center map's key, turning it with you and its faint map art. Kept off it (Kooki3z
+-- 2026-11-29), both on by default: Share my route with Shortest Path's addons (no New tag either) and Textured
+-- interior maps (Help's list and its New tag keep it). Reset Defaults (lit only while one of the settings differs from
+-- its default; resets only these, never the key: a key binding has no default to go back to) and Close.
 --
 -- WHO SEES IT: a player updating gets this popup once, some seconds after the world is entered (the saved stamp
 -- `db.whatsNewSeen` under W.VERSION; set as it opens, so a /reload meanwhile doesn't bring it back), and nothing else:
 -- never the setup, never a tutorial offer (Kooki3z, 2026-11-25: "updates are What's New only"). A first install gets
 -- the first-run setup (Setup.lua) instead, this as its last page (Kooki3z: "new installs get the welcome only, and the
 -- What's New content becomes the welcome's last page"); the setup opening sets the stamp too: nobody sees it twice.
--- Any time again: Options > Help's What's New, or /agps whatsnew.
+-- Any time again: Options > Help's What's New, or /agps whatsnew. Options > Help's What's new list (Options.lua's
+-- O.WHATS_NEW) is the same release's, these its first lines.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 
 local W = {}
 ns.WhatsNew = W
 
-W.VERSION = "1.4.0"
+W.VERSION = "1.4.3"
 W.DELAY = 6 -- seconds after the world is entered (as the setup's)
 W.W, W.H = 580, 300 -- (the least; grown to the content, W.Window: wide enough for the picture at its own pixels)
-W.IMAGE = "Interface\\AddOns\\AzerothGPS\\Media\\WhatsNew\\spellJump"
-W.IMAGE_PX = { 512, 299 } -- (the picture's pixels, the top left of its W.IMAGE_CANVAS)
-W.IMAGE_CANVAS = { 512, 512 } -- (item 94: Kooki3z's own shot, its tooltip readable at 1:1)
--- The new options shown, in order: { key, kind, label, tooltip }.
-W.KEYS = { "useClassSpells", "expertJumper", "safeDropYd" } -- (the grids' Cities and World: gone, item 74)
+W.IMAGE = "Interface\\AddOns\\AzerothGPS\\Media\\WhatsNew\\centerMap"
+-- (with "Faint map art under the center map" ticked, the same picture with the faint art under it: Kooki3z
+-- 2026-11-29; his other screenshot, the same ground, scale, pixels and canvas: the swap doesn't jump)
+W.IMAGE_ART = "Interface\\AddOns\\AzerothGPS\\Media\\WhatsNew\\centerMapArt"
+W.IMAGE_PX = { 512, 352 } -- (the picture's pixels, the top left of its W.IMAGE_CANVAS)
+W.IMAGE_CANVAS = { 512, 512 } -- (whatsnewart.py: Kooki3z's screenshots of the center map over Stormwind's Trade District)
+-- The center map's key (Bindings.xml), first, as Options > Map's Set Key button (Options.lua's KeyBind).
+W.BINDING = "AZEROTHGPS_CENTERMAP"
+-- The new settings shown after it, in order (all on by default); Reset Defaults resets these.
+W.KEYS = { "centerMapRotate", "centerMapArt" }
+-- The 3D arrow first of all (Kooki3z, 1.4.3): Options > Help's own one-click entry (Options.lua's O.WHATS_NEW, an entry
+-- with `set`: Use 3D Arrow / Use Classic Arrow, O.NewsAction / O.NewsClick), its button and what it says beside it
+-- (the new art needs a relog after updating: "Log out and back in to load the new art." until Arrow.Showing3D).
+W.ARROW_KEY = "arrowStyle"
 
 local function GPS() return ns.settings.gps end
 local function DB() return ns.db end
@@ -30,37 +44,50 @@ local function Default(key)
   local d = ns.DEFAULTS and ns.DEFAULTS.gps
   return d and d[key]
 end
--- A setting's value as the options read it (safeDropYd: Nav's clamp of it).
+local function Known(key)
+  for _, k in ipairs(W.KEYS) do if k == key then return true end end
+  return false
+end
+-- Options > Help's action for the arrow's look, or nil (an older Options without it).
+function W.ArrowAction()
+  local O = ns.Options
+  for _, e in ipairs(O and O.WHATS_NEW or {}) do
+    if type(e) == "table" and e.set and e.set.key == W.ARROW_KEY then return e.set end
+  end
+  return nil
+end
+local function ArrowChanged()
+  local d = Default(W.ARROW_KEY)
+  return W.ArrowAction() ~= nil and d ~= nil and (GPS()[W.ARROW_KEY] or d) ~= d
+end
+-- A setting's value as the options read it (on by default: anything but false is on).
 function W.Value(key)
   local st = GPS()
-  if key == "safeDropYd" then return ns.Nav and ns.Nav.SafeDropSetting and ns.Nav.SafeDropSetting() or st.safeDropYd end
-  if key == "useClassSpells" then return st.useClassSpells ~= false end
+  if Default(key) == true then return st[key] ~= false end
   return st[key] == true
 end
--- A setting's side effects as Options' own (the grids on or off, the fall spells looked at again, rerouted), for the
--- value it has now; false for a key not of these.
+-- A setting's side effects as Options' own, for the value it has now: the arrow's art; false for a key not of these.
 function W.Applied(key)
-  local st = GPS()
-  if key == "useClassSpells" or key == "expertJumper" then
-    if ns.FallSpells and ns.FallSpells.Refresh then ns.FallSpells.Refresh() end
-    if ns.Nav and ns.Nav.OptionsChanged then ns.Nav.OptionsChanged() end
-  elseif key == "safeDropYd" then
-    if ns.Nav and ns.Nav.OptionsChanged then ns.Nav.OptionsChanged() end
-  else
+  if key == W.ARROW_KEY then
+    if ns.Arrow and ns.Arrow.Apply then pcall(ns.Arrow.Apply) end
+  elseif key ~= "centerMapRotate" and key ~= "centerMapArt" then -- (the center map reads them as it draws)
     return false
   end
   return true
 end
+-- The arrow's button clicked: as Help's (O.NewsClick, then Options' Apply: the arrow's art swapped at once).
+function W.ArrowClick()
+  local a, O = W.ArrowAction(), ns.Options
+  if not a then return false end
+  O.NewsClick(a)
+  if O.Apply then pcall(O.Apply) else W.Applied(W.ARROW_KEY) end
+  W.Refresh()
+  return true
+end
 -- Set as Options sets it, applied at once.
 function W.Set(key, v)
-  local st = GPS()
-  if key == "safeDropYd" then
-    st.safeDropYd = tonumber(v) or Default("safeDropYd")
-  elseif key == "useClassSpells" or key == "expertJumper" then
-    st[key] = v and true or false
-  else
-    return false
-  end
+  if not Known(key) then return false end
+  GPS()[key] = v and true or false
   W.Applied(key)
   W.Refresh()
   if ns.Options and ns.Options.Refresh then pcall(ns.Options.Refresh) end
@@ -69,24 +96,20 @@ end
 -- Whether one of these differs from its default (Reset Defaults lit then).
 function W.Changed()
   for _, key in ipairs(W.KEYS) do
-    local d = Default(key)
-    if key == "safeDropYd" then
-      if tonumber(W.Value(key)) ~= tonumber(d) then return true end
-    elseif W.Value(key) ~= (d == true) then
-      return true
-    end
+    if W.Value(key) ~= (Default(key) == true) then return true end
   end
-  return false
+  return ArrowChanged()
 end
 -- These back to their defaults (only these).
 function W.Reset()
   for _, key in ipairs(W.KEYS) do
-    local d = Default(key)
-    if key == "safeDropYd" then
-      if tonumber(W.Value(key)) ~= tonumber(d) then W.Set(key, d) end
-    elseif W.Value(key) ~= (d == true) then
-      W.Set(key, d == true)
-    end
+    local d = Default(key) == true
+    if W.Value(key) ~= d then W.Set(key, d) end
+  end
+  if ArrowChanged() then
+    GPS()[W.ARROW_KEY] = Default(W.ARROW_KEY)
+    local O = ns.Options
+    if O and O.Apply then pcall(O.Apply) else W.Applied(W.ARROW_KEY) end
   end
   W.Refresh()
 end
@@ -120,55 +143,55 @@ local function Check(parent, key, label, tip, enabled)
   end
   return cb
 end
-local function DropSlider(parent)
-  local N = ns.Nav
+-- The 3D arrow's button (Help's entry's), what it did beside it (the relog note while the art isn't loaded yet), its
+-- tooltip the same note.
+local function ArrowButton(parent)
+  local a = W.ArrowAction()
+  if not a then return nil end
+  local O = ns.Options
   local holder = CreateFrame("Frame", nil, parent)
-  holder:SetSize(240, 40)
-  holder.key = "safeDropYd"
-  local title = holder:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-  title:SetPoint("TOPLEFT")
-  title:SetText(L["Safe drop"])
-  local value = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  value:SetPoint("TOPRIGHT")
-  holder.valueText = value
-  local s = CreateFrame("Slider", nil, holder, "BackdropTemplate")
-  s:SetOrientation("HORIZONTAL")
-  s:SetHeight(17)
-  s:SetPoint("TOPLEFT", 0, -16)
-  s:SetPoint("TOPRIGHT", 0, -16)
-  s:SetBackdrop({
-    bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
-    edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
-    tile = true, tileSize = 8, edgeSize = 8,
-    insets = { left = 3, right = 3, top = 6, bottom = 6 },
-  })
-  s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-  s:SetMinMaxValues(N.SAFE_DROP_MIN, N.SAFE_DROP_MAX)
-  s:SetValueStep(1)
-  s:SetObeyStepOnDrag(true)
-  holder.slider = s
-  local updating = false
-  local function Text(v) return tostring(N.FormatDistance and N.FormatDistance(v) or v) end
-  s:SetScript("OnValueChanged", function(_, v)
-    value:SetText(Text(v))
-    if updating then return end
-    W.Set("safeDropYd", math.floor(v + 0.5))
-  end)
-  s:EnableMouseWheel(true)
-  s:SetScript("OnMouseWheel", function(self, d) self:SetValue(self:GetValue() + d) end)
-  s:SetScript("OnEnter", function(self)
+  holder:SetSize(W.BLOCK_W, 26)
+  holder.key = W.ARROW_KEY
+  local ok, b = pcall(CreateFrame, "Button", nil, holder, "UIPanelButtonTemplate")
+  if not ok or not b then b = CreateFrame("Button", nil, holder) end
+  b:SetHeight(22)
+  b:SetPoint("LEFT", 0, 0)
+  b:SetScript("OnClick", function() W.ArrowClick() end)
+  b:SetScript("OnEnter", function(self)
+    local _, label, _, tip = O.NewsAction(a)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(L["Safe drop"], 1, 1, 1)
-    GameTooltip:AddLine(L["How far routes may drop without a fall spell. Above about 39 yd a fall can kill a low-level character."], nil, nil, nil, true)
+    GameTooltip:SetText(label, 1, 1, 1)
+    GameTooltip:AddLine(L["A faceted 3D arrowhead seen from behind you, in the same colors. It tips its nose up or down where the route ahead climbs or drops. New after an update: log out and back in to see it."], nil, nil, nil, true)
+    if tip then GameTooltip:AddLine(tip, 1, 0.82, 0, true) end
     GameTooltip:Show()
   end)
-  s:SetScript("OnLeave", GameTooltip_Hide)
+  b:SetScript("OnLeave", GameTooltip_Hide)
+  local status = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  status:SetPoint("LEFT", b, "RIGHT", 8, 0)
+  status:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+  status:SetJustifyH("LEFT")
+  if status.SetWordWrap then status:SetWordWrap(true) end
+  holder.button, holder.status = b, status
   holder.Sync = function()
-    updating = true
-    s:SetValue(W.Value("safeDropYd"))
-    value:SetText(Text(W.Value("safeDropYd")))
-    updating = false
+    local on, label, text = O.NewsAction(a)
+    b:SetText(label)
+    b:SetWidth(math.max(140, (b.GetTextWidth and b:GetTextWidth() or 0) + 24))
+    status:SetText(text)
+    holder.on = on and true or false
   end
+  return holder
+end
+-- The center map's key: Options > Map's own Set Key button (Options.lua's KeyBind: click, then press a key; Escape
+-- cancels, right-click clears it; never in combat), its own copy here (O.KeyBind's `own`: Options' button stays the
+-- one O.keyBinds names), Options' controls refreshed when it's changed here.
+local function KeyButton(parent)
+  local O = ns.Options
+  if not (O and O.KeyBind) then return nil end
+  local holder = O.KeyBind(parent, L["Center map key (hold)"], W.BINDING,
+    L["Click, then press a key (Shift, Ctrl or Alt with it if you like). Hold it to show the center map; let go to hide it. Escape cancels, right-click clears it. Also in the game's Key Bindings, under AddOns."],
+    { own = true, changed = function() if O.Refresh then pcall(O.Refresh) end end })
+  holder.key = "bind:" .. W.BINDING
+  holder.Sync = holder.Refresh
   return holder
 end
 -- The content in `parent`, from (x, y) (TOPLEFT offsets) `w` wide: { frame, controls, reset }. Item 37 (Kooki3z's
@@ -176,7 +199,7 @@ end
 -- no game art), the settings one centered block under it (the heading, then the options); c.height the content's
 -- height for its window (W.Window, the setup's last page), Reset Defaults under it on the setup's page.
 W.IMAGE_W = 512 -- (its own pixels where the content is wide enough: the tooltip's text stays sharp)
-W.BLOCK_W = 300 -- (the settings' block, centered)
+W.BLOCK_W = 340 -- (the settings' block, centered: the key's label and its button side by side)
 -- ({ pad, r, g, b, a }: the gold edge, then the glow. Its red was missing, { 1, 0.82, 0.25, 0.95 } read as magenta:
 -- item 64, Kooki3z, "the picture's border is pink")
 W.GLOW = { { 1, 1, 0.82, 0.25, 0.95 }, { 3, 0.95, 0.7, 0.2, 0.28 }, { 6, 0.95, 0.7, 0.2, 0.14 }, { 10, 0.95, 0.7, 0.2, 0.06 } }
@@ -195,7 +218,7 @@ function W.Build(parent, x, y, w)
   c.line:SetJustifyH("LEFT")
   c.line:SetWidth(w) -- (wrapped at the content's width, measured so: item 64, "...and can j..." cut off)
   if c.line.SetWordWrap then c.line:SetWordWrap(true) end
-  c.line:SetText(L["Routes now walk the map's own ground in the open world and the capitals, and can jump down cliffs with a fall spell (the coiled line). Your settings for jumping:"])
+  c.line:SetText(L["New: a 3D direction arrow, and a see-through map in the middle of the screen while you hold its key, with your route and the ground you can walk on:"])
   local iw = math.min(W.IMAGE_W, w - 24)
   local ih = math.floor(iw * W.IMAGE_PX[2] / W.IMAGE_PX[1] + 0.5)
   local lineH = (c.line.GetStringHeight and c.line:GetStringHeight()) or 0
@@ -211,7 +234,8 @@ function W.Build(parent, x, y, w)
   c.image:SetPoint("TOP", c, "TOP", 0, -top)
   c.imageAt = { x = 0, y = -top, w = iw, h = ih } -- (the layout's numbers, for the tests)
   -- (the picture's own pixels of the canvas: exact, never filtered above LINEAR, the crash memory)
-  c.image:SetTexture(W.IMAGE, nil, nil, "LINEAR")
+  c.image:SetTexture(W.ImageFor(), nil, nil, "LINEAR")
+  c.imagePath = W.ImageFor()
   c.image:SetTexCoord(0, W.IMAGE_PX[1] / W.IMAGE_CANVAS[1], 0, W.IMAGE_PX[2] / W.IMAGE_CANVAS[2])
   -- (the gold edge, then the glow fading out round it: plain colored rectangles behind the picture, widest first)
   c.glow = {}
@@ -231,20 +255,20 @@ function W.Build(parent, x, y, w)
   c.block = blk
   c.heading = blk:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   c.heading:SetPoint("TOPLEFT")
-  c.heading:SetText(L["Jumping"])
-  local spells = function() return GPS().useClassSpells ~= false end
-  c.controls = {
-    Check(blk, "useClassSpells", L["Use class spells"], L["Spell jumping: with a spell or item that slows your fall ready (a mage's or priest's with its reagent in your bags, your race's own, a parachute cloak), routes may jump down drops too high to survive without it, as many as your cooldowns and reagents allow on the trip. The step before says to cast it, and a button beside the directions casts it when you click it."]),
-    Check(blk, "expertJumper", L["Expert jumper"], L["Spell jumping off any ledge, however high: jump, fall, and cast your fall spell just before you land (the directions say when, and the button shows then). Casting it too early can run out before you land."] .. " " .. L["Can make routes take much longer to work out on long trips."], spells),
-    DropSlider(blk),
-  }
+  c.heading:SetText(L["New settings"])
+  c.controls = {}
+  local function Add(ctl) if ctl then c.controls[#c.controls + 1] = ctl end end
+  Add(ArrowButton(blk))
+  Add(KeyButton(blk))
+  Add(Check(blk, "centerMapRotate", L["Turn the center map with me"], L["On: where you face is up on the center map (heading-up), you in its middle. Off: north stays up and your arrow turns."]))
+  Add(Check(blk, "centerMapArt", L["Faint map art under the center map"], L["The terrain map's own art faintly under the center map's route and icons. Off: no map art, the game world shows through."]))
   local yy = -20
   for _, ctl in ipairs(c.controls) do
     ctl:ClearAllPoints()
-    local indent = ctl.key == "expertJumper" and 20 or 0
-    if ctl.key == "safeDropYd" then yy = yy - 6 end
-    ctl:SetPoint("TOPLEFT", blk, "TOPLEFT", indent, yy)
-    yy = yy - (ctl.key == "safeDropYd" and 40 or 26)
+    -- (the key's label lines up with the checkboxes' labels; its button needs a little more height)
+    local bind = ctl.key == "bind:" .. W.BINDING
+    ctl:SetPoint("TOPLEFT", blk, "TOPLEFT", bind and 22 or 0, yy)
+    yy = yy - ((bind or ctl.key == W.ARROW_KEY) and 30 or 26)
   end
   blk:SetHeight(-yy)
   local ok, b = pcall(CreateFrame, "Button", nil, c, "UIPanelButtonTemplate")
@@ -262,8 +286,17 @@ function W.Build(parent, x, y, w)
   W.SyncContent(c)
   return c
 end
+-- The picture for the settings now: the center map with its faint art while that's ticked, else without.
+function W.ImageFor()
+  return W.Value("centerMapArt") and W.IMAGE_ART or W.IMAGE
+end
 function W.SyncContent(c)
   for _, ctl in ipairs(c.controls) do ctl.Sync() end
+  local want = W.ImageFor()
+  if c.image and c.imagePath ~= want then -- (the picture follows Faint map art)
+    c.image:SetTexture(want, nil, nil, "LINEAR")
+    c.imagePath = want
+  end
   local on = W.Changed()
   c.reset:SetEnabled(on)
   c.reset.agpsLit = on

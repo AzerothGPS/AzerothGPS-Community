@@ -62,7 +62,7 @@ OPENMAP = """
       if c ~= 0 then return nil end
       return (b[4] - y) / W, (b[3] - x) / H
     end,
-    GetView = function() return 0.4, 0.3, 6 end,
+    GetView = function() return AGPS_OM.ux / 2, AGPS_OM.uy / 2, 6 end, -- (WorldFromMap's of the canvas's middle)
     MapAt = function() return 1420 end,
     WorldFromMap = function(id, x, y) return x / 2, y / 2 end,
     ShowWorld = function(u, v, zoom) AGPS_OM.shown = { u, v, zoom } return true end,
@@ -488,6 +488,441 @@ def test_confirm_route_and_the_way_back_show_on_no_map(nomap, openmap):
         N.Clear()
 
 
+# ---------------------------------------------------------------------------- the controller over OpenMap's map (1.4.3)
+
+# OpenMap's view (v0.8.13, read only), as its Map/WorldMap.lua and API.lua have it: the view is the world map's canvas,
+# its middle the canvas's scroll on the map underneath (View), set at once by SetView (the scale first, then the scroll:
+# the canvas's setters in that order, each heard by our hooks), and its API's ShowWorld a glide there (GlideTo), played
+# a frame at a time by Animate (in its canvas's OnUpdate: smoothstep over GLIDE_TIME, zoom about one fixed point). Our
+# canvas's own middle and scale are where its points put it (G.NoMapCanvasXf moves it), as the game reports them.
+OPENMAP_VIEW = """
+  local box = WorldMapFrame.ScrollContainer
+  local V = { l = 0, r = 0.5, t = 0, b = 0.5, z0 = 6 / 1.4, x = 0.5, y = 0.5, scale = 1.4, glides = 0 }
+  AGPS_OMV = V
+  local GLIDE_TIME = 0.4
+  local function ToWorld(x, y) return V.l + x * (V.r - V.l), V.t + y * (V.b - V.t) end
+  local function FromWorld(u, v) return (u - V.l) / (V.r - V.l), (v - V.t) / (V.b - V.t) end
+  local function ZoomFor(scale) return scale * V.z0 end
+  local function ScaleFor(zoom) return zoom / V.z0 end
+  local function Clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
+  local function View() local u, v = ToWorld(V.x, V.y) return u, v, ZoomFor(V.scale) end
+  local function SetView(scale, x, y)
+    V.scale = scale
+    box.Child:SetScale(scale)
+    V.x, V.y = x, y
+    box:SetHorizontalScroll(0) -- (its SetNormalizedHorizontalScroll's)
+    box:SetVerticalScroll(0)
+  end
+  local function ShowWorld(u, v, zoom) local x, y = FromWorld(u, v) SetView(ScaleFor(zoom), x, y) end
+  local function GlideTo(u, v, zoom)
+    local u0, v0, z0 = View()
+    V.anim = { u0 = u0, v0 = v0, z0 = z0, u1 = u, v1 = v, z1 = Clamp(zoom, 1, 48), t = 0 }
+  end
+  function V.Animate(elapsed)
+    local a = V.anim
+    if not a then return end
+    a.t = math.min(1, a.t + elapsed / GLIDE_TIME)
+    local e = a.t * a.t * (3 - 2 * a.t)
+    local zoom = math.exp(math.log(a.z0) + (math.log(a.z1) - math.log(a.z0)) * e)
+    local w = math.abs(a.z1 - a.z0) < 1e-6 and e or (1 / a.z0 - 1 / zoom) / (1 / a.z0 - 1 / a.z1)
+    ShowWorld(a.u0 + (a.u1 - a.u0) * w, a.v0 + (a.v1 - a.v0) * w, zoom)
+    if a.t >= 1 then V.anim = nil end
+  end
+  OpenMapAPI.GetView = function() if AGPS_OM.on then return View() end end
+  OpenMapAPI.ShowWorld = function(u, v, zoom)
+    if not AGPS_OM.on or type(u) ~= "number" or type(v) ~= "number" then return false end
+    local _, _, now = View()
+    V.glides = V.glides + 1
+    GlideTo(u, v, type(zoom) == "number" and zoom or now or 1)
+    return true
+  end
+  OpenMapAPI.WorldFromMap = function(_, x, y) return ToWorld(x, y) end
+  box.GetCurrentScrollX = function() return V.x end
+  box.GetCurrentScrollY = function() return V.y end
+  box.GetCanvasScale = function() return V.scale end
+  local c = AGPS_NS.GPS.Canvas()
+  c.GetEffectiveScale = function(f) return f._scale or 1 end
+  c.GetCenter = function(f)
+    local r, p = f._scale or 1, f._pts and f._pts.CENTER
+    if not p then return 300 / r, 300 / r end
+    return (300 + p[4] * r) / r, (300 + p[5] * r) / r
+  end
+  -- (OpenMap's box's middle AGPS_OM_GAP from our frame's: our frame on it a little apart, as the game lays them)
+  local gx, gy = AGPS_OM_GAP[1], AGPS_OM_GAP[2]
+  box.GetCenter = function() return 300 + gx, 300 + gy end
+  local b = AGPS_NS.Maps[1420].bounds
+  local W, H = b[4] - b[2], b[3] - b[1]
+  -- a world spot on OpenMap's canvas, UI units right and up of our frame's middle
+  function V.Screen(px, py)
+    local hx, hy = (b[4] - py) / W, (b[3] - px) / H
+    local cw, ch = box.Child:GetWidth(), box.Child:GetHeight()
+    return (hx - V.x) * cw * V.scale + gx, (V.y - hy) * ch * V.scale + gy
+  end
+  -- a widget of ours on `layer` (on our canvas), the same units: our canvas moved and scaled since the redraw
+  function V.Ours(w, layer, point, up)
+    local xf = AGPS_NS.GPS.noMapXf
+    local r, ox, oy = 1, 0, 0
+    if xf then r, ox, oy = xf.r, xf.ox, xf.oy end
+    local p = w._pts[point or "CENTER"]
+    local lx, ly = 0, 0
+    local q = layer and layer._pts and layer._pts.CENTER
+    if q then lx, ly = q[4] or 0, q[5] or 0 end
+    return ox + r * (lx + (p[4] or 0)), oy + r * (ly + (p[5] or 0) + (up or 0))
+  end
+  -- the player's spot at each redraw (where our arrow is drawn)
+  local G = AGPS_NS.GPS
+  AGPS_OMV.update = G.Update
+  G.Update = function(...)
+    AGPS_OMV.drawnAt = { AGPS_POS[1], AGPS_POS[2] }
+    return AGPS_OMV.update(...)
+  end
+  -- the controller bound; its buttons down on the pad itself (Pad.KeysDown: C_GamePad's state), AGPS_RAW
+  local P = AGPS_NS.Pad
+  AGPS_OMV.padWas = { P.KeysDown, P.bound }
+  AGPS_RAW = {}
+  P.KeysDown = function() return AGPS_RAW end
+  P.bound = true
+"""
+OPENMAP_VIEW_UNDO = """
+  local G, P = AGPS_NS.GPS, AGPS_NS.Pad
+  if AGPS_OMV then
+    G.Update = AGPS_OMV.update
+    P.KeysDown, P.bound = AGPS_OMV.padWas[1], AGPS_OMV.padWas[2]
+  end
+  P.held = {}
+  local c = G.Canvas()
+  c.GetEffectiveScale, c.GetCenter = nil, nil
+  WorldMapFrame.ScrollContainer.GetCenter = nil
+  AGPS_OMV, AGPS_RAW, AGPS_OM_GAP = nil, nil, nil
+"""
+ARROW = "(function() for _, w in pairs(AGPS_WIDGETS) do if w.agpsRot ~= nil and w._kind == 'Texture' then return w end end end)()"
+
+# Each frame's updates, in an order the game may run them in: OpenMap's canvas (its glide), the controller's tick
+# (Pad.Tick), our map's OnUpdate (its redraw) with our world map ticker.
+ORDERS = {
+    "openmap first": ("om", "pad", "map"),
+    "openmap last": ("pad", "map", "om"),
+    "pad last": ("om", "map", "pad"),
+}
+
+
+# Our frame's middle and OpenMap's box's: lined up, or a little apart (as G.NoMapFollow reads them, its ox, oy).
+GAPS = {"lined up": (0, 0), "a little apart": (7, -5)}
+
+
+@pytest.fixture(params=list(GAPS))
+def omview(nomap, request):
+    lua, ns = nomap
+    G = ns.GPS
+    lua.execute(HOOKS)
+    try:
+        _open(lua, ns)
+        lua.execute(OPENMAP)
+        lua.execute("AGPS_OM_GAP = { %d, %d }" % GAPS[request.param])
+        lua.execute(OPENMAP_VIEW)
+        assert G.SetStyle("none")
+        _settle(lua, ns, 40)
+        yield lua, ns
+    finally:
+        lua.execute(OPENMAP_VIEW_UNDO)
+        lua.execute("hooksecurefunc = AGPS_HOOKS_WAS")
+
+
+def _frame(lua, ns, order="openmap first", walk=0.0, dt=1 / 60):
+    G, V = ns.GPS, lua.eval("AGPS_OMV")
+    frame = lua.eval("AzerothGPSFrame")
+    lua.execute(f"AGPS_T = AGPS_T + {dt} AGPS_POS[1] = AGPS_POS[1] + {walk * dt}")
+    for part in ORDERS[order]:
+        if part == "om":
+            V.Animate(dt)
+        elif part == "pad":
+            ns.Pad.Tick(dt)
+        else:
+            frame._scripts.OnUpdate(frame, dt)
+            G.WorldMapTick()
+
+
+def _settle(lua, ns, n, order="openmap first"):
+    for _ in range(n):
+        _frame(lua, ns, order)
+
+
+def _hold(lua, via="binding", **held):
+    """The controller's controls held: through our binding (Pad.held), or seen only on the pad itself, the button
+    kept by the game's own controls (the world map's, with its controller UI)."""
+    lua.execute("AGPS_NS.Pad.held = {} AGPS_RAW = {}")
+    for k, v in held.items():
+        if not v:
+            continue
+        if via == "binding":
+            lua.execute(f"AGPS_NS.Pad.held.{k} = GetTime() - 1")
+        else:
+            lua.execute(f"AGPS_RAW[AGPS_NS.Pad.Key('{k}')] = true")
+
+
+def _placed(lua, ns, spot):
+    """How far off OpenMap's map ours is as the frame is shown, UI units: a stop's pin, the player's arrow (at the spot
+    it was drawn for) and the crosshair (off the view's middle)."""
+    G, V = ns.GPS, lua.eval("AGPS_OMV")
+    pin = G.stopPins[1]
+    sx, sy = V.Ours(pin, G.markLayer, "BOTTOM", 4)
+    wx, wy = V.Screen(*spot)
+    arrow = lua.eval(ARROW)
+    ax, ay = V.Ours(arrow, None)
+    d = V.drawnAt
+    qx, qy = V.Screen(d[1], d[2])
+    off = [abs(sx - wx), abs(sy - wy), abs(ax - qx), abs(ay - qy)]
+    if G.crossShown:
+        cx, cy = V.Ours(G.CrossHair()[0], None)
+        off += [abs(cx), abs(cy)]
+    return max(off)
+
+
+def _stop_near(lua, ns, east_ui=0.0):
+    """A stop near the view's middle, `east_ui` UI units east of it (well inside the view all through, never held at
+    its edge)."""
+    x, y, _, _, s, _ = tuple(ns.GPS.ViewState())
+    spot = (x + 8.0, y - (east_ui + 12.0) / s)
+    ns.Nav.SetStops(lua.eval("{ { x = %f, y = %f, cont = 0, name = 'S' } }" % spot), False, "red")
+    return spot
+
+
+@pytest.mark.parametrize("via", ["binding", "pad"])
+@pytest.mark.parametrize("order", list(ORDERS))
+def test_over_openmap_a_held_d_pad_pans_with_nothing_shifting_as_the_player_moves(omview, order, via):
+    """Kooki3z 2026-11-28 of the 1.4.2 try (68848efc, a glide of OpenMap's started each frame): "map icons and the
+    crosshair shift as the player moves". Riding north, the stick held east a second and let go: the stop's pin, the
+    player's arrow and the crosshair are where OpenMap's map has them every frame as it shows, before, during and after
+    the pan, whichever of the frame's updates runs first."""
+    lua, ns = omview
+    V = lua.eval("AGPS_OMV")
+    spot = _stop_near(lua, ns, 150.0)
+    x0 = V.x
+    worst = []
+    for i in range(150):
+        _hold(lua, via, panRight=20 <= i < 80)
+        _frame(lua, ns, order, walk=7.0)
+        worst.append(_placed(lua, ns, spot))
+    assert max(worst) < 0.05, (order, [round(w, 2) for w in worst])
+    # (and it panned east: a second at PAN_UI, the map's canvas this many of its units across)
+    cw = lua.eval("WorldMapFrame.ScrollContainer.Child:GetWidth()")
+    assert (V.x - x0) * cw * V.scale == pytest.approx(ns.Pad.PAN_UI, rel=0.1)
+
+
+def _view_ui(lua):
+    """OpenMap's view's middle on the screen, UI units (east, north)."""
+    V = lua.eval("AGPS_OMV")
+    cw = lua.eval("WorldMapFrame.ScrollContainer.Child:GetWidth()")
+    ch = lua.eval("WorldMapFrame.ScrollContainer.Child:GetHeight()")
+    return V.x * cw * V.scale, -V.y * ch * V.scale
+
+
+@pytest.mark.parametrize("via", ["binding", "pad"])
+@pytest.mark.parametrize("order", list(ORDERS))
+def test_over_openmap_the_d_pad_pans_smoothly_and_the_view_stays_where_it_is_left(omview, order, via):
+    lua, ns = omview
+    G, P, V = ns.GPS, ns.Pad, lua.eval("AGPS_OMV")
+    dt = 1 / 60
+    _hold(lua, via, panRight=True)
+    xs = []
+    for _ in range(45):
+        _frame(lua, ns, order)
+        xs.append(_view_ui(lua)[0])
+    # (held: the view goes east at the controller's pace, PAN_UI a second, a frame's worth each frame)
+    steps = [b - a for a, b in zip(xs[2:], xs[3:])]
+    assert all(s == pytest.approx(P.PAN_UI * dt, rel=0.05) for s in steps), steps
+    assert G.IsFree() and G.crossShown  # (the player's own look, as a drag's: the crosshair, Back to Your Position)
+    # let go: it stops at once, and stays through the redraws that follow (walking, the map's own redraws)
+    _hold(lua, via)
+    _frame(lua, ns, order)
+    _frame(lua, ns, order)
+    left = (V.x, V.y, V.scale)
+    for _ in range(120):
+        _frame(lua, ns, order, walk=7.0)
+    assert (V.x, V.y, V.scale) == left
+    assert V.anim is None and G.crossShown and G.IsFree()
+    # the other ways too, each held half a second
+    for held, ex, ey in (("panUp", 0, 1), ("panLeft", -1, 0), ("panDown", 0, -1)):
+        x0, y0 = _view_ui(lua)
+        _hold(lua, via, **{held: True})
+        for _ in range(30):
+            _frame(lua, ns, order)
+        _hold(lua, via)
+        _frame(lua, ns, order)
+        x1, y1 = _view_ui(lua)
+        along, across = (x1 - x0) * ex + (y1 - y0) * ey, (x1 - x0) * ey + (y1 - y0) * ex
+        assert along == pytest.approx(30 * P.PAN_UI * dt, rel=0.1) and abs(across) < 0.5, held
+    # Back to Your Position: OpenMap's view glides back to the player, no aim of the pan's left
+    G.Follow()
+    assert G.noMapPad is None
+    _settle(lua, ns, 40, order)
+    x, y = tuple(G.ViewState())[:2]
+    assert (x, y) == (pytest.approx(lua.eval("AGPS_POS[1]"), abs=0.5), pytest.approx(lua.eval("AGPS_POS[2]"), abs=0.5))
+    assert not G.crossShown
+
+
+@pytest.mark.parametrize("via", ["binding", "pad"])
+@pytest.mark.parametrize("order", list(ORDERS))
+def test_over_openmap_the_zoom_controls_zoom_about_the_middle(omview, order, via):
+    lua, ns = omview
+    G, P, V = ns.GPS, ns.Pad, lua.eval("AGPS_OMV")
+    dt = 1 / 60
+    spot = _stop_near(lua, ns)
+    mid = (V.x, V.y)
+    for held, sign in (("zoomIn", 1), ("zoomOut", -1)):
+        k0 = V.scale
+        _hold(lua, via, **{held: True})
+        for _ in range(30):
+            _frame(lua, ns, order, walk=7.0)
+            assert _placed(lua, ns, spot) < 0.05, held
+        _hold(lua, via)
+        _frame(lua, ns, order)
+        k1 = V.scale
+        # (held: in, OpenMap's zoom up, out, down, at up to ZOOM_TIMES a second: slower towards its deepest and widest,
+        # where OpenMap holds the glide's target in; its middle where it was)
+        want = P.ZOOM_TIMES ** (30 * dt)
+        assert want ** 0.5 < (k1 / k0) ** sign <= want * 1.01, held
+        assert (V.x, V.y) == (pytest.approx(mid[0], abs=1e-9), pytest.approx(mid[1], abs=1e-9))
+        for _ in range(60):
+            _frame(lua, ns, order, walk=7.0)
+            assert _placed(lua, ns, spot) < 0.05, held
+        assert V.scale == k1 and V.anim is None, held  # (let go: it stays)
+    # a single step (the map's buttons, a key's macro): one glide of OpenMap's, a ZOOM_STEP in, about the middle
+    k0 = V.scale
+    G.WheelZoom(1 / G.ZOOM_STEP)
+    _settle(lua, ns, 40, order)
+    assert V.scale == pytest.approx(k0 * G.ZOOM_STEP) and (V.x, V.y) == (pytest.approx(mid[0]), pytest.approx(mid[1]))
+
+
+# The controller as the client reports it (C_GamePad, its shape: GetDeviceMappedState's buttons, true while down, in
+# the order C_GamePad.ButtonIndexToBinding names them from 0, its axes and sticks; the active device). This pad's sticks
+# rest a little off the middle, and its state shows the D-pad's right as down with any D-pad press (one way a pad or
+# client can report what Kooki3z's test 2026-11-28 showed: "no matter the D direction the map always pans right ... in
+# addition to the direction being pressed"). Presses reach our bindings as the game sends them (Pad.PressKey), but RT's,
+# which the game's own world map controls keep.
+GAMEPAD = """
+  AGPS_GP_WAS = C_GamePad
+  local NAMES = { "PAD1", "PAD2", "PAD3", "PAD4", "PAD5", "PAD6", "PADLSTICK", "PADRSTICK", "PADLSHOULDER",
+    "PADRSHOULDER", "PADLTRIGGER", "PADRTRIGGER", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT", "PADBACK", "PADFORWARD" }
+  AGPS_GP = { down = {}, noise = 0.031 }
+  C_GamePad = {
+    IsEnabled = function() return true end,
+    GetActiveDeviceID = function() return 3 end,
+    ButtonIndexToBinding = function(i) return NAMES[i + 1] end,
+    GetDeviceMappedState = function(id)
+      if id ~= 3 then return nil end
+      local b = {}
+      local dpad = false
+      for i, n in ipairs(NAMES) do
+        b[i] = AGPS_GP.down[n] == true
+        if n:find("^PADD") and b[i] then dpad = true end
+      end
+      if dpad then b[16] = true end -- (the D-pad's right, with any D-pad press)
+      local z = AGPS_GP.noise
+      AGPS_GP.noise = -AGPS_GP.noise -- (a resting stick's noise)
+      return { name = "Pad", buttonCount = #NAMES, buttons = b, axisCount = 6,
+        axes = { z, -z, z / 2, z, -1, -1 }, stickCount = 2,
+        sticks = { { x = z, y = -z, len = math.abs(z) * 1.4 }, { x = z / 2, y = z, len = math.abs(z) } } }
+    end,
+  }
+  local P = AGPS_NS.Pad
+  P.KeysDown = AGPS_OMV.padWas[1] -- (the addon's own, reading C_GamePad)
+  P.held, P.raw, P.boundAt = {}, {}, {}
+"""
+GAMEPAD_UNDO = "C_GamePad = AGPS_GP_WAS AGPS_GP = nil AGPS_NS.Pad.KeysDown = function() return AGPS_RAW end"
+
+
+def _press(lua, ns, key, down, binding=True):
+    """A button pressed or let go on the pad: its state, and our binding's click (the game's, unless it keeps it)."""
+    lua.execute(f"AGPS_GP.down['{key}'] = {'true' if down else 'nil'}")
+    if binding:
+        ns.Pad.PressKey(key, down)
+
+
+def _view_moved(lua, ns, openmap):
+    """The view's middle on the screen, UI units (east, north): OpenMap's, or ours on the game's map."""
+    if openmap:
+        return _view_ui(lua)
+    x, y, _, _, s, _ = tuple(ns.GPS.ViewState())
+    return -y * s, x * s
+
+
+@pytest.mark.parametrize("where", ["openmap", "game's map", "minimap style"])
+def test_each_d_pad_way_pans_only_that_way_and_a_resting_stick_none(omview, where):
+    lua, ns = omview
+    G, P, V, st = ns.GPS, ns.Pad, lua.eval("AGPS_OMV"), ns.settings.gps
+    was = st.zoom
+    lua.execute(GAMEPAD)
+    try:
+        if where != "openmap":
+            lua.execute("AGPS_OM.on = false")
+            assert G.SetStyle("none" if where == "game's map" else "minimap")
+            G.Follow()
+            _settle(lua, ns, 20)
+        om = where == "openmap"
+        dt = 1 / 60
+        # resting: the sticks' noise and nothing down pan nothing
+        x0, y0 = _view_moved(lua, ns, om)
+        _settle(lua, ns, 30)
+        assert _view_moved(lua, ns, om) == (pytest.approx(x0, abs=1e-6), pytest.approx(y0, abs=1e-6))
+        for key, ex, ey in (("PADDUP", 0, 1), ("PADDLEFT", -1, 0), ("PADDDOWN", 0, -1), ("PADDRIGHT", 1, 0)):
+            x0, y0 = _view_moved(lua, ns, om)
+            _press(lua, ns, key, True)
+            _settle(lua, ns, 20)
+            _press(lua, ns, key, False)
+            _settle(lua, ns, 5)
+            x1, y1 = _view_moved(lua, ns, om)
+            along, across = (x1 - x0) * ex + (y1 - y0) * ey, (x1 - x0) * ey + (y1 - y0) * ex
+            assert along > 0.5 * 20 * P.PAN_UI * dt and abs(across) < 0.5, (key, along, across)
+            if om:
+                assert along == pytest.approx(20 * P.PAN_UI * dt, rel=0.1), key
+        # RT, which the game keeps (read from the pad), and LT through our binding: both zoom
+        for key, binding, sign in (("PADRTRIGGER", False, 1), ("PADLTRIGGER", True, -1)):
+            k0, z0 = V.scale, st.zoom
+            _press(lua, ns, key, True, binding)
+            _settle(lua, ns, 20)
+            _press(lua, ns, key, False, binding)
+            _settle(lua, ns, 5)
+            if om:
+                assert (V.scale / k0) ** sign > 1.05, key
+            else:
+                assert (z0 / st.zoom) ** sign > 1.05, key  # (ours: fewer yards in, more out)
+    finally:
+        lua.execute(GAMEPAD_UNDO)
+        lua.execute("AGPS_OM.on = true")
+        st.zoom = was
+
+
+def test_off_openmap_the_controller_pans_and_zooms_as_before(omview):
+    """The other styles, and No Map over the game's own map: the controller's pan and zoom are ours, as before;
+    OpenMap's view isn't touched."""
+    lua, ns = omview
+    G, V, st = ns.GPS, lua.eval("AGPS_OMV"), ns.settings.gps
+    was = st.zoom
+    try:
+        for style, stitched in (("minimap", True), ("zone", True), ("nospoiler", True), ("none", False)):
+            lua.execute(f"AGPS_OM.on = {'true' if stitched else 'false'}")
+            assert G.SetStyle(style)
+            G.Follow()
+            _settle(lua, ns, 30)
+            glides = V.glides
+            x0 = G.ViewState()[1]
+            _hold(lua, panRight=True)
+            _settle(lua, ns, 10)
+            _hold(lua)
+            _frame(lua, ns)
+            assert G.ViewState()[1] != pytest.approx(x0), style  # (our view panned)
+            z0 = st.zoom
+            _hold(lua, zoomIn=True)
+            _settle(lua, ns, 10)
+            _hold(lua)
+            assert st.zoom < z0, style  # (our zoom in: fewer yards)
+            assert V.glides == glides and G.noMapPad is None, style  # (OpenMap's view never driven)
+    finally:
+        lua.execute("AGPS_OM.on = true")
+        st.zoom = was
+
+
 # ---------------------------------------------------------------------------- Options > Map > Map style: what No Map lacks
 
 
@@ -515,7 +950,9 @@ def test_options_says_in_red_what_no_map_lacks_only_while_it_is_picked(nomap):
         for item in ("building and cave maps", "floors", "NPCs inside", "stops placed inside caves"):
             assert item in text
         assert "OpenMap addon" in om_text and "follow you" in om_text and "zoom in near a stop" in om_text
-        assert "pan with a controller" in om_text and "controller" not in text  # (pans on the game's map: OpenMap's only)
+        # (a controller pans and zooms OpenMap's map since 1.4.3: neither line names it)
+        assert om_text == "Over the OpenMap addon's map, it also can't follow you or zoom in near a stop."
+        assert "controller" not in text and "controller" not in om_text
         # another style: hidden
         st.useWorldMap = True
         G.ApplySettings()
@@ -631,12 +1068,15 @@ def test_what_the_notice_lists_is_off_on_no_map(nomap):
                 assert ((x1, y1) == (pytest.approx(x0), pytest.approx(y0))) is openmap  # (OpenMap's: still)
                 ns.Nav.SetStops(lua.eval("{ { x = %f, y = %f, cont = 0, name = 'Near' } }" % (px + 20, py)), False, "red")
                 assert (G.ApproachTarget(px, py, pc) is None) is openmap
-                # a controller's pan (Pad.lua's G.PadPan): moves the game's map, not OpenMap's view
+                # a controller's pan (Pad.lua's G.PadPan, a macro's single step): our view on the game's map; over
+                # OpenMap's, a glide of its view asked for (OpenMapAPI.ShowWorld), ours following it (since 1.4.3)
                 xa = G.ViewState()[1]
+                lua.execute("if AGPS_OM then AGPS_OM.shown = nil end")
                 for _ in range(3):
                     G.PadPan(40, 0)
                     _tick(lua, G)
-                assert (G.ViewState()[1] == pytest.approx(xa)) is openmap
+                assert (G.ViewState()[1] == pytest.approx(xa)) is openmap  # (this stub's view never moves)
+                assert (lua.eval("AGPS_OM and AGPS_OM.shown or nil") is not None) is openmap
                 ns.Nav.Clear()
             finally:
                 lua.execute("AGPS_POS[1], AGPS_POS[2] = AGPS_POS_NM[1], AGPS_POS_NM[2]")
