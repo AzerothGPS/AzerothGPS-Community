@@ -114,8 +114,16 @@ def test_no_blizzard_art_outside_the_atlas_folder():
         # (the third exception, 2026-11-19, CLAUDE.md: the first-run setup's four card pictures, Kooki3z's in-game
         # screenshots made by setupart.py; only the names it makes)
         own = own or rel.parent == Path("Media/Setup") and p.stem in _setup_art()
-        # (the fourth, item 34 (2026-11-24, CLAUDE.md): What's New's picture of a spell jump, from Kooki3z's screenshot)
-        own = own or rel.parent == Path("Media/WhatsNew") and p.name == "spellJump.tga"
+        # (the fifth, 2026-11-29, CLAUDE.md: What's New's two pictures for 1.4.3, cropped from Kooki3z's own two
+        # screenshots of the center map, faint map art off and on, whatsnewart.py's SHOTS; the fourth, item 34's
+        # spell-jump screenshot, went with 1.4.0's content)
+        own = own or rel.parent == Path("Media/WhatsNew") and p.name in ("centerMap.tga", "centerMapArt.tga")
+        # (the direction arrow's 3D look, 1.4.3: our own faceted arrowhead drawn from numbers by arrow3d.py;
+        # test_arrow_3d.py checks it's what it makes)
+        own = own or rel.parent == Path("Media/Arrow3D") and p.name == "Arrow3D.tga"
+        # (the center map's soft-edge masks, 1.4.3: white gradients drawn from numbers by centerfade.py;
+        # test_center_map.py checks they're what it makes)
+        own = own or rel.parent == Path("Media/CenterFade") and re.fullmatch(r"(Round|Square|TL|TR|BL|BR)\d+\.tga", p.name)
         if not own:
             stray.append(str(rel))
     assert not stray, stray
@@ -291,7 +299,7 @@ def _seamless(on=True, projection=True, saved_extra=""):
     pytest.importorskip("lupa.lua51")
     from azerothgps.gameharness import start
     # (the map shown at the reference size, G.ZOOM_REF_SIZE, the stages' and zooms' own, as tuned: the default 450 map
-    # shows 480 since 1.4.2 for its quick buttons going right, G.QuickMinSides; two of them hidden here keep it 450)
+    # showed 480 in 1.4.2 for its quick buttons going right, G.QuickMinSides; two of them hidden here keep it 450)
     gps = (f"style = '{'seamless' if on else 'minimap'}', "
            "quick = { pauseRoute = 'hidden', import = 'hidden' }")
     lua, ns = start(saved=f"AzerothGPSDB = {{ settings = {{ gps = {{ {gps} }} }}, seamlessDefault60 = true, mapStyles75 = true "

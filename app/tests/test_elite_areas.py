@@ -195,7 +195,7 @@ def test_the_areas_avoided_are_gold_on_the_map_with_their_levels(horde):
     for i in range(1, n + 1):
         f = G.avoidedPool[i]
         if f.agpsElite:
-            f._scripts.OnEnter(f)
+            G.ShowAvoidedTip(f)
             tips.add(str(lua.eval("GameTooltip._text")))
     # (Razorfen Downs' quilboar, and the Death's Head Geomancers' camp beside them)
     assert "Elite enemies (level 33-36): avoided" in tips and tips <= {"Elite enemies (level 33-36): avoided",

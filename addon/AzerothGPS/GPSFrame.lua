@@ -21,7 +21,10 @@ local G = {}
 ns.GPS = G
 G.clone = ns.isMapClone == true -- (the second map: nothing of the game's own touched, no mouse, no names)
 G.extra = G.clone and ns.mapCloneKind == "window" -- (the extra map window: a clone that takes the mouse; top of file)
-G.square = G.clone and not G.extra -- (the minimap square's clone: only shows)
+-- (the center map, 1.4.3: a see-through copy in the middle of the screen while its key is held, G.CenterMapHeld; a
+-- clone that only shows, no mouse, no window, its own size, opacity, zoom and turn from the center map's options)
+G.center = G.clone and ns.mapCloneKind == "center"
+G.square = G.clone and not G.extra and not G.center -- (the minimap square's clone: only shows)
 
 local TILE = Geo.TILE
 local MIN_ZOOM, MAX_ZOOM = 60, 2500
@@ -247,12 +250,15 @@ function G.EdgeFeathers(quads, tiles, tx, ty, maxX, maxY, px, py, R, s, cont, ne
 end
 
 -- a feather's alpha along the screen (`grad`: orientation, the left's or bottom's alpha, the right's or top's)
+-- (its 4th: { r, g, b }, else white: an auto map's wall shadow is black, G.AUTO_SHADE_GRADS)
 function G.SetAlphaGradient(t, grad)
   local a0, a1 = math.max(0, math.min(1, grad[2])), math.max(0, math.min(1, grad[3]))
+  local c = grad[4]
+  local r, g, b = c and c[1] or 1, c and c[2] or 1, c and c[3] or 1
   if CreateColor and t.SetGradient then
-    t:SetGradient(grad[1], CreateColor(1, 1, 1, a0), CreateColor(1, 1, 1, a1))
+    t:SetGradient(grad[1], CreateColor(r, g, b, a0), CreateColor(r, g, b, a1))
   elseif t.SetGradientAlpha then
-    t:SetGradientAlpha(grad[1], 1, 1, 1, a0, 1, 1, 1, a1)
+    t:SetGradientAlpha(grad[1], r, g, b, a0, r, g, b, a1)
   end
 end
 
@@ -2086,9 +2092,9 @@ function G.OutlineRings(n)
   return G.OUTLINE_LIGHTER[#G.OUTLINE_LIGHTER]
 end
 G.outlineTints = {}
-function G.InteriorOutline(quads)
+function G.InteriorOutline(quads, rings) -- (`rings`: nil G.OutlineRings', or a set of its own: G.AutoWallRings)
   local n = #quads
-  for _, ring in ipairs(G.OutlineRings(n)) do
+  for _, ring in ipairs(rings or G.OutlineRings(n)) do
     local d = ring[1]
     local tint = G.outlineTints[ring[2]]
     if not tint then
@@ -2124,7 +2130,8 @@ G.INTERIOR_TERRAIN_LAYER = "BACKGROUND" -- (under the rooms' ground, BORDER, and
 -- all black in Darnassus, no OpenMap art anywhere, with the route going into Ban'ethil Barrow Den (item 133)
 function G.InteriorTerrain(place, artA, cave, zoom)
   if cave and zoom and zoom > G.TilesMaxZoom(true) then return false end
-  return artA ~= nil and (place ~= nil or cave ~= nil) or false
+  -- (the center map, its faint art on: the land round it as the GPS map's, whatever its style)
+  return (artA ~= nil or (G.center and G.CenterArt())) and (place ~= nil or cave ~= nil) or false
 end
 -- The terrain tiles round a building on `cont` (an underground city's level: its base continent's), as the terrain
 -- view lays them, shaded, added to `quads`.
@@ -2337,6 +2344,10 @@ function G.MapSize(size, own)
   local st = ns.settings and ns.settings.gps
   if not size then
     if not own and G.WorldMapHosted and G.WorldMapHosted() then return G.WorldMapSize() end -- (in the world map)
+    if G.center then -- (the center map: its own square, a share of the screen's height)
+      local v = G.CenterSide()
+      return v, v
+    end
     local mmSide = not own and G.MinimapSide and G.MinimapSide() -- (the map as the minimap: its square; `own`: the window's)
     if mmSide then return mmSide, (G.SquareFitHeight and G.SquareFitHeight(mmSide)) or mmSide end
     if G.FreeSize() then return G.FitSize(st.width, st.size) end
@@ -2928,6 +2939,55 @@ G.CHECKING_ALPHA = 0.45 -- (a new route still being checked for a shorter way: d
 function G.RouteFaded()
   local N = ns.Nav
   return (N.Checking and N.Checking()) or (N.StandIn and N.StandIn()) or false
+end
+-- The stand-in's look while world routing works a leg out (1.4.3, Kooki3z: "can we give a faded path immediately until
+-- confirmed to give players a general direction to start?"): its quick sketch over the map tiles' ways (Router's
+-- GridWaiting, a part's `sketch`) faded, breathing slowly between SKETCH_ALPHA -/+ SKETCH_PULSE every
+-- SKETCH_PULSE_SECONDS (SKETCH_PULSE 0: steady); with no sketch, the straight line (`unknown`) dashed, fainter
+-- (UNKNOWN_SHARE) and only its first UNKNOWN_LINE_YD: which way, not a way. The route that lands after either comes up
+-- from faded to full over ROUTE_FADE_IN seconds, not at once (G.SketchLook).
+G.SKETCH_ALPHA, G.SKETCH_PULSE, G.SKETCH_PULSE_SECONDS = 0.45, 0.1, 2.4
+G.UNKNOWN_LINE_YD, G.UNKNOWN_SHARE = 120, 0.75
+G.ROUTE_FADE_IN = 0.5
+G.SKETCH_HZ = 12 -- (redraws a second at most while it breathes or fades in: G.RouteAnimating)
+G.sketchLook = { shown = 1, at = 0 }
+-- Whether route `r`'s parts include a sketch (`sketch`) or the unknown line (`unknown`): sketched, unknown.
+function G.RouteSketched(r)
+  local sk, un = false, false
+  for _, p in ipairs(r and r.parts or {}) do
+    if p.sketch then sk = true elseif p.unknown then un = true end
+  end
+  return sk, un
+end
+-- The route's alpha this redraw (G.routeFade): faded while checked or a stand-in; the sketch breathing; coming up to
+-- full over ROUTE_FADE_IN once it's settled. `now`: GetTime().
+function G.SketchLook(r, now)
+  local st, N = G.sketchLook, ns.Nav
+  local faded = G.RouteFaded()
+  local target = faded and G.CHECKING_ALPHA or 1
+  local sk = faded and G.RouteSketched(r)
+  if sk and G.SKETCH_PULSE > 0 then
+    target = G.SKETCH_ALPHA + G.SKETCH_PULSE * math.sin(2 * math.pi * now / G.SKETCH_PULSE_SECONDS)
+  end
+  -- (only after world routing's stand-in, its sketch or line: a route checked for a shorter way comes up at once)
+  if faded then st.ramp = (N.StandIn and N.StandIn()) or false end
+  local a = target
+  if target > st.shown and not faded and st.ramp and G.ROUTE_FADE_IN > 0 then
+    a = math.min(target, st.shown + (1 - G.CHECKING_ALPHA) * math.max(0, now - st.at) / G.ROUTE_FADE_IN)
+  end
+  if a >= 1 then st.ramp = false end
+  st.shown, st.at, st.pulsing = a, now, sk and G.SKETCH_PULSE > 0 or false
+  return a
+end
+-- Whether the route's look is moving (the sketch breathing, the settled route fading in): redrawn at SKETCH_HZ then,
+-- standing still too (ViewChanged).
+function G.RouteAnimating(now)
+  local st = G.sketchLook
+  if not (st.pulsing or st.shown < 1) then return false end
+  if not ns.Nav.route then return false end
+  if now - (st.drawnAt or 0) < 1 / G.SKETCH_HZ then return false end
+  st.drawnAt = now
+  return true
 end
 G.ROUTE_TOP_SUB = 2 -- (the draw sublevel of the leg to the next stop with several stops: over the later legs, DrawLines)
 local pool, poolUsed = {}, 0
@@ -3528,10 +3588,16 @@ local floorBg, floorLines = nil, {}
 local FLOOR_BG, FLOOR = G.INTERIOR_GROUND, { 0.36, 0.31, 0.24 }
 function G.DrawFloors(on, edges, cx, cy, rot, s, bare)
   local n = 0
+  if G.center and not G.CenterArt() then on = false end -- (the center map: no art, no floors' ground either)
   if on and not floorBg then
     floorBg = tileLayer:CreateTexture(nil, "BACKGROUND")
     floorBg:SetAllPoints(tileLayer)
     floorBg:SetColorTexture(FLOOR_BG[1], FLOOR_BG[2], FLOOR_BG[3], FLOOR_BG[4])
+    if G.center then -- (the center map: lifted and see-through as its inside maps' ground, G.CenterLiftDark)
+      local L = G.CENTER_DARK_LIFT
+      floorBg:SetColorTexture(math.max(FLOOR_BG[1], L), math.max(FLOOR_BG[2], L), math.max(FLOOR_BG[3], L),
+        FLOOR_BG[4] * G.CENTER_DARK_ALPHA)
+    end
   end
   if floorBg then floorBg:SetShown(on and not bare and true or false) end
   if on and edges then
@@ -3599,8 +3665,32 @@ function G.SetQuadMask(t, mask, parent, q)
   end
 end
 
+-- Whether this client draws texture `fid` (an auto map's art, G.AutoArtStyle): set once on a hidden texture; SetTexture
+-- answers false for a file it can't load (nil, an older client: taken as drawn). Kept per file.
+G.autoTexOk = {}
+function G.AutoArtTexOk(fid)
+  local ok = G.autoTexOk[fid]
+  if ok == nil then
+    local p = G.autoProbe
+    if not p then
+      p = (G.quadLayer or tileLayer):CreateTexture(nil, "BACKGROUND")
+      p:Hide()
+      G.autoProbe = p
+    end
+    ok = p:SetTexture(fid) ~= false
+    G.autoTexOk[fid] = ok
+  end
+  return ok
+end
+
 local function DrawQuads(quads)
   local parent = G.quadLayer or canvas
+  -- (the center map: no ground art unless asked for (Kooki3z: "if going into an interior it should do the raise the roof
+  -- effect like our minimap does")
+  -- (with it, in a building or cave its inside map as the GPS map's, the roof raised; only with the art: Kooki3z, "raise
+  -- the roof view should only be available if using the faint map art". Outdoors the walkable ground stands out)
+  if G.center and not G.CenterArt() then quads = G.NO_QUADS
+  elseif G.center then quads = G.CenterWalkableQuads(quads) end
   for i, q in ipairs(quads) do
     local t = Acquire(i)
     if q.color then -- (the edge blend's masks under the tiles: G.LayoutMinimap)
@@ -3629,6 +3719,7 @@ local function DrawQuads(quads)
     t:SetRotation(q[6] * G.rotSign)
     t:SetDrawLayer(q.layer or "ARTWORK", q[11])
     G.SetQuadMask(t, q.mask, parent, q)
+    if G.center then G.CenterMaskOn(t) end -- (the center map: its art faded to its edge)
     t:Show()
   end
   for i = #quads + 1, poolUsed do pool[i]:Hide() end
@@ -4016,7 +4107,7 @@ function ctx.Icon(x, y, texture, size, alpha)
   ns.SetIcon(t, texture, "Interface\\Icons\\INV_Misc_QuestionMark")
   local u = (size or 16) * G.IconGrow() -- (Icon size: Large and Extra large grow it, as the map's own)
   t:SetSize(u, u)
-  t:SetAlpha(alpha or 1)
+  t:SetAlpha((alpha or 1) * G.CenterFade(sx, sy)) -- (the center map: faded to its edge)
   t:ClearAllPoints()
   t:SetPoint("CENTER", G.markLayer, "CENTER", sx, sy) -- (placed each redraw round the view: the marks' anchor)
   t:Show()
@@ -4795,10 +4886,11 @@ end
 local function DrawLines(n, thickness, colors, alpha)
   local nl, nd = 0, 0
   local b = (canvas and canvas:GetWidth() or 800) / 2 + G.CLIP_PAD
+  if G.center then n = G.CenterSplitSegs(segPool, n) end -- (the center map: faded to its round edge, G.CenterFade)
   for i = 1, n do
     local sg = segPool[i]
     local c = type(sg[5]) == "table" and sg[5] or colors[sg[5]] or colors[0] -- index or { r, g, b }
-    local a = (sg[7] or alpha) * (sg[8] and 1 or fade)
+    local a = (sg[7] or alpha) * (sg[8] and 1 or fade) * (sg.centerFade or 1) -- (the center map's edge)
     local x1, y1, x2, y2, cut = G.ClipSeg(sg[1], sg[2], sg[3], sg[4], b)
     local l
     if not x1 then
@@ -4851,7 +4943,8 @@ end
 -- one in the map's visible area, with or without a route, never the player's own faction's; on 6195a75c, as before 98:
 -- only those within ENEMY_NEAR_PLAYER_YD of the player or ENEMY_NEAR_ROUTE_YD of the route); the option Show enemy areas
 -- (Routing; saved as showAvoided) hides them. Hovered: "Enemy guards: <town>" (Nav.HostileTownName, item 99), on the
--- minimap square too (G.MinimapTipAt: the game's Minimap over it takes the mouse, item 86). They take no clicks.
+-- minimap square too (G.MinimapTipAt: the game's Minimap over it takes the mouse, item 86). They take no mouse: the hover's
+-- G.EnemyAreaHover, after the route's jumps' and swims'. Drawn under the route: lineLayer's BACKGROUND, its lines OVERLAY.
 -- Their UNION drawn once (item 79, Kooki3z at Astranaar: circles drawn each at 25% stacked where they overlapped, the
 -- area solid red and the map under it hidden): rows AVOIDED_ROW_PX tall, each row's spans across the circles merged and
 -- drawn as one strip each, so every pixel of the union is at the one alpha. No outline (item 86: just the flat fill).
@@ -4929,6 +5022,61 @@ function G.AvoidedTip(f)
   local name = side and f.agpsI and N.HostileTownName and N.HostileTownName(f.agpsCont, side, f.agpsI)
   return Format(L["Enemy guards: %s"], name or "?")
 end
+-- The area's tooltip on the map (G.EnemyAreaHover), owned by the map's frame as the route's own are.
+function G.ShowAvoidedTip(z)
+  GameTooltip:SetOwner(frame, "ANCHOR_CURSOR")
+  if z.agpsElite then
+    GameTooltip:SetText(G.AvoidedTip(z), 1, 0.82, 0.2)
+  else
+    GameTooltip:SetText(G.AvoidedTip(z), 1, 0.4, 0.3)
+  end
+  GameTooltip:Show()
+end
+-- Whether the mouse is on one of the frames of our map's HUD (its buttons and panels over the map), not the map.
+function G.MouseOnHud()
+  local hud = G.hudLayer
+  if not hud then return false end
+  local f
+  local foci = rawget(_G, "GetMouseFoci")
+  if foci then
+    local ok, list = pcall(foci)
+    f = ok and type(list) == "table" and list[1] or nil
+  elseif rawget(_G, "GetMouseFocus") then
+    f = GetMouseFocus()
+  end
+  local n = 0
+  while type(f) == "table" and f.GetParent and n < 40 do
+    if f == hud then return true end
+    f, n = f:GetParent(), n + 1
+  end
+  return false
+end
+-- The enemy and elite areas' hover: "Enemy guards: <town>" or the elites' where the cursor's on one, under everything
+-- else on the map: the route's jumps and swims (their own tooltips and right-click: G.JumpHover, G.SwimHover), the
+-- quest areas', an icon's (another tooltip) and the HUD's frames go first. Their frames take no mouse (G.LayAvoided).
+-- Not on the minimap square: G.MinimapTipAt's there, the game's Minimap over it.
+function G.EnemyAreaHover(dt)
+  G.enemyHoverWait = (G.enemyHoverWait or 0) - dt
+  if G.enemyHoverWait > 0 then return end
+  G.enemyHoverWait = 0.1
+  if G.swimTip or G.jumpTip or G.areaTip then -- (the route's or a quest's tooltip has it: theirs to hide)
+    G.enemyTip = nil
+    return
+  end
+  local z = G.avoidedUsed > 0 and canvas and canvas:IsMouseOver() and not drag and not G.lasso
+    and not (G.roadMode or G.wallMode) and not G.MinimapMode() and not G.SwimAtCursor() and not G.JumpAtCursor()
+    and not G.MouseOnHud() and G.AvoidedAt() or nil
+  local owned = GameTooltip:IsShown() and GameTooltip:GetOwner() == frame
+  if z and GameTooltip:IsShown() and not (owned and G.enemyTip) then return end -- (another tooltip has it)
+  if not z then
+    if owned and G.enemyTip then GameTooltip:Hide() end
+    G.enemyTip = nil
+    return
+  end
+  if owned and G.enemyTip == z then return end
+  G.enemyTip = z
+  G.ShowAvoidedTip(z)
+end
 -- The zone frame under the cursor (shown, the cursor within its circle), the last laid first, or nil.
 function G.AvoidedAt()
   for i = G.avoidedUsed, 1, -1 do
@@ -4970,19 +5118,13 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
           local f = G.avoidedPool[used]
           if not f then
             f = CreateFrame("Frame", nil, lineLayer)
-            -- (hovered for its tooltip, clicks through to the map; nothing drawn: the union is)
+            -- (only its circle, for the hover's test (G.AvoidedAt); nothing drawn: the union is. No mouse: it took the
+            -- hover for its tooltip, a frame over lineLayer's own, so a jump or swim on the route inside an area showed
+            -- the area's tooltip, not its own, and its right-click menu wasn't to be had; Kooki3z 2026-11-28 for
+            -- 1.4.3: "when a jump overlaps enemy circles like this its not clickable". G.EnemyAreaHover instead.)
+            f:EnableMouse(false)
+            if f.SetMouseMotionEnabled then pcall(f.SetMouseMotionEnabled, f, false) end
             if f.SetMouseClickEnabled then pcall(f.SetMouseClickEnabled, f, false) end
-            if f.SetMouseMotionEnabled then pcall(f.SetMouseMotionEnabled, f, true) end
-            f:SetScript("OnEnter", function(self)
-              GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-              if self.agpsElite then
-                GameTooltip:SetText(G.AvoidedTip(self), 1, 0.82, 0.2)
-              else
-                GameTooltip:SetText(G.AvoidedTip(self), 1, 0.4, 0.3)
-              end
-              GameTooltip:Show()
-            end)
-            f:SetScript("OnLeave", GameTooltip_Hide)
             G.avoidedPool[used] = f
           end
           f.agpsCont, f.agpsI, f.agpsElite = cont, z[4], z[5]
@@ -5007,17 +5149,28 @@ function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub)
   local n = 0
   if circles[1] and lineLayer and G.markLayer then
     for _, rw in ipairs(G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim)) do
-      n = n + 1
-      local t = pool[n]
-      if not t then
-        t = lineLayer:CreateTexture(nil, "BACKGROUND", nil, sub)
-        t:SetColorTexture(color[1], color[2], color[3], G.AVOIDED_ALPHA)
-        pool[n] = t
+      -- (the center map: a row reaching its soft edge cut into pieces, each at its middle's fade; Kooki3z, in BRD:
+      -- "the elite/enemy-area circles don't respect the circle (and corner) edge fade". One piece, whole, elsewhere)
+      local pieces = G.center and G.CenterRowPieces(rw[2], rw[3], rw[1]) or nil
+      for q = 1, pieces and #pieces / 3 or 1 do
+        local x0, x1, f = rw[2], rw[3], 1
+        if pieces then x0, x1, f = pieces[3 * q - 2], pieces[3 * q - 1], pieces[3 * q] end
+        n = n + 1
+        local t = pool[n]
+        if not t then
+          t = lineLayer:CreateTexture(nil, "BACKGROUND", nil, sub)
+          t:SetColorTexture(color[1], color[2], color[3], G.AVOIDED_ALPHA)
+          pool[n] = t
+        end
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", G.markLayer, "CENTER", (x0 + x1) / 2, rw[1])
+        t:SetSize(x1 - x0, G.AVOIDED_ROW_PX)
+        if G.center and t.agpsFade ~= f then -- (its color's own alpha times the fade; the center map's only)
+          t:SetAlpha(f)
+          t.agpsFade = f
+        end
+        t:Show()
       end
-      t:ClearAllPoints()
-      t:SetPoint("CENTER", G.markLayer, "CENTER", (rw[2] + rw[3]) / 2, rw[1])
-      t:SetSize(rw[3] - rw[2], G.AVOIDED_ROW_PX)
-      t:Show()
     end
   end
   for i = n + 1, shown do pool[i]:Hide() end
@@ -5486,7 +5639,8 @@ end
 -- own and the Caves button's, the same setting) and the options window to match.
 function G.LayersChanged()
   local seen = {}
-  for _, g in ipairs({ ns.realGPS or ns.GPS or G, ns.GPS or false, ns.mapClone or false, ns.extraMap or false, G }) do
+  for _, g in ipairs({ ns.realGPS or ns.GPS or G, ns.GPS or false, ns.mapClone or false, ns.extraMap or false,
+    ns.centerMap or false, G }) do
     if g and not seen[g] then
       seen[g] = true
       if g.Redraw then pcall(g.Redraw) end
@@ -5797,7 +5951,7 @@ local function DrawPois(pois, zoom)
         b.icon:SetVertexColor(1, 1, 1)
         b.questID = nil
       end
-      b:SetAlpha(p.dim and 0.35 or 1)
+      b:SetAlpha((p.dim and 0.35 or 1) * G.CenterFade(p[2], p[3])) -- (the center map: faded to its edge)
       b.icon:SetShown(not p.under) -- (a dock under a stop: the stop's marker over it, its timer still under)
       b:ClearAllPoints()
       -- (a pin's, a city place's or a node's item's game icon: G.ICON_PX, on whole pixels)
@@ -6109,6 +6263,7 @@ local function DrawStopPins(toScreen, viewCont)
     -- (the tram's and the lift's gear round too, as the map's tram ends under it: G.PoiGameIcon)
     local gear = d.ride and (d.kind == "tram" or d.kind == "lift") and G.RideIcon(d) or nil
     G.RoundIcon(b, b.icon, gear or not (d.learnNode or d.ride) and ns.Nav.StopIcon(d) or nil)
+    if G.center then b:SetAlpha(G.CenterFade(sx, sy)) end -- (the center map: faded to its edge)
     b:Show()
   end
   -- every stop's marker (the route is worked out and drawn only to the ones ahead, PlannedStops:
@@ -6593,6 +6748,7 @@ function G.DrawParty(cx, cy, rot, s, viewCont)
         G.PartyRing(b.edge, b, r, g, bl)
         G.ScaledIcon(b, b.dot, false)
         b:SetPoint("CENTER", G.markLayer, "CENTER", G.SnapPoint(G.markLayer, sx, sy)) -- (each redraw: the marks' anchor)
+        if G.center then b:SetAlpha(G.CenterFade(sx, sy)) end -- (the center map: faded to its edge)
         b:Show()
       end
     end
@@ -7322,7 +7478,7 @@ end
 function G.SquarePanel()
   -- (DaylightUI's only: EllesmereUI's Minimap hangs off the screen, or off its own layout frame, which fixes the
   -- Minimap's strata and level: nothing to be over there)
-  if G.extra or G.SupportedMinimapUI() ~= "DaylightUI" then return nil end
+  if G.extra or G.center or G.SupportedMinimapUI() ~= "DaylightUI" then return nil end
   local mmap = rawget(_G, "Minimap")
   local p = type(mmap) == "table" and mmap.GetParent and mmap:GetParent() or nil
   if type(p) ~= "table" or p == UIParent or p == rawget(_G, "MinimapCluster") or not p.GetFrameLevel then return nil end
@@ -8916,7 +9072,7 @@ end
 -- (`m.home`), in the map's units, the border round it. nil: the size option's.
 G.SQUARE_FIT_MIN, G.SQUARE_FIT_MAX = 100, 600
 function G.SquareFitSide()
-  if G.extra or S().replaceMinimapSizePicked == true or not G.SupportedMinimapUI() or not frame then return nil end
+  if G.extra or G.center or S().replaceMinimapSizePicked == true or not G.SupportedMinimapUI() or not frame then return nil end
   local fes = G.SquareES()
   if fes <= 0 then return nil end
   local size
@@ -9083,7 +9239,7 @@ end
 -- Asked for, or back: done now out of combat, else at PLAYER_REGEN_ENABLED (G.ApplySettings calls it first).
 function G.ApplyMinimapReplace()
   local m = G.mmState
-  if G.extra then -- (the extra map window: never the minimap; that's the first map's)
+  if G.extra or G.center then -- (the extra map window and the center map: never the minimap; that's the first map's)
     m.queued = nil
     return
   end
@@ -9295,7 +9451,7 @@ end
 -- Never in combat: queued, and done as the map is then. True while it's taken.
 function G.SyncMinimap()
   local m = G.mmState
-  if G.extra then return false end -- (the extra map window: the game's Minimap is nothing of its own)
+  if G.extra or G.center then return false end -- (the extra map window, the center map: the game's Minimap is nothing of theirs)
   if G.clone then
     if not m.applied then G.CaptureMinimap() end
     return true
@@ -9390,6 +9546,360 @@ function G.ApplyExtraWindow()
   end
   if e then e.extraOn = want end -- (G.ApplySettings' G.Mirror shows or hides it next)
 end
+-- The center map (1.4.3, Kooki3z: a key held down shows a see-through map in the middle of the screen, released it
+-- goes): a third copy of this map (G.center), made the first time the key is pressed, shown and hidden after. Only
+-- the route, the stops, the icons and the player's arrow, no ground art (`centerMapArt`: the terrain's, faint), no
+-- window, buttons or text, never the mouse's; its own size (`centerMapSize`, a share of the screen's height),
+-- opacity (`centerMapAlpha`), zoom (`centerMapZoom`, yards to its edge) and turn (`centerMapRotate`: heading-up, the
+-- player in its middle). Everything else is the player's settings, the layers too. Options > Map, "Center map".
+G.CENTER_STRATA = "LOW" -- (over the map window's BACKGROUND, under the game's windows)
+G.CENTER_ART_ALPHA = 0.45 -- (its ground art, `centerMapArt`, this much of its opacity)
+G.NO_QUADS = {}
+G.CENTER_SIZE_RANGE = { 20, 90 } -- (percent of the screen's height)
+G.CENTER_ALPHA_RANGE = { 10, 100 } -- (percent)
+G.CENTER_ZOOM_RANGE = { 60, 300 } -- (yards from its middle to its edge)
+G.CENTER_FADE_RANGE = { 5, 40 } -- (its soft edge: percent of its radius)
+-- The center map's soft edge (Kooki3z, in testing: "map should have faded edges and round"): its shape
+-- (`centerMapShape`): "circle" (the default), "square", or a screen corner's ("tl", "tr", "bl", "br"; Kooki3z: "if a
+-- player wanted to put the center map in the bottom right of their screen it would be lightly faded bottom and right
+-- side and the rest would fade the circle like normal"): a quarter of a circle twice its radius round that corner, the
+-- two sides on the corner square with only a light fade (CENTER_LIGHT_PCT). The rest fades to nothing over the outer
+-- `centerMapFade` percent of its radius. The art under it through a mask of our own
+-- (Media/CenterFade/<Round|Square|TL|TR|BL|BR><pct>.tga, a white-to-clear
+-- gradient, `python -P -m azerothgps.centerfade`), the lines split near the edge into short pieces each at its fade (G.CenterSplitSegs:
+-- the route's and the outlines'; nothing inside the inner ring touched), the icons at the fade of their spot. 1 on
+-- every other map.
+function G.CenterFadePct()
+  return math.floor(G.CenterNum(S().centerMapFade, G.CENTER_FADE_RANGE, 40) / 5 + 0.5) * 5
+end
+G.CENTER_SHAPES = { "circle", "square", "tl", "tr", "bl", "br" }
+-- (a corner shape's outer corner: x right, y up)
+G.CENTER_CORNERS = { tl = { -1, 1 }, tr = { 1, 1 }, bl = { -1, -1 }, br = { 1, -1 } }
+G.CENTER_LIGHT_PCT = 4 -- (a corner shape's two outer sides: this light a fade, percent of its radius)
+-- (a corner shape's arc: round its docked corner, this many radii out: through the two corners beside it (Kooki3z: "make the
+-- fade in corners more like this so corners ... blend more"))
+G.CENTER_CORNER_R = 2
+function G.CenterShape()
+  local v = S().centerMapShape
+  if v == "square" or G.CENTER_CORNERS[v] then return v end
+  return "circle"
+end
+function G.CenterRound() return G.CenterShape() == "circle" end
+-- Its radius, ring and shape, worked out once a redraw (G.Update) and on a settings change: G.cf = { R, w, shape,
+-- round, sx, sy (a corner shape's corner), wl (its sides' light fade) }.
+function G.CenterFadeRefresh()
+  if not G.center or not canvas then return end
+  local R = (canvas:GetWidth() or 0) / 2
+  local shape = G.CenterShape()
+  local c = G.CENTER_CORNERS[shape]
+  G.cf = { R = R, w = R * G.CenterFadePct() / 100, shape = shape, round = shape == "circle", sx = c and c[1],
+    sy = c and c[2], wl = R * G.CENTER_LIGHT_PCT / 100 }
+end
+-- The fade at (x, y), pixels from the map's middle: 1 inside, 0 at the edge and past it. A corner shape: the round
+-- fade by the distance from its outer corner (CENTER_CORNER_R radii its radius), the light one by the distance to each outer side.
+function G.CenterFade(x, y)
+  local cf = G.cf
+  if not G.center or not cf or cf.R <= 0 then return 1 end
+  local R, w = cf.R, cf.w
+  if cf.sx then
+    local dx, dy = x - cf.sx * R, y - cf.sy * R
+    local f = math.min(1, math.max(0, (G.CENTER_CORNER_R * R - math.sqrt(dx * dx + dy * dy)) / w))
+    local wl = cf.wl
+    f = math.min(f, math.max(0, math.min(1, (R - cf.sx * x) / wl)), math.max(0, math.min(1, (R - cf.sy * y) / wl)))
+    return f
+  end
+  local d
+  if cf.round then d = math.sqrt(x * x + y * y) else d = math.max(math.abs(x), math.abs(y)) end
+  if d <= R - w then return 1 end
+  if d >= R then return 0 end
+  return (R - d) / w
+end
+-- A row of an area's fill (G.LayAvoidedStrips: x0..x1 at height y, pixels round the middle) as pieces { x0, x1, fade,
+-- ... } at the center map's edge: whole where the fade is 1 at both ends (that region is convex), else cut into pieces
+-- at most CENTER_PIECE_SHARE of the ring long, each at its fade (its ends' and middle's), none past the edge.
+function G.CenterRowPieces(x0, x1, y)
+  local F = G.CenterFade
+  if F(x0, y) >= 1 and F(x1, y) >= 1 then return { x0, x1, 1 } end
+  local cf = G.cf
+  local w = cf and cf.w or 20
+  local k = math.max(1, math.min(G.CENTER_MAX_PIECES * 2, math.ceil((x1 - x0) / math.max(1, w * G.CENTER_PIECE_SHARE))))
+  local out = {}
+  for q = 1, k do
+    local a, b = x0 + (x1 - x0) * (q - 1) / k, x0 + (x1 - x0) * q / k
+    local f = (F(a, y) + 2 * F((a + b) / 2, y) + F(b, y)) / 4 -- (its ends' and middle's: whole only wholly inside)
+    if f > 0.02 then out[#out + 1], out[#out + 2], out[#out + 3] = a, b, f end
+  end
+  return out
+end
+G.CENTER_PIECE_SHARE = 0.25 -- (a line's pieces in the faded ring: at most this share of its width long)
+G.CENTER_MAX_PIECES = 24
+-- segPool[1..n] (DrawLines' records, pixels round the middle) with every line reaching the faded ring cut into pieces,
+-- each at its middle's fade (its alpha times it; none at 0): the new count. Lines inside it are left as they are.
+G.centerBuf = {} -- (the pieces, 11 values each: the record's 10 and its fade; reused, no table a piece)
+function G.CenterSplitSegs(pool, n)
+  local R = canvas and (canvas:GetWidth() or 0) / 2 or 0
+  if R <= 0 then return n end
+  local w = R * G.CenterFadePct() / 100
+  local Fade = G.CenterFade
+  -- (whole where the fade is 1 at both ends: that region is convex, every shape's, so the line between is too)
+  local function In(x1, y1, x2, y2) return Fade(x1, y1) >= 1 and Fade(x2, y2) >= 1 end
+  local first -- (the first line reaching the ring: those before it stay where they are)
+  for i = 1, n do
+    local sg = pool[i]
+    sg.centerFade = nil
+    if not first and not In(sg[1], sg[2], sg[3], sg[4]) then first = i end
+  end
+  if not first then return n end
+  local buf, m = G.centerBuf, 0
+  local function Put(sg, x1, y1, x2, y2, f)
+    local o = m * 11
+    buf[o + 1], buf[o + 2], buf[o + 3], buf[o + 4] = x1, y1, x2, y2
+    for j = 5, 10 do buf[o + j] = sg[j] == nil and false or sg[j] end
+    buf[o + 11] = f
+    m = m + 1
+  end
+  for i = first, n do
+    local sg = pool[i]
+    local x1, y1, x2, y2 = sg[1], sg[2], sg[3], sg[4]
+    if In(x1, y1, x2, y2) then
+      Put(sg, x1, y1, x2, y2, 1)
+    else
+      local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+      local k = math.max(1, math.min(G.CENTER_MAX_PIECES, math.ceil(len / math.max(1, w * G.CENTER_PIECE_SHARE))))
+      for q = 1, k do
+        local a, b = (q - 1) / k, q / k
+        local ax, ay = x1 + (x2 - x1) * a, y1 + (y2 - y1) * a
+        local bx, by = x1 + (x2 - x1) * b, y1 + (y2 - y1) * b
+        local f = G.CenterFade((ax + bx) / 2, (ay + by) / 2)
+        if f > 0.02 then Put(sg, ax, ay, bx, by, f) end
+      end
+    end
+  end
+  for q = 0, m - 1 do
+    local i = first + q
+    local sg = pool[i]
+    if not sg then
+      sg = {}
+      pool[i] = sg
+    end
+    local o = q * 11
+    for j = 1, 10 do
+      local v = buf[o + j]
+      if v == false and j >= 5 then v = nil end
+      sg[j] = v
+    end
+    sg.centerFade = buf[o + 11] < 1 and buf[o + 11] or nil -- (DrawLines: its alpha times it)
+  end
+  return first + m - 1
+end
+-- The center map's art under its soft-edge mask (one mask, set once on each tile).
+function G.CenterMaskOn(t)
+  local m = G.CenterMask()
+  if m and t.agpsCenterMask ~= m and t.AddMaskTexture then
+    t:AddMaskTexture(m)
+    t.agpsCenterMask = m
+  end
+end
+G.CENTER_MASK_NAMES = { circle = "Round", square = "Square", tl = "TL", tr = "TR", bl = "BL", br = "BR" }
+function G.CenterMaskFile()
+  return string.format("Interface\\AddOns\\AzerothGPS\\Media\\CenterFade\\%s%d", G.CENTER_MASK_NAMES[G.CenterShape()],
+    G.CenterFadePct())
+end
+function G.CenterMask()
+  if not canvas or not canvas.CreateMaskTexture then return nil end
+  local m = G.centerMask
+  if not m then
+    m = canvas:CreateMaskTexture()
+    m:SetAllPoints(canvas)
+    G.centerMask = m
+  end
+  local file = G.CenterMaskFile()
+  if m.agpsFile ~= file then
+    m:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    m.agpsFile = file
+  end
+  return m
+end
+function G.CenterNum(v, range, default)
+  v = tonumber(v) or default
+  return math.max(range[1], math.min(range[2], v))
+end
+function G.CenterSide()
+  local _, h = G.Screen()
+  local pct = G.CenterNum(S().centerMapSize, G.CENTER_SIZE_RANGE, 45)
+  return math.max(G.SIZE_MIN, math.floor(h * pct / 100 + 0.5))
+end
+function G.CenterArt() return S().centerMapArt == true end
+-- The faint art with the walkable ground standing out (Kooki3z: "for the faint map, I want it to really just show the
+-- walkable areas drawn with the outline with the rest at about a quarter of the opacity of the walkable area"): the
+-- land's tiles at `centerMapArtOutside` percent (25), and over them the walkable cells' strips (CenterMap.lua's
+-- CM.Strips, re-laid at each new trace) cut from the same tiles at the art's full faint opacity. Not over an inside map
+-- (its art isn't the land's tiles) nor a building's or patch's grid (no strips: all at full).
+G.CENTER_ART_OUTSIDE_RANGE = { 0, 100 }
+function G.CenterArtOutside()
+  return G.CenterNum(S().centerMapArtOutside, G.CENTER_ART_OUTSIDE_RANGE, 25) / 100
+end
+-- The art's quads (laid round the view's middle, view.x, view.y: G.CropQuad's) each at the outside's opacity, and over
+-- them the walkable rectangles (CM.WalkRects) cut from those same quads at full: exact sizes (no CropQuad pixel over)
+-- and the same texture coordinates where two meet, so neighbors share their edge with no seam and no doubled alpha.
+-- Only quads square to the view (the land's tiles, the land round an inside map, a city's art laid north-aligned); any
+-- other (a building's inside map turned with its model: the roof raised over the land) drawn as it is, whole, on top.
+-- (Kooki3z: "seems too dark and the opacity for the black boarder and the floor should match the map's opacity
+-- setting": on the center map an inside map's dark ground, its soft border and the walls' shadows, near black at 0.95,
+-- were a dark blot over the faint art. There: lifted to CENTER_DARK_LIFT and at CENTER_DARK_ALPHA of their own alpha,
+-- so the raised roof reads at the faint art's own strength; the inside map's art itself whole, as the walkable
+-- ground's. The GPS map's and the minimap's untouched: only the center map lays them through here.)
+G.CENTER_DARK_SUM = 0.6 -- (a tint this dark, its colors summed: a dark ground's or a shadow's)
+G.CENTER_DARK_LIFT = 0.28
+G.CENTER_DARK_ALPHA = 0.45
+function G.CenterLiftDark(q)
+  local c = {}
+  for k, v in pairs(q) do c[k] = v end
+  local t, L = q.tint, G.CENTER_DARK_LIFT
+  c.tint = { math.max(t[1], L), math.max(t[2], L), math.max(t[3], L), (t[4] or 1) * G.CENTER_DARK_ALPHA }
+  return c
+end
+function G.CenterWalkableQuads(quads)
+  local CMod = ns.CenterMap
+  local st = CMod and CMod.state
+  local rects = (st and st.strips) or G.NO_QUADS
+  local cx, cy, rot, s = view.x, view.y, view.rot, view.s
+  if not (s and s > 0) then return quads end
+  local dimOut = st and st.strips ~= nil -- (no rectangles: the land whole, as before them)
+  local dim = dimOut and G.CenterArtOutside() or 1
+  local out = {}
+  local cr, sr = math.cos(-rot), math.sin(-rot)
+  for _, q in ipairs(quads) do
+    if not q.color and not q.terrain and q.tint and (q.tint[1] + q.tint[2] + q.tint[3]) < G.CENTER_DARK_SUM then
+      out[#out + 1] = G.CenterLiftDark(q) -- (an inside map's dark ground, its border and shadows: lighter, see-through)
+    elseif not q.color and math.abs((q[6] or 0) - rot) > 1e-6 then
+      out[#out + 1] = q -- (not square to the view: as it is)
+    elseif not q.color then
+      local c = {}
+      for k, v in pairs(q) do c[k] = v end
+      local t = q.tint or { 1, 1, 1, 1 }
+      c.tint = { t[1], t[2], t[3], (t[4] or 1) * dim }
+      out[#out + 1] = c
+      -- (its world box: the view's offset turned back, CropQuad's +1 taken off; u runs west to east as y falls, v
+      -- north to south as x falls)
+      local ux, uy = q[2] * cr - q[3] * sr, q[2] * sr + q[3] * cr
+      local wy, wx = (q[4] - 1) / s, (q[5] - 1) / s
+      local ym, xm = cy - ux / s, cx + uy / s
+      local X0, X1, Y0, Y1 = xm - wx / 2, xm + wx / 2, ym - wy / 2, ym + wy / 2
+      local u0, u1, v0, v1 = q[7], q[8], q[9], q[10]
+      for k = 1, #rects - 3, 4 do
+        local x0, x1 = math.max(rects[k], X0), math.min(rects[k + 1], X1)
+        local y0, y1 = math.max(rects[k + 2], Y0), math.min(rects[k + 3], Y1)
+        if x0 < x1 and y0 < y1 then
+          local p = G.CropQuad(q[1], x0, x1, y0, y1, u0 + (Y1 - y1) / wy * (u1 - u0), u0 + (Y1 - y0) / wy * (u1 - u0),
+            v0 + (X1 - x1) / wx * (v1 - v0), v0 + (X1 - x0) / wx * (v1 - v0), cx, cy, 1e9, rot, s, (q[11] or 0) + 1)
+          if p then
+            p[4], p[5] = p[4] - 1, p[5] - 1 -- (exact: neighbors meet, never overlap)
+            p.walkable, p.tint, p.layer = true, q.tint, q.layer
+            out[#out + 1] = p
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+-- The key pressed (`down` true) or let go: the first map's side (a copy's goes to it).
+function G.CenterMapHeld(down)
+  if G.clone then
+    local real = ns.realGPS
+    return real and real.CenterMapHeld and real.CenterMapHeld(down) or false
+  end
+  G.centerHeld = down and true or nil
+  return G.SyncCenterMap()
+end
+-- Whether the center map shows: held, kept shown (`centerMapKeep`, but not over the world map or the flight map:
+-- G.CenterContextHidden), or unlocked to be moved and sized (`centerMapUnlocked`: always). UIParent hidden (a cinematic,
+-- Alt-Z) hides it with the rest of our HUD, its parent's.
+function G.CenterWanted()
+  local st = S()
+  if G.CenterInInstance() then return false end -- (Kooki3z: "in dungeons/raids hide the center map")
+  if st.centerMapUnlocked == true then return true end
+  if not (G.centerHeld or st.centerMapKeep == true) then return false end
+  return not G.CenterContextHidden()
+end
+function G.CenterContextHidden()
+  for _, name in ipairs(G.CENTER_HIDE_UNDER) do
+    local f = rawget(_G, name)
+    if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+  end
+  return false
+end
+G.CENTER_HIDE_UNDER = { "WorldMapFrame", "TaxiFrame", "FlightMapFrame" }
+-- In an instance (the game's IsInInstance): dungeons and raids, and as the arrow and directions already are
+-- (ns.InBattleground) battlegrounds and arenas, and scenarios: never shown there, held, kept or unlocked.
+function G.CenterInInstance()
+  local f = rawget(_G, "IsInInstance")
+  if not f then return false end
+  local ok, inside, kind = pcall(f)
+  return (ok and inside and kind ~= "none") and true or false
+end
+G.CENTER_WATCH_EVERY = 0.2 -- (seconds: kept shown or unlocked, the world map and flight map looked at this often)
+-- The center map made (the first time it's wanted), shown or hidden, its mover placed (CenterMap.lua's CM.Mover); a
+-- watch on the world map and flight map while it's kept shown. True when there's a center map.
+function G.SyncCenterMap()
+  if G.clone then return false end
+  local st = S()
+  if ns.CenterMap and ns.CenterMap.Mover then pcall(ns.CenterMap.Mover, G) end
+  local watch = st.centerMapKeep == true or st.centerMapUnlocked == true or G.centerHeld == true
+  if not G.centerEvents and CreateFrame then -- (into an instance and out: looked at again at once)
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", G.Timed("center map events", function()
+      if ns.centerMap or G.CenterWanted() then G.SyncCenterMap() end
+    end))
+    G.centerEvents = ev
+  end
+  if watch and not G.centerWatch and CreateFrame then
+    local w = CreateFrame("Frame", nil, UIParent)
+    local t = 0
+    w:SetScript("OnUpdate", G.Timed("center map watch", function(_, dt)
+      t = t + (dt or 0)
+      if t < G.CENTER_WATCH_EVERY then return end
+      t = 0
+      local want = G.CenterWanted()
+      local c = ns.centerMap
+      if want ~= ((c and c.centerOn) == true) then G.SyncCenterMap() end
+    end))
+    G.centerWatch = w
+  end
+  if G.centerWatch then G.centerWatch:SetShown(watch) end
+  local want = G.CenterWanted()
+  local c = ns.centerMap
+  if want and not c and ns.MakeMapClone and not G.centerFailed and not G.centerMaking then
+    G.centerMaking = true
+    local ok, made = pcall(ns.MakeMapClone, "center")
+    if ok and made then
+      local ok2, err = pcall(made.Init)
+      if ok2 then
+        c = made
+        ns.centerMap = c
+      else
+        G.LogError("center map", err)
+        G.centerFailed = true -- (not tried again on each press)
+      end
+    else
+      G.LogError("center map", made)
+      G.centerFailed = true
+    end
+    G.centerMaking = nil
+  end
+  if not c then return false end
+  c.centerOn = want or nil
+  local ok, err = pcall(c.ApplySettings)
+  if not ok then G.LogError("center map", err) end
+  return true
+end
+function G.CenterMapShown()
+  local c = ns.centerMap
+  return (c and c.centerOn == true) or false
+end
+
 -- The same done on the other map window (the first map's and the extra one's, both ways): what changes how the map
 -- looks, so "actions in sync across them". The route and stops are one already (ns.Nav).
 function G.Mirror(name, ...)
@@ -10524,7 +11034,7 @@ end
 -- UI's scale (placed again: the minimap's size is in its own scale). Its button, the expanded window's clock and
 -- Escape (a stand-in in UISpecialFrames, shown while it's out: Escape takes it back to the square).
 function G.InitMinimapReplace()
-  if G.mmEvents or G.extra then return end -- (the extra map window: never the minimap)
+  if G.mmEvents or G.extra or G.center then return end -- (the extra map window, the center map: never the minimap)
   if G.clone then -- (the second map: its zoom's events only; the button, Escape and combat are the first one's)
     local zoomEv = CreateFrame("Frame")
     for _, e in ipairs({ "MINIMAP_UPDATE_ZOOM", "CVAR_UPDATE" }) do pcall(zoomEv.RegisterEvent, zoomEv, e) end
@@ -10808,7 +11318,7 @@ function G.GlidePan()
   if G.wmState.on then rot = 0 end -- (in the game's world map: north up, as G.Update draws it)
   local s = half / zoom
   local cx, cy = px, py
-  if st2.rotate and not mmZoom and not G.NoMapOn() then cx, cy = G.ScreenToWorld(px, py, 0, G.HEADING_UP_LOW * halfH, rot, s) end
+  if st2.rotate and not mmZoom and not G.NoMapOn() and not G.center then cx, cy = G.ScreenToWorld(px, py, 0, G.HEADING_UP_LOW * halfH, rot, s) end
   local function Off(x, y)
     local dx, dy = Geo.ScreenOffset(cx, cy, x, y)
     return Geo.Rotate(dx * s, dy * s, rot)
@@ -11597,12 +12107,16 @@ function G.Update()
     hiddenShown = nil
     if G.YouHere() then ns.CharDB().youHere = nil end -- (out of the dungeon: the mark goes)
     if (free or browse) and G.MinimapMode() then G.Follow() end -- (the minimap is always on the player)
+    -- (and the center map, which nothing pans: out of a dungeon whose map it was put on, on the player again, as the
+    -- GPS map as the minimap is. Kooki3z: "after exiting the instance the center map remains on the dungeon map view")
+    if (free or browse) and G.center then G.Follow() end
   end
   if not px then
     DrawQuads({})
     DrawLines(0, 1, ROAD_COLORS, 1)
     DrawPois({}, 0) -- (no names left over from the last map)
     G.DrawFloors(false)
+    if G.center and ns.CenterMap then ns.CenterMap.Hide(G) end -- (the center map's outlines: none here either)
     noMapText:SetText(L["No map here"])
     noMapText:Show()
     arrow:Hide()
@@ -11637,7 +12151,8 @@ function G.Update()
   if (G.noMapWas or false) ~= noMap then G.NoMapSwitched(noMap) end
   -- (heading-up, following: the player low on the map, more of the way ahead shown; the center
   -- is the spot HEADING_UP_LOW of the half ahead of them; never on No map: the map under it is north up and centered)
-  if st.rotate and not free and not browse and not mmZoom and not noMap then
+  -- (nor on the center map: the player in its middle, G.center)
+  if st.rotate and not free and not browse and not mmZoom and not noMap and not G.center then
     cx, cy = G.ScreenToWorld(px, py, 0, G.HEADING_UP_LOW * halfH, rot, s)
   end
   if noMap then -- (the view exactly the map's under it: G.NoMapView)
@@ -11664,6 +12179,11 @@ function G.Update()
   G.markView = { x = cx, y = cy, rot = rot, s = s, half = half } -- (the marks are placed round this: G.GlidePan)
   G.markLayer:ClearAllPoints()
   G.markLayer:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+  if G.center then G.CenterFadeRefresh() end -- (its soft edge's radius and ring, for this redraw)
+  if G.center and ns.CenterMap then -- (the center map: the walkable ground's outlines, CenterMap.lua)
+    local okO, errO = pcall(ns.CenterMap.Update, G, cont, ns.Nav.PlayerLevel(cont), px, py)
+    if not okO then G.LogError("center map outlines", errO) end
+  end
   -- (the view hardly moved since the last redraw: under G.STILL_PX on the screen, the same turn, scale and size;
   -- the tiles and the icons then stay as drawn, refreshed every TILE_REFRESH / ICON_REFRESH seconds anyway.
   -- Asked 2026-10-04: a 1054-wide map zoomed out spent 10 ms a redraw, 691 of them over a frame, mostly
@@ -11905,6 +12425,10 @@ function G.Update()
   -- (a building's inside map, an underground city's or a cave's, 2026-11-14: the terrain round it, a little darker, at
   -- any turn; G.InteriorTerrain)
   view.interiorTerrain = not inst and G.InteriorTerrain(not view.cave and place or nil, artA, view.cave, zoom) or nil
+  -- (the center map only: an inside map up, the roof raised, by the GPS map's own rule (the same code, the same
+  -- trigger): its art drawn only with the faint art on, else none at all, G.CenterArt; nothing of this changes what the
+  -- other maps draw)
+  if G.center then G.insideShown = (place or view.cave) and true or nil end
   view.instTerrain = inst and not browse and G.InstanceTerrainSpot(inst, viewCont, artA) or nil
   -- (the interiors' edge blend, issue #85: a dungeon's, a cave's or an inside map north up, the art whole under its
   -- rooms' dark ground, where it lies on the continent: G.InteriorArtSpot; shown once its art is laid, below)
@@ -12069,7 +12593,10 @@ function G.Update()
       routeBtn:SetPoint("BOTTOM", fl.text, "TOP", 0, 3)
     else
       G.routeButtonY = G.RouteButtonY(stripTop and stripTop + 3 or 22, math.max(128, (routeBtn:GetTextWidth() or 0) + 24))
-      routeBtn:SetPoint("BOTTOM", 0, G.routeButtonY)
+      -- (beside the row going right while down by it, G.BottomMiddleX as G.LayoutQuick last worked it out; over the
+      -- strip, in the middle)
+      local row = G.BottomRowTop and G.BottomRowTop()
+      routeBtn:SetPoint("BOTTOM", (row and G.routeButtonY < row) and G.bottomMiddleX or 0, G.routeButtonY)
     end
   end
   -- (its floors filled under the art: the parts with none, a courtyard or a raid out in the open,
@@ -12213,7 +12740,7 @@ function G.Update()
     local floorOf = {} -- (each stop's floor once a redraw, Nav.StopFloor: not per segment)
     -- (a new route still being checked for a shorter way: faded until it has settled, Nav.Checking; asked 2026-10-08.
     -- And world routing's stand-in till its searches land, Nav.StandIn)
-    G.routeFade = G.RouteFaded() and G.CHECKING_ALPHA or 1
+    G.routeFade = G.SketchLook(route, GetTime())
     -- One stretch of the route on the screen, in its look: faint and dotted on another level, else solid or dotted.
     -- (`swim`: { t0, total }, a swim (Nav.SwimSpans): wavy, solid; t0 the share of `total` screen units of the whole
     -- swim before (ax, ay))
@@ -12287,6 +12814,19 @@ function G.Update()
       local col, width, dotted = G.RouteLegLook(look, color(stop, kind, style[1]), style[2],
         style[3] and not (kind == 1 and G.WalksSolid()), kind, mid,
         multi, not (stops[stop] and stops[stop].corpse))
+      -- (world routing's line while it works the leg out, no sketch found: dashed, fainter, its first UNKNOWN_LINE_YD
+      -- only; G.SketchLook)
+      if part and part.unknown then
+        if i and i > 1 then return end
+        local L = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+        if L > G.UNKNOWN_LINE_YD then
+          local f = G.UNKNOWN_LINE_YD / L
+          x2, y2 = x1 + (x2 - x1) * f, y1 + (y2 - y1) * f
+          bx, by = toScreen(x2, y2)
+        end
+        dotted = true
+        floorA = floorA * G.UNKNOWN_SHARE
+      end
       -- (lighter uphill, darker downhill: G.SlopeColor; `flat`, the color as it was, for a swim's waves)
       local flat = col
       col = G.SlopeColor(route, part, i, kind, col)
@@ -12917,7 +13457,9 @@ function G.SizeFromCursor()
   local l, t = frame:GetLeft(), frame:GetTop()
   if not (l and t) then return nil end
   local dx, dy = cx / sc - l, t - cy / sc
-  if G.FreeSize() then -- (any shape: the width and the height apart, each up to the screen, each its own minimum)
+  -- (any shape: the width and the height apart, each up to the screen, each its own minimum; on with no width yet, a
+  -- square map, the first drag gives it one: "Any shape" on by default since 1.4.3)
+  if G.FreeSize() or S().freeSize ~= false then
     local w = math.floor(math.max(G.SIZE_MIN, math.min(G.WidthMax(), dx)) + 0.5)
     local h = math.floor(math.max(G.SIZE_MIN, math.min(G.SizeMax(), dy)) + 0.5)
     if G.ClampWidth then w = G.ClampWidth(w, true) end
@@ -13317,6 +13859,7 @@ function G.ApplySettings()
   -- second maps (the square's copy, the extra window) as they were)
   local strata = G.OverUI(mmOn, m.expanded, mmSide) and G.MINIMAP_EXPANDED_STRATA or "BACKGROUND"
   if host then strata = G.WorldMapStrata() end
+  if G.center then strata = G.CENTER_STRATA end -- (the center map: over the map window, under the game's windows)
   -- (the square in another UI's minimap panel, DaylightUI's: over that panel, under the Minimap, G.ApplySquareLevels)
   local panel = (mmSide and not host and not G.extra) and G.SquarePanel() or nil
   if panel then strata = panel:GetFrameStrata() or "LOW" end
@@ -13389,7 +13932,8 @@ function G.ApplySettings()
   G.ApplyHud(true) -- (over the map's icons: the window's strata, the Minimap's, the world map's may have changed)
   G.PlaceMinimapButton() -- (after: its strata, its own, set again over the one the HUD passed down)
   frame:SetMovable(not st.locked and not mmSide and not host)
-  if topLayer then topLayer:SetShown(not mmSide) end -- (its buttons, panels and text: none on the square)
+  if topLayer then topLayer:SetShown(not mmSide and not G.center) end -- (its buttons, panels and text: none on the square)
+  if G.center and G.hudLayer then G.hudLayer:Hide() end -- (the center map: no buttons, text or grips at all)
   -- (as the minimap: always, as the minimap is; else minimized: only the logo, G.SetMinimized. With the world map
   -- option: in that window while it's open, and no window of its own)
   local ownWin = not wmWanted or G.wmState.own -- (with the world map option: its own window only for a fight)
@@ -13402,12 +13946,23 @@ function G.ApplySettings()
     mini = on and st.minimized and true or false
     G.extraPutAway = not G.extraOn or nil -- (turned off and hidden: nothing mirrored to it till it's on again)
   end
+  if G.center then -- (the center map: only while its key is held, G.CenterMapHeld; never the mouse's, from the start)
+    G.CenterFadeRefresh()
+    if not G.clickThrough and G.SetMouse then
+      G.clickThrough = true
+      G.SetMouse(frame, false)
+    end
+    frame:SetShown(G.centerOn == true)
+    mini = false
+  end
   if mini then G.PlaceMiniIcon() end
   if G.miniIcon or mini then G.MiniIcon():SetShown(mini and true or false) end
   elapsed = 1 -- redraw now
   if G.askHolder then G.SyncAskHolder() end -- (a question on the map shown or hidden with it now: item 93)
   G.ApplyExtraWindow()
   G.Mirror("ApplySettings") -- (settings changed in one map window: the other one's too)
+  -- (the center map: shown, hidden, moved, its options changed meanwhile applied at once)
+  if not G.clone and not G.centerMaking and (ns.centerMap or G.CenterWanted()) then pcall(G.SyncCenterMap) end
 end
 
 -- Whether the map's own fading while moving applies: its own window only, not the minimap square nor in the game's
@@ -13440,12 +13995,12 @@ local function ApplyFade()
   if not frame then return end
   local A = ns.Atlas
   if G.seamArt and A and A.artHost and A.artBox == canvas then A.artHost:SetAlpha(G.seamArt * fade) end
-  tileLayer:SetAlpha(fade)
+  tileLayer:SetAlpha(fade * (G.center and G.CENTER_ART_ALPHA or 1)) -- (the center map's ground art, faint)
   areaLayer:SetAlpha(fade)
   poiLayer:SetAlpha(fade)
   topLayer:SetAlpha(fade)
   -- (No map: no dark ground of ours behind the route, the map under it shows through)
-  local ground = G.NoMapOn() and 0 or fade
+  local ground = (G.NoMapOn() or G.center) and 0 or fade -- (nor on the center map: see-through)
   -- (the square under another UI's minimap: none of our frame's edge or ground round it, G.SquareBare)
   if G.SquareBare() then ground = 0 end
   frame:SetBackdropColor(0.05, 0.05, 0.05, ground)
@@ -13478,7 +14033,7 @@ G.clickThrough = false
 local CLICK_HOLD = 0.3 -- seconds after stopping before the map takes clicks again
 
 function G.ClickThroughWanted(st, moving, inCombat)
-  if G.square then return true end -- (the second map only shows; the extra map window is clicked as the first)
+  if G.square or G.center then return true end -- (the second map and the center map only show; the extra map window is clicked as the first)
   if G.wmState.on then return false end -- (in the game's world map: that window's, always clicked; the arrow's own)
   return (st.clickThroughMoving and moving) or (st.clickThroughCombat and inCombat) and true or false
 end
@@ -13546,6 +14101,7 @@ function G.Follow()
   browse, browseZoom, browseCont, browseBounds = nil, nil, nil, nil
   if recenter then recenter:Hide() end
   elapsed = 1
+  G.noMapPad = nil -- (a controller's pan over OpenMap's map: done)
   if G.NoMapOn() and G.NoMapStitched() then -- (No map over OpenMap's: its view is the one brought back to the player)
     local px, py, pc = Geo.PlayerWorld()
     if px then G.NoMapGlide(pc, px, py) end
@@ -13599,11 +14155,22 @@ end
 function G.PadClickedJustNow()
   return G.padClickAt ~= nil and GetTime() - G.padClickAt <= 0.6
 end
-function G.PadPan(dxUI, dyUI)
+-- `dt`: a held control's frame, that many seconds (Pad.Tick); nil, a single step (a macro's).
+function G.PadPan(dxUI, dyUI, dt)
   if not view.cont or (dxUI == 0 and dyUI == 0) then return end
   if view.world and G.AtWorldZoom() then return end -- (the world view: nothing to pan)
   lastActivity = GetTime()
   local x, y = G.PanCenter(view.x, view.y, -dxUI, -dyUI, view.rot, view.s)
+  -- (No Map over OpenMap's map: its view is moved, ours following it at each redraw, G.NoMapView. Held, a frame's step
+  -- at a time, G.NoMapPadMove; a single step, one glide there)
+  if G.NoMapOn() and G.NoMapStitched() then
+    if dt then
+      if not G.NoMapPadMove(dxUI, dyUI, nil, dt) then return end
+      x, y = G.noMapPad.x, G.noMapPad.y
+    elseif not G.NoMapGlide(view.cont, x, y) then
+      return
+    end
+  end
   tour = nil
   free = { x = x, y = y, rot = view.rot, cross = true, cont = view.cont, interior = free and free.interior, pan = true,
     land = (free and free.land) or (free ~= nil and not free.city and not free.instance and not free.cave and not G.cityMap)
@@ -13644,6 +14211,17 @@ function G.PendingStop(i) return pending[i] end
 -- from elsewhere (LookAt: no map browsed) never out past its tiles (MINIMAP_MAX_ZOOM, where it
 -- would turn into map art): only right-click leaves it. Returns the zoom.
 function G.WheelZoom(f)
+  -- (No Map over OpenMap's map: its zoom, ours following it; a step, one glide of OpenMap's about its middle. The
+  -- controller's held zoom: G.PadZoom)
+  if G.NoMapOn() and G.NoMapStitched() and not browseZoom then
+    local api = G.OpenMapAPI()
+    local u, v, z = G.NoMapViewNow()
+    if u and api and type(api.ShowWorld) == "function" and f and f > 0 then
+      G.noMapPad = nil
+      pcall(api.ShowWorld, u, v, z / f)
+    end
+    return S().zoom
+  end
   if not browseZoom then
     local z = math.min(S().zoom, G.MaxZoom()) * f
     if f > 1 then G.LeaveInsideIfAway(z, true) end -- (an inside map opened, zoomed well out of: left in place)
@@ -13672,6 +14250,17 @@ function G.WheelZoom(f)
   browseZoom = z
   elapsed = 1
   return z
+end
+-- The controller's zoom held a frame (Pad.Tick, `dt` seconds): by `f` as G.WheelZoom; over OpenMap's map a frame's
+-- step of its zoom about its middle (G.NoMapPadMove).
+function G.PadZoom(f, dt)
+  if G.NoMapOn() and G.NoMapStitched() and not browseZoom then
+    lastActivity = GetTime()
+    G.NoMapPadMove(0, 0, f, dt)
+    elapsed = 1
+    return S().zoom
+  end
+  return G.WheelZoom(f)
 end
 
 -- The mouse wheel at the cursor (asked 2026-11-18: "support zoom where the mouse is"): zoomed by `f` as G.WheelZoom
@@ -13776,6 +14365,7 @@ end
 function G.NoMapSwitched(on)
   G.noMapWas = on
   G.noMapLadder = nil
+  G.noMapPad = nil
   G.noMapDrawn = nil
   if canvas then
     G.NoMapCanvasXf(1, 0, 0)
@@ -13826,12 +14416,16 @@ function G.NoMapFollow(cont, x0, y0)
     if not b then return nil end
     x, y = (b[1] + b[3]) / 2, (b[2] + b[4]) / 2
   end
-  -- (our middle from the canvas box's middle, UI units: the map is laid on that box, a hair off by its rounding)
+  -- (our middle from the canvas box's middle, UI units: the map is laid on that box, a hair off by its rounding. Our
+  -- canvas's middle where it rests, the frame's (inset by its border alike all round), never the canvas itself: between
+  -- redraws G.NoMapPlace moves and scales it, and a second move read from the moved canvas undid the first, so our
+  -- icons, arrow and stops stood still on a gliding OpenMap, a glide step off every frame. Kooki3z 2026-11-28 of the
+  -- 1.4.2 controller pan, "map icons and the crosshair shift as the player moves")
   local ox, oy = 0, 0
   local box = G.WorldMapBox()
   local bx, by = box:GetCenter()
-  local mx, my = canvas:GetCenter()
-  local bes, mes = box:GetEffectiveScale(), canvas:GetEffectiveScale()
+  local mx, my = frame:GetCenter()
+  local bes, mes = box:GetEffectiveScale(), frame:GetEffectiveScale()
   if bx and mx and bes and mes and mes > 0 then ox, oy = (bx * bes - mx * mes) / mes, (by * bes - my * mes) / mes end
   -- (a world spot on the screen: UI units right and up of our middle)
   local function At(px, py)
@@ -14041,6 +14635,7 @@ function G.NoMapCanvasXf(r, ox, oy)
       topLayer:ClearAllPoints()
       topLayer:SetAllPoints(canvas)
     end
+    G.NoMapCrossAt(1, 0, 0)
     return true
   end
   if not (r > 0 and r == r) then return false end
@@ -14058,7 +14653,28 @@ function G.NoMapCanvasXf(r, ox, oy)
   canvas:SetSize(xf.w, xf.h)
   canvas:SetScale(r)
   canvas:SetPoint("CENTER", frame, "CENTER", ox / r, oy / r)
+  G.NoMapCrossAt(r, ox, oy)
   return true
+end
+-- The crosshair (the view's middle, on our canvas) kept on the frame's middle and at its size while the canvas is moved
+-- and scaled (G.NoMapCanvasXf): it marks the view's middle, which is the screen's, not a spot on the map. Riding the
+-- canvas it left the middle by a glide step a frame and sprang back at each redraw (Kooki3z 2026-11-28, the 1.4.2
+-- controller pan over OpenMap: "the crosshair shift").
+function G.NoMapCrossAt(r, ox, oy)
+  if not (crossH and crossV) then return end
+  crossH:ClearAllPoints()
+  crossV:ClearAllPoints()
+  if r == 1 and ox == 0 and oy == 0 then
+    crossH:SetSize(18, 2)
+    crossV:SetSize(2, 18)
+    crossH:SetPoint("CENTER")
+    crossV:SetPoint("CENTER")
+    return
+  end
+  crossH:SetSize(18 / r, 2 / r)
+  crossV:SetSize(2 / r, 18 / r)
+  crossH:SetPoint("CENTER", lineLayer, "CENTER", -ox / r, -oy / r)
+  crossV:SetPoint("CENTER", lineLayer, "CENTER", -ox / r, -oy / r)
 end
 -- Runs one of the world map canvas's own scripts (as the mouse would: every addon's hooks on it too).
 function G.CanvasScript(name, ...)
@@ -14130,24 +14746,142 @@ function G.NoMapRelease(moved)
   if type(info) == "table" then info.down = false end
   return true
 end
+-- World spot (x, y) of `cont` on OpenMap's stitched world (its u, v: through its API's CanvasFromWorldPos, onto the
+-- map under its view, and WorldFromMap), or nil.
+function G.NoMapWorldUV(cont, x, y)
+  local api = G.OpenMapAPI()
+  local wm = rawget(_G, "WorldMapFrame")
+  if not (api and wm and wm.GetMapID and type(api.WorldFromMap) == "function") then return nil end
+  local okC, hx, hy = pcall(api.CanvasFromWorldPos, cont, x, y)
+  if not (okC and type(hx) == "number" and type(hy) == "number") then return nil end
+  local okW, u, v = pcall(api.WorldFromMap, wm:GetMapID(), hx, hy)
+  if not (okW and type(u) == "number" and type(v) == "number") then return nil end
+  return u, v
+end
+-- OpenMap's view now (its API's GetView): its middle (u, v) and zoom; nil when it can't be read.
+function G.NoMapViewNow()
+  local api = G.OpenMapAPI()
+  if not (api and type(api.GetView) == "function") then return nil end
+  local ok, u, v, z = pcall(api.GetView)
+  if not (ok and type(u) == "number" and type(v) == "number" and type(z) == "number" and z > 0) then return nil end
+  return u, v, z
+end
 -- OpenMap's view glided to world spot (x, y) of `cont`, `zoom` yards to our edge (nil: as it is); false when it can't.
 function G.NoMapGlide(cont, x, y, zoom)
   local api = G.OpenMapAPI()
-  local wm = rawget(_G, "WorldMapFrame")
-  if not (api and wm and wm.GetMapID and type(api.ShowWorld) == "function" and type(api.WorldFromMap) == "function") then
-    return false
-  end
-  local okC, hx, hy = pcall(api.CanvasFromWorldPos, cont, x, y)
-  if not (okC and type(hx) == "number" and type(hy) == "number") then return false end
-  local okW, u, v = pcall(api.WorldFromMap, wm:GetMapID(), hx, hy)
-  if not (okW and type(u) == "number" and type(v) == "number") then return false end
+  if not (api and type(api.ShowWorld) == "function") then return false end
+  local u, v = G.NoMapWorldUV(cont, x, y)
+  if not u then return false end
+  G.noMapPad = nil -- (a controller's pan or zoom under way: this glide in its place)
   local nz
-  local okV, _, _, oz = pcall(api.GetView)
-  if zoom and zoom > 0 and okV and type(oz) == "number" and view.s and view.s > 0 and canvas then
+  local u0, v0, oz = G.NoMapViewNow()
+  if zoom and zoom > 0 and oz and view.s and view.s > 0 and canvas then
     nz = oz * (math.max(canvas:GetWidth(), canvas:GetHeight()) / 2 / zoom) / view.s -- (its zoom goes with the scale)
+  end
+  -- (our middle on the spot, not OpenMap's: the two a little apart, G.NoMapPadMove; the gap the same on the screen,
+  -- so in its units by the zoom)
+  local vx, vy, vc = G.NoMapFollow(view.cont or cont, view.x or x, view.y or y)
+  local ma, mb
+  if vx and vc == cont then ma, mb = G.NoMapWorldUV(vc, vx, vy) end
+  if ma and u0 then
+    local k = oz / (nz or oz)
+    u, v = u + (u0 - ma) * k, v + (v0 - mb) * k
   end
   local ok, done = pcall(api.ShowWorld, u, v, nz)
   return ok and done and true or false
+end
+
+-- The controller's stick and zoom over OpenMap's map (Kooki3z for 1.4.3: both asked; the 1.4.2 try, 68848efc, was taken
+-- back). OpenMap's API moves its view only by a glide (ShowWorld: from where the view is, smoothstep over its
+-- GLIDE_TIME, v0.8.13's Map/WorldMap.lua), played a frame at a time in its canvas's OnUpdate; it has no set at once.
+-- The 1.4.2 try started one each frame towards the stick's aim: a glide's first frame goes a few thousandths of the way
+-- (smoothstep starts flat), so the view crept while the stick was held, then made the whole way up in the 0.4 s after
+-- it was let go, by itself, up to 17 UI units a frame; and our map, laid out for the view before OpenMap's glide moved
+-- it in the same frame (whenever OpenMap's update runs after our redraw), was put on the moved view by G.NoMapPlace
+-- reading our own moved canvas (G.NoMapFollow, fixed): icons, arrow and stops stood off the map by a glide step a frame.
+-- Now each frame of a held control asks for the glide whose first frame ends just where the controller has panned or
+-- zoomed to, this frame's step (its target the step over that first frame's share, G.NoMapFirstStep): the view goes at
+-- the controller's pace, PAN_UI and ZOOM_TIMES a second, and is where we'd put it each frame; let go, a glide from the
+-- view to itself stops it there at once (G.NoMapPadStop). The zoom is about the view's middle (the glide's middle kept,
+-- only its zoom changing). G.noMapPad: { cont, x, y (the aim, yards), zoom (OpenMap's), fresh }.
+G.NOMAP_GLIDE_S = 0.4 -- (OpenMap's glide, its GLIDE_TIME)
+G.NOMAP_LEAD_UI = 24 -- (the aim never further ahead of OpenMap's view than this: where it stopped, at its map's edge)
+G.NOMAP_LEAD_ZOOM = 1.1 -- (nor its zoom more than this many times off: at its zoom's ends)
+-- The share of the way OpenMap's glide goes in its first frame, of `dt` seconds.
+function G.NoMapFirstStep(dt)
+  local t = math.min(1, math.max(dt or 0, 1e-3) / G.NOMAP_GLIDE_S)
+  return t * t * (3 - 2 * t)
+end
+-- A held control's frame (`dt` seconds): the view panned `dxUI`, `dyUI` UI units (right and up, as G.PadPan) and its
+-- zoom by `f` (more than 1: out, as G.WheelZoom). False when it isn't OpenMap's to do or can't be.
+function G.NoMapPadMove(dxUI, dyUI, f, dt)
+  if not (G.NoMapOn() and G.NoMapStitched()) then return false end
+  local api = G.OpenMapAPI()
+  if not (api and type(api.ShowWorld) == "function" and view.cont) then return false end
+  local u0, v0, z0 = G.NoMapViewNow()
+  if not u0 then return false end
+  local vx, vy, vc, vs = G.NoMapFollow(view.cont, view.x, view.y) -- (its view as it is now, yards)
+  if not vx then return false end
+  -- (the aim on OpenMap's own world, its middle's u, v: a step's yards from our middle taken onto it as the difference
+  -- they make, never our middle itself. The two middles are a little apart (our frame on its box, G.NoMapFollow's
+  -- ox, oy), and with our middle for its own the aim asked OpenMap to close that gap again each frame, the view
+  -- sliding off as it panned or zoomed: Kooki3z's test 2026-11-28, "the controls seem to be fighting with openmap")
+  local ma, mb = G.NoMapWorldUV(vc, vx, vy)
+  local pa, pb = G.NoMapWorldUV(vc, vx + 10, vy) -- (10 yd north: OpenMap's units a yard here)
+  if not (ma and pa) then return false end
+  local perYd = math.sqrt((pa - ma) ^ 2 + (pb - mb) ^ 2) / 10
+  if not (perYd > 0) then return false end
+  local a = G.noMapPad
+  if not (a and a.cont == vc) then a = { cont = vc, u = u0, v = v0, zoom = z0 } end
+  -- (kept near the view: where OpenMap stopped it, at its edge or its zoom's ends, the aim goes on from there)
+  local lead = math.sqrt((a.u - u0) ^ 2 + (a.v - v0) ^ 2) / perYd * vs
+  if lead > G.NOMAP_LEAD_UI then
+    local k = G.NOMAP_LEAD_UI / lead
+    a.u, a.v = u0 + (a.u - u0) * k, v0 + (a.v - v0) * k
+  end
+  a.zoom = math.max(z0 / G.NOMAP_LEAD_ZOOM, math.min(z0 * G.NOMAP_LEAD_ZOOM, a.zoom))
+  a.x, a.y = vx, vy
+  if dxUI ~= 0 or dyUI ~= 0 then
+    local tx, ty = G.PanCenter(vx, vy, -dxUI, -dyUI, 0, vs * a.zoom / z0)
+    local ta, tb = G.NoMapWorldUV(vc, tx, ty)
+    if not ta then return false end
+    a.u, a.v = a.u + (ta - ma), a.v + (tb - mb)
+    a.x, a.y = tx, ty -- (our middle's spot once there: the player's own look, G.PadPan)
+  end
+  if f and f > 0 then a.zoom = a.zoom / f end
+  local ua, va = a.u, a.v
+  -- (the glide whose first frame lands on the aim: its zoom's share e of the way in log zoom, its middle's w of the
+  -- way, as OpenMap's glide zooms about one fixed point)
+  local e = G.NoMapFirstStep(dt)
+  local z1 = z0 * math.exp(math.log(a.zoom / z0) / e)
+  local w = e
+  if math.abs(z1 - z0) >= 1e-6 then w = (1 / z0 - 1 / a.zoom) / (1 / z0 - 1 / z1) end
+  if not (w > 0 and w <= 1) then w = e end
+  local ok, done = pcall(api.ShowWorld, u0 + (ua - u0) / w, v0 + (va - v0) / w, z1)
+  if not (ok and done) then
+    G.noMapPad = nil
+    return false
+  end
+  a.fresh = true
+  G.noMapPad = a
+  return true
+end
+-- The controller let go (or its tick missed a frame, G.NoMapPadSettle): OpenMap's view stopped where it is, its last
+-- glide replaced by one from there to there.
+function G.NoMapPadStop()
+  if not G.noMapPad then return false end
+  G.noMapPad = nil
+  local api = G.OpenMapAPI()
+  local u, v, z = G.NoMapViewNow()
+  if u and api and type(api.ShowWorld) == "function" then pcall(api.ShowWorld, u, v, z) end
+  return true
+end
+-- Every frame of our map's: a held control's glide not renewed for a whole frame (the controller's tick gone quiet: its
+-- menu opened, the bindings let go) is stopped, so it never runs on to its far target.
+function G.NoMapPadSettle()
+  local a = G.noMapPad
+  if not a then return end
+  if a.fresh then a.fresh = false else G.NoMapPadStop() end
 end
 
 -- From browsing a map (a world map style) to the terrain view: over the same spot, about
@@ -15020,8 +15754,11 @@ G.autoTints = {} -- [floor][faint] = { r, g, b, a } (made once: no garbage each 
 -- Quads for auto map `art` (G.AutoArt's) in the view centered on (cx, cy), added to `quads`: floor `floor` (its index,
 -- 1 the lowest; the floor picker's or the floor bar's) full and the others faint (G.AUTO_FAINT_ALPHA), or with none
 -- every floor full, the higher over the lower. `outline`: the floor shown gets the thin black edge (over the terrain,
--- as a building's art, G.InteriorOutline).
+-- as a building's art, G.InteriorOutline). Textured (1.4.3, the option "Textured interior maps", on by default): the
+-- game's own art where Data/AutoArt.lua has a style for it (G.LayoutAutoArt), plain past its cap or without one.
 function G.LayoutAutoMap(quads, cx, cy, art, floor, rot, zoom, half, outline)
+  local st = G.AutoArtOn() and G.AutoArtStyle(art) or nil
+  if st and G.LayoutAutoArt(quads, cx, cy, art, floor, rot, zoom, half, outline, st) then return quads end
   local s = half / zoom
   local reach = zoom * 1.5
   local texRot = math.pi / 2 + rot -- (the quad's width along world X, as G.LayoutInterior's at yaw 0)
@@ -15055,6 +15792,232 @@ function G.LayoutAutoMap(quads, cx, cy, art, floor, rot, zoom, half, outline)
   for _, q in ipairs(faint) do quads[#quads + 1] = q end
   for _, q in ipairs(shown) do quads[#quads + 1] = q end
   return quads
+end
+-- Textured auto maps (1.4.3, look (b) of the mock-ups, Kooki3z 2026-11-28): each floor's cells filled with the game's
+-- own interior art from a nearby or same-style model (Data/AutoArt.lua, `agps auto-art`, autoart.py: a style's
+-- swatches, squares of the game's minimap blocks, by fileID: nothing shipped, nothing baked), tiled on a grid anchored
+-- to the world (floors and maps line up), every other tile mirrored by its TexCoords (seamless), the swatch per 2 x 2
+-- tiles and a light and dark wash per tile by the tile's spot (the repeat broken up). Each cell rectangle split where
+-- it crosses the grid, so the pieces turn with the map as the plain quads do (heading-up too). The walls: the outline's
+-- first ring full dark (G.AutoWallRings: the wall line) and a soft shadow strip inward along each wall run
+-- (G.AutoWalls, SetGradient's alpha). The other floors faint gray; all floors: the higher ones lighter (the lowest
+-- AUTO_FLOOR_LOW) and each over another casting a soft shadow down onto it. Past AUTO_ART_MAX_PIECES pieces in view
+-- (the biggest caves zoomed out): false, the plain fill instead; past AUTO_ART_MAX_STRIPS shadows: none. Laid only when
+-- the view's quads are (on a move or zoom: the redraw's TilesKept), nothing per frame.
+G.AUTO_ART_MAX_PIECES = 1400
+G.AUTO_ART_MAX_STRIPS = 1500
+G.AUTO_SHADE_YD = 1.4 -- the wall shadow's width inward (under a cell's 2 yd: it stays on the floor)
+G.AUTO_SHADE_ALPHA = 0.5 -- its darkness at the wall
+G.AUTO_WALL_ALPHA = 1 -- the outline's first ring (0.9 on a building's art): the dark wall line
+G.AUTO_WALL_ONLY = { { 2, 1 } } -- (no outline asked for: the wall line alone)
+G.AUTO_FLOOR_LOW = 0.7 -- all floors: the lowest floor's brightness, the highest's 1
+G.AUTO_WASH, G.AUTO_WASH_STEPS = 0.12, 4 -- a tile at most this much darker, in so many steps
+G.AUTO_GHOST = { 0.42, 0.42, 0.44, G.AUTO_FAINT_ALPHA } -- the other floors while one is shown: faint gray
+G.AUTO_DROP = { { 2.5, 0.2 }, { 5, 0.12 } } -- a floor's shadow on the one under it: UI units down and right, alpha
+G.AUTO_SHADE_GRADS = { -- by the wall's side: 1 north (+X, the quad's right), 2 south, 3 west (+Y, its top), 4 east
+  { "HORIZONTAL", 0, G.AUTO_SHADE_ALPHA, { 0, 0, 0 } },
+  { "HORIZONTAL", G.AUTO_SHADE_ALPHA, 0, { 0, 0, 0 } },
+  { "VERTICAL", 0, G.AUTO_SHADE_ALPHA, { 0, 0, 0 } },
+  { "VERTICAL", G.AUTO_SHADE_ALPHA, 0, { 0, 0, 0 } },
+}
+G.autoArtTints, G.autoDropTints, G.autoWallRings = {}, {}, {}
+function G.AutoArtOn() return S().texturedInteriors ~= false end
+-- The style of auto map `art` (Data/AutoArt.lua's row: { wmo, size, swatches... }), or nil: none, or one of its files
+-- this client couldn't load (G.AutoArtTexOk: the plain fill).
+function G.AutoArtStyle(art)
+  if art.style ~= nil then return art.style or nil end
+  local t = ns.AutoArt
+  local name = t and t[art.cont] and t[art.cont][art.key]
+  local st = name and t.styles and t.styles[name] or nil
+  if st then
+    for i = 3, #st do
+      if not G.AutoArtTexOk(st[i][1]) then
+        st = nil
+        break
+      end
+    end
+  end
+  art.style = st or false
+  return st
+end
+function G.AutoArtTint(b)
+  local k = math.floor(b * 100 + 0.5)
+  local t = G.autoArtTints[k]
+  if not t then
+    t = { k / 100, k / 100, k / 100, 1 }
+    G.autoArtTints[k] = t
+  end
+  return t
+end
+-- The outline's rings for `n` rectangles (G.OutlineRings) with the first full dark: the wall line.
+function G.AutoWallRings(n)
+  local base = G.OutlineRings(n)
+  local w = G.autoWallRings[base]
+  if not w then
+    w = {}
+    for i, r in ipairs(base) do w[i] = i == 1 and { r[1], G.AUTO_WALL_ALPHA, r[3] } or r end
+    G.autoWallRings[base] = w
+  end
+  return w
+end
+-- The wall runs of auto map `art`'s floor `i`: { mx, my, ex, ey, side, ... } (the shadow strip's middle and extents,
+-- world yards; side as AUTO_SHADE_GRADS'), each a run of cell edges with no cell of the floor past them, worked out
+-- once (the first textured layout).
+function G.AutoWalls(art, i)
+  art.walls = art.walls or {}
+  local w = art.walls[i]
+  if w then return w end
+  local cell, X0, Y0, rects = art.cell, art.auto0[1], art.auto0[2], art.auto[i]
+  local occ, r0, r1, c0, c1 = {}, math.huge, -math.huge, math.huge, -math.huge
+  for j = 1, #rects - 3, 4 do
+    local mx, my, ex, ey = rects[j], rects[j + 1], rects[j + 2], rects[j + 3]
+    local row, col = math.floor((X0 - mx - ex / 2) / cell + 0.5), math.floor((Y0 - my - ey / 2) / cell + 0.5)
+    local h, wc = math.floor(ex / cell + 0.5), math.floor(ey / cell + 0.5)
+    for r = row, row + h - 1 do
+      for c = col, col + wc - 1 do occ[r * 4096 + c] = true end
+    end
+    r0, r1, c0, c1 = math.min(r0, row), math.max(r1, row + h - 1), math.min(c0, col), math.max(c1, col + wc - 1)
+  end
+  w = {}
+  local SW = G.AUTO_SHADE_YD
+  for r = r0, r1 do -- (north and south walls: runs along the row)
+    for side = 1, 2 do
+      local dr, start = side == 1 and -1 or 1, nil
+      for c = c0, c1 + 1 do
+        local on = c <= c1 and occ[r * 4096 + c] and not occ[(r + dr) * 4096 + c]
+        if on and not start then
+          start = c
+        elseif not on and start then
+          local edge = X0 - (side == 1 and r or r + 1) * cell
+          local n = #w
+          w[n + 1], w[n + 2], w[n + 3] = side == 1 and edge - SW / 2 or edge + SW / 2, Y0 - (start + c) / 2 * cell, SW
+          w[n + 4], w[n + 5] = (c - start) * cell, side
+          start = nil
+        end
+      end
+    end
+  end
+  for c = c0, c1 do -- (west and east walls: runs down the column)
+    for side = 3, 4 do
+      local dc, start = side == 3 and -1 or 1, nil
+      for r = r0, r1 + 1 do
+        local on = r <= r1 and occ[r * 4096 + c] and not occ[r * 4096 + c + dc]
+        if on and not start then
+          start = r
+        elseif not on and start then
+          local edge = Y0 - (side == 3 and c or c + 1) * cell
+          local n = #w
+          w[n + 1], w[n + 2] = X0 - (start + r) / 2 * cell, side == 3 and edge - SW / 2 or edge + SW / 2
+          w[n + 3], w[n + 4], w[n + 5] = (r - start) * cell, SW, side
+          start = nil
+        end
+      end
+    end
+  end
+  art.walls[i] = w
+  return w
+end
+-- G.LayoutAutoMap's textured look with style `st` (G.AutoArtStyle's): its quads added to `quads` and true, or false
+-- (nothing added) past AUTO_ART_MAX_PIECES pieces in view.
+function G.LayoutAutoArt(quads, cx, cy, art, floor, rot, zoom, half, outline, st)
+  local s = half / zoom
+  local reach = zoom * 1.5
+  local texRot = math.pi / 2 + rot
+  local n, size = #art.auto, st[2]
+  local T, nsw, eps = size / 2, #st - 2, 1e-4
+  local all = not (floor and floor > 0)
+  local down, up = math.floor, math.ceil
+  local pieces = 0
+  for i, rects in ipairs(art.auto) do
+    if all or i == floor then
+      for j = 1, #rects - 3, 4 do
+        local mx, my, ex, ey = rects[j], rects[j + 1], rects[j + 2], rects[j + 3]
+        if math.abs(mx - cx) <= reach + ex / 2 and math.abs(my - cy) <= reach + ey / 2 then
+          pieces = pieces + (up((mx + ex / 2) / T - eps) - down((mx - ex / 2) / T + eps))
+            * (up((my + ey / 2) / T - eps) - down((my - ey / 2) / T + eps))
+        end
+      end
+    end
+  end
+  G.autoArtPieces = pieces -- (the tests: the last layout's count)
+  if pieces > G.AUTO_ART_MAX_PIECES then return false end
+  local faint, shape, drops, laid, strips = {}, {}, {}, {}, {}
+  for i, rects in ipairs(art.auto) do
+    local shown = all or i == floor
+    local k = all and math.min(i, 3) or 2
+    local sub = 3 * k - 4 -- (the pieces'; the shadows +1, the shadow cast on the floor under -1)
+    local bright = all and n > 1 and G.AUTO_FLOOR_LOW + (1 - G.AUTO_FLOOR_LOW) * (i - 1) / (n - 1) or 1
+    for j = 1, #rects - 3, 4 do
+      local mx, my, ex, ey = rects[j], rects[j + 1], rects[j + 2], rects[j + 3]
+      if math.abs(mx - cx) <= reach + ex / 2 and math.abs(my - cy) <= reach + ey / 2 then
+        local dx, dy = Geo.ScreenOffset(cx, cy, mx, my)
+        dx, dy = Geo.Rotate(dx * s, dy * s, rot)
+        if not shown then
+          faint[#faint + 1] = { G.AUTO_TEX, dx, dy, ex * s + 0.5, ey * s + 0.5, texRot, 0, 1, 0, 1, math.min(i, 3) - 7,
+            tint = G.AUTO_GHOST }
+        else
+          shape[#shape + 1] = { G.AUTO_TEX, dx, dy, ex * s + 0.5, ey * s + 0.5, texRot, 0, 1, 0, 1, sub }
+          if all and i > 1 then
+            for _, d in ipairs(G.AUTO_DROP) do
+              local tint = G.autoDropTints[d[2]]
+              if not tint then
+                tint = { 0, 0, 0, d[2] }
+                G.autoDropTints[d[2]] = tint
+              end
+              drops[#drops + 1] = { G.AUTO_TEX, dx + d[1], dy - d[1], ex * s + 0.5, ey * s + 0.5, texRot, 0, 1, 0, 1,
+                sub - 1, tint = tint }
+            end
+          end
+          local xa, xb, ya, yb = mx - ex / 2, mx + ex / 2, my - ey / 2, my + ey / 2
+          for ix = down(xa / T + eps), up(xb / T - eps) - 1 do
+            local pxa, pxb = math.max(xa, ix * T), math.min(xb, (ix + 1) * T)
+            local fa, fb = (pxa - ix * T) / T, (pxb - ix * T) / T
+            if ix % 2 == 1 then fa, fb = 1 - fa, 1 - fb end -- (mirrored: seamless with the tiles beside)
+            for iy = down(ya / T + eps), up(yb / T - eps) - 1 do
+              local pya, pyb = math.max(ya, iy * T), math.min(yb, (iy + 1) * T)
+              local ga, gb = (pya - iy * T) / T, (pyb - iy * T) / T
+              if iy % 2 == 1 then ga, gb = 1 - ga, 1 - gb end
+              local h = (down(ix / 2) * 7919 + down(iy / 2) * 104729) % 9973
+              local sw = st[3 + h % nsw]
+              local wash = (ix * 31 + iy * 17 + h) % G.AUTO_WASH_STEPS
+              local x0, y0, W, H, span = sw[2] + 0.5, sw[3] + 0.5, sw[4], sw[5], size - 1 -- (half a texel in)
+              local px, py = Geo.ScreenOffset(cx, cy, (pxa + pxb) / 2, (pya + pyb) / 2)
+              px, py = Geo.Rotate(px * s, py * s, rot)
+              -- (u along world X, the quad's left to right; v down the image, the quad's top +Y)
+              laid[#laid + 1] = { sw[1], px, py, (pxb - pxa) * s + 0.5, (pyb - pya) * s + 0.5, texRot,
+                (x0 + fa * span) / W, (x0 + fb * span) / W, (y0 + (1 - gb) * span) / H, (y0 + (1 - ga) * span) / H, sub,
+                tint = G.AutoArtTint(bright * (1 - G.AUTO_WASH * wash / (G.AUTO_WASH_STEPS - 1))) }
+            end
+          end
+        end
+      end
+    end
+    if shown then
+      local w = G.AutoWalls(art, i)
+      for j = 1, #w - 4, 5 do
+        local mx, my, ex, ey = w[j], w[j + 1], w[j + 2], w[j + 3]
+        if math.abs(mx - cx) <= reach + ex / 2 and math.abs(my - cy) <= reach + ey / 2 then
+          local dx, dy = Geo.ScreenOffset(cx, cy, mx, my)
+          dx, dy = Geo.Rotate(dx * s, dy * s, rot)
+          strips[#strips + 1] = { G.AUTO_TEX, dx, dy, ex * s, ey * s, texRot, 0, 1, 0, 1, sub + 1,
+            grad = G.AUTO_SHADE_GRADS[w[j + 4]] }
+        end
+      end
+    end
+  end
+  local nShape = #shape
+  if nShape > 0 then G.InteriorOutline(shape, outline and G.AutoWallRings(nShape) or G.AUTO_WALL_ONLY) end
+  local shade = #strips + #drops <= G.AUTO_ART_MAX_STRIPS
+  for _, q in ipairs(faint) do quads[#quads + 1] = q end
+  for k = nShape + 1, #shape do quads[#quads + 1] = shape[k] end
+  if shade then
+    for _, q in ipairs(drops) do quads[#quads + 1] = q end
+  end
+  for _, q in ipairs(laid) do quads[#quads + 1] = q end
+  if shade then
+    for _, q in ipairs(strips) do quads[#quads + 1] = q end
+  end
+  return true
 end
 -- The floors of auto map `art` ({ lo, hi } world heights, lowest first: the floor picker's list), or nil.
 function G.AutoMapFloors(art)
@@ -18836,6 +19799,7 @@ function G.GlideHolds(now, last)
   return true
 end
 local function ViewChanged()
+  if G.RouteAnimating(GetTime()) then return true end -- (the sketch breathing, the settled route fading in)
   local px, py, cont = Geo.PlayerWorld()
   local st = S()
   local step = G.MoveStep(view.s)
@@ -19267,6 +20231,10 @@ function G.Init()
   G.quadLayer:SetSize(1, 1)
   G.quadLayer:SetPoint("CENTER", canvas, "CENTER", 0, 0)
   G.quadLayer:SetFrameLevel(tileLayer:GetFrameLevel())
+  if G.center then -- (the center map: its tiles at the canvas's own level, its outlines over them, CenterMap.lua)
+    tileLayer:SetFrameLevel(canvas:GetFrameLevel())
+    G.quadLayer:SetFrameLevel(canvas:GetFrameLevel())
+  end
 
   areaLayer = CreateFrame("Frame", nil, canvas) -- quest area outlines (DrawAreas), clipped
   areaLayer.agpsNoLook = true
@@ -20033,11 +21001,30 @@ function G.Init()
     if not w or w < 50 then w, h = G.MapSize() end -- (not laid out yet)
     return G.QuickCapacityAt(w, h)
   end
-  -- (the column going up by the height `h`, the row going right by the width `w`)
+  -- (the column going up by the height `h`, the row going right by the width `w`: along the whole bottom, the bottom's
+  -- middle (Clear Route, the coordinates: G.BOTTOM_MIDDLE_W) moved over to its right when it gets there,
+  -- G.BottomMiddleX. It went only to short of the middle, the right half kept empty for them: Kooki3z 2026-11-29 for
+  -- 1.4.3, an "Any shape" map stopped at 600 wide for six buttons about 200 across, "why can't the width be smaller
+  -- when there is all this space left?")
+  G.BOTTOM_MIDDLE_W, G.BOTTOM_MIDDLE_GAP = 128, 20
   function G.QuickCapacityAt(w, h)
     local up = math.max(0, math.floor((h - (MAP_BUTTON + 7) - 100) / G.QUICK_STEP_MENU))
-    local right = math.max(0, math.floor((w / 2 - 80 - (MAP_BUTTON + 7)) / G.QUICK_STEP_BAR))
+    local room = w - (MAP_BUTTON + 7) - 2 * G.BOTTOM_MIDDLE_GAP - G.BOTTOM_MIDDLE_W + 4 -- (the last one's 4 past it)
+    local right = math.max(0, math.floor(room / G.QUICK_STEP_BAR))
     return up, right
+  end
+  -- How far right of the map's middle the bottom's middle goes (the info line with the coordinates, the dungeon's note
+  -- over it, Confirm Route / Clear Route at its height): 0, or just clear of the row going right when the row reaches
+  -- it. The row as long as it gets with the menu open (and Pause Routing counted), so it doesn't move as those come and go.
+  function G.BottomMiddleX(w)
+    w = w or top:GetWidth()
+    if type(w) ~= "number" or w < 50 then return 0 end
+    local _, n = G.QuickCounts()
+    local _, cap = G.QuickCapacityAt(w, 1000)
+    n = math.min(n, cap)
+    if n <= 0 then return 0 end
+    local rowEnd = 3 + MAP_BUTTON + 4 + n * G.QUICK_STEP_BAR - 4
+    return math.max(0, rowEnd + G.BOTTOM_MIDDLE_GAP + G.BOTTOM_MIDDLE_W / 2 - w / 2)
   end
   -- How many go up and right, always shown and in the menu together (`change`: { id,
   -- place } to try one).
@@ -20863,6 +21850,11 @@ function G.Init()
     drawerTarget = menu:IsShown() and 1 or 0
     PlaceColumn()
     PlaceGroup()
+    G.bottomMiddleX = G.BottomMiddleX() -- (the bottom's middle clear of the row; Confirm Route with it at the redraw)
+    if infoText then
+      infoText:ClearAllPoints()
+      infoText:SetPoint("BOTTOM", G.bottomMiddleX, 4)
+    end
     -- the search box: upward from the bar, to the right from the column
     panel:ClearAllPoints()
     local across = QUICK[1].where == "barRight" or QUICK[1].where == "menuRight" -- going right: open above
@@ -20936,6 +21928,7 @@ function G.Init()
   crossV:SetColorTexture(1, 1, 1, 0.85)
   crossV:SetSize(2, 18)
   crossV:SetPoint("CENTER")
+  G.CrossHair = function() return crossH, crossV end -- (the tests: where it shows, G.NoMapCanvasXf)
   routeBtn = CreateFrame("Button", nil, top, "UIPanelButtonTemplate")
   G.confirmRouteBtn = routeBtn -- (a controller's Select presses it while it shows: Pad.ClickAt)
   routeBtn:SetSize(128, 22)
@@ -21344,7 +22337,7 @@ function G.Init()
   -- (the extra map window: none of its own, nor its searches pumped in its OnUpdate. The first map's pump or OnUpdate
   -- does them every frame; twice, a frame would get two slices of route work)
   local pump = CreateFrame("Frame", nil, UIParent)
-  if G.extra then pump:Hide() end
+  if G.extra or G.center then pump:Hide() end -- (the center map too)
   pump:SetSize(1, 1)
   pump:SetPoint("TOPLEFT")
   -- (timed: ns.Timed, the work besides the searches; the map's OnUpdate too, besides its redraw, searches and fade)
@@ -21396,9 +22389,10 @@ function G.Init()
     -- changes (Nav.SearchDone) is a new route, which the next redraw at G.RedrawHz sees (ViewChanged). Forced at once,
     -- walking off a long off-road leg redrew the map every frame, a search done in each (the 1.1.5 test pass: 20% of a
     -- core zoomed in on a long dotted leg)
-    if not G.extra then G.PumpSearches() end
+    if not (G.extra or G.center) then G.PumpSearches() end
     G.UpdateApproach(dt)
     G.GlidePan() -- (the laid layers slide with the player every frame; redraws refresh their content)
+    G.NoMapPadSettle() -- (a controller's glide over OpenMap's map, not renewed for a frame: stopped)
     if G.navWorking then G.WorkingDotsTick() end -- ("Working out the route...": its dots)
     -- (every frame only while fading; settled, every G.SettledEvery(): issue #191, most of an idle map's frames)
     G.settleDt = (G.settleDt or 0) + dt
@@ -21410,6 +22404,7 @@ function G.Init()
       if G.RoadHover then G.RoadHover(fdt) end -- (the map editor's)
       G.SwimHover(fdt)
       G.JumpHover(fdt)
+      G.EnemyAreaHover(fdt) -- (after the route's: a jump or swim inside an area is theirs)
       G.BuildingHover()
       G.UpdateFade(fdt)
       ns.PerfEnd("every frame: fade, tooltip", ft)
@@ -21423,6 +22418,10 @@ function G.Init()
     if not okH then G.LogError("zone hover", errH) end
     local okE, errE = pcall(G.PumpEdges) -- (the walls' outline, worked out in the background)
     if not okE then G.LogError("wall outline", errE) end
+    if G.center and ns.CenterMap then -- (the center map's outlines: their trace's share of the frame, CenterMap.lua)
+      local okO, errO = pcall(ns.CenterMap.Frame, G)
+      if not okO then G.LogError("center map outlines", errO) end
+    end
     if #pending > 0 or G.appended then
       local mx, my = GetCursorPosition()
       if (mx ~= G.lastMouseX or my ~= G.lastMouseY) and frame:IsMouseOver() then lastActivity = GetTime() end
@@ -22097,20 +23096,39 @@ local function ExtraOwn(st, k)
   end
   return v
 end
+-- `kind` "center": the center map (G.center): a copy that only shows, no window, buttons or text, following the player,
+-- the terrain style's tiles (drawn only with `centerMapArt`), its size, opacity, zoom and turn its own options'
+-- (CENTER_FROM, read each time), the rest the player's.
+local CENTER_FROM = {
+  zoom = function(st) return math.max(60, math.min(300, tonumber(st.centerMapZoom) or 120)) end,
+  alpha = function(st) return math.max(0.1, math.min(1, (tonumber(st.centerMapAlpha) or 50) / 100)) end,
+  combatAlpha = function(st) return math.max(0.1, math.min(1, (tonumber(st.centerMapAlpha) or 50) / 100)) end,
+  rotate = function(st) return st.centerMapRotate ~= false end,
+}
 function addon.MakeMapClone(kind)
   local real, NIL = addon, {}
   local window = kind == "window"
+  local center = kind == "center"
   local over = { replaceMinimap = true, useWorldMap = false, shown = true, minimized = NIL, locked = true,
     style = "seamless", -- (the square: always the seamless map, G.SquareStyle)
     replaceMinimapCollapseOnMove = false, replaceMinimapCollapseOnCombat = false }
   if window then
     over = { replaceMinimap = false, useWorldMap = false, shown = true, navPanelDetached = false,
       replaceMinimapCollapseOnMove = false, replaceMinimapCollapseOnCombat = false }
+  elseif center then
+    over = { replaceMinimap = false, useWorldMap = false, shown = true, minimized = NIL, locked = true,
+      windowFrame = false, freeSize = false, lockSize = true, width = NIL, combatHideMap = false, fadeMoving = false,
+      approachZoom = false, showCoords = false, heightProfile = false, floorPicker = false, navPanelDetached = false,
+      clickThroughMoving = true, clickThroughCombat = true, style = "minimap", showRoads = false, showWalls = false,
+      reopenFollow = false, followOnMove = false, charm = "none", padControl = false, padLegend = false,
+      point = { "CENTER", "AzerothGPSCenterMover", "CENTER", 0, 0 }, -- (its mover: CenterMap.lua's CM.Mover)
+      replaceMinimapCollapseOnMove = false, replaceMinimapCollapseOnCombat = false }
   end
   local own = {}
   local function Real() return real.settings and real.settings.gps end
   local gps = setmetatable({}, {
     __index = function(_, k)
+      if center and CENTER_FROM[k] then return CENTER_FROM[k](Real() or {}) end
       local v = own[k]
       if v == nil then v = over[k] end
       if v ~= nil then
@@ -22150,10 +23168,13 @@ function addon.MakeMapClone(kind)
       dbOwn[k] = v
     end,
   })
-  local proxy = setmetatable({ isMapClone = true, mapCloneKind = window and "window" or "square", settings = settings,
+  local proxy = setmetatable({ isMapClone = true, mapCloneKind = window and "window" or center and "center" or "square",
+    settings = settings,
     db = db, realGPS = real.GPS, realAtlas = real.Atlas }, { __index = real })
   -- (the stitched map's art has one place on one map: the second map gets an engine and art of its own, Atlas.lua)
-  if real.Atlas and real.MakeAtlasClone then
+  if center then
+    proxy.Atlas = false -- (the center map: no stitched art, the terrain style's tiles at most)
+  elseif real.Atlas and real.MakeAtlasClone then
     local ok, made = pcall(real.MakeAtlasClone, proxy)
     if not (ok and made) then proxy.Atlas = false end -- (none: the second map without the art, as the Terrain style)
   end

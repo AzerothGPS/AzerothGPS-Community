@@ -4,8 +4,12 @@
 -- order). Everything here is safe to call before the map exists; it returns nil then.
 local _, ns = ...
 
-local API = { version = 23 }
+local API = { version = 24 }
 _G.AzerothGPS = API
+-- (API 24) The same table as AzerothGPS.API too, as Shortest Path Forever's is ShortestPathForever.API: a companion made
+-- for that one reads ours by changing one name. The route's read calls (Journey, Route...) are RouteApi.lua's.
+API.API = API
+ns.API = API
 
 local function GPS() return ns.GPS end
 

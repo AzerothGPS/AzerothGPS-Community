@@ -334,12 +334,33 @@ def water_grid(cont: int):
 
     import re
     if not (data_dir() / f"pass_{cont}_clean.npy").exists():
-        # (none: Zephras Isle's sea has no water in the grid, so no swims there. A continent's missing is a bake's error
-        # before it starts, worldbake.need_bake_data: item 72's data/ without it baked no seas or lakes)
-        return False
+        # (none: Data/Terrain.lua's own grid, Zephras Isle's. Without it the isle's bake had no water at all: its rivers
+        # and lakes were holes in the grid, no swim, and the river by Shen'dar Highlands sent a 190 yd walk 960 yd
+        # round by the bridge, Kooki3z 2026-11-28. A continent of the two's missing is a bake's error before it starts,
+        # worldbake.need_bake_data: item 72's data/ without it baked no seas or lakes)
+        return terrain_lua_grid(cont)
     txt = (ADDON_DIR / "Data" / "Terrain.lua").read_text(encoding="utf-8")
     m = re.search(r"\[%d\] = \{ tx0 = (\d+), ty0 = (\d+)," % cont, txt)
     return np.load(data_dir() / f"pass_{cont}_clean.npy"), int(m.group(1)), int(m.group(2))
+
+
+def terrain_lua_grid(cont: int):
+    """Data/Terrain.lua's grid of `cont` as water_grid's (cells, tx0, ty0): its values as written (1 water; its far deep
+    water, `deep`, stays apart from 1: closed, never swum), or False when it has none."""
+    import re
+
+    from .roads.terrain import decode_row
+    txt = (ADDON_DIR / "Data" / "Terrain.lua").read_text(encoding="utf-8")
+    txt = txt[:txt.find("ns.Hills")] if "ns.Hills" in txt else txt
+    m = re.search(r"^  \[%d\] = \{ tx0 = (-?\d+), ty0 = (-?\d+), cell = [\d.]+, w = (\d+), h = (\d+), "
+                  r"(?:deep = \d+, )?rows = \{\n(.*?)\n  \} \}," % cont, txt, re.S | re.M)
+    if not m:
+        return False
+    w, h = int(m.group(3)), int(m.group(4))
+    cells = np.array([decode_row(r.strip().strip('",')) for r in m.group(5).splitlines()], np.uint8)
+    if cells.shape != (h, w):
+        return False
+    return cells, int(m.group(1)), int(m.group(2))
 
 
 def terrain_water(wg, x: float, y: float) -> bool:
@@ -865,6 +886,9 @@ def tile_stamp(cont: int, tx: int, ty: int, per_tile: int = CELL_PER_TILE) -> st
         m = re.search(r"\[%d\] = \{ tx0 = (\d+), ty0 = (\d+)," % cont,
                       (ADDON_DIR / "Data" / "Terrain.lua").read_text(encoding="utf-8")) if tw.exists() else None
         h.update(repr(m.groups() if m else None).encode())
+        if not tw.exists():  # (Data/Terrain.lua's own grid, water_grid's then)
+            own = terrain_lua_grid(cont)
+            h.update(b"terrain.lua" + (own[0].tobytes() + repr(own[1:]).encode() if own is not False else b"-"))
         base = _STAMP[cont] = h.hexdigest()
     h = hashlib.sha1(f"{base}|{per_tile}".encode())
     for p in (WM.tile_path(cont, tx, ty), WM.tile_path(cont, tx, ty).with_suffix(".water.npy"), WM.models_path(cont, tx, ty)):

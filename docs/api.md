@@ -1,6 +1,6 @@
 # Public API for plugin addons
 
-`Api.lua` publishes a global table `AzerothGPS` (version 23) so other addons, such as
+`Api.lua` publishes a global table `AzerothGPS` (version 24; `AzerothGPS.API` is the same table) so other addons, such as
 AzerothGPS-StreetView, can read the map's geometry and draw on the map. It stays display
 only, like the rest of AzerothGPS. Declare `## Dependencies: AzerothGPS` in your toc.
 
@@ -123,6 +123,52 @@ recorded, so the directions panel and the arrow show what AzerothGPS does there.
   1; nil when there's no way), `along` and `total` its yards. It isn't called if the preview was changed or ended
   first. `PreviewWalk(nil)` ends the preview. Never saved: a /reload ends it too.
 - `Previewing()`: whether a walk is being previewed.
+
+## Reading the route (version 24)
+
+For a companion that shows the player's route somewhere else, such as a second-screen map. Read only: every answer is
+a new table, and nothing a caller does changes the route or moves the character. `RouteApi.lua` has the code.
+
+The calls are shaped like Shortest Path Forever's route API (`ShortestPathForever.API`, its version 2, minor 4), so an
+addon written for it can read AzerothGPS by changing that one name to `AzerothGPS.API`.
+
+- `Journey()`: the route, or nil and a reason: `"none"` (no route), `"loading"` (the first route is still being worked
+  out) or `"unreachable"` (no way found yet). Poll it every couple of seconds or use `OnRouteChanged`.
+  - `goal`: the trip's last stop, a place (below) with `title`, its name.
+  - `legs`: in order from where the player is, the legs already behind the player left out. Each has `mode` (`"walk"`,
+    `"flight"`, `"boat"`, `"zeppelin"`, `"tram"`, `"lift"`, `"portal"` or `"teleport"`), `kind` (more detail: `"hearth"`
+    for the hearthstone or Astral Recall, `"party portal"` for a party mage's portal, `"teleporter"`, else the same as
+    `mode`), `text` (the step in the player's language, no color codes), `seconds` (whole seconds, a ride's wait
+    included), `from` and `to` (places), `stop` (which of `stops` the leg leads to) and, for a walk, `yards`.
+  - `secondsLeft`: the legs' seconds added up. `index` is always 1 and `guided` true.
+  - `settling`: true while the route is still being worked out (walks searched, later stops coming in); the legs can
+    change once it settles.
+  - `stops`: every stop of the trip in order, as places with `title`. `provider` is `"AzerothGPS"`.
+- `Route()`: the same as `Journey()`.
+- A place is `{ map, x, y, z, level, worldX, worldY }`: `map` the uiMapID of the zone (or city) it's in, `x` east and `y`
+  south from 0 to 1 on that map; `z` the height in yards, only where AzerothGPS knows the real one (a stop's own, a
+  dock's, a dungeon or city floor's); `level`, `worldX`, `worldY` in AzerothGPS's own world coordinates (`level` as
+  `PlayerLevel()` gives it). `map`, `x` and `y` are nil where no zone map holds the place (inside a dungeon).
+- `Guidance()`: the walk ahead: `{ leg = 1, waypoints, point, index }`, the waypoints the route's line from the player
+  (at most 200), `point` the next one ahead and `index` its place in `waypoints`. Nil and a reason as `Journey()`.
+- `JourneyState()`: `{ busy, pending, settling, blocked ("combat" or "corpse"), index, legs = { { mode, measured }, ...
+  } }`, always a table.
+- `Active()`: whether there's a route (stops set and routing not paused).
+- `OnRouteChanged(owner, fn)`: `fn(what)` when the route changes: `"replanned"` (worked out again, or its stops
+  changed), `"settled"` (worked out in full; it may have changed too) or `"cleared"`. Checked every half second while
+  anyone listens, each call in a `pcall`. `fn = nil` stops.
+- `Subscribe(callback)`: as Shortest Path's: `callback(changes)`, with any of `started`, `changed` (the goal changed),
+  `ended`, `stop`, `leg`, `replan` and `active` set to true. Returns a function that stops it.
+
+### Standing in for Shortest Path Forever
+
+While Shortest Path Forever isn't loaded, `ShortestPathForever.API` is AzerothGPS's own answer, so an addon made for it
+works unchanged: `Journey()`, `Guidance()`, `JourneyState()`, `Active()` and `Subscribe()` as above (a place there always
+has a `map`: a goal off every zone map answers `nil, "none"`), `version = 2`, `minor = 4`, and `provider = "AzerothGPS"`
+to tell it apart. Every other call (planning, steering, estimates) answers `nil, "none"`. The player can turn this off
+(Options > Routing, "Share my route with addons made for Shortest Path"): the global goes, and a table kept from before
+answers `nil, "disabled"`. When Shortest Path Forever is loaded, its global is never touched. An addon that checks
+`C_AddOns.IsAddOnLoaded("ShortestPathForever")` before reading it won't see the stand-in: read `AzerothGPS.API` instead.
 
 ## Your options page and Save Now (version 13)
 

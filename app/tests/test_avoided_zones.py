@@ -39,7 +39,7 @@ def test_zones_near_the_player_show_without_a_route_and_never_the_players_own(ga
         tips = set()
         for i in range(1, n + 1):
             g = G.avoidedPool[i]
-            g._scripts.OnEnter(g)
+            G.ShowAvoidedTip(g)
             tips.add(str(lua.eval("GameTooltip._text")))
         assert "Enemy guards: Astranaar" in tips, tips
         _as(lua, ns, "Alliance")  # (their own guards: nothing)

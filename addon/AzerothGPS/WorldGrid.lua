@@ -119,6 +119,27 @@ WG.Z_BEND = 1.5
 WG.LOOK_AHEAD = 48 -- steps a straight stretch is tried toward (WG.Pull), farthest first
 WG.SPLICE_STEP = 2
 WG.DROP_Z = 3 -- yards: a link down this far or more that the surface below doesn't link back is a drop off a ledge
+-- The places a drop never lands in, by continent: { x0, y0, x1, y1, z0, z1 } boxes (world yards, the landing's height
+-- from z0 to z1). A drop (a ledge's, a far drop or slide, a baked drop link) ending in one isn't taken, Expert jumper or
+-- not (CityGrid's NO_DROP_IN for the open world). Forgewright's Tomb, Blackrock Mountain (1.4.3, Kooki3z 2026-11-27:
+-- "it tells me to jump but the interior is walls"): its ramp down to the Molten Span coils round the tomb inside its
+-- walls, each turn walled to its ceiling (the client's collision: a wall at every height from the 250 turn's floor to
+-- the 259 turn's slab over it), but the bake keeps a deep drop past a wall the mesh knows off anything but the ground's
+-- rim (worldgrid.cut_wall_links, RIM_DROP_MAX), so the 250 turn had "Jump down here (27 yd)" onto the bottom turn, 224.
+WG.NO_DROP_IN = {
+  [0] = {
+    { -7630, -1145, -7555, -1093, 205, 258 }, -- (the tomb's coiled ramp, 263 at its head to 213 at its foot)
+  },
+}
+function WG.NoDropAt(cont, x, y, z)
+  local list = WG.NO_DROP_IN[cont]
+  if not (list and x and y) then return false end
+  for i = 1, #list do
+    local b = list[i]
+    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and (not z or (z >= b[5] and z <= b[6])) then return true end
+  end
+  return false
+end
 -- (an erase stroke of the player's over a wall the bake cut: the links across it opened again, to the neighbor's surface
 -- nearest in height within the grid's climb, citygrid.dz_max: a step's yards * tan(WALK_SLOPE) + CLIMB)
 WG.ERASE_SLOPE, WG.ERASE_CLIMB = math.tan(math.rad(55)), 1
@@ -1133,6 +1154,13 @@ end
 local CostKey
 -- The drop limit on a steep slope's far drop (not a clean one, FAR_DROP_CLEAN_SLOPE): the Safe drop when the fall source
 -- ready ends on landing (FallSpells.EndsOnLanding), else the drop limit as it is.
+-- The trip's drop limits (WG.Costs' x.maxDrop and x.slopeDrop) from its options alone: the quick sketch's look at them
+-- (Router.Sketch: drawn only at the tiles' bake's own).
+function WG.Drops(opts)
+  local N = ns.Nav
+  local maxDrop = opts and opts.maxDrop or (N and N.SafeDrop and N.SafeDrop()) or 0
+  return maxDrop, SlopeDrop(opts, maxDrop)
+end
 function SlopeDrop(opts, maxDrop)
   if opts and opts.slopeDrop then return opts.slopeDrop end
   local FS, N = ns.FallSpells, ns.Nav
@@ -2159,6 +2187,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
               if isDrop and x and -dz > x.maxDrop then ok = false end
               if isDrop and ok and IntoGround(c.cont, sx, sy, zs, px, py, zs + dz) then ok = false end
               if isDrop and x and x.jumpBanned and x.jumpBanned(c.cont, sx, sy, zs) then ok = false end
+              if isDrop and ok and WG.NoDropAt(c.cont, px, py, zs + dz) then ok = false end
             end
             local swimB = IS_SWIM[f2]
             local wet = swimA or swimB
@@ -2235,7 +2264,8 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
           local fall = zs - e.z
           local lim = (e.over or 0) >= WG.FAR_DROP_CLEAN_SLOPE and x.maxDrop or (x.slopeDrop or x.maxDrop)
           if (not closed[e.id2] or reopen) and (e.walk or (not banned and fall <= lim)) and (not inside or inside(e.x, e.y))
-            and not P.CrossesWall(c.cont, sx, sy, e.x, e.y) and not (MW and MW(cont, sx, sy, e.x, e.y)) then
+            and not P.CrossesWall(c.cont, sx, sy, e.x, e.y) and not (MW and MW(cont, sx, sy, e.x, e.y))
+            and not WG.NoDropAt(c.cont, e.x, e.y, e.z) then
             local yd = Dist(sx, sy, e.x, e.y)
             local cost
             local extra = 0
@@ -2298,6 +2328,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
                 local fall = (L.pts[1][3] or 0) - (L.pts[#L.pts][3] or 0)
                 if fall > x.maxDrop then cost = nil end
                 if cost and x.jumpBanned and x.jumpBanned(c.cont, L.pts[1][1], L.pts[1][2]) then cost = nil end
+                if cost and WG.NoDropAt(c.cont, p[1], p[2], p[3]) then cost = nil end
                 if cost and Rt.DropExtra then
                   local ld = lastDrop[id]
                   local q = L.pts[1]
@@ -3260,10 +3291,23 @@ function WG.Exhausted(tkey, sx, sy, tx, ty, nodes)
       to = string.format("%.0f,%.0f", tx, ty), nodes = nodes })
   end
 end
-local function Remember(key, r)
+-- (a route let go also out of WG.targets, its target's list dropped when empty: each way back on a reroute searches,
+-- Nav's Rejoin, has a target of its own, and their lists were only pruned when the same target was asked for again, so
+-- every stray left one behind for good, 1.4.3)
+local function Remember(key, r, tkey)
   if not WG.routes[key] then WG.order[#WG.order + 1] = key end
+  r.tkey = tkey
   WG.routes[key] = r
-  while #WG.order > WG.CACHE do WG.routes[table.remove(WG.order, 1)] = nil end
+  while #WG.order > WG.CACHE do
+    local old = table.remove(WG.order, 1)
+    local e = WG.routes[old]
+    WG.routes[old] = nil
+    local list = e and e.tkey and WG.targets[e.tkey]
+    if list then
+      list[old] = nil
+      if next(list) == nil then WG.targets[e.tkey] = nil end
+    end
+  end
 end
 local function ZKey(z) return z and string.format("%.0f", z) or "-" end
 
@@ -3532,7 +3576,8 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
   local Rt = R()
   -- (one found for the same stop from near here, still remembered: joined onto. Not from floor candidates, item 106:
   -- the join would start on the first of them, the search keeps the cheapest)
-  local seen = not zs and WG.targets[tkey]
+  -- (`opts.noReuse`: searched from this start's own floor, Nav.OtherFloorWalk: not joined onto one from another floor)
+  local seen = not zs and not (opts and opts.noReuse) and WG.targets[tkey]
   if seen then
     for rk, e in pairs(seen) do
       local kept = WG.routes[rk]
@@ -3822,13 +3867,19 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
         if route then route = WG.SnapRoute(c, route, x, tx, ty) end
       end
     end
-    Remember(key, { route = route })
     WG.targets[tkey] = WG.targets[tkey] or {}
     WG.targets[tkey][key] = { sx, sy }
+    Remember(key, { route = route }, tkey)
     if refine then WG.Refine(c, key, refine, sx, sy, tx, ty) end
     return route
   end
   if Rt.SYNC_WALKS then return Work() end
+  -- (the short way back onto a route's walk, Nav's Rejoin (`opts.inline`): searched in its own job, pausing with that
+  -- job's slices, not queued as a search of its own whose landing worked the whole trip out again, 1.4.3)
+  if opts and opts.inline then
+    local co0, main0 = coroutine.running()
+    if co0 and not main0 then return Work() end
+  end
   -- (one being searched for the same stop from within REUSE_YD: waited for, the line meanwhile. From further, its
   -- own search: a plan's other leg to the same stop, from Steamwheedle Port to Uldum's entrance, held up the walk there
   -- from the sand south of Gadgetzan for the 4 s it searched, 2026-11-23. A job the Router no longer has queued is
@@ -4380,6 +4431,18 @@ function WG.AtCaveWayIn(cont, key, x, y)
   end
   return false
 end
+-- The grid's walk, through a fine patch where one end is on a patch's floor the coarse grid doesn't serve (1.4.3, item
+-- 146: FinePatch.lua): the coarse grid to the patch's door, the patch from there. Else, or when the patch has no way,
+-- WG.Walk's as ever.
+function WG.FineWalk(c, sx, sy, sz, tx, ty, tz, opts)
+  local FP = ns.FinePatch
+  if FP and FP.Walk then
+    local r = FP.Walk(c, c.cont, sx, sy, sz, tx, ty, tz, opts or {})
+    if r then return r end
+  end
+  return WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
+end
+
 function WG.CaveLeg(c, cont, sx, sy, tx, ty, opts)
   local cave = WG.InCave(cont, tx, ty, opts.tz)
   if not cave then return nil end
@@ -4449,7 +4512,7 @@ function WG.CaveLeg(c, cont, sx, sy, tx, ty, opts)
   end
   local dx, dy = pts[2 * door - 1], pts[2 * door]
   local dz = hs and hs[door] or GroundZ(cont, dx, dy)
-  local walk = WG.Walk(c, sx, sy, opts.z, dx, dy, dz, opts)
+  local walk = WG.FineWalk(c, sx, sy, opts.z, dx, dy, dz, opts) -- (a fine patch's at a mouth on a ledge, item 146)
   if walk == "pending" or walk == nil then return "pending" end
   if not walk then
     -- (no way to the mouth: no way in, never the stop searched for on the grid after it (its floor further still; the
@@ -4563,6 +4626,12 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
     local BG = ns.BuildingGrid
     local bg = BG and BG.Leg and BG.Leg(c, cont, sx, sy, tx, ty, opts)
     if bg ~= nil then return bg end
+    -- (an end on a fine patch's floor the coarse grid doesn't serve: through the patch, before the older indoor roads
+    -- and a cave's mouth: a cave's insides in the patch are walked on it, Woodpaw Den's from the valley up to its
+    -- ledge. Item 146, FinePatch.lua)
+    local FP = ns.FinePatch
+    local fine = FP and FP.Walk and FP.Walk(c, cont, sx, sy, opts.z, tx, ty, opts.tz, opts)
+    if fine then return fine end
     -- (a stop inside one of the open world's buildings, or a start, the other end outside it: through its door. Item 70)
     local door = WG.BuildingLeg(c, cont, sx, sy, tx, ty, opts)
     if door ~= nil then return door end
@@ -4572,7 +4641,7 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
     -- (never the Router's own route instead, Kooki3z 2026-11-23: "we have to get rid of the fallback option, its
     -- fighting routing too much". Being worked out (here, or in a plan's job: queued): "pending", the line meanwhile
     -- (Router.GridWaiting); none: no way, said so and logged as a gap in the grid's data (WG.NoWay))
-    local r = WG.Walk(c, sx, sy, opts.z, tx, ty, opts.tz, opts)
+    local r = WG.FineWalk(c, sx, sy, opts.z, tx, ty, opts.tz, opts)
     if r == "pending" or r == nil then return "pending" end
     if not r then
       local cw = WG.CityWalk(cont, sx, sy, tx, ty, opts)
@@ -4676,7 +4745,7 @@ end
 -- (the routes and decoded tiles dropped; the regions loaded stay: the game can't load a folder twice)
 function WG.Reset()
   if ns.WorldHPA then ns.WorldHPA.gaveUp = {} end
-  WG.routes, WG.order = {}, {}
+  WG.routes, WG.order, WG.targets = {}, {}, {}
   WG.failed, WG.failOrder = {}, {}
   WG.unreached = {}
   WG.exhausted = {}

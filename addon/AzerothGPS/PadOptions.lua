@@ -261,6 +261,9 @@ function PO.SetFocus(f, row)
       GameTooltip:Show()
       PO.tipOwner = PO.tipOwner or f
     end
+    -- (highlighted as if hovered: its "New" tag seen, Options' O.SeenFrame; also a part of a tagged control)
+    local O = ns.Options
+    if O and O.SeenFrame then O.SeenFrame(f) end
   end
 end
 

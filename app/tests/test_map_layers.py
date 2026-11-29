@@ -590,7 +590,7 @@ def test_import_and_share_is_at_the_end_of_the_map_menus_row_while_it_is_open(gp
         assert not imp._shown
         # (on the row like every other quick button, Use Hearthstone's: the map as wide as the row needs, Pause
         # Routing counted whether a route shows it or not, so a route starting never widens it)
-        assert G.QuickCounts()[1] == 4 and G.QuickMinWidth() == 480
+        assert G.QuickCounts()[1] == 4 and G.QuickMinWidth() == 330
         # (the old corner's frame kept, Back to Your Position in its spot, the column only it)
         assert G.mapButtons["import"] is not None and not same(G.mapButtons["import"], imp)
         rc = G.mapButtons.recenter
@@ -611,6 +611,57 @@ def test_import_and_share_is_at_the_end_of_the_map_menus_row_while_it_is_open(gp
         _narrow(lua)
 
 
+def test_an_any_shape_map_is_as_narrow_as_its_row_going_right_needs(gps):
+    # (Kooki3z 2026-11-29 for 1.4.3, Options > GPS Map with "Any shape" on, 260 tall: the Width stopped at 600, "Can't
+    # be narrower than 600 with your quick buttons going right", with six round buttons along the bottom, about 200
+    # across, "why can't the width be smaller when there is all this space left?". The row only went to short of the
+    # bottom's middle, the right half kept for Clear Route and the coordinates: now it goes along the whole bottom and
+    # those move over to the right, clear of it.)
+    lua, ns = gps
+    G, st = ns.GPS, ns.settings.gps
+    was = (st.size, st.width, st.freeSize, st.quick)
+    st.quick = lua.table_from({"search": "barRight", "quickFind": "barRight", "city": "menuUp", "styles": "menuUp"})
+    st.freeSize, st.size, st.width = True, 260, 600
+    G.ApplySettings()
+    try:
+        up, right = G.QuickCounts()
+        assert (up, right) == (4, 6)
+        h, w = G.QuickMinSides()
+        assert h <= 260  # (the four going up fit 260 tall)
+        row_end = 3 + 32 + 4 + 6 * G.QUICK_STEP_BAR - 4  # (the map button, then six 26 wide a step apart)
+        assert row_end < w <= 400  # (was 600: what the row needs, and Clear Route's room beside it)
+        assert G.QuickCapacityAt(w, 260)[1] >= 6 > G.QuickCapacityAt(w - 10, 260)[1]  # (the warning still right)
+        assert G.ClampWidth(w - 50, True) == w and G.ClampWidth(w, True) == w
+        # (laid out that wide, the menu open: all on the row, and the bottom's middle (Clear Route, the
+        # coordinates) moved clear of them, still on the map)
+        lua.execute(f"local t = AGPS_NS.GPS.TopLayer() t.GetWidth = function() return {w} end "
+                    "t.GetHeight = function() return 260 end")
+        _open_menu(lua, G)
+        row = [t for t in G.QuickSlots().values() if t.where in ("barRight", "menuRight")]
+        assert len(row) == 5 and all(t.button._shown for t in row)  # (Pause Routing's room kept for a route)
+        x = G.BottomMiddleX()
+        assert w / 2 + x - G.BOTTOM_MIDDLE_W / 2 >= row_end + 10
+        assert w / 2 + x + G.BOTTOM_MIDDLE_W / 2 <= w - 10
+        pt = G.infoText._pt
+        assert pt[1] == "BOTTOM" and pt[2] == pytest.approx(x)
+        # (Confirm Route / Clear Route, down by the row: beside it too)
+        ns.Nav.SetStops(lua.eval(FAR), False)
+        _draw(lua, G)
+        rb = G.routeButton
+        assert rb._pt[1] == "BOTTOM" and rb._pt[2] == pytest.approx(x) and rb._pt[3] < 3 + 32
+        ns.Nav.Clear()
+        # (a wide map: in the middle as ever)
+        lua.execute("local t = AGPS_NS.GPS.TopLayer() t.GetWidth = function() return 900 end")
+        G.LayoutQuick()
+        assert G.BottomMiddleX() == 0 and G.infoText._pt[2] == 0
+    finally:
+        ns.Nav.Clear()
+        _closed(lua, G)
+        _narrow(lua)
+        st.size, st.width, st.freeSize, st.quick = was
+        G.ApplySettings()
+
+
 def test_with_a_route_import_and_streetviews_buttons_share_the_row_with_pause_routing(gps):
     # (Kooki3z 2026-11-27: "They should because like quick buttons do now like the hearthstone toggle": on the row with
     # Pause Routing and Use Hearthstone, never into the column; the map as wide as they need, as for any quick button)
@@ -622,11 +673,11 @@ def test_with_a_route_import_and_streetviews_buttons_share_the_row_with_pause_ro
     game, figure = _streetview(lua, ns)
     try:
         need = G.QuickMinWidth()
-        assert need == 600 and tuple(G.MapSize()) == (600, 600)  # (six going right: the square that holds them)
+        assert need == 390 and tuple(G.MapSize()) == (450, 450)  # (six going right: the default square holds them)
         ns.Nav.SetStops(lua.eval(FAR), False)
         _draw(lua, G)
         G.ApplySettings()
-        assert G.QuickMinWidth() == need and tuple(G.MapSize()) == (600, 600)  # (a route starting: the same size)
+        assert G.QuickMinWidth() == need and tuple(G.MapSize()) == (450, 450)  # (a route starting: the same size)
         lua.execute("local t = AGPS_NS.GPS.TopLayer() t.GetWidth = function() return 600 end "
                     "t.GetHeight = function() return 600 end")  # (the stand-in's layer that size)
         _open_menu(lua, G)
@@ -638,9 +689,10 @@ def test_with_a_route_import_and_streetviews_buttons_share_the_row_with_pause_ro
             assert _in_row(lua, G, b), b
             xs.append(b._pt[4])
         # (one after another along the row from the map menu button, a step apart, the last clear of the bottom's
-        # middle (Clear Route, the coordinates): the row's own room, G.QuickCapacityAt)
+        # middle (Clear Route, the coordinates), in the middle on a map this wide: G.QuickCapacityAt, G.BottomMiddleX)
         assert xs == sorted(xs) and all(abs(b - a - G.QUICK_STEP_BAR) < 1e-9 for a, b in zip(xs, xs[1:]))
-        assert 3 + 32 + xs[-1] + 28 <= 600 / 2 - 80 + 30
+        assert G.BottomMiddleX() == 0
+        assert 3 + 32 + xs[-1] + 26 + G.BOTTOM_MIDDLE_GAP <= 600 / 2 - G.BOTTOM_MIDDLE_W / 2
         assert G.QuickCapacityAt(600, 600)[1] >= 6
     finally:
         ns.Nav.Clear()

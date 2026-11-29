@@ -137,9 +137,12 @@ KNOWN_NO_WAY = {
     # joined (their walks route on the grid end to end, before the bake too: test_the_walked_mouths_join_the_grid);
     # what's missing is elsewhere:
     # - the walk's mouth on a ledge no way on the grid reaches from the land round it, nor the mesh: a walk recorded
-    #   from the valley up to the mouth is needed (Woodpaw Den, its mouth at 139 over the start's 58; Kalimdor's at
-    #   1832, 277, its mouth at 228, the slope under it at 163)
-    "cave337455", "cave70612836",
+    #   from the valley up to the mouth is needed (Kalimdor's at 1832, 277, its mouth at 228, the slope under it at 163:
+    #   the fine patch's mesh, from the terrain's own detail, joins the mouth to the basin round it, 180-210, but the
+    #   basin is an island of 1,583 coarse surfaces, and no way on it leaves the basin within 520 yd. Woodpaw Den, its
+    #   mouth at 139 over the start's 58, routes in since 1.4.3's fine patch there: the slope up to the ledge walked on
+    #   the terrain's inner heights, which the world mesh leaves out, finepatch.py)
+    "cave70612836",
     # - the stop on the cave's upper floor (312-318), reached only by the west way in on a ledge; the walk went in by
     #   the north mouth on the lower floor (300), which the grid doesn't join to the upper (Mo'grosh Stronghold's west)
     "cave83293",

@@ -34,7 +34,8 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (askToSave, "Remind me to save": removed with the map's Save and Dismiss buttons, asked 2026-11-17)
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["showAvoided",  # (1.4.0: the guard zones a route goes around, drawn; item 63c)
+NEW = ["arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
+       "showAvoided",  # (1.4.0: the guard zones a route goes around, drawn; item 63c)
        "extraWindow", "followOnMove", "arrowEase", "allowSwim", "language", "layerCity", "showRoads", "showWalls", "useWorldMap", "escClosesMap", "replaceMinimapIdle", "questAutoReroute", "quietChat",
        "questPickRoute", "seamTerrainYd", "seamContinentAt", "seamWorldAt", "seamTerrainBlend",
        "seamContinentBlend", "seamWorldBlend", "interiorZoomYd", "roundIcons", "interiorHoldSec", "iconSize",
@@ -58,6 +59,7 @@ NEW = ["showAvoided",  # (1.4.0: the guard zones a route goes around, drawn; ite
        "questTrackedOnly",  # (1.3.10: the quest route from the tracked quests only, Questie's tracker's or the game's)
        "questLevelOrder",  # (Kooki3z 2026-11-21: the quest route by level, lowest or about to turn gray first)
        "questTurninsOnly", "questObjectivesOnly",  # (1.3.14, Kooki3z: the Quest Route button's toggles)
+       "shareRouteSpf",  # (1.4.3, issue #1017: the route API's Shortest Path stand-in, RouteApi.lua)
        "routeSlopeShade",  # (Kooki3z 2026-11-20: the route lighter uphill, darker downhill)
        "targetNpcButton", "targetNpcMarkSolo", "targetNpcMarkGroup",  # (1.3.14, Kooki3z: a Target button near an NPC stop)
        "useClassSpells",  # (Kooki3z 2026-11-22: big drops with a fall spell; its full-health sibling removed, item 28)
@@ -73,12 +75,17 @@ NEW = ["showAvoided",  # (1.4.0: the guard zones a route goes around, drawn; ite
        "replaceMinimapLogoKeep",  # (1.4.2, Kooki3z: the logo kept in its original spot over the corner)
        "usePartyPortals", "useWaterWalking",  # (1.4.1, item 109: a party mage's portals; water walking turned off)
        "heightProfile", "floorPicker",  # (1.4.1, item 114: the route's height profile strip, the floor picker)
+       "texturedInteriors",  # (1.4.3, Kooki3z: the cell-drawn interior maps in the game's own art)
        "buildingGrid",  # (1.4.2, item 119: building routing, being tested in a few towns)
        "waypointUI",  # (1.4.2: the next stop as the Waypoint UI addon's waypoint)
        "waypointUIPins",  # (1.4.2: the player's Waypoint UI pins added as stops)
        "dirTextStyle",  # (1.4.2, Kooki3z: the directions in a supported UI's text style, UIFont.lua)
        "layerRoute", "layerStops", "layerDocks", "layerNpcs",  # (1.4.2: Map Layers' four with no switch before)
-       "companionsInMenu"]  # (1.4.2: companions' map buttons in the map menu's column)
+       "companionsInMenu",  # (1.4.2: companions' map buttons in the map menu's column)
+       # (1.4.3, Kooki3z: the center map, a see-through map in the middle of the screen while its key is held)
+       "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapRotate", "centerMapArt", "centerMapOutlines",
+       "centerMapShape", "centerMapShapeAuto", "centerMapFade", "centerMapKeep", "centerMapUnlocked",
+       "centerMapArtOutside"]  # (Kooki3z: round, faded, kept, moved)
 # Where each setting's control is: the page a player would look on.
 HOME = {
     "General": "shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies",
@@ -86,8 +93,8 @@ HOME = {
     "Controller": "padControl padLegend",
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)
     "Map": "style seamExploredOnly seamTerrainYd seamTerrainBlend seamContinentAt seamContinentBlend seamWorldAt "
-           "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors "
-           "useWorldMap escClosesMap extraWindow",
+           "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
+           "useWorldMap escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked",
     # (2026-11-19: a Minimap page again, the GPS map in its place and the game's own)
     "Minimap": "replaceMinimap replaceMinimapSize replaceMinimapCollapseOnMove replaceMinimapCollapseOnCombat "
                "replaceMinimapIdle replaceMinimapKeepSquare replaceMinimapRoute replaceMinimapResume replaceMinimapNoBorder replaceMinimapLogo replaceMinimapLogoUnlocked replaceMinimapLogoKeep "
@@ -101,8 +108,8 @@ HOME = {
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flightMapRing useHearthstone useTeleports usePartyPortals avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
-               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears acceptWay acceptMapPins acceptShared",
-    "Directions": "arrowShown arrowLocked arrowEase arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
+               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears acceptWay acceptMapPins acceptShared shareRouteSpf",
+    "Directions": "arrowShown arrowLocked arrowEase arrowStyle arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
     "Performance": "hz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause gentleBackground arrowHz",
@@ -145,7 +152,8 @@ def test_the_pages_and_their_order(game):
     names = [name for _, name in PAGES]
     # (the list on the left: a button per page, its name a font string on it)
     tabs = [str(w._text) for w in ws if w._kind == "FontString" and w._parent and w._parent._kind == "Button"
-            and w._parent.id is not None and w._parent.selected is not None]
+            and w._parent.id is not None and w._parent.selected is not None
+            and not w.agpsNewTag]  # (a page's "New" tag after its name: test_new_tags.py)
     assert tabs == names
 
 
@@ -233,7 +241,7 @@ DEPENDENTS = [
     ("interiorZoomYd", "style", "zone"), ("interiorHoldSec", "style", "zone"),
     # (the arrow and the directions text on or off each on its own, Kooki3z 2026-11-24: the arrow's options gray with
     # the arrow off, the text's with the text off; the snapping and its side need both)
-    ("arrowLocked", "arrowShown", False), ("arrowEase", "arrowShown", False), ("arrowPx", "arrowShown", False),
+    ("arrowLocked", "arrowShown", False), ("arrowEase", "arrowShown", False), ("arrowPx", "arrowShown", False), ("arrowStyle", "arrowShown", False),
     ("arrowBg", "arrowShown", False), ("dirStopsOnly", "dirShown", False), ("dirLocked", "dirShown", False),
     ("arrowSnap", "dirShown", False), ("dirTextScale", "dirShown", False), ("dirBg", "dirShown", False),
     ("arrowSide", "dirShown", False), ("arrowSnap", "arrowShown", False), ("arrowSide", "arrowShown", False),
@@ -441,7 +449,7 @@ def test_the_help_page_has_the_news_the_links_and_what_help_improve_had(game):
     for label in ("What's new in " + str(O.WHATS_NEW_VERSION), "Commands and links", "Show Commands", "Help improve AzerothGPS",
                   "How to share...", "Copy Map Data...", "What Copy Map Data... includes", "Thanks"):
         assert label in texts, label
-    news = [str(line) for line in O.WHATS_NEW.values()]
+    news = [str(O.NewsText(line)) for line in O.WHATS_NEW.values()]  # (a line, or an entry with a button)
     assert len(news) >= 3 and all(line in texts for line in news)
     assert O.siteBox._text == O.SITE_URL == "https://azerothgps.com" and O.discordBox._text == O.DISCORD_URL
     assert str(O.creditBox._text).startswith("https://www.curseforge.com/")  # (the Thanks section's address)

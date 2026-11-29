@@ -111,7 +111,7 @@ def test_a_player_updating_never_gets_it_by_itself_and_run_by_hand_it_shows_thei
     click(_cards(ns)[0])
     if leave == "finish":
         click(f.next)
-        assert str(f.heading._text) == "What's new in v1.4.0"  # (item 34: What's New, the last page)
+        assert str(f.heading._text) == "What's new in v1.4.3"  # (item 34: What's New, the last page)
         click(f.next)
         assert st.useWorldMap is False
     else:

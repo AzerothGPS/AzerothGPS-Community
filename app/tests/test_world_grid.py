@@ -160,6 +160,12 @@ def test_the_release_zip_and_the_install_take_the_regions():
     assert "AzerothGPS_WG*" in wf
     cli = (REPO / "app" / "azerothgps" / "cli.py").read_text(encoding="utf-8")
     assert 'glob("AzerothGPS_WG*")' in cli
+    # (and the other load-on-demand folders by that name: HPA*'s ways, 1.4.2; the fine patches, 1.4.3)
+    import fnmatch
+
+    from azerothgps import finepatch, worldhpa
+    for name in (worldhpa.FOLDER, finepatch.FOLDER):
+        assert fnmatch.fnmatch(name, "AzerothGPS_WG*") and (ADDON_DIR.parent / name / f"{name}.toc").is_file(), name
 
 
 def test_with_the_option_off_the_grid_is_never_asked(game):

@@ -2,9 +2,34 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.3 (in progress)
+## 1.4.3
 
+### New
+
+- Addons made for Shortest Path's route, such as second-screen maps, can show your AzerothGPS route (Options > Routing).
+- Center map: hold a key to see a see-through map in the middle of the screen with your route, stops, icons and the outlines of the ground you can walk on, turning with you; round with a soft edge, and it can be moved, resized or kept shown (Options > Map).
+- Caves and buildings the game has no map for now show the game's own floor art, with dark walls and soft shadows (Options > Map: Textured interior maps).
+- Options: a small "New" tag marks new and changed settings, their sections and pages, and goes once you hover or highlight it (Options > Help: Clear New Tags).
+- While a route is still being worked out, the map shows a faded rough path along the ways you can walk right away, instead of a straight line, until the route is ready.
+- Direction arrow: a new 3D arrow style in the same colors, tipping up or down where the route climbs or drops (Options > Directions: Arrow style).
+
+### Changed
+
+- Straying a little off the route, like going round the other side of a building, now finds the way back onto it ahead in a moment, merging in at a slant rather than straight across, keeping your directions and the rest of the trip, instead of working out the whole trip again.
 - Roads: a new way down the ridge from Deathknell toward Brill in Tirisfal Glades (taken downhill only).
+
+### Fixed
+
+- No Map over the OpenMap addon's map: a controller pans and zooms the map, and the route and icons stay in place as you move.
+- Zephras Isle: routes swim across its rivers and lakes where that's shorter, instead of walking far round to a bridge (by Shen'dar Highlands).
+- Stormwind's mage trainers: the route walks up the Wizard's Sanctum to its portal, not out to the harbor and back or by hearthstone.
+- Swimming in a city's canal or lake, such as Stormwind's canals or Darnassus's lake, the route swims you to the nearest steps out and walks on from there, instead of using your hearthstone or going by the docks.
+- Routes now find their way into caves on ledges, onto upper floors and up narrow paths the map's coarser grid missed, such as Woodpaw Den in Feralas.
+- Jumps and swims on the route inside the map's red and gold enemy areas can be hovered and right-clicked.
+- Taking another way down than the route's drop, the route no longer sends you back up to it, such as Orgrimmar's Valley of Strength to the bank.
+- Orgrimmar: walking down toward the Cleft of Shadow, the route no longer loses your height and sends you back the way you came.
+- An "Any shape" map with quick buttons going right can be much narrower: the row uses the whole bottom edge, with Clear Route and the coordinates moving aside.
+- Blackrock Mountain: the way down past Forgewright's Tomb goes round the walled turns; no more "Jump down here (27 yd)" through the tomb's wall.
 
 ## 1.4.2
 

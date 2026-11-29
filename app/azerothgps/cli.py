@@ -342,6 +342,25 @@ def cmd_auto_maps(args) -> int:
     return 0
 
 
+def cmd_auto_art(args) -> int:
+    """The auto maps' art (1.4.3, autoart.py): each map's style, the game's own minimap art pointed at by fileID;
+    a sheet of the swatches in data/debug/autoart/, --write Data/AutoArt.lua."""
+    from . import autoart as AA
+
+    cd = _client(args)
+    image = AA.client_image(cd)
+    table = AA.build(cd.name, image, log=print)
+    out = DATA / "debug" / "autoart"
+    out.mkdir(parents=True, exist_ok=True)
+    AA.render_swatches(table, image, out / "swatches.png")
+    n = sum(len(m) for m in table["maps"].values())
+    print(f"{len(table['styles'])} styles for {n} auto maps; swatches in {out / 'swatches.png'}")
+    if args.write:
+        AA.FILE.write_text(AA.autoart_lua(table, cd.casc.version), encoding="utf-8")
+        print(f"wrote {AA.FILE} ({AA.FILE.stat().st_size} bytes)")
+    return 0
+
+
 def cmd_interior_maps(args) -> int:
     """Interiors' maps (caves, mines, cellars) from another WoW version, each floor checked against WoW Forever's
     own client (interiormaps.py): the inventory (accepted, skipped, unavailable, and why), renders in
@@ -383,6 +402,14 @@ def cmd_setup_art(args) -> int:
     return 0
 
 
+def cmd_whatsnew_art(args) -> int:
+    from .whatsnewart import write
+
+    for out in write(ADDON_DIR / "Media", Path(args.shots)):
+        print(f"wrote {out} (a new file: a full relog)")
+    return 0
+
+
 def cmd_padicons(args) -> int:
     from . import padicons
 
@@ -401,6 +428,17 @@ def cmd_toolicons(args) -> int:
     print(f"wrote {len(files)} tool and pin icons in {toolicons.TOOLS_DIR} (new files: log out and back in)")
     if args.preview:
         for p in toolicons.preview(Path(args.preview)):
+            print(f"preview {p}")
+    return 0
+
+
+def cmd_arrow3d(args) -> int:
+    from . import arrow3d
+
+    f = arrow3d.write()
+    print(f"wrote {f} ({f.stat().st_size // 1024} KB; a new file: log out and back in)")
+    if args.preview:
+        for p in arrow3d.preview(Path(args.preview)):
             print(f"preview {p}")
     return 0
 
@@ -672,6 +710,28 @@ def cmd_building_grid(args) -> int:
     return 1 if st["failed"] else 0
 
 
+def cmd_fine_patch(args) -> int:
+    """Fine 2 yd walk-grid patches where the world grid's cells fail (finepatch.py, 1.4.3 item 146): `extract` (needs
+    the client) the candidates, their clusters and triangles; `bake` (no client) the patches, --write the regions'
+    Patches.lua."""
+    import json as _json
+
+    from . import finepatch
+
+    only = [int(v) for v in args.only] if args.only else None
+    if args.what == "extract":
+        ks = finepatch.extract(_client(args), only=only)
+        print(f"{len(ks)} clusters: {finepatch.tris_dir()}")
+        return 0
+    if args.what == "merge":
+        st = finepatch.merge(write_files=args.write)
+    else:
+        i, n = (int(v) for v in args.shard.split("/"))
+        st = finepatch.bake(write_files=args.write, only=only, shard=(i, n))
+    print(_json.dumps(st))
+    return 0
+
+
 def cmd_world_grid(args) -> int:
     """The open world's layered walk grid (worldmesh.py, worldgrid.py, worldbake.py; 1.4.0's world routing, being
     tested): `mesh` builds every map tile's Recast mesh, `grid` each tile's cells, then the bake (`--write`:
@@ -695,6 +755,17 @@ def cmd_world_grid(args) -> int:
         (DATA / "debug" / "worldgrid").mkdir(parents=True, exist_ok=True)
         (DATA / "debug" / "worldgrid" / "alt.json").write_text(_json.dumps(stats, indent=1), encoding="utf-8")
         print(_json.dumps(stats))
+        return 0
+    if args.what == "sketch":
+        # (1.4.3: the quick sketch's graph in each Hpa<cont>.lua, made again from its tiles' strings; worldsketch.py)
+        from . import worldsketch
+        import os as _os
+        from pathlib import Path as _P
+        root = _P(_os.environ.get("AGPS_WG_ADDONS_DIR") or worldbake.addons_root())
+        if not args.write:
+            print("sketch: --write to write it")
+            return 0
+        worldsketch.write(root, conts)
         return 0
     if args.what == "hpa":
         # (item 127: HPA*'s ways between the map tiles and their costs, each region folder's Hpa.lua with --write)
@@ -1749,6 +1820,10 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--preview", metavar="DIR", help="also the pictures as PNGs to look at, in DIR")
     sp.set_defaults(fn=cmd_setup_art)
 
+    sp = sub.add_parser("whatsnew-art", help="What's New's pictures from Kooki3z's center map screenshots (Media/WhatsNew/)")
+    sp.add_argument("--shots", required=True, help="the folder with Kooki3z's two screenshots (SHOTS' file names)")
+    sp.set_defaults(fn=cmd_whatsnew_art)
+
     sp = sub.add_parser("padicons", help="the controller's button icons and Options > Controller's diagram (Media/Pad/)")
     sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")
     sp.set_defaults(fn=cmd_padicons)
@@ -1756,6 +1831,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("toolicons", help="the road and wall tools' legend icons (mouse buttons, Shift, Ctrl), the map's stairs glyph and Search Places' pin (Media/Tools/)")
     sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")
     sp.set_defaults(fn=cmd_toolicons)
+
+    sp = sub.add_parser("arrow3d", help="the direction arrow's 3D look: our faceted arrowhead in 36 turns x 3 tilts (Media/Arrow3D/Arrow3D.tga)")
+    sp.add_argument("--preview", metavar="DIR", help="also every frame, the colors and mock-ups to look at, in DIR")
+    sp.set_defaults(fn=cmd_arrow3d)
 
     sp = sub.add_parser("keyicons", help="the controller's on-screen keyboard's key caps (Media/Keyboard/)")
     sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")
@@ -1858,16 +1937,25 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--no-city", action="store_true", help="bake: not the city grids (a size check)")
     client_args(sp)
     sp.set_defaults(fn=cmd_building_grid)
+    sp = sub.add_parser("fine-patch", help="fine 2 yd walk-grid patches where the world grid's cells fail (1.4.3; "
+                                          "extract: needs the client; bake --write: the regions' Patches.lua)")
+    sp.add_argument("what", choices=["extract", "bake", "merge"])
+    sp.add_argument("--only", nargs="+", help="only these clusters (ids)")
+    sp.add_argument("--shard", default="0/1", help="bake: i/n, every n-th cluster from the i-th (merge joins them)")
+    sp.add_argument("--write", action="store_true", help="bake: write the files")
+    client_args(sp)
+    sp.set_defaults(fn=cmd_fine_patch)
     sp = sub.add_parser("world-grid", help="the open world's layered walk grid from our own navmeshes (1.4.0's world "
                                           "routing, being tested; --write: Data/WorldGrid<cont>.lua)")
     sp.add_argument("what", nargs="?", default="bake", choices=["mesh", "models", "model-walls", "grid", "bake", "zones", "check",
-                                                            "coverage", "tocs", "alt", "hpa"],
+                                                            "coverage", "tocs", "alt", "hpa", "sketch"],
                     help="mesh: every map tile's Recast mesh; model-walls: the thin tall walls' footprints from the "
                          "models (Data/ModelWalls.lua with --write); grid: each tile's cells; bake (the default): the "
                          "continents' grids; zones: the sample zones against today's walls; check: the route test; "
                          "coverage: every shipped stop walked to on the grids alone, each one they can't reach with its "
                          "cause (worldcoverage.py); tocs: every region folder's toc written again (no bake); alt: the "
-                         "landmark fields; hpa: HPA*'s ways between the map tiles (worldhpa.py, Hpa.lua)")
+                         "landmark fields; hpa: HPA*'s ways between the map tiles (worldhpa.py, Hpa.lua); sketch: the "
+                         "quick sketch's graph in each Hpa<cont>.lua from its tiles (worldsketch.py, no bake)")
     sp.add_argument("--cont", help="continents by commas (0,1,2991)")
     sp.add_argument("--per", type=int, default=64, help="cells a map tile's side (64: 8.33 yd, the shipped; 128: 4.17)")
     sp.add_argument("--workers", type=int, default=7)
@@ -1940,6 +2028,12 @@ def main(argv: list[str] | None = None) -> int:
     client_args(sp)
     sp.add_argument("--write", action="store_true", help="write Data/AutoMaps.lua")
     sp.set_defaults(fn=cmd_auto_maps)
+
+    sp = sub.add_parser("auto-art", help="the auto maps' art: each map's style of the game's own interior art "
+                        "(swatches in data/debug/autoart/)")
+    client_args(sp)
+    sp.add_argument("--write", action="store_true", help="write Data/AutoArt.lua")
+    sp.set_defaults(fn=cmd_auto_art)
 
     sp = sub.add_parser("interior-maps", help="interiors' maps (caves, mines) from another WoW version where their "
                         "layout is WoW Forever's (renders in data/debug/interiormaps/)")

@@ -333,7 +333,7 @@ local function UpdateText(px, py, cont)
     -- routing paused (Nav.SetPaused): the arrow as on a flight, up and blue, no turns; "Routing is paused" (or why it
     -- was paused) and how to resume, then the stop as the crow flies
     path, maneuvers = nil, {}
-    arrow:SetRotation(0)
+    A.Turn(0, 0)
     arrow:SetVertexColor(0.6, 0.8, 1)
     lastSet.rot, lastSet.color = nil, nil
     line1:SetText(N.PausedHead and N.PausedHead() or L["|cffffd100Routing is paused|r"])
@@ -351,7 +351,7 @@ local function UpdateText(px, py, cont)
     -- ridge followed for a minute): "Working out the route...", no turns, the arrow gray and up as when paused, the
     -- stop as the crow flies
     path, maneuvers = nil, {}
-    arrow:SetRotation(0)
+    A.Turn(0, 0)
     arrow:SetVertexColor(0.6, 0.6, 0.6)
     lastSet.rot, lastSet.color = nil, nil
     line1:SetText("|cff9d9d9d" .. N.WorkingText() .. "|r")
@@ -395,6 +395,8 @@ local function UpdateText(px, py, cont)
   else
     path, maneuvers = ns.Turns.Ahead(r, StopLabel(d, #N.stops)) -- (the next ones, once per route as it is now)
   end
+  -- (the 3D arrow's tilt: the route's slope just ahead, A.SlopeAhead; level on a ride)
+  A.tilt = (path and A.styleShown == "3d") and A.TiltFor(A.SlopeAhead(r), A.tilt) or 0
   local m = maneuvers[1]
   local stopsOnly = S().dirStopsOnly
   local cur, walk, mount, mounted = N.Speeds()
@@ -422,7 +424,7 @@ local function UpdateText(px, py, cont)
     return RenderLines(lines)
   end
   if r.flying then
-    arrow:SetRotation(0)
+    A.Turn(0, 0)
     arrow:SetVertexColor(0.6, 0.8, 1)
   elseif use then
     arrow:Hide() -- (its icon there instead, glowing: click it)
@@ -560,6 +562,133 @@ end
 A.easeState = {}
 function A.Easing() return A.easeState.ease ~= nil end
 
+-- The 3D look (Arrow style "3D", `arrowStyle`; Kooki3z for 1.4.3: "a 3D arrow like it", keeping the arrow's colors): our
+-- own faceted arrowhead drawn offline (app/azerothgps/arrow3d.py, `agps arrow3d`) in ARROW3D_YAWS turns of 10 degrees
+-- (counterclockwise from pointing straight ahead, as SetRotation turns the classic one) times three tilts (the nose
+-- 30 degrees up, level, 30 down), seen from behind and above as the game's camera is; one atlas,
+-- Media/Arrow3D/Arrow3D.tga, its ARROW3D_COLS x ARROW3D_ROWS cells. The nearest turn's frame is shown and SetRotation
+-- turns it the rest of the way (within half a step, 5 degrees). Light gray, tinted by the same SetVertexColor as the
+-- classic arrow: green on course, white for a turn, red behind you, orange at a jump, gray while a route is worked out,
+-- blue on a flight or paused. The file is new in 1.4.3: until the game knows it (a relog after updating) the classic
+-- arrow shows.
+A.ARROW3D_FILE = "Interface\\AddOns\\AzerothGPS\\Media\\Arrow3D\\Arrow3D"
+A.ARROW3D_YAWS, A.ARROW3D_COLS, A.ARROW3D_ROWS = 36, 16, 8
+A.ARROW3D_STEP = 2 * math.pi / A.ARROW3D_YAWS
+function A.Style()
+  return S().arrowStyle == "3d" and "3d" or "classic"
+end
+-- (the 3D frames shown: chosen and the file known to the game)
+function A.Showing3D()
+  if A.Style() ~= "3d" then return false end
+  local G = ns.GPS
+  return not (G and G.ArtFileKnown) or G.ArtFileKnown(A.ARROW3D_FILE) == true
+end
+-- The atlas frame (0-based) for the way `rel` (radians, counterclockwise from straight ahead) and tilt (1 up, 0 level,
+-- -1 down), and the rest of the turn for SetRotation (within half a step). Halfway between two turns: the one
+-- counterclockwise.
+function A.Arrow3DFrame(rel, tilt)
+  local step = A.ARROW3D_STEP
+  local k = math.floor((rel or 0) / step + 0.5)
+  local rest = (rel or 0) - k * step
+  k = k % A.ARROW3D_YAWS
+  local row = tilt == 1 and 0 or tilt == -1 and 2 or 1
+  return row * A.ARROW3D_YAWS + k, rest
+end
+-- Frame i's texture coordinates: left, right, top, bottom.
+function A.Arrow3DCoords(i)
+  local c, r = i % A.ARROW3D_COLS, math.floor(i / A.ARROW3D_COLS)
+  return c / A.ARROW3D_COLS, (c + 1) / A.ARROW3D_COLS, r / A.ARROW3D_ROWS, (r + 1) / A.ARROW3D_ROWS
+end
+-- The arrow's art for the style picked (from Apply; the frame and rotation set again on the next look).
+function A.ApplyStyle()
+  if not arrow then return end
+  local want = A.Showing3D() and "3d" or "classic"
+  if A.styleShown == want then return end
+  A.styleShown, A.frame3D = want, nil
+  if want == "3d" then
+    arrow:SetTexture(A.ARROW3D_FILE, nil, nil, "LINEAR")
+  else
+    ns.SetIcon(arrow, "atlas:" .. ARROW_ATLAS, ARROW_FILE)
+  end
+  lastSet.rot = nil
+end
+-- The arrow turned to `rot` (radians, counterclockwise from up): the classic arrow by SetRotation; the 3D one by its
+-- nearest frame at `tilt` (else the slope's, A.tilt) and SetRotation for the rest.
+function A.Turn(rot, tilt)
+  if A.styleShown == "3d" then
+    local i, rest = A.Arrow3DFrame(rot, tilt or A.tilt)
+    if A.frame3D ~= i then
+      arrow:SetTexCoord(A.Arrow3DCoords(i))
+      A.frame3D = i
+    end
+    arrow:SetRotation(rest)
+  else
+    arrow:SetRotation(rot)
+  end
+end
+-- The tilt from the route's slope ahead (we can't read the player's height, but the route's is known): the grade
+-- (rise over run) of the net climb or drop over the next TILT_AHEAD_YD of the walk, from the route's own heights first
+-- (its floors, `fz`, else `zs`: what the directions' "6 yd down" reads, Nav's N.SlopeHint), else, where those don't
+-- change, the heights "Shade the route by slope" reads (GPSFrame's G.SlopeEntry / G.SlopeHeightAt: the map's ground);
+-- under TILT_MIN_Z either way it's level (a bump, not a climb), and never against the directions' own "up" or "down"
+-- (Kooki3z, 1.4.3 test build in Orgrimmar: "the 3d arrow seems to point up ... but the directions are correct in saying
+-- the trainer is down": a short rise of the ground over the Cleft of Shadow's floors, read over 16 yd). nil where
+-- there are no heights or the piece ahead is a ride. Nose up from TILT_ON, back to level only under TILT_OFF (and the
+-- same downhill), so a grade near the line doesn't flip it to and fro.
+A.TILT_AHEAD_YD = 40
+A.TILT_MIN_Z = 2 -- (N.SLOPE_MIN_YD: the directions say no "up" or "down" under it either)
+A.TILT_ON, A.TILT_OFF = 0.12, 0.06
+A.tilt = 0
+-- Height `s` yards along a part with cumulative lengths `cum` from its own heights `hs` (nil where either end has none).
+local function OwnHeightAt(hs, cum, s)
+  if not hs then return nil end
+  local i = 1
+  while cum[i + 1] and cum[i + 1] < s do i = i + 1 end
+  local a, b = hs[i], hs[i + 1]
+  if type(a) ~= "number" then return nil end
+  if type(b) ~= "number" or not cum[i + 1] then return a end
+  local len = cum[i + 1] - cum[i]
+  local t = len > 0 and math.max(0, math.min(1, (s - cum[i]) / len)) or 0
+  return a + (b - a) * t
+end
+function A.SlopeAhead(r)
+  local G = ns.GPS
+  local full = r and r.fullFirst
+  if not (G and G.SlopeEntry and G.SlopeHeightAt and full and full.pts and #full.pts >= 4) then return nil end
+  local e = G.SlopeEntry(full)
+  local cum = e.cum
+  local total = cum[#cum] or 0
+  local s1 = math.max(0, math.min(r.consumed or 0, total))
+  local s2 = math.min(total, s1 + A.TILT_AHEAD_YD)
+  if s2 - s1 < A.TILT_AHEAD_YD / 4 then return nil end
+  local i = 1
+  while cum[i + 1] and cum[i + 1] <= s1 do i = i + 1 end
+  local kind = full.kinds and full.kinds[i]
+  if G.SLOPE_KINDS and kind ~= nil and not G.SLOPE_KINDS[kind] then return nil end
+  local hs = full.fz or full.zs
+  local h1, h2 = OwnHeightAt(hs, cum, s1), OwnHeightAt(hs, cum, s2)
+  if not (h1 and h2) or math.abs(h2 - h1) < A.TILT_MIN_Z then
+    local g1 = G.SlopeHeightAt(full, e, s1)
+    local g2 = g1 and G.SlopeHeightAt(full, e, s2)
+    if g2 then h1, h2 = g1, g2 end
+  end
+  if not (h1 and h2) then return nil end
+  if math.abs(h2 - h1) < A.TILT_MIN_Z then return 0 end
+  local grade = (h2 - h1) / (s2 - s1)
+  local N = ns.Nav
+  local way = N and N.SlopeHint and r.parts and N.SlopeHint(r.parts[1])
+  if (way == "down" and grade > 0) or (way == "up" and grade < 0) then return 0 end
+  return grade
+end
+function A.TiltFor(grade, last)
+  if not grade then return 0 end
+  if last == 1 and grade >= A.TILT_OFF then return 1 end
+  if last == -1 and grade <= -A.TILT_OFF then return -1 end
+  if grade >= A.TILT_ON then return 1 end
+  if grade <= -A.TILT_ON then return -1 end
+  return 0
+end
+
 local function Update(dt)
   -- (the mouse let go where the corner didn't hear it: hidden meanwhile)
   if A.sizing and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then EndSizing() end
@@ -599,7 +728,7 @@ local function Update(dt)
       line3:SetText(L["|cff9d9d9dDrag to move, corner to resize, right-click to lock.|r"])
       line4:SetText("")
       for _, row in ipairs(rows) do row:Hide() end
-      arrow:SetRotation(0)
+      A.Turn(0, 0)
       arrow:SetVertexColor(0.5, 0.5, 0.5)
       lastSet.rot = nil -- (set outside the cache: the next route sets the arrow again)
     end
@@ -624,7 +753,7 @@ local function Update(dt)
   if sh and px and not path and not Hidden() then -- (the shore to get out at: Shore.lua)
     local shown = A.EaseStep(A.easeState, ns.Turns.RelativeAngle(px, py, Geo.Facing(), sh.x, sh.y), dt)
     if A.Easing() then A.still = false end
-    arrow:SetRotation(shown)
+    A.Turn(shown, 0)
     arrow:SetVertexColor(0.35, 0.75, 1)
     jumpIcon:Hide()
     lastSet.rot, lastSet.color, lastSet.jump = nil, nil, nil
@@ -639,14 +768,15 @@ local function Update(dt)
   local color, jump = A.ColorFor(maneuvers and maneuvers[1], rel, lastSet.color)
   -- (running straight, nothing changes: the rotation, color and jump icon aren't set again every
   -- frame — they were most of the arrow's cost with arrowHz 0, the 2026-10-07 idle profile)
-  if math.abs(shown - (lastSet.rot or 99)) > A.SET_ROT or color ~= lastSet.color or jump ~= lastSet.jump then
-    arrow:SetRotation(shown)
+  if math.abs(shown - (lastSet.rot or 99)) > A.SET_ROT or color ~= lastSet.color or jump ~= lastSet.jump
+    or A.tilt ~= lastSet.tilt then
+    A.Turn(shown)
     if color == 1 then arrow:SetVertexColor(0.45, 1, 0.45)
     elseif color == 2 then arrow:SetVertexColor(1, 1, 1)
     elseif color == 3 then arrow:SetVertexColor(1, 0.45, 0.35)
     else arrow:SetVertexColor(1, 0.55, 0.1) end
     jumpIcon:SetShown(jump)
-    lastSet.rot, lastSet.color, lastSet.jump = shown, color, jump
+    lastSet.rot, lastSet.color, lastSet.jump, lastSet.tilt = shown, color, jump, A.tilt
   end
   if jump then
     jumpIcon:SetAlpha(0.55 + 0.45 * math.sin(GetTime() * 7))
@@ -766,6 +896,7 @@ function A.Apply()
   local on = st.arrow and not (ns.inCombat and st.combatHideArrow) and not (ns.InBattleground and ns.InBattleground())
   frame:SetShown(on)
   dir:SetShown(on and st.dirShown ~= false)
+  A.ApplyStyle() -- (Arrow style: classic or 3D)
   lastSet.rot = nil -- (its size may have changed: set again)
   textWait = 0 -- refresh now
 end
@@ -966,6 +1097,7 @@ function A.Init()
   arrow:SetSize(A.ARROW_PX, A.ARROW_PX)
   arrow:SetPoint("CENTER", slot, "CENTER")
   ns.SetIcon(arrow, "atlas:" .. ARROW_ATLAS, ARROW_FILE)
+  A.styleShown = "classic"
   A.arrowTex = arrow -- (the tests: the unchanged-skip counts its Sets)
   -- a drop off a ledge coming up: a flashing jump icon by the arrow
   jumpIcon = frame:CreateTexture(nil, "OVERLAY")

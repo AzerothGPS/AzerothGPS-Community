@@ -20,6 +20,9 @@ from azerothgps import undergroundsweep as U  # noqa: E402
 SANDS = (-8063.0, -3567.0)  # (Tanaris, the sands south of Gadgetzan: Kooki3z's spot, about map 48, 53)
 ULDUM = (-9650.0, -2783.3)  # (Uldum's entrance)
 SLICE_MS, TICK_S, STEP_YD = 15, 0.5, 7  # (a mounted player's half second, and the background's share of it)
+# (the route shown meanwhile: the line, or since 1.4.3 the quick sketch over the map tiles' ways, Router.GridWaiting,
+# a little longer than the line where the tiles' ways bend; never a road's way round)
+SKETCH_SHARE, SKETCH_SLACK_YD = 1.25, 60
 
 
 @pytest.fixture(scope="module")
@@ -98,7 +101,9 @@ def test_from_tanaris_sands_to_uldum_the_line_meanwhile_then_the_grid_s_walk_nev
     # (WorldGrid.NearGoals' HIGH_GOAL_Z), never the Router's own round by Steamwheedle Port)
     lua, ns = game
     rows = _ride(lua, ns, SANDS, ULDUM, ticks=150, step=0)  # (1.2 s of search at the test's 30 ms a second)
-    assert all(r[1] is not None and (not r[2] or r[1] <= r[3] + 1) for r in rows), rows[:5]
+    # (meanwhile the quick sketch over the map tiles' ways since 1.4.3, Router.GridWaiting: about the line's length
+    # here, never the roads' 5.9k round by Steamwheedle Port)
+    assert all(r[1] is not None and (not r[2] or r[1] <= SKETCH_SHARE * r[3] + SKETCH_SLACK_YD) for r in rows), rows[:5]
     done = [r for r in rows if not r[2]]
     assert done and done[-1][1] <= 1.3 * done[-1][3], done[-1:]  # (straight over the sands)
 
@@ -142,10 +147,10 @@ SKYWATCHER, BY_WILDMANE = (-472.0, 245.0), (-800.0, -431.0)
 def test_the_route_shown_meanwhile_is_the_line_never_a_road_s_way_round(game, start, stop):
     # (Kooki3z 2026-11-23, Dustwallow: from the ridge to the marsh 163 yd below the route went 700 yd to North Point
     # Tower's road junction and 700 back, for a minute; Tanaris by Gadgetzan and Steamwheedle Port; Mulgore round by the
-    # Barrens. While the grid works the leg out: the straight line, pending, never the Router's own)
+    # Barrens. While the grid works the leg out: the line (or the quick sketch), pending, never the Router's own)
     lua, ns = game
     rows = _ride(lua, ns, start, stop, ticks=30)
-    bad = [r for r in rows if r[2] and r[1] > r[3] + 1]
+    bad = [r for r in rows if r[2] and r[1] > SKETCH_SHARE * r[3] + SKETCH_SLACK_YD]
     assert bad == [], bad[:3]
 
 

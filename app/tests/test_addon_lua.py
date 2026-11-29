@@ -6458,7 +6458,7 @@ def test_public_api_exposes_documented_functions(api):
         assert A[name] is not None, name
     for name in ("ShowRecorder", "Recording", "RecordedWalks"):  # (API 22's: gone with the map editor in 1.3.14)
         assert A[name] is None, name
-    assert A.version == 23
+    assert A.version == 24 and lua.eval("rawequal")(A.API, A)  # (24: AzerothGPS.API, the route's read calls in RouteApi.lua)
     assert A.TopPanelInset() == 4  # (no window frame in the tests)
     assert A.MapButton("recenter") is None  # (no map built in the tests)
 

@@ -59,48 +59,27 @@ EXCEPTIONS: dict = {
     ('Archmage Xylem', 3982, -4760): "noway: our mesh has no way from its floor to the ground players walk",
     ('Great Cat Spirit', 7360, -2729): "overhead: no walkable floor in our mesh at the spot",
     ('Rivern Frostwind', 8068, -3862): "foot: no walkable floor in our mesh at the spot",
-    ('Mist', 10758, 2209): "noway: no walkable floor in our mesh at the spot",
     ('Spirit Healer', 16320, 16244): "nostart: our mesh has no way from its floor to the ground players walk",
-    ("Urs'endris", 2679, 349): "noway: our mesh has no way from its floor to the ground players walk",
 }
-# The bake's own gaps the sweep still lists (bake8: 59, bake9: 58), with their cause: the next bakes' work. The tests let none
-# be added and want each taken off once reached.
+# The bake's own gaps the sweep still lists (bake8: 59, bake9: 58; 1.4.3's fine patches, finepatch.py, reached 25 more), with their
+# cause: the next bakes' work. The tests let none be added and want each taken off once reached.
 KNOWN_GAPS: dict = {
-    ("Auctioneer O'reely", -14417, 524): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Short John Mithril', -13184, 333): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Spirit Healer', -10575, -3377): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Haromm', -10507, -3328): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Rartar', -10490, -3264): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Sunken Temple', -10177, -3995): "noway: its floor is reached; no walk from the starts round it",
     ('Maginor Dumas', -9012, 867): "noway: the city grid's",
     ('Elsharin', -9006, 885): "noway: the city grid's",
     ('Larimaine Purdue', -8992, 848): "noway: the city grid's",
     ('Jennea Cannon', -8990, 862): "noway: the city grid's",
     ('Thulman Flintcrag', -8419, 647): "noway: the city grid's",
-    ('Lothos Riftwaker', -7509, -1040): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Slave Worker', -6887, -1257): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Slave Worker', -6881, -1239): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Uldaman: Front Entrance', -6066, -2955): "noway: its floor is reached; no walk from the starts round it",
-    ('Hammertoe Grez', -6065, -3022): "noway: its floor is reached; no walk from the starts round it",
     ('Gnomeregan: Front Entrance', -5163, 928): "noway: its floor is reached; no walk from the starts round it",
     ('Namdo Bizzfizzle', -4923, 726): "noway: its floor is reached; no walk from the starts round it",
     ('The Hall of Thanes', -4822, -932): "noway: its floor is reached; no walk from the starts round it",
-    ('Mountaineer Angst', -4753, -3333): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ("Maiden's Virtue Crewman", -3892, -661): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Timothy Clark', -3714, -812): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Foggy MacKreel', -2357, -2423): "foot: the grid's cell has another floor than the spot's",
     ("Atal'ai Exile", -464, -2874): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Scarlet Monastery: Armory', 2886, -836): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Scarlet Monastery: Cathedral', 2915, -824): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Rifleman Torrig', -6764, 772): "foot: the grid's cell has another floor than the spot's",
-    ('Cloud Skydancer', -6759, 776): "foot: the grid's cell has another floor than the spot's",
     ('Vish Kozus', -6740, 770): "noway: the grid's cell has another floor than the spot's",
     ("Ralo'shan the Eternal Watcher", -6547, 92): "noway: the grid's cell has another floor than the spot's",
-    ('Kindal Moonweaver', -4482, 858): "foot: the grid's cell has another floor than the spot's",
-    ("Jer'kai Moonweaver", -4480, 858): "foot: the grid's cell has another floor than the spot's",
-    ('Bethan Bluewater', -4406, 3187): "noway: its floor is reached; no walk from the starts round it",
-    ('Quintis Jonespyre', -4396, 3187): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Griniblix the Spectator', -3763, 1136): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Commander Samaul', -3738, -4546): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Captain Garran Vimes', -3735, -4556): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Captain Evencane', -3728, -4538): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
@@ -108,20 +87,12 @@ KNOWN_GAPS: dict = {
     ('Theramore Lieutenant', -3720, -4552): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Adjutant Tesoran', -3717, -4547): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Minor Manifestation of Earth', -878, -4290): "noway: the grid's cell has another floor than the spot's",
-    ('Telf Joolam', -270, -4001): "noway: the grid's cell has another floor than the spot's",
-    ('Hgarth', 1055, 844): "noway: the grid's cell has another floor than the spot's",
     ("X'yera", 1453, -4186): "foot: the city grid's",
     ('Zayus', 1461, -4182): "foot: the city grid's",
-    ('Framnali', 2251, -2503): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Ashenvale Sentinel', 2401, -1721): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Ashenvale Sentinel', 2408, -1726): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Rayan Dawnrisen', 3983, -4799): "noway: the grid's cell has another floor than the spot's",
     ('Haleh', 6110, -4189): "noway: its floor is reached; no walk from the starts round it",
-    # (the sample's since 1.4.2's camp NPCs left the shipped stops; her spot unchanged: from the west the grid stays on
-    # the floor below hers, 711.5 under 743.5, to her x, y)
-    ('Syurana', 7122, -3978): "foot: the grid's cell has another floor than the spot's",
-    ('Frahun Shadewhisper', 10519, 778): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
-    ('Alyissia', 10527, 778): "foot: the mesh walks to it; the grid's 8.33 yd cells miss the stairs or door",
     ('Halaan Hawk-Eye', 4065, 1795): "foot: the grid's cell has another floor than the spot's",
     ('Myriaal Mistwake', 4065, 1804): "foot: the grid's cell has another floor than the spot's",
 }
@@ -267,7 +238,7 @@ def check_world(lua, ns, d) -> dict:
         WG.targets = lua.table()
         t0 = time.perf_counter()
         try:
-            r = WG.Walk(c, s["x"], s["y"], s["z"], d["x"], d["y"], d["z"], lua.table())
+            r = WG.FineWalk(c, s["x"], s["y"], s["z"], d["x"], d["y"], d["z"], lua.table())
         except Exception as e:  # (a failure in the addon's Lua: a finding too)
             issues.append({"kind": "error", "error": str(e)[:300]})
             continue
