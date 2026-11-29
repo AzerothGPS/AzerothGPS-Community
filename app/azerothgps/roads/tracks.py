@@ -241,6 +241,23 @@ def floor_tracks(overrides_dir: Path) -> dict[int, list[dict]]:
     return out
 
 
+def one_way_lines(overrides_dir: Path) -> dict[int, list[list[float]]]:
+    """The roads walked one way only (a feature's `"oneway": true`, set by hand on a recorded walk Kooki3z said can't
+    be walked back: issue #1022, a slide down a slope too steep to climb), per continent, each its points as recorded
+    (flat x, y, ...: the way it goes). The roads' build takes them in as any drawn road; the addon makes the roads along
+    them one way (Data/Roads.lua's ns.RoadOneWay, Router's OneWayEdges)."""
+    out: dict[int, list[list[float]]] = {}
+    for f in sorted(Path(overrides_dir).glob("roads_*.geojson")):
+        cont = int(f.stem.split("_", 1)[1])
+        for feat in load_overrides(f)["features"]:
+            props = feat.get("properties", {})
+            if not props.get("oneway") or props.get("op") != "add":
+                continue
+            coords = feat["geometry"]["coordinates"]
+            out.setdefault(cont, []).append([v for p in coords for v in p[:2]])
+    return out
+
+
 def parse_shared(text: str) -> list[dict]:
     """Roads from the share page's "Copy road data" text (Feedback.RoadsText), as tracks: "R op continent
     time [z=height] [indoors=1|0] [down=1] x,y x,y ..."."""

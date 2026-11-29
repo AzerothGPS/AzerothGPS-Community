@@ -4,6 +4,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.3 (in progress)
 
+- Roads: a new way down the ridge from Deathknell toward Brill in Tirisfal Glades (taken downhill only).
+
 ## 1.4.2
 
 ### New
