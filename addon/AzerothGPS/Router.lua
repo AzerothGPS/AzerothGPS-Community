@@ -2627,6 +2627,64 @@ local function GraphQuery(cont, x, y)
   end
   return Graph(cont)
 end
+-- Roads walked one way only (Data/Roads.lua's ns.RoadOneWay: a recorded walk down a slope too steep to climb back,
+-- issue #1022): every road whose points all lie within ONE_WAY_YD of one such walk is taken only the way the walk went
+-- (by the road's ends' places along it, so however the roads were split or numbered since). [edge] = 1 (its first node
+-- to its second only) or -1 (back only); nil when there are none on the level.
+R.ONE_WAY_YD = 1.5
+function R.OneWayEdges(cont, edges)
+  local lines = ns.RoadOneWay and ns.RoadOneWay[cont]
+  if not (lines and lines[1]) then return nil end
+  local out, looked = nil, 0
+  local r = R.ONE_WAY_YD
+  for _, L in ipairs(lines) do
+    local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
+    for i = 1, #L - 1, 2 do
+      x0, x1 = math.min(x0, L[i]), math.max(x1, L[i])
+      y0, y1 = math.min(y0, L[i + 1]), math.max(y1, L[i + 1])
+    end
+    -- (a point's place along the walk, and how far off it: nil past r)
+    local function along(x, y)
+      local best, at, acc = r * r, nil, 0
+      for i = 1, #L - 3, 2 do
+        local ax, ay, bx, by = L[i], L[i + 1], L[i + 2], L[i + 3]
+        local vx, vy = bx - ax, by - ay
+        local l2 = vx * vx + vy * vy
+        local t = l2 > 0 and math.max(0, math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2)) or 0
+        local dx, dy = ax + vx * t - x, ay + vy * t - y
+        local d2 = dx * dx + dy * dy
+        if d2 <= best then best, at = d2, acc + math.sqrt(l2) * t end
+        acc = acc + math.sqrt(l2)
+      end
+      return at
+    end
+    for ei, e in ipairs(edges) do
+      looked = looked + 1
+      Breathe(looked, 2000)
+      local n = #e
+      if n >= 8 then
+        local ex0, ex1, ey0, ey1 = math.huge, -math.huge, math.huge, -math.huge
+        for i = 5, n - 1, 2 do
+          ex0, ex1 = math.min(ex0, e[i]), math.max(ex1, e[i])
+          ey0, ey1 = math.min(ey0, e[i + 1]), math.max(ey1, e[i + 1])
+        end
+        if ex0 >= x0 - r and ex1 <= x1 + r and ey0 >= y0 - r and ey1 <= y1 + r then
+          local first, last = along(e[5], e[6]), along(e[n - 1], e[n])
+          local ok = first and last and math.abs(last - first) > r
+          for i = 7, ok and n - 3 or 0, 2 do
+            if not along(e[i], e[i + 1]) then ok = false break end
+          end
+          if ok then
+            out = out or {}
+            out[ei] = last > first and 1 or -1
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
 function BuildGraph(cont)
   local roads = ns.Roads and ns.Roads[cont]
   if not roads then
@@ -2977,6 +3035,7 @@ function BuildGraph(cont)
   P1("router: build roads: drawn roads", pt)
   pt = P0()
   local adj = {}
+  local oneway = R.OneWayEdges(cont, edges) -- (issue #1022)
   local ratio = {} -- [edge] = its cost per yard, where more than 1 (past guards)
   local edgeTowns = {} -- [edge] = { [town] = yards past its guards }, where it has any
   local edgeLight = {} -- [edge] = its extra cost past the light ones (R.HOSTILE_LIGHT), where it has any
@@ -3012,8 +3071,11 @@ function BuildGraph(cont)
       -- (along a recorded walk being previewed, R.SetPreview: the way, far cheaper than any other)
       local along = pv and R.AlongPreview(pv, e)
       if along then cost, previewed[ei] = cost * R.PREVIEW_FACTOR, true end
-      adj[a][#adj[a] + 1] = { b, len, ei, true, cost }
-      adj[b][#adj[b] + 1] = { a, len, ei, false, cost }
+      -- (a road walked one way only, R.OneWayEdges: its other way kept here for the gap links' look at the ends, which
+      -- the packing below leaves out)
+      local ow = oneway and oneway[ei]
+      adj[a][#adj[a] + 1] = { b, len, ei, true, cost, ow == -1 or nil }
+      adj[b][#adj[b] + 1] = { a, len, ei, false, cost, ow == 1 or nil }
       if cost > len or along then
         ratio[ei] = cost / math.max(len, 1)
         edgeTowns[ei] = towns -- (the yards past each town's guards: a route to or from a town doesn't pay for it)
@@ -3073,15 +3135,17 @@ function BuildGraph(cont)
     Breathe(an, 2000)
     adjIdx[an] = ak
     for _, a in ipairs(adj[an] or EMPTY) do
-      adjTo[ak], adjLen[ak], adjE[ak], adjCost[ak] = a[1], a[2], a[4] and a[3] or -a[3], a[5] or 0
-      ak = ak + 1
+      if not a[6] then -- (not against a one-way road)
+        adjTo[ak], adjLen[ak], adjE[ak], adjCost[ak] = a[1], a[2], a[4] and a[3] or -a[3], a[5] or 0
+        ak = ak + 1
+      end
     end
   end
   adjIdx[#nodes / 2 + 1] = ak
   adj = nil
   P1("router: build roads: packing", pt)
   local g = { adjIdx = adjIdx, adjTo = adjTo, adjLen = adjLen, adjE = adjE, adjCost = adjCost,
-    n = nodes, e = edges, count = #nodes / 2, bridges = bridges, drops = drops, side = side,
+    n = nodes, e = edges, count = #nodes / 2, bridges = bridges, drops = drops, oneway = oneway, side = side,
     ratio = ratio, towns = edgeTowns, light = edgeLight, cave = caveEdges, caveNode = noBridge, z = zs, nz = next(nodeZ) and nodeZ or nil,
     zoneId = hasZones and zoneId or nil, zoneYd = hasZones and zoneYd or nil,
     zonesOver = next(zonesOver) and zonesOver or nil,
@@ -4866,7 +4930,8 @@ function R.RoadLinesNear(cont, x, y, yd)
     local ei = b.edge
     local e = g.e[ei]
     local src = e and e[4]
-    if e and not (g.cave and g.cave[ei]) and not (g.drops and g.drops[ei]) and not (g.attached and g.attached[ei])
+    if e and not (g.cave and g.cave[ei]) and not (g.drops and g.drops[ei]) and not (g.oneway and g.oneway[ei])
+        and not (g.attached and g.attached[ei])
         and not (g.indoor and g.indoor[ei]) and not (g.kind and g.kind[ei]) and src ~= R.SOURCE_LIFT
         and src ~= R.SOURCE_STAIR and src ~= R.SOURCE_SWIM and not (hz and (hz[e[1]] or hz[e[2]])) then
       out[#out + 1] = { e = e, ei = ei }
@@ -5444,7 +5509,7 @@ local function NearestAllScan(g, x, y, ok, keep)
   local list, K = {}, keep or R.NEAREST_ALL_KEEP
   for ei, e in ipairs(g.e) do
     Breathe(ei, 300)
-    if not (g.drops and g.drops[ei]) and not (g.attached and g.attached[ei]) and (not ok or ok(ei)) then -- (a drop: not a road to get on or off at; nor an attached building's)
+    if not (g.drops and g.drops[ei]) and not (g.oneway and g.oneway[ei]) and not (g.attached and g.attached[ei]) and (not ok or ok(ei)) then -- (a drop or a one-way road: not a road to get on or off at; nor an attached building's)
       local along, bd2, bi, bt, bAlong = 0, nil, nil, nil, nil
       for i = 5, #e - 3, 2 do
         local ax, ay, bx, by = e[i], e[i + 1], e[i + 2], e[i + 3]
@@ -7527,8 +7592,18 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
     if n < 0 then return 0 end
     return Dist(g.n[n * 2 - 1], g.n[n * 2], tx, ty) * hScale
   end
+  -- (a one-way road, R.OneWayEdges: got on or off partway only the way it goes, the pieces' from and to along it)
+  local oneway = g.oneway
+  local function against(pieces)
+    if not oneway or type(pieces) ~= "table" then return false end
+    for _, p in ipairs(pieces) do
+      local d = p.kind == ROAD and oneway[p.edge]
+      if d and (p.to - p.from) * d < 0 then return true end
+    end
+    return false
+  end
   local function relax(from, to, cost, by)
-    if not cost then return end
+    if not cost or against(by) then return end
     local ng = gscore[from] + cost
     if gscore[to] == nil or ng < gscore[to] - 1e-9 then
       gscore[to] = ng
@@ -7603,7 +7678,7 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
 
   local goalFrom = {}
   local function goalVia(n, cost, pieces)
-    if cost and (not goalFrom[n] or cost < goalFrom[n][1]) then goalFrom[n] = { cost, pieces } end
+    if cost and (not goalFrom[n] or cost < goalFrom[n][1]) and not against(pieces) then goalFrom[n] = { cost, pieces } end
   end
   -- (worked out again for a hop, `hopRedo`: every candidate's leg walked round what's in the way, not only the
   -- nearest WALK_AROUND_CANDIDATES; and an end whose every candidate is a hop tries more and further roads, the

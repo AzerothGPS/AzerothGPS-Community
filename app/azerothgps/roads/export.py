@@ -87,6 +87,18 @@ def roads_lua(data_dir: Path, continents=None) -> str:
             out.append(f'    {{ op = "{t["op"]}", time = {t["time"]}, pts = {{{pts}}}, zs = {{{zs}}}{extra} }},')
         out.append("  },")
     out.append("}")
+    from .tracks import one_way_lines
+
+    ows = one_way_lines(RESOURCES / "overrides")
+    out.append("-- roads walked one way only (a slide down a slope too steep to climb, issue #1022), per continent, each its")
+    out.append("-- points the way it goes: the roads along one are taken that way only (Router's OneWayEdges)")
+    out.append("ns.RoadOneWay = {")
+    for cont in sorted(ows):
+        out.append(f"  [{cont}] = {{")
+        for pts in ows[cont]:
+            out.append("    {" + ",".join(f"{v:g}" for v in pts) + "},")
+        out.append("  },")
+    out.append("}")
     return "\n".join(out) + "\n"
 
 
