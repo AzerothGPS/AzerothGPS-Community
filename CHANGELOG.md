@@ -2,7 +2,36 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.4 (in progress)
+## 1.4.4
+
+### New
+
+- For addon authors: other addons can now ask AzerothGPS to route a list of stops or quests, in the same fastest order as Quest Route.
+- For addon authors: companion addons can read how far off the route you are and choose how far you may stray, or pause rerouting for a while, before the route is worked out again; picking a new destination always reroutes at once.
+- For addon authors: companion addons can show a separate OpenMap-style map in their own window, with its own panning and zooming by mouse or controller, without touching your GPS map or route.
+- For addon authors: companion addons can show a menu of choices as map menu icon buttons that a controller can work, and let a controller reach their own buttons on the map.
+- Standing on a stop that stays until done, such as a RestedXP or Zygor step, the direction arrow turns blue, stops turning and says "Arrived" until you walk away.
+- On a flight, clearing or pausing the route keeps showing where it lands, the time left and the landing time with the blue arrow until you land; Request Stop switches it to the next flight master.
+- Center map: an option to tap its key to show it until the next tap, hiding it when combat starts (Options > Map).
+
+### Changed
+
+- The 3D direction arrow is now the default; the classic arrow is still one click away (Options > Directions: Arrow style).
+- In Stormwind, Darnassus, Orgrimmar and Thunder Bluff, routes now swim straight across a canal or lake when that's faster than walking round over a bridge, climbing out only at steps, docks and low banks.
+- Swims everywhere are now weighed against how fast you really move on land: with Ghost Wolf, Travel Form, an Aspect or on a mount, routes take the bridge or the way round more often, since those don't speed up swimming.
+- Routes now go down slopes too steep to climb when the drop is within your safe drop, such as the ridge from Deathknell toward Brill, and never back up them.
+- With a controller, opening Search Places or Find Herbs and Ore, or pressing A on the Options search box, opens the on-screen keyboard right away.
+
+### Fixed
+
+- Routes from Plaguewood to the Western Plaguelands take the tunnel to the Thondroril River when it's the shorter way, instead of going far round by Darrowshire.
+- Routes into Dalaran follow its streets and come in by the south gate, instead of crossing its walls and buildings.
+- Blackrock Mountain: walking the ring over the lava to Blackrock Depths, the route no longer thinks you're on the Molten Span's floor below and stops updating.
+- Blackrock Mountain: down round Forgewright's Tomb the route follows the ramp's turns instead of a way through the floor, so the distance no longer stalls and then jumps.
+- Blackrock Mountain: in the Masonary the route no longer says to turn left and then right again on the way to Blackrock Depths.
+- Blackrock Mountain: the elite areas on the way to Blackrock Depths are named the Grinding Quarry and the Masonary, not Blackchar Cave.
+- With OpenMap in the game's world map, the Back to Your Position button sits just left of OpenMap's corner button instead of hidden under it.
+- The map's center crosshair is drawn over map icons again, on our map and on the world map, instead of hiding under them.
 
 ## 1.4.3
 

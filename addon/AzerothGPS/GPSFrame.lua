@@ -8266,9 +8266,9 @@ function G.WorldMapCornerCovers(box)
   return list
 end
 -- Where the import button goes in the world map (its BOTTOMRIGHT from the map's): left of the game's own button in that
--- corner, and clear of what's over the column there (G.WorldMapCornerCovers).
-function G.WorldMapCornerSpot()
-  local x, y = -6 - G.WORLD_MAP_CORNER, 6
+-- corner, and clear of what's over the column there (G.WorldMapCornerCovers). `sx`, `sy`: the spot looked at first.
+function G.WorldMapCornerSpot(sx, sy)
+  local x, y = sx or -6 - G.WORLD_MAP_CORNER, sy or 6
   local box = G.WorldMapBox()
   if not (box and topLayer) then return x, y end
   local R, B = box:GetRight(), box:GetBottom()
@@ -8308,19 +8308,106 @@ function G.WorldMapCornerSpot()
   end
   return x, y
 end
+-- With the OpenMap addon in the game's world map (Kooki3z's screenshot 2026-11-29 for 1.4.4: Back to Your Position
+-- hidden under OpenMap's tab, the square map-scroll button low on the map's right edge over its "?" corner button and
+-- right of its coordinates): the column just left of that tab, its button's middle at the tab's, anchored to the tab
+-- itself so it is where the tab is on screen whatever the scales. The tab is found as it is (nothing of OpenMap's
+-- touched, it has no name): a button on a frame over the whole map (its tab rail), on the map's right edge, low,
+-- about 40 square. Without it (not found, dragged off that corner) the spot it has by default, from the map's
+-- bottom right (its 40 x 42 tab 44 up), then clear of what's over the column as ever.
+G.OPENMAP_TAB_SPOT = { -44, 51 } -- (UI units: the column's BOTTOMRIGHT from the map's, left of the tab, 4 between)
+G.OPENMAP_TAB_SIZE = { 30, 56 } -- (UI units: the least and most of the tab's width and height)
+G.OPENMAP_TAB_LOW = 140 -- (UI units: its bottom at most this far up the map's right edge)
+-- OpenMap's tab in the world map's bottom-right corner (on the scroll frame or the map window), or nil.
+function G.OpenMapCornerTab(box)
+  box = box or G.WorldMapBox()
+  if not (box and box.GetRight and box.GetChildren) then return nil end
+  local bes = box:GetEffectiveScale() or 1
+  local R, B, bw, bh = box:GetRight(), box:GetBottom(), box:GetWidth(), box:GetHeight()
+  if not (R and B and bw and bh) then return nil end
+  R, B = R * bes, B * bes
+  local lo, hi = G.OPENMAP_TAB_SIZE[1] * bes, G.OPENMAP_TAB_SIZE[2] * bes
+  local best, bestB
+  local function Tabs(layer)
+    for _, k in ipairs({ layer:GetChildren() }) do
+      if k ~= frame and k.IsVisible and k:IsVisible() and k.GetObjectType and k:GetObjectType() == "Button" then
+        local es = k:GetEffectiveScale() or 1
+        local l, bt, w, h = k:GetLeft(), k:GetBottom(), k:GetWidth(), k:GetHeight()
+        if l and bt and w and h then
+          l, bt, w, h = l * es, bt * es, w * es, h * es
+          if w >= lo and w <= hi and h >= lo and h <= hi and math.abs(l + w - R) <= 6 * bes
+              and bt >= B - 2 * bes and bt - B <= G.OPENMAP_TAB_LOW * bes and (not bestB or bt < bestB) then
+            best, bestB = k, bt
+          end
+        end
+      end
+    end
+  end
+  local function Layers(parent)
+    for _, f in ipairs({ parent:GetChildren() }) do
+      if f ~= frame and f ~= G.hudLayer and f ~= rawget(box, "Child") and f.IsVisible and f:IsVisible()
+          and f.GetWidth and (f:GetWidth() or 0) >= bw / 2 and (f:GetHeight() or 0) >= bh / 2 then
+        Tabs(f)
+      end
+    end
+  end
+  Layers(box)
+  local wm = rawget(_G, "WorldMapFrame")
+  if type(wm) == "table" and wm ~= box and wm.GetChildren then Layers(wm) end
+  return best
+end
+-- The column's spot left of OpenMap's corner tab: x, y (as G.WorldMapCornerSpot's) and the tab when anchored to it.
+function G.OpenMapCornerSpot()
+  local box = G.WorldMapBox()
+  local tab = G.OpenMapCornerTab(box)
+  if not (tab and topLayer) then return nil end
+  local tes = topLayer:GetEffectiveScale() or 1
+  local R, B = topLayer:GetRight(), topLayer:GetBottom() -- (the button layer's own corner: the column's anchor)
+  if R and B then
+    R, B = R * tes, B * tes
+  else
+    local bes = box:GetEffectiveScale() or 1
+    R, B = box:GetRight() * bes, box:GetBottom() * bes
+  end
+  local es = tab:GetEffectiveScale() or 1
+  local tl, tb, th = tab:GetLeft() * es, tab:GetBottom() * es, tab:GetHeight() * es
+  local x = (tl - R) / tes - G.CORNER_GAP
+  local y = (tb + th / 2 - B) / tes - G.CORNER_BUTTON / 2
+  -- (clear of everything else over the map there: its coordinates, its "?" button; else not this way)
+  local cr, cb = R + x * tes, B + y * tes
+  local cl, ct = cr - G.CORNER_BUTTON * tes, cb + G.CORNER_BUTTON * tes
+  for _, o in ipairs(G.WorldMapCornerCovers(box)) do
+    if o[1] < cr and o[3] > cl and o[2] < ct and o[4] > cb then return nil end
+  end
+  return x, y, tab
+end
 -- (`tick`: from the world map's tick, placed again only when the spot changed)
 function G.PlaceCornerButtons(host, tick)
   local b = G.mapButtons and G.mapButtons.import
   if not b then return end
-  local x, y = -6, 6
+  local x, y, tab = -6, 6, nil
   G.wmCoverRects = nil
-  if host then x, y = G.WorldMapCornerSpot() end
-  G.cornerX, G.cornerY = x, y
-  local key = string.format("%.1f:%.1f", x, y)
+  if host then
+    x, y = G.WorldMapCornerSpot() -- (and the covers kept for the strip and Confirm Route, G.wmCoverRects)
+    if G.OpenMapInstalled() then -- (G.OpenMapAPI or the addon loaded)
+      local ox, oy, ot = G.OpenMapCornerSpot()
+      if ox then
+        x, y, tab = ox, oy, ot
+      else
+        x, y = G.WorldMapCornerSpot(G.OPENMAP_TAB_SPOT[1], G.OPENMAP_TAB_SPOT[2])
+      end
+    end
+  end
+  G.cornerX, G.cornerY, G.cornerTab = x, y, tab
+  local key = string.format("%.1f:%.1f:%s", x, y, tab and tostring(tab) or "")
   if not tick or G.cornerAt ~= key then
     G.cornerAt = key
     b:ClearAllPoints()
-    b:SetPoint("BOTTOMRIGHT", x, y)
+    if tab then
+      b:SetPoint("RIGHT", tab, "LEFT", -G.CORNER_GAP, 0)
+    else
+      b:SetPoint("BOTTOMRIGHT", x, y)
+    end
   end
   -- (Back to Your Position in that spot, wherever it is: the import button went into the map menu's row in 1.4.2)
   local r = G.mapButtons.recenter
@@ -9729,7 +9816,7 @@ function G.CenterSide()
   local pct = G.CenterNum(S().centerMapSize, G.CENTER_SIZE_RANGE, 45)
   return math.max(G.SIZE_MIN, math.floor(h * pct / 100 + 0.5))
 end
-function G.CenterArt() return S().centerMapArt == true end
+function G.CenterArt() return S().centerMapArt ~= false end -- (on by default since 1.4.4, Kooki3z)
 -- The faint art with the walkable ground standing out (Kooki3z: "for the faint map, I want it to really just show the
 -- walkable areas drawn with the outline with the rest at about a quarter of the opacity of the walkable area"): the
 -- land's tiles at `centerMapArtOutside` percent (25), and over them the walkable cells' strips (CenterMap.lua's
@@ -9804,23 +9891,66 @@ function G.CenterWalkableQuads(quads)
   end
   return out
 end
--- The key pressed (`down` true) or let go: the first map's side (a copy's goes to it).
+-- The key pressed (`down` true) or let go: the first map's side (a copy's goes to it). Shown at once on the press,
+-- either way. With "Tap the key to toggle the center map" (`centerMapToggle`, 1.4.4, Kooki3z: "if they hold the button
+-- for 2 or more seconds then its a hold, less is a toggle and they press it again to hide the display") the release
+-- decides: let go within G.CENTER_TAP_SECONDS it's a tap, the map left on (G.centerToggled) or, on already, turned off;
+-- held that long or longer it was a hold, hidden on release and the toggle left off. A tap turns nothing on while Keep
+-- the center map shown is on (that wins) or in an instance (never shown there), nor when combat started during the
+-- press with "Hide when combat starts" on (G.CenterCombatStarted).
+G.CENTER_TAP_SECONDS = 2
 function G.CenterMapHeld(down)
   if G.clone then
     local real = ns.realGPS
     return real and real.CenterMapHeld and real.CenterMapHeld(down) or false
   end
+  local st = S()
+  if st.centerMapToggle == true then
+    local now = GetTime and GetTime() or 0
+    if down then
+      if not G.centerHeld then -- (the press's start: a repeat while held changes nothing)
+        G.centerDownAt, G.centerDownWasOn, G.centerDownCombat = now, G.centerToggled == true or nil, nil
+      end
+    elseif G.centerHeld then
+      local tap = G.centerDownAt ~= nil and (now - G.centerDownAt) < G.CENTER_TAP_SECONDS
+      if tap and not G.centerDownWasOn and not G.centerDownCombat and st.centerMapKeep ~= true
+        and not G.CenterInInstance() then
+        G.centerToggled = true
+      else
+        G.centerToggled = nil
+      end
+      G.centerDownAt, G.centerDownWasOn, G.centerDownCombat = nil, nil, nil
+    end
+  else
+    G.centerToggled, G.centerDownAt, G.centerDownWasOn, G.centerDownCombat = nil, nil, nil, nil
+  end
   G.centerHeld = down and true or nil
   return G.SyncCenterMap()
 end
--- Whether the center map shows: held, kept shown (`centerMapKeep`, but not over the world map or the flight map:
+-- Combat started (PLAYER_REGEN_DISABLED): with the toggle on and "Hide when combat starts" (`centerMapToggleCombat`, on
+-- by default, Kooki3z) a toggled-on center map is hidden and the toggle cleared; a press under way then counts as a
+-- hold (hidden on release). Holding the key in combat still shows it. True when it hid one.
+function G.CenterCombatStarted()
+  local st = S()
+  if st.centerMapToggle ~= true or st.centerMapToggleCombat == false then return false end
+  if G.centerHeld then G.centerDownCombat = true end
+  if G.centerToggled ~= true then return false end
+  G.centerToggled = nil
+  G.SyncCenterMap()
+  return true
+end
+-- Toggled on with the key (and the option still on).
+function G.CenterToggledOn()
+  return G.centerToggled == true and S().centerMapToggle == true
+end
+-- Whether the center map shows: held, toggled on with its key (G.CenterToggledOn), kept shown (`centerMapKeep`, but not over the world map or the flight map:
 -- G.CenterContextHidden), or unlocked to be moved and sized (`centerMapUnlocked`: always). UIParent hidden (a cinematic,
 -- Alt-Z) hides it with the rest of our HUD, its parent's.
 function G.CenterWanted()
   local st = S()
   if G.CenterInInstance() then return false end -- (Kooki3z: "in dungeons/raids hide the center map")
   if st.centerMapUnlocked == true then return true end
-  if not (G.centerHeld or st.centerMapKeep == true) then return false end
+  if not (G.centerHeld or G.CenterToggledOn() or st.centerMapKeep == true) then return false end
   return not G.CenterContextHidden()
 end
 function G.CenterContextHidden()
@@ -9846,11 +9976,22 @@ function G.SyncCenterMap()
   if G.clone then return false end
   local st = S()
   if ns.CenterMap and ns.CenterMap.Mover then pcall(ns.CenterMap.Mover, G) end
+  -- (the toggle option off, or Keep the center map shown on, which wins: nothing left toggled on to come back later)
+  if st.centerMapToggle ~= true or st.centerMapKeep == true then G.centerToggled = nil end
   local watch = st.centerMapKeep == true or st.centerMapUnlocked == true or G.centerHeld == true
-  if not G.centerEvents and CreateFrame then -- (into an instance and out: looked at again at once)
+    or G.CenterToggledOn()
+  if not G.centerEvents and CreateFrame then -- (into an instance and out: looked at again at once; combat starting)
     local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do pcall(ev.RegisterEvent, ev, e) end
-    ev:SetScript("OnEvent", G.Timed("center map events", function()
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_REGEN_DISABLED" }) do
+      pcall(ev.RegisterEvent, ev, e)
+    end
+    ev:SetScript("OnEvent", G.Timed("center map events", function(_, event)
+      if event == "PLAYER_REGEN_DISABLED" then
+        G.CenterCombatStarted()
+        return
+      end
+      -- (a toggled-on center map is turned off going into an instance: out again it stays off until tapped again)
+      if G.centerToggled and G.CenterInInstance() then G.centerToggled = nil end
       if ns.centerMap or G.CenterWanted() then G.SyncCenterMap() end
     end))
     G.centerEvents = ev
@@ -14656,15 +14797,17 @@ function G.NoMapCanvasXf(r, ox, oy)
   G.NoMapCrossAt(r, ox, oy)
   return true
 end
--- The crosshair (the view's middle, on our canvas) kept on the frame's middle and at its size while the canvas is moved
--- and scaled (G.NoMapCanvasXf): it marks the view's middle, which is the screen's, not a spot on the map. Riding the
--- canvas it left the middle by a glide step a frame and sprang back at each redraw (Kooki3z 2026-11-28, the 1.4.2
--- controller pan over OpenMap: "the crosshair shift").
+-- The crosshair (the view's middle) kept on the frame's middle and at its size while the canvas is moved and scaled
+-- (G.NoMapCanvasXf): it marks the view's middle, which is the screen's, not a spot on the map. Riding the canvas it
+-- left the middle by a glide step a frame and sprang back at each redraw (Kooki3z 2026-11-28, the 1.4.2 controller pan
+-- over OpenMap: "the crosshair shift"). On its own layer over the HUD's frame (G.crossLayer), never moved with the
+-- canvas, it's there already; on the center map's canvas (no HUD there, no No Map either) as before.
 function G.NoMapCrossAt(r, ox, oy)
   if not (crossH and crossV) then return end
   crossH:ClearAllPoints()
   crossV:ClearAllPoints()
-  if r == 1 and ox == 0 and oy == 0 then
+  local onCanvas = G.crossLayer and G.crossLayer:GetParent() == canvas
+  if (r == 1 and ox == 0 and oy == 0) or not onCanvas then
     crossH:SetSize(18, 2)
     crossV:SetSize(2, 18)
     crossH:SetPoint("CENTER")
@@ -14673,8 +14816,8 @@ function G.NoMapCrossAt(r, ox, oy)
   end
   crossH:SetSize(18 / r, 2 / r)
   crossV:SetSize(2 / r, 18 / r)
-  crossH:SetPoint("CENTER", lineLayer, "CENTER", -ox / r, -oy / r)
-  crossV:SetPoint("CENTER", lineLayer, "CENTER", -ox / r, -oy / r)
+  crossH:SetPoint("CENTER", canvas, "CENTER", -ox / r, -oy / r)
+  crossV:SetPoint("CENTER", canvas, "CENTER", -ox / r, -oy / r)
 end
 -- Runs one of the world map canvas's own scripts (as the mouse would: every addon's hooks on it too).
 function G.CanvasScript(name, ...)
@@ -20657,6 +20800,7 @@ function G.Init()
   box:SetScript("OnEscapePressed", function() panel:Hide() end)
   search:SetScript("OnClick", function()
     panel:SetShown(not panel:IsShown())
+    panel.prefilled = nil
     if panel:IsShown() then
       box:SetText("")
       Refresh()
@@ -20679,6 +20823,8 @@ function G.Init()
   panel.PadPick, panel.PadSetText = G.SearchPick, G.SearchSetText
   function panel.PadEnterList() if #results > 0 then G.SetSearchHighlight(#results) end end -- (the row nearest the keys)
   function panel.PadClose() panel:Hide() end
+  -- (opened with a place's name typed, Quick Find's right-click: its results the D-pad's, no keyboard over them)
+  function panel.PadPrefilled() return panel.prefilled and true or false end
   -- (Quick Search's key, G.QuickSearch: the panel open, empty, the box taking the keys)
   G.FocusSearch = function()
     if not panel:IsShown() then
@@ -20689,6 +20835,7 @@ function G.Init()
       Refresh()
       box:SetFocus()
     end
+    panel.prefilled = nil
     panel.idle = 0
   end
   -- (Quick Find's right-click: the panel open with `text` typed, its list shown; the game's SetText lists it already)
@@ -20697,6 +20844,7 @@ function G.Init()
     local was = results
     box:SetText(text)
     if results == was then Refresh() end
+    panel.prefilled = true
     panel.idle = 0
   end
 
@@ -21920,11 +22068,30 @@ function G.Init()
   G.SyncCustomQuick() -- (the custom searches in the map menu, ns.Searches)
 
   -- Free look: crosshair and Route Here.
-  crossH = lineLayer:CreateTexture(nil, "OVERLAY", nil, 6)
+  -- (the crosshair on a frame of its own on the HUD layer, at that layer's own level: over every map icon in every map
+  -- mode as the HUD is (G.ApplyHud, G.SetLevelTree: the world map's and OpenMap's pins too), under the map's buttons,
+  -- menus and popups (one level over it), never taking the mouse. On lineLayer its textures were under every icon
+  -- frame over that layer: Kooki3z 2026-11-29 for 1.4.3, "Crosshair is getting hidden by elements on both maps, this
+  -- should always be on top". On the frame, not the canvas, so it stays on the view's middle at its size while No Map
+  -- moves and scales the canvas (G.NoMapCrossAt). The center map has no HUD: there it's over the canvas's icons.)
+  local crossLayer
+  if G.center or not G.hudLayer then
+    crossLayer = CreateFrame("Frame", nil, canvas)
+    crossLayer:SetAllPoints(canvas)
+    crossLayer:SetFrameLevel(canvas:GetFrameLevel() + G.TOP_LEVEL)
+  else
+    crossLayer = CreateFrame("Frame", nil, G.hudLayer)
+    crossLayer:SetAllPoints(G.hudLayer)
+    crossLayer:SetFrameLevel(G.hudLayer:GetFrameLevel())
+  end
+  crossLayer.agpsNoLook = true
+  crossLayer:EnableMouse(false)
+  G.crossLayer = crossLayer -- (Pad.lua's reticle goes on it too; the tests check it's over every icon)
+  crossH = crossLayer:CreateTexture(nil, "OVERLAY", nil, 6)
   crossH:SetColorTexture(1, 1, 1, 0.85)
   crossH:SetSize(18, 2)
   crossH:SetPoint("CENTER")
-  crossV = lineLayer:CreateTexture(nil, "OVERLAY", nil, 6)
+  crossV = crossLayer:CreateTexture(nil, "OVERLAY", nil, 6)
   crossV:SetColorTexture(1, 1, 1, 0.85)
   crossV:SetSize(2, 18)
   crossV:SetPoint("CENTER")

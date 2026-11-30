@@ -6,6 +6,10 @@
 -- its global answers with ours (the stand-in, RA.SyncStandIn; the option "Share my route with addons made for Shortest
 -- Path", on by default). Nothing here moves the character or changes the route: every answer is a new table, built from
 -- what Nav already holds. docs/api.md has the fields.
+-- API 26 (1.4.4), the route leash: OffRoute() (the player's yards off the route now, read only), and for a companion
+-- that strays on purpose (mobs, herbs, a quest's objectives) a say in how easily that works the route out again, per
+-- owner and never saved: SetOffRouteTolerance, SetRoadTolerance, SetRerouteHold, ReleaseLeash (Nav's N.SetLeashYards,
+-- N.RerouteHeld; Router's R.SetRoadTolerance). A stop set by the player or an addon is always routed at once.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
 local Format = ns.Format or string.format
@@ -373,6 +377,62 @@ function RA.Reset()
   owners, subs, last = {}, {}, nil
 end
 
+-- The route leash (API 26, see the file's top).
+-- How far off the route the player is now (where routing last saw them): { yards, tolerance (the yards allowed there
+-- before it's worked out again), offRoute, along and length (yards along the walk from the player, and its whole
+-- length), yardsLeft (of that walk), piece (the walk's segment nearest), x, y (that nearest point), level, held (a
+-- reroute hold on now: its reason or true), holdOwner, holdSecondsLeft }. Nil and "none" (no route), "loading" or
+-- "riding" (on a flight, boat or tram: no walk to be off).
+function RA.OffRoute()
+  local N = Nav()
+  if not Active() then return nil, "none" end
+  local r = N.route
+  if not r then return nil, "loading" end
+  if r.flying or not r.fullFirst then return nil, "riding" end
+  local at = N.OffRouteAt(r, N.playerX, N.playerY)
+  if not at then return nil, "loading" end
+  local walk = r.fullFirst
+  local hold = N.RerouteHold()
+  return { yards = at.yards, tolerance = at.tolerance, offRoute = at.offRoute, along = at.along, length = at.length,
+    yardsLeft = math.max(0, at.length - at.along), piece = at.piece, x = at.x, y = at.y, level = walk.cont,
+    held = hold and (hold.reason or true) or false, holdOwner = hold and hold.owner or nil,
+    holdSecondsLeft = hold and hold.secondsLeft or nil }
+end
+
+-- The bounds, for a companion's own sliders.
+function RA.LeashLimits()
+  local N, R = Nav(), ns.Router
+  return { defaultYards = N.OFF_ROUTE_YD, minYards = N.LEASH_MIN_YD, maxYards = N.LEASH_MAX_YD,
+    holdDefaultSeconds = N.HOLD_DEFAULT_SECONDS, holdMaxSeconds = N.HOLD_MAX_SECONDS,
+    holdTotalSeconds = N.HOLD_TOTAL_SECONDS, roadMin = R.ROAD_TOLERANCE_MIN, roadMax = R.ROAD_TOLERANCE_MAX,
+    roadDefault = ns.DEFAULTS and ns.DEFAULTS.gps and ns.DEFAULTS.gps.roadTolerance or 0 }
+end
+
+-- The yards off before an automatic recalculation: the one in use (any owner's, the most lenient), and `owner`'s own.
+function RA.OffRouteTolerance(owner)
+  local N = Nav()
+  return N.leashBaseYd or N.OFF_ROUTE_YD, owner ~= nil and N.leashYards[owner] or nil
+end
+
+-- Road tolerance: the one in use (an owner's while set, else the player's option), and the option's own.
+function RA.RoadTolerance()
+  local R = ns.Router
+  local st = ns.settings and ns.settings.gps
+  local d = ns.DEFAULTS and ns.DEFAULTS.gps and ns.DEFAULTS.gps.roadTolerance or 0
+  local opt = st and tonumber(st.roadTolerance) or d
+  return R.RoadTolerance() or d, opt
+end
+
+-- Every leash `owner` set, let go: its tolerance, its Road tolerance and its hold.
+function RA.ReleaseLeash(owner)
+  if owner == nil then return false end
+  local N, R = Nav(), ns.Router
+  N.SetLeashYards(owner, nil)
+  if R.roadTolerances[owner] then R.SetRoadTolerance(owner, nil) end
+  N.SetRerouteHold(owner, nil)
+  return true
+end
+
 -- On the public table (Api.lua's): AzerothGPS.Journey() and the rest. Route() is Journey()'s plainer name.
 local API = ns.API
 if API then
@@ -383,6 +443,16 @@ if API then
   function API.Active() return Active() end
   function API.Subscribe(callback) return RA.Subscribe(callback) end
   function API.OnRouteChanged(owner, fn) return RA.OnRouteChanged(owner, fn) end
+  -- (API 26: the route leash)
+  function API.OffRoute() return RA.OffRoute() end
+  function API.LeashLimits() return RA.LeashLimits() end
+  function API.OffRouteTolerance(owner) return RA.OffRouteTolerance(owner) end
+  function API.SetOffRouteTolerance(owner, yards) return Nav().SetLeashYards(owner, yards) end
+  function API.RoadTolerance() return RA.RoadTolerance() end
+  function API.SetRoadTolerance(owner, value) return ns.Router.SetRoadTolerance(owner, value) end
+  function API.SetRerouteHold(owner, fn) return Nav().SetRerouteHold(owner, fn) end
+  function API.RerouteHold() return Nav().RerouteHold() end
+  function API.ReleaseLeash(owner) return RA.ReleaseLeash(owner) end
 end
 
 -- The stand-in for Shortest Path Forever's API: ShortestPathForever.API answering with our route, only while that

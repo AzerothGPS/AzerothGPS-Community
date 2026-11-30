@@ -79,6 +79,28 @@ NAMED = [
 # (recorded walks named: every point of the walk a spot. Blackrock Mountain's switchback down to Blackrock Depths, #927)
 NAMED_WALKS = [(0, 1795410740, "Blackrock Mountain's switchback to Blackrock Depths (#927)")]
 
+# Walled towns on a platform over the ground (1.4.4; Kooki3z 2026-11-28, Misty Shore to Eclipse with Shears in Dalaran:
+# "Ours fails once inside of Dalaran, tries to go over walls"; "Seems like Dalaran needs smaller grid or something to
+# detect the walls better"). WoW Forever's Dalaran is one model whose streets lie 40-60 yd over the old crater's ground;
+# the world grid walked that ground under the city (reached by drops off the bank into the gap round the platform), and
+# a shop's map label, with no height of its own, took the ground's (Data/Heights.lua's) and ended down there, under the
+# buildings. Each box is one patch over the whole town, baked whatever the candidates say (walled_clusters):
+# - its **fence**: the coarse cells over which the town lies on the ground (the patch's reached floors UNDER_Z or more
+#   apart in the cell: the streets over the ground under the platform; or the coarse grid's reached floor that far under
+#   the patch's with no patch floor near it), and the cells they shut in. The coarse grid never steps into the fence from
+#   outside it (WorldGrid.lua's search, FinePatch.lua's FP.FenceAt),
+#   so a walk past the town goes round it;
+# - every patch floor in the fence is the patch's (no F_OK, no door): a leg ending in it walks the coarse grid to a door
+#   outside the fence and the patch's 2 yd grid from there, in by the town's real gates; an end there with no height
+#   (or one no patch floor is near) takes the patch's lowest floor there (FP.FenceZ), the streets, not the ground below.
+# (cont, name, x0, y0, x1, y1): the box over the town and its approaches (its outer doors on the land round it).
+WALLED = [
+    (0, "Dalaran", -175.0, 0.0, 580.0, 650.0),
+]
+WALLED_ID0 = 1000  # (the walled towns' cluster ids: WALLED_ID0 + their place in WALLED, 1-based)
+UNDER_Z = 8.0  # yards a coarse floor lies under the patch's floors in its cell to be ground under the town
+CLOSE_CELLS = 2  # coarse cells: the fence closed over gaps this wide on each side (grown, filled, shrunk back)
+
 
 def work_dir() -> Path:
     return data_dir() / "debug" / "finepatch"
@@ -495,7 +517,7 @@ function AGPS_FP_MAIN(cont, pts, dz, cap)
   end
   return out
 end
-function AGPS_FP_DIST(cont, seeds, x0, y0, x1, y1, qs, dz1, dz2, cap)
+function AGPS_FP_DIST(cont, seeds, x0, y0, x1, y1, qs, dz1, dz2, cap, fence)
   local c = WG.Cont(cont)
   local dist, hk, hv = {}, {}, {}
   local function Push(k, v)
@@ -542,7 +564,8 @@ function AGPS_FP_DIST(cont, seeds, x0, y0, x1, y1, qs, dz1, dz2, cap)
       local function Relax(nk, nci, s2, nt, yd)
         local id2 = nk * WG.SHIFT + s2
         local px, py = WG.Pt(c, nt, s2, nci)
-        if px >= x0 and px <= x1 and py >= y0 and py <= y1 then
+        if px >= x0 and px <= x1 and py >= y0 and py <= y1
+            and not (fence and fence[math.floor(px / c.cell) * 65536 + math.floor(py / c.cell)]) then
           local pz = WG.Z(c, nt, s2)
           local nd = d + (yd or math.sqrt((px - e[4]) ^ 2 + (py - e[5]) ^ 2 + (pz - e[6]) ^ 2))
           if dist[id2] == nil or nd < dist[id2] then
@@ -593,12 +616,14 @@ class Game:
         r = self._main(cont, self._flat(pts), dz, MAIN_MIN)
         return [bool(r[i + 1]) for i in range(len(pts))]
 
-    def dist(self, cont, seeds, box, qs, dz1, dz2) -> tuple:
+    def dist(self, cont, seeds, box, qs, dz1, dz2, fence=None) -> tuple:
+        """(fence: coarse cells {(gx, gy)} the walk never steps into, a walled town's)"""
         if not seeds or not qs:
             return [-1.0] * len(qs), [-1.0] * len(qs)
         m = COARSE_MARGIN
+        f = self.lua.table_from({gx * 65536 + gy: True for gx, gy in fence}) if fence else None
         a, b = self._dist(cont, self._flat(seeds), box[0] - m, box[1] - m, box[2] + m, box[3] + m, self._flat(qs),
-                          dz1, dz2, MAIN_MIN)
+                          dz1, dz2, MAIN_MIN, f)
         return [float(a[i + 1]) for i in range(len(qs))], [float(b[i + 1]) for i in range(len(qs))]
 
     def in_city(self, cont, x, y) -> bool:
@@ -710,7 +735,19 @@ def clusters(cands: list) -> list:
     return out
 
 
+def walled_clusters() -> list:
+    """The walled towns (WALLED) as clusters of their own: {id, cont, x, y, box, walled, spots: [], named: True}."""
+    out = []
+    for i, (cont, name, x0, y0, x1, y1) in enumerate(WALLED, 1):
+        out.append({"id": WALLED_ID0 + i, "cont": cont, "x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "x0": x0, "y0": y0,
+                    "box": [x0, y0, x1, y1], "walled": name, "spots": [], "named": True, "spread": 0.0})
+    return out
+
+
 def sizes_for(k: dict) -> list:
+    if k.get("walled"):
+        x0, y0, x1, y1 = k["box"]
+        return [max(x1 - x0, y1 - y0)]
     s = [b + k["spread"] for b in BOXES]
     if k["named"]:
         s.append(BIG_BOX + k["spread"])
@@ -725,16 +762,20 @@ def tris_dir() -> Path:
 
 def extract(cd, game: Game | None = None, log=print, only=None) -> list:
     """The candidates, their clusters, and each cluster's triangles over its biggest box (fine_terrain and the models')
-    into data/finepatch/ (needs the client)."""
-    game = game or Game()
-    cands = candidates(game, log)
-    ks = clusters(cands)
+    into data/finepatch/ (needs the client). The walled towns' (WALLED) too, over their boxes; `only` naming walled
+    towns alone: theirs only, the candidates and clusters.json left as they are."""
     d = tris_dir()
     d.mkdir(parents=True, exist_ok=True)
-    (d.parent / "clusters.json").write_text(json.dumps(ks, indent=0), encoding="utf-8")
+    if only and all(i > WALLED_ID0 for i in only):
+        ks = []
+    else:
+        game = game or Game()
+        cands = candidates(game, log)
+        ks = clusters(cands)
+        (d.parent / "clusters.json").write_text(json.dumps(ks, indent=0), encoding="utf-8")
     worlds = {}
     n = 0
-    for k in ks:
+    for k in ks + walled_clusters():
         if only and k["id"] not in only:
             continue
         p = d / f"{k['id']}.npz"
@@ -743,6 +784,9 @@ def extract(cd, game: Game | None = None, log=print, only=None) -> list:
         w = worlds.get(k["cont"]) or worlds.setdefault(k["cont"], WM.World(cd, k["cont"]))
         half = max(sizes_for(k)) / 2 + MESH_PAD
         box = (k["x"] - half, k["y"] - half, k["x"] + half, k["y"] + half)
+        if k.get("walled"):
+            x0, y0, x1, y1 = k["box"]
+            box = (x0 - MESH_PAD, y0 - MESH_PAD, x1 + MESH_PAD, y1 + MESH_PAD)
         Tt, wt = fine_terrain(w, box)
         Mt = WM.model_triangles(w, box)
         np.savez_compressed(p, terrain=Tt.astype(np.float32), twalk=wt,
@@ -944,6 +988,154 @@ def bake_cluster(k: dict, game: Game, log=print) -> dict:
     return {"id": k["id"], "ok": False, "why": why}
 
 
+def fence_cells(g: FineGrid, reached: set, coarse_cells) -> set:
+    """A walled town's fence (WALLED): the coarse cells {(gx, gy)} where the town lies over the ground: the patch's
+    reached floors there UNDER_Z or more apart (a street over the ground under the platform), or a reached land floor of
+    the coarse grid UNDER_Z or more under the patch's with no patch floor within FLOOR_Z of it (ground only the coarse
+    grid walks); and every cell they shut in (not joined to the box's rim by cells outside the fence, side to side).
+    `coarse_cells(gx, gy)`: [(z, flags)]."""
+    k = WM.T / COARSE_PER
+    fine = defaultdict(list)
+    for n in reached:
+        x, y = g.point(n)
+        fine[(math.floor(x / k), math.floor(y / k))].append(g.z(n))
+    under = set()
+    for (gx, gy), zs in fine.items():
+        top = max(zs)
+        if top - min(zs) >= UNDER_Z:
+            under.add((gx, gy))
+            continue
+        for cz, f in coarse_cells(gx, gy):
+            if not f & F_REACH or f & F_SWIM:
+                continue
+            if top - cz >= UNDER_Z and not any(abs(z - cz) <= FLOOR_Z for z in zs):
+                under.add((gx, gy))
+                break
+    gx0, gy0 = math.floor(g.x0 / k), math.floor(g.y0 / k)
+    gx1, gy1 = math.floor((g.x0 + g.w * g.cell) / k), math.floor((g.y0 + g.h * g.cell) / k)
+    # (closed over its gaps, CLOSE_CELLS: grown, its holes filled, shrunk back; a courtyard walled in on the ground,
+    # one floor, is the town's too)
+    r = CLOSE_CELLS
+    grown = {(gx + dx, gy + dy) for gx, gy in under for dx in range(-r, r + 1) for dy in range(-r, r + 1)}
+    filled = _filled(grown, gx0, gy0, gx1, gy1)
+    return {(gx, gy) for gx, gy in filled
+            if all((gx + dx, gy + dy) in filled for dx in range(-r, r + 1) for dy in range(-r, r + 1))} | (under & filled)
+
+
+def _filled(under: set, gx0: int, gy0: int, gx1: int, gy1: int) -> set:
+    """The cells of the box (gx0..gx1, gy0..gy1) in `under` or shut in by it (the box's rim not reached from them side to
+    side through cells outside it)."""
+    out, front = set(), []
+    for gx in range(gx0, gx1 + 1):
+        for gy in range(gy0, gy1 + 1):
+            if (gx in (gx0, gx1) or gy in (gy0, gy1)) and (gx, gy) not in under:
+                out.add((gx, gy))
+                front.append((gx, gy))
+    while front:
+        gx, gy = front.pop()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            q = (gx + dx, gy + dy)
+            if gx0 <= q[0] <= gx1 and gy0 <= q[1] <= gy1 and q not in out and q not in under:
+                out.add(q)
+                front.append(q)
+    return {(gx, gy) for gx in range(gx0, gx1 + 1) for gy in range(gy0, gy1 + 1) if (gx, gy) not in out}
+
+
+def bake_walled(k: dict, game: Game, log=print) -> dict:
+    """A walled town's patch (WALLED): its whole box's fine grid, judged as any patch's (judge), its fence
+    (fence_cells), every floor in the fence the patch's alone (no F_OK, no door), and only what the doors outside the
+    fence reach kept. {id, ok, why, side, grid, fence: [(gx, gy)] ...}."""
+    p = tris_dir() / f"{k['id']}.npz"
+    if not p.exists():
+        return {"id": k["id"], "ok": False, "why": "no triangles"}
+    with np.load(p) as d:
+        src = {q: d[q] for q in d.files}
+    box = tuple(k["box"])
+    tx, ty = WM.tile_of(k["x"], k["y"])
+    mesh, models = mesh_from(src, box)
+    if mesh is None:
+        return {"id": k["id"], "ok": False, "why": "no mesh"}
+    gx0, gy0 = math.floor(box[0] / CELL), math.floor(box[1] / CELL)
+    w, h = math.ceil(box[2] / CELL) - gx0, math.ceil(box[3] / CELL) - gy0
+    g = box_grid(k["cont"], tx, ty, gx0, gy0, w, h, mesh=mesh, models=models)
+    if g is None or not g.surf:
+        return {"id": k["id"], "ok": False, "why": "no grid"}
+    j = judge(g, game, k["cont"])
+    g.flags = j["flags"]
+    C = coarse(k["cont"])
+    fence = fence_cells(g, set(j["fd"]), C.cell_at)
+    kc = WM.T / COARSE_PER
+    inside = 0
+    for n in g.nodes():
+        x, y = g.point(n)
+        if (math.floor(x / kc), math.floor(y / kc)) in fence:
+            g.flags[n] = 0
+            inside += 1
+    # (a door only where the coarse grid walks to it from the box's outer doors round the fence: a bank shut in by the
+    # fence was a door no walk outside reached, and the leg had no way)
+    doors = [n for n, f in g.flags.items() if f & F_DOOR]
+    if doors:
+        nodes = list(g.nodes())
+        pts = [(*g.point(n), g.z(n)) for n in nodes]
+        x1, y1 = g.x0 + g.w * g.cell, g.y0 + g.h * g.cell
+        ring = [i for i, (x, y, _z) in enumerate(pts) if min(x - g.x0, y - g.y0, x1 - x, y1 - y) <= RING_YD]
+        main = game.main(k["cont"], [pts[i] for i in ring], DOOR_Z)
+        seeds = [pts[i] for i, ok in zip(ring, main) if ok]
+        _cd, cd = game.dist(k["cont"], seeds, (g.x0, g.y0, x1, y1), [(*g.point(n), g.z(n)) for n in doors], FLOOR_Z,
+                            DOOR_Z, fence)
+        for n, v in zip(doors, cd):
+            if v < 0:
+                g.flags[n] &= ~F_DOOR
+    doors = {n for n, f in g.flags.items() if f & F_DOOR}
+    if not doors:
+        return {"id": k["id"], "ok": False, "why": "no door outside the fence"}
+    keep = g.reach_from(doors) | g.reach_to(doors)
+    g2 = prune(g, keep)
+    return {"id": k["id"], "ok": True, "side": max(box[2] - box[0], box[3] - box[1]), "grid": g2,
+            "fence": sorted(fence), "walled": k["walled"], "served": [f"walled: {k['walled']}"], "spots": 0,
+            "surfaces": sum(len(v) for v in g2.surf.values()), "inside": inside,
+            "doors": sum(1 for f in g2.flags.values() if f & F_DOOR)}
+
+
+def fence_text(cells) -> str:
+    """A fence's cells as text: "gx0,gy0,w,h|" then each row of the box (gx from gx0) its runs of cells along gy, "a-b"
+    from gy0, joined by ",", the rows by ";" (FinePatch.lua's FP.Fences reads it)."""
+    cells = sorted(set(map(tuple, cells)))
+    if not cells:
+        return ""
+    gxs, gys = [c[0] for c in cells], [c[1] for c in cells]
+    gx0, gy0 = min(gxs), min(gys)
+    w, h = max(gxs) - gx0 + 1, max(gys) - gy0 + 1
+    rows = defaultdict(list)
+    for gx, gy in cells:
+        rows[gx - gx0].append(gy - gy0)
+    parts = []
+    for i in range(w):
+        ys, runs, s = sorted(rows.get(i, ())), [], None
+        for q, v in enumerate(ys):
+            if s is None:
+                s = v
+            if q + 1 == len(ys) or ys[q + 1] != v + 1:
+                runs.append(f"{s}-{v}")
+                s = None
+        parts.append(",".join(runs))
+    return f"{gx0},{gy0},{w},{h}|" + ";".join(parts)
+
+
+def fence_cells_of(text: str) -> set:
+    """fence_text's cells back."""
+    if not text:
+        return set()
+    head, body = text.split("|", 1)
+    gx0, gy0, _w, _h = (int(v) for v in head.split(","))
+    out = set()
+    for i, row in enumerate(body.split(";")):
+        for run in filter(None, row.split(",")):
+            a, b = (int(v) for v in run.split("-"))
+            out.update((gx0 + i, gy0 + q) for q in range(a, b + 1))
+    return out
+
+
 # --- the encoding and the files --------------------------------------------------------------------------------------------
 
 class _Enc:
@@ -972,7 +1164,7 @@ def encode(g: FineGrid) -> tuple:
 BAKE_VERSION = 3  # (the recipe's own changes: 2, no drops in a patch, the outer doors doors; 3, the coarse grid's road
 # links walked in its judging, as the router walks them)
 BAKE_PARAMS = ("BAKE_VERSION", "PER", "ZQ", "Z0", "IMPLIED_Q", "BOXES", "BIG_BOX", "FLOOR_Z", "DOOR_Z", "SPOT_Z", "RING_YD", "MAIN_MIN",
-               "OK_FACTOR", "OK_SLACK", "COARSE_MARGIN", "CLUSTER_YD", "FORCE_YD", "MESH_PAD")
+               "OK_FACTOR", "OK_SLACK", "COARSE_MARGIN", "CLUSTER_YD", "FORCE_YD", "MESH_PAD", "UNDER_Z", "CLOSE_CELLS")
 
 
 def bake_stamp() -> str:
@@ -1020,6 +1212,14 @@ def texts(res: list) -> dict:
         boxes = ", ".join(f"{v:.1f}" for r in rs for v in _box_of(r))
         idx.append(f'  [{cont}] = {{ bake = "{stamp}", {boxes} }},')
     idx.append("}")
+    # (the walled towns' fences, WALLED: the coarse cells the world grid's walks never step into from outside)
+    fences = [(cont, r) for cont in sorted(by) for r in sorted(by[cont], key=lambda r: r["id"]) if r.get("fence")]
+    idx.append("ns.FinePatchFences = {")
+    for cont in sorted({c for c, _r in fences}):
+        rows = ", ".join(f'{{ id = {r["id"]}, name = "{r["walled"]}", cells = "{fence_text(r["fence"])}" }}'
+                         for c, r in fences if c == cont)
+        idx.append(f"  [{cont}] = {{ {rows} }},")
+    idx.append("}")
     out[INDEX] = NL.join(idx) + NL
     files = sorted(k for k in out if k.startswith("Patches"))
     out[f"{FOLDER}.toc"] = NL.join([f"## Interface: {WB.toc_interface()}",
@@ -1066,7 +1266,7 @@ def bake(write_files: bool = False, log=print, only=None, shard: tuple = (0, 1))
     regions' Patches.lua. `shard` (i, n): only every n-th cluster from the i-th (its own report, `merge` joins them).
     The report: data/debug/finepatch/report[-i].json."""
     import time
-    ks = json.loads((tris_dir().parent / "clusters.json").read_text(encoding="utf-8"))
+    ks = json.loads((tris_dir().parent / "clusters.json").read_text(encoding="utf-8")) + walled_clusters()
     game = Game()
     res = []
     t0 = time.time()
@@ -1077,7 +1277,7 @@ def bake(write_files: bool = False, log=print, only=None, shard: tuple = (0, 1))
             continue
         t = time.time()
         try:
-            r = bake_cluster(k, game, log)
+            r = bake_walled(k, game, log) if k.get("walled") else bake_cluster(k, game, log)
         except Exception:  # noqa: BLE001
             import traceback
             r = {"id": k["id"], "ok": False, "why": "error: " + traceback.format_exc()[-600:]}

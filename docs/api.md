@@ -1,6 +1,6 @@
 # Public API for plugin addons
 
-`Api.lua` publishes a global table `AzerothGPS` (version 24; `AzerothGPS.API` is the same table) so other addons, such as
+`Api.lua` publishes a global table `AzerothGPS` (version 27; `AzerothGPS.API` is the same table) so other addons, such as
 AzerothGPS-StreetView, can read the map's geometry and draw on the map. It stays display
 only, like the rest of AzerothGPS. Declare `## Dependencies: AzerothGPS` in your toc.
 
@@ -169,6 +169,297 @@ to tell it apart. Every other call (planning, steering, estimates) answers `nil,
 (Options > Routing, "Share my route with addons made for Shortest Path"): the global goes, and a table kept from before
 answers `nil, "disabled"`. When Shortest Path Forever is loaded, its global is never touched. An addon that checks
 `C_AddOns.IsAddOnLoaded("ShortestPathForever")` before reading it won't see the stand-in: read `AzerothGPS.API` instead.
+
+## A route from a list of stops, and your quests' stops (version 25)
+
+For a companion that picks places or quests and wants AzerothGPS to route them (asked for by a quest companion's
+developer, 1.4.4). Nothing about how AzerothGPS plans routes is different: `RouteToStops` sets the stops exactly as the
+Quest Route button does, in the same fastest order and with the same checks, and `QuestStopsFor` finds the stops the
+button would. Both read your tables and never keep them (every answer is a new table), never raise an error (they
+answer `false` and a reason code instead), and never move the character or do anything protected. Check
+`AzerothGPS.version >= 25` before calling them.
+
+### Stops
+
+A stop is a table in one of two coordinate forms:
+
+- **World coordinates** (the default, as `PlayerWorld()` gives): `{ continent, x, y }`. `continent` is the level, as
+  `PlayerLevel()` gives it (0 the Eastern Kingdoms, 1 Kalimdor, an underground city's own level such as Undercity's
+  10001, a dungeon's 20000 + its MapID); `x` points north and `y` points west, in yards.
+- **Zone map coordinates**: `{ map, x, y }`. `map` is a uiMapID AzerothGPS has (as `LocateWorld()` gives), and `x` east
+  and `y` south run from 0 to 1 on that map, as the game's own map pins do. An underground city's own map (Undercity's)
+  gives a stop down in the city. A `continent` given as well must be that map's continent (or its city level).
+
+Either form can also have:
+
+- `z`: the height in yards, when you know it (picks the floor in a city or a building). Leave it out otherwise.
+- `name`: the stop's label, plain text. Color codes, links (their text is kept), textures and line breaks are taken
+  out, and it's cut to 100 bytes (`AzerothGPS.STOP_NAME_MAX`). A quest stop without a name takes the quest's title
+  ("Turn in: <title>" for a turn-in).
+- `quest`: a questID. The stop is then a quest stop, as the Quest Route button's are: it's done when its quest is
+  (objectives complete, or the quest turned in or dropped), not when the player gets there.
+- `turnin`: true for the quest's turn-in (needs `quest`).
+
+Any other field is ignored. Every field is checked: numbers must be finite, `continent` (or `map`) one AzerothGPS
+knows, map coordinates within 0 to 1, `quest` a whole number above 0, `turnin` a boolean.
+
+### RouteToStops(stops, opts)
+
+Replaces the route with `stops`, a list of 1 to 100 stops (`Nav.MAX_STOPS`). `opts` is optional: `opts.fastest`
+(true unless false) puts them in the fastest order, as the Quest Route button does; false keeps the order given.
+
+Returns `true` and how many stops the route has, or `false` and a reason code:
+
+| Reason | What it means |
+|---|---|
+| `"not_ready"` | AzerothGPS hasn't finished loading. Try again after `PLAYER_ENTERING_WORLD`. |
+| `"bad_options"` | `opts` isn't a table, or `opts.fastest` isn't a boolean. |
+| `"bad_stops"` | `stops` isn't a list (not a table, or has holes or keys other than 1 to n). |
+| `"no_stops"` | `stops` is empty. |
+| `"too_many_stops"` | More than 100 stops. |
+| `"bad_stop"` | A stop is wrong. A third value is its index and a fourth the field: `"stop"` (not a table), `"continent"`, `"map"`, `"x"`, `"y"`, `"z"`, `"name"`, `"quest"` or `"turnin"`. |
+| `"dungeon_locked"` | The player is in a dungeon with its boss route on: other routes wait until its bosses are down (AzerothGPS says so in chat, as it does for the button). |
+| `"in_combat"` | In combat. Try again after `PLAYER_REGEN_ENABLED`. |
+| `"prompt_pending"` | AzerothGPS is already asking the player something. Nothing changed and nothing is queued: try again once it's answered. |
+| `"asking"` | AzerothGPS is asking the player first, as the Quest Route button does: whether to keep a group or red quest, or whether to route to a zone too high for them. The route is set (or not) when they answer; `OnRouteChanged` tells you. |
+| `"left_out"` | Every stop is for a quest the player left out of quest routes (see below). |
+| `"refused"` | AzerothGPS didn't take the route for another reason. |
+| `"error"` | Something failed inside AzerothGPS. Nothing is raised to your addon. |
+
+The same checks as the Quest Route button:
+
+- Quest stops whose quest the player left out of quest routes (Leave Out on the group quest question, or a quest
+  route stop of it removed; Options > Routing > Quest Route lists them) are dropped, as the button drops them.
+- A quest stop given within 10 yards (`AzerothGPS.QUEST_MATCH_YD`) of where AzerothGPS finds that quest is the
+  button's own stop (the quest's whole area, its NPC's spot and floor), so the order is the button's. Elsewhere it's
+  the spot you gave, still done by its quest.
+- A route with quest stops is a quest route: the directions show the group quest rows and the pulsing Sprint icon
+  when a quest is picked up or finished, and with the player's "reroute by itself" option on, AzerothGPS makes its
+  own quest route again then (from the whole quest log).
+
+### QuestStopsFor(questIDs)
+
+The stops the Quest Route button would make for those quests: `questIDs` is a list of up to 100 questIDs, or one
+questID. Each quest in the log gets one stop: its objectives' spot, or its turn-in (at the NPC who takes it) once
+it's complete. Returns the stops, in the order asked and each quest once, in `RouteToStops`' shape (world
+coordinates: `{ continent, x, y, z, name, quest, turnin }`, `z` only where known), and a table of counts:
+
+- `located`: how many quests have a stop, `todo` and `turnin` how many of those are objectives and turn-ins.
+- `missing`: how many have none; `notInLog` (questIDs not in the player's quest log) and `noLocation` (in the log, but
+  the game gives no place for them) list which.
+
+The button's own filters (this zone only, tracked quests only, turn-ins or objectives only) aren't applied: you get
+the quests you asked for. The quests the player left out are still returned; `RouteToStops` leaves them out.
+
+Or `false` and a reason code: `"not_ready"`, `"bad_quests"` (not a list or a questID), `"no_quests"` (an empty list),
+`"too_many_quests"` (more than 100), `"bad_quest"` (a third value is its index: not a whole number above 0),
+`"in_combat"` (the game hides quest locations then) or `"error"`.
+
+```lua
+local A = AzerothGPS
+if A and (A.version or 0) >= 25 then
+  local stops, info = A.QuestStopsFor({ 783, 7, 33 })
+  if stops then
+    -- info.missing quests have no stop: info.notInLog, info.noLocation
+    local ok, why = A.RouteToStops(stops, { fastest = true })
+    if not ok and why ~= "asking" then print("Not routed: " .. why) end
+  end
+end
+```
+## The route leash (version 26)
+
+For a companion whose player strays off the route on purpose (a mob, a herb, a quest's objectives) and wants a say in how
+easily that works the route out again. Per owner (any non-nil key, your addon's name), never saved: a /reload forgets
+it all, as does `ReleaseLeash(owner)`. Nothing here moves the character or changes the stops, and nothing new shows in
+AzerothGPS's own UI (a hold is noted in the debug log: Options > Help > Debugging). `RouteApi.lua` has the code; check
+`AzerothGPS.version >= 26` before calling.
+
+**A stop the player picks, or one an addon sets (`RouteTo` and the rest), is always routed at once**: none of this
+applies to it, nor to arriving at a stop, to the player reaching another continent, a dungeon or a city level, nor to a
+route worked out afresh because the options, the flights or the teleports known changed.
+
+- `OffRoute()`: where the player is against the route's walk from them, read only (where routing last saw them):
+  `{ yards, tolerance, offRoute, along, length, yardsLeft, piece, x, y, level, held, holdOwner, holdSecondsLeft }`.
+  `yards`: how far off the walk the player is; `tolerance`: the yards allowed there before it's worked out again
+  (see below); `offRoute`: `yards > tolerance`; `along`: yards along the walk to its nearest point (`x`, `y` on
+  `level`, in world coordinates), `length` the walk's yards and `yardsLeft` what's left of it; `piece`: the walk's
+  segment nearest. `held`: a hold's reason (or true) while one is on, else false. Measured on the player's floor, as
+  routing does. Nil and `"none"` (no route), `"loading"`, or `"riding"` (on a flight, boat, zeppelin or tram: no walk
+  to be off).
+- `LeashLimits()`: the bounds below, `{ defaultYards = 30, minYards = 10, maxYards = 150, holdDefaultSeconds = 10,
+  holdMaxSeconds = 60, holdTotalSeconds = 180, roadMin = -10, roadMax = 10, roadDefault }`.
+- `SetOffRouteTolerance(owner, yards)`: the yards off the route before an automatic recalculation (30 by default),
+  raised or lowered, from 10 to 150 (outside: the nearer bound). Returns the yards set; nil and `"invalid"` when `yards`
+  isn't a number. `yards = nil` lets go (returns the yards in use after). With several owners the most lenient counts.
+  It's still scaled per stretch as AzerothGPS's own is: in a capital's or a cave's finer grid about a third or a quarter
+  of it. While the player is still walking to the first road, more than 10 yd off that walk works out again where it
+  joins the road, whatever the tolerance (use a hold for that). A small stray past it is still joined back onto the
+  route ahead first (1.4.3's rejoin), the trip kept, before the whole trip is worked out again.
+- `OffRouteTolerance(owner)`: the yards in use, and `owner`'s own (nil when it set none).
+- `SetRoadTolerance(owner, value)`: Options > Routing's "Roads or shortcuts" (Road tolerance) for this session: a whole
+  number from -10 (stick to roads) to 10 (cut across), outside: the nearer bound, rounded. The player's own option is
+  never changed; while any owner holds one, the latest set is used, and routes are worked out again when it changes (as
+  when the option does). Returns the value in use; nil and `"invalid"`. `value = nil` lets go.
+- `RoadTolerance()`: the value in use, and the player's option.
+- `SetRerouteHold(owner, fn)`: `fn(info)` is asked before the whole trip is worked out again because the player left the
+  route (never for 1.4.3's short way back on ahead, which goes on as ever, nor for a route refreshed while followed).
+  `fn` returns `"hold"` (or true), a reason (a string) and the seconds to hold (default 10, at most 60, at least 1) to
+  keep the route as it is; anything else, or an error (it's called in a `pcall`), lets it be worked out again. Asked
+  again once a hold runs out, while the player is still off. One stray is held 180 seconds at most in all; then it's
+  worked out again whatever `fn` says, until the player is back on the route. `fn = "combat"` instead of a function:
+  held while the player is in combat. `fn = nil` lets go and ends its hold. True when set, false when let go; false
+  and `"invalid"` for a bad owner or `fn`.
+  `info`: `{ reason = "offroute", yards, tolerance, x, y, level, combat, heldSeconds (this stray's so far),
+  maxSeconds (left of its 180), stops (how many), stop = { x, y, level, name } (the next) }`.
+- `RerouteHold()`: the hold on now, `{ owner, reason, secondsLeft, heldSeconds }`, or nil.
+- `ReleaseLeash(owner)`: everything `owner` set, let go. True.
+
+## A map of your own: NewMap (version 27)
+
+For a companion that wants a map in its own window (a game where the player places a guess), separate from the
+player's GPS map: the player keeps driving with their map while yours is open. `NewMap.lua` has the code; check
+`AzerothGPS.version >= 27` before calling.
+
+- `m, why = AzerothGPS.NewMap(parent, opts)`: a new map, or nil and why: `"in_use"` (one map at a time: `Release` the
+  one you have first), `"bad_parent"`, `"bad_options"`, `"not_ready"` or `"no_art"` (the OpenMap art isn't loaded this
+  session: the player's map style at login wasn't OpenMap, nor the map in the minimap's place; it is after a /reload
+  with OpenMap). `opts.onClick(x, y, cont)`: a left click (see below). Never an error.
+- `m.frame` is a child of `parent`: anchor and size it yourself; it redraws when its size changes and clips what's on
+  it. `m.canvas` is a frame over the map, the same size and in the same units (over the art and the terrain from the moment
+  `NewMap` returns): put your own textures and frames on `m.canvas` (anchored to
+  its `CENTER` at `ctx.ToScreen`'s offsets), not on `m.frame`, whose levels the map's art and terrain use.
+- What it shows: the OpenMap style as the GPS map draws it north up, whatever the player's own style: the terrain's
+  tiles zoomed in, giving way to the stitched art (its terrain, cities and place names) at the same zooms as on the GPS
+  map, out to the whole world. Nothing else: no player arrow, route, stops, pins, NPCs, finds, roads, inside maps, top
+  panel, buttons or tooltips.
+- The mouse, as on the GPS map: the wheel zooms at the pointer by the GPS map's own notch, from 60 yards in all the way
+  out to the world view (Azeroth's whole map); dragging pans, never past the map's edge, and the world view can't be
+  dragged. A press that moves less than 4 pixels before its release is a click; more is a pan, never a click.
+  Right-click does nothing. Nothing ever makes a stop, starts a route or routes.
+- Every left click is a guess: `onClick(x, y, cont)` with the world yards under the pointer, `cont` as the GPS map's
+  world view gives it: the continent under the pointer (Kalimdor's yards over Kalimdor even on the world view;
+  Zephras Isle's inset: 2991, in the isle's own yards), or Undercity's own level, 10001 (in its continent's yards),
+  where its map shows on the art. A click never just picks a continent or zooms.
+- `m:ShowWorld()`: the world view, the furthest the wheel goes (a new map starts there). `m:IsWorld()`: whether it's
+  showing.
+- `m:LookAt(cont, x, y, halfYd)`: centered there, `halfYd` yards from the middle to the edge of the frame's **long
+  side**, the same as `LookAt`'s (on an 800 x 400 `m.frame`, `halfYd` 500 puts the left and right edges 500 yards from
+  the middle, the top and bottom 250). This is final: it never means the nearer edge. The middle is exactly (x, y), in `cont`'s yards,
+  even by the map's edge (the player's own next pan or zoom keeps the view on the map again, as the GPS map's), and
+  `m:View()` gives back what was set, through a resize too.
+  True when it's a place on the map. `m:ShowContinent(cont)`: the whole continent fitted (a level: its continent; 2991:
+  the isle); true when there's such a one.
+- `m:View()`: x, y, level, halfYd of the view now (`halfYd` as `m:LookAt`'s: to the long side's edge) (the continent the middle is over: a view panned over the other
+  continent is in its yards, as on the GPS map; level as `onClick`'s).
+- `m:SetLocked(true)`: the player's drag and wheel stop (while you pan the view yourself to show a result); clicks
+  still reach `onClick`. `m:SetLocked(false)` lets them go again.
+- `m:SetPad(on, opts)`, `opts = { onClose = fn, onSubmit = fn }`: the controller on this map (`on` true) or off. While it's on, the map
+  shows and a controller is in use (Options > Controller's support on), out of combat, the pad drives this map instead
+  of the player's GPS map, with the GPS map's own controls as the player has them bound in Options > Controller: Pan
+  up / down / left / right (the D-pad by default) pan, Zoom in / out (RT / LT) zoom about the middle, at the GPS map's
+  pace; Set a Stop's button (A) is a guess at the crosshair in the middle (`onClick`, a click's rules); LB + B calls
+  `onClose()` (end the game, close your window); with `opts.onSubmit`, Remove a Stop's button (X by default; the
+  player's own from Options > Controller, else Map Menu's, Y, when that one's taken here) calls `onSubmit()` (the
+  game's Submit Guess; not Confirm Route's LB, which is LB + B's half). The GPS map's crosshair shows in the middle, over `m.canvas`, and the
+  game's controls in the GPS map's box of them on the map's lower left (the player's own buttons as icons: Guess,
+  Submit Guess (with `onSubmit`), Zoom, Pan, Close; with Options > Controller's box off, one line at the bottom), over `m.canvas` too; both only while
+  the controller is in use (the mouse used on the map drops them, as on the GPS map).
+- `m:PadHint(frame, action)` (`action` `"guess"`, `"submit"` or `"close"`; `nil` takes it off): the player's button
+  for that action drawn on a frame of yours (your Submit Guess button), as the GPS map's own hints sit on its buttons:
+  over its middle, fading in and out every few seconds, or at a wide button's right edge, steady; only while the pad
+  drives this map, the controller is in use and the frame shows. True when set, false for a bad frame or action. It stays
+  on until `SetPad(false)`, `Release`, or `m.frame` hiding (shown again: on again); the GPS map's own pad comes back
+  exactly as it was. Combat lets it go before the lockdown and takes it back after; a `Choices` menu with the focus,
+  the first-run setup and Options have the pad while they want it. False for a bad `opts`; `m:PadActive()` whether the
+  pad drives this map now.
+- `m:SetOverlay(fn)`: `fn(ctx)` on every redraw of this map, in a `pcall`, with the same `ctx` as `SetOverlay`'s on the
+  GPS map: `ctx.Line(x1, y1, x2, y2, {r, g, b}, width, alpha, dotted)`, `ctx.Dot`, `ctx.Icon`, `ctx.ToScreen(x, y)` (UI
+  units of `m.frame` from its center, +x right, +y up: `(m.frame:GetWidth() / 2, m.frame:GetHeight() / 2)` is its
+  top-right corner, at any scale), `ctx.zoom`, `ctx.cont` (the continent whose yards the view is
+  in: use `BaseContinent(ctx.cont)` and `ToContinent` for spots on another, as on the GPS map; a spot on Zephras Isle
+  lands on its inset) and `ctx.level`; or pass the continent as a third argument, `ctx.ToScreen(x, y, cont)`. Drawn on
+  `m.canvas`. `fn = nil` removes it.
+- An overlay's error: `m:LastError()` gives the last one's text. The first from each overlay function is also in the
+  debug log's export (Options > Help > Debugging, Export Debug Log: under "since login", whether the debug log was on
+  or not, and in its errors).
+- `m:Redraw()`: drawn again now (after changing what your overlay draws). It redraws only when its view or size changes
+  or you call this: nothing runs each frame while it sits still.
+- `m:Release()`: the map let go: `m.frame` hidden and taken off `parent`, its overlay dropped; its calls do nothing
+  after. The next `NewMap` may come.
+- AzerothGPS's own map is never touched: not its view, follow, style, holders, overlays or redraw rate, nor the route
+  or the directions, in the GPS window and with the map in the game's world map alike. `HoldMap`, `SetOverlay` and
+  `opts.style` are as they were, for older companion versions.
+
+## A choice menu: Choices (version 27)
+
+For a companion that asks the player to pick one of a few options, a step at a time (a game's mode, then its
+opponents, then its rounds), in its own window, as the map menu's round icon buttons that a controller can work.
+`Choices.lua` has the code; check `AzerothGPS.version >= 27` and that `AzerothGPS.Choices` is there.
+
+- `menu, why = AzerothGPS.Choices(parent, opts)`: a new menu on `parent` (your frame), hidden until `menu:Show()`; or
+  nil and why: `"bad_parent"`, `"bad_options"`, `"not_ready"` (the map's buttons aren't built yet: ask again after
+  PLAYER_LOGIN) or `"error"`. Never an error.
+  - `opts.items`: `{ { id = ..., label = "...", tip = "..."?, icon = "..."?, count = "..."?, disabled = true? }, ... }`
+    (or `{ id, label, tip, disabled }`), at most 12; an item with no id (a string, number or boolean) or no label is
+    left off. The tables are copied: changing yours later changes nothing.
+    - `icon`: a texture path (`"Interface\\Icons\\INV_Misc_Spyglass_02"`), `"atlas:<name>"` or a file ID. Left out:
+      the question-mark icon (the item is still shown, its label on its tooltip).
+    - `count`: a short string (up to 4 letters, plain text) drawn over the icon's bottom-right like an item count
+      (`"3"`).
+  - `opts.title`: the step's name, the last line of each button's tooltip (as a flyout's name is its button's).
+  - `opts.onPick = function(id)`: an item picked (a click, or A). Required.
+  - `opts.onBack = function()`: Back pressed. Leave it out and Back hides the menu.
+  - `opts.onClose = function()`: optional; the menu was closed by AzerothGPS rather than by you: Back with no
+    `onBack`, the map menu's key (Y), or its parent hidden. Use it to forget that your menu is open.
+  - `opts.layout`: laid out as the map menu's Map Layers flyout: `"row"` (the default: going right, 30 apart, the
+    first at the left) or `"column"` (going up, 28 apart, the first at the bottom). The menu's frame is sized round the
+    buttons.
+  - `opts.anchor`: `{ point, relativeTo, relativePoint, x, y }` (relativeTo nil: `parent`), or a frame: out from it as a
+    flyout from its button, 4 apart: a column stacked up from its top, centered on it and never over it, a row to its left (room that way from the map's
+    right-hand column). Left out: centered on `parent`.
+- Each item is a quick button: the map menu's round frame, the icon masked round at the quick buttons' size (16 of 26
+  units, drawn at whole pixels), the same highlight on hover. No text on the buttons: the label (plain text in Title
+  Case: color codes, textures and link codes taken out, "against bots" is "Against Bots") and the tip are its tooltip.
+  A disabled item is grayed and can't be picked; its tooltip still shows.
+- The mouse: a click picks; hovering shows the tooltip.
+- `menu:SetItems(items, title)`: the next step's items (and title, if given); the controller's focus goes to the first
+  that can be picked. Returns how many are shown.
+- `menu:Show()`, `menu:Hide()`, `menu:IsShown()`.
+- `menu:Focus()`: the controller's focus to this menu (one menu has it at a time; another's `Focus()` takes it). While
+  it's shown, has the focus and a controller is in use (Options > Controller's support on), out of combat, the pad is
+  the menu's: the D-pad moves the map menu's gold ring between its buttons as in a flyout (up and right the next, down
+  and left the one before, round at the ends, disabled ones skipped; in a column up and down only) and shows each one's
+  tooltip, Select picks, Back calls `onBack` (or hides it), and the map menu's key closes the menu and the map menu
+  together, as from a Map Layers flyout (the pad the map's again). Select, Back and the map menu's key are the player's
+  own (Options > Controller: A, B and Y unless changed, a pair such as LB + A too), the same buttons the map menu
+  answers to and the hints show. The focus looks as on the map menu's own buttons: its gold ring, and
+  the controller's A icon fading in and out over the item (Back's over the anchor button), shown only while the
+  controller is in use: hovering or clicking an item with the mouse takes them off, and the next controller press brings
+  them back. The map's own controller buttons are off meanwhile and come back when the menu hides, is released or loses
+  the focus. The focus is kept while you hide it with `menu:Hide()`: shown again, it takes the pad again. `menu:HasFocus()`. Combat lets
+  the pad go and takes it back after; the first-run setup and the options window keep the pad while they show. The
+  bindings are our own frame's override bindings, clicked on the key's down; nothing of the game's own controller UI is
+  touched.
+- Its parent hidden (your window closed), the menu hides too and lets the focus go (the map menu's ring back on the
+  anchor button); call `Focus()` again when you show it.
+- `menu:Release()`: the menu let go: hidden, taken off `parent`, its callbacks dropped and the pad given back; its
+  calls do nothing (and return false) after. Release menus you're done with; AzerothGPS reuses their frames and
+  buttons.
+- The callbacks run in a `pcall`: an error in yours never breaks the menu or the controller.
+
+### Your own map button with a controller: PadButton (version 27)
+
+A button of yours on the map (made on `AzerothGPS.MapButtonParent()` and placed by you, not a `MapMenuButton`), reached
+by a controller like the map's own buttons.
+
+- `ok, why = AzerothGPS.PadButton(button, label, tip)`: with the map menu open (Y), the D-pad reaches `button` along
+  with the map's corner and quick buttons, in their on-screen order (on the column if it's nearer the column, else on
+  the row), with the same gold ring; A clicks it (its `OnClick`, with "LeftButton"). `label` and `tip` (plain text) are
+  its controller tooltip when the button has no `OnEnter` of its own. While it's hidden it's skipped. False and why:
+  `"bad_button"`, or `"secure"` for a protected (secure template) button, which AzerothGPS's code can't click.
+- `AzerothGPS.PadButton(button, nil)`: let go.
+- A choice menu opened from its click with `opts.anchor = button` and `menu:Focus()` takes the pad at once; when B
+  hides it (no `onBack`, or an `onBack` that hides it), the map menu's ring goes back to `button`.
 
 ## Your options page and Save Now (version 13)
 

@@ -665,11 +665,11 @@ CM.state = { lines = {}, pool = {}, used = 0 }
 
 function CM.On()
   local st = ns.settings and ns.settings.gps
-  return st ~= nil and (st.centerMapOutlines ~= false or st.centerMapArt == true)
+  return st ~= nil and (st.centerMapOutlines ~= false or st.centerMapArt ~= false)
 end
 function CM.ArtOn()
   local st = ns.settings and ns.settings.gps
-  return st ~= nil and st.centerMapArt == true
+  return st ~= nil and st.centerMapArt ~= false -- (on by default since 1.4.4)
 end
 -- (traced for the faint art's walkable ground too; the lines drawn only with the outlines on)
 function CM.LinesOn()

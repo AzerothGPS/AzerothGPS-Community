@@ -476,3 +476,120 @@ def test_the_hud_is_over_openmaps_own_icons_on_the_scroll_frame(wm):
         lua.execute("for _, f in ipairs(AGPS_OM_ICONS or {}) do f:SetParent(UIParent) f:Hide() end")
         lua.execute("if AGPS_OM_BAR then AGPS_OM_BAR:SetParent(UIParent) AGPS_OM_BAR:Hide() end")
         lua.execute(UNDO)
+
+
+# The map's crosshair over every map element (Kooki3z 2026-11-29 for 1.4.3, screenshots of Kharanos on the world map
+# with OpenMap and of Stormwind's Mage Quarter in our window: "Crosshair is getting hidden by elements on both maps, this
+# should always be on top"). Its textures were on the route's layer, under every icon frame over it (our towns,
+# vendors, flight masters, trainers) and, in the world map, under the game's and OpenMap's pins. Now on a frame of its
+# own on the HUD layer (G.crossLayer), the controller's reticle on it too: over every icon, under the map's buttons and
+# menus, never taking the mouse.
+_CROSS_CHECK = """
+  return function(G, icons, wm)
+    local function O(w) return AGPS_ORDER(w, wm) end
+    local function Name(w) return string.format("%s %s/%d", w._kind, AGPS_STRATA_OF(w), AGPS_LEVEL_OF(w)) end
+    local bad = {}
+    local layer = G.crossLayer
+    local h, v = G.CrossHair()
+    if not layer then return "no crosshair layer" end
+    if h._parent ~= layer or v._parent ~= layer then bad[#bad + 1] = "the crosshair's textures off its layer" end
+    local p, inHud = layer, false
+    for _ = 1, 10 do
+      if p == G.hudLayer then inHud = true break end
+      p = p and p._parent
+    end
+    if not inHud then bad[#bad + 1] = "the crosshair's layer not on the HUD" end
+    local frames = { layer }
+    local pad = AGPS_NS.Pad and AGPS_NS.Pad.reticle
+    if pad then frames[#frames + 1] = pad end
+    for _, f in ipairs(frames) do
+      if AGPS_MOUSE_OF(f) then bad[#bad + 1] = Name(f) .. " takes the mouse" end
+      for _, i in ipairs(icons) do
+        if O(i) >= O(f) then bad[#bad + 1] = Name(f) .. " under " .. Name(i) break end
+      end
+      -- (under the map's buttons and menus: Confirm Route, the Map Menu)
+      for _, b in ipairs({ G.confirmRouteBtn, G.mapMenu }) do
+        if b and O(b) <= O(f) then bad[#bad + 1] = Name(f) .. " over " .. Name(b) end
+      end
+    end
+    return table.concat(bad, "; ")
+  end
+"""
+
+
+def _cross_on_top(lua, ns, G, hosts=None, wm=False):
+    ns.Pad.used = True
+    ns.Pad.ShowMarks(True)
+    assert ns.Pad.reticle is not None
+    icons = lua.globals().AGPS_ICONS(G, lua.table_from(hosts or []))
+    bad = lua.execute(_CROSS_CHECK)(G, icons, wm)
+    assert bad == "", bad
+
+
+@pytest.fixture
+def pad_off(game):
+    yield
+    _, ns = game
+    ns.Pad.ShowMarks(False)
+    ns.Pad.used = False
+
+
+def test_the_crosshair_is_over_every_icon_in_the_gps_window(game, pad_off):
+    lua, ns = game
+    G = ns.GPS
+    _set_route(lua, ns)
+    G.Update()
+    lua.globals().AGPS_ADD_ICONS(G)  # (an icon on each of the map's layers, a trainer's and a town's among them)
+    lua.execute("AGPS_T = AGPS_T + 2")
+    G.Update()
+    _cross_on_top(lua, ns, G)
+    ns.Nav.Clear()
+
+
+def test_the_crosshair_is_over_every_icon_in_the_world_map(wm, pad_off):
+    lua, ns = wm
+    G = ns.GPS
+    _open_world_map(lua, ns)
+    pins = _world_map_pins(lua, [2000, 2500, 2900])
+    _set_route(lua, ns)
+    lua.globals().AGPS_ADD_ICONS(G)
+    for _ in range(3):  # (and after the world map's level pass each second)
+        lua.execute("AGPS_T = AGPS_T + 1.5")
+        G.WorldMapTick()
+        G.Update()
+    _cross_on_top(lua, ns, G, pins, wm=True)
+
+
+@pytest.mark.parametrize("openmap_pins", [False, True])
+def test_the_crosshair_is_over_every_icon_with_no_map(wm, pad_off, openmap_pins):
+    """No Map over OpenMap's stitched map (Kharanos in Kooki3z's screenshot): over the game's pins, our icons and
+    OpenMap's own on the scroll frame; on the view's middle at its size while OpenMap moves our canvas."""
+    lua, ns = wm
+    G = ns.GPS
+    lua.execute(CANVAS + OPENMAP)
+    try:
+        _open_world_map(lua, ns)
+        assert G.SetStyle("none")
+        pins = _world_map_pins(lua, [2000, 2500, 2900])
+        if openmap_pins:
+            lua.execute(OPENMAP_PINS)
+            pins += list(lua.eval("AGPS_OM_ICONS").values())
+        _set_route(lua, ns)
+        lua.globals().AGPS_ADD_ICONS(G)
+        for _ in range(3):
+            lua.execute("AGPS_T = AGPS_T + 1.5")
+            G.WorldMapTick()
+            G.Update()
+        assert G.NoMapOn()
+        _cross_on_top(lua, ns, G, pins, wm=True)
+        # (OpenMap moving and scaling our canvas: the crosshair stays on the frame's middle, at its size)
+        assert G.NoMapCanvasXf(1.5, 30, -20)
+        h, v = G.CrossHair()
+        assert (h._w, h._h, v._w, v._h) == (18, 2, 2, 18)
+        assert lua.eval("rawequal")(G.crossLayer, h._parent)
+        assert G.NoMapCanvasXf(1, 0, 0)
+    finally:
+        lua.execute("for _, f in ipairs(AGPS_OM_ICONS or {}) do f:SetParent(UIParent) f:Hide() end")
+        lua.execute("if AGPS_OM_BAR then AGPS_OM_BAR:SetParent(UIParent) AGPS_OM_BAR:Hide() end")
+        lua.execute("AGPS_OM_ICONS, AGPS_OM_BAR = nil, nil")
+        lua.execute(UNDO)

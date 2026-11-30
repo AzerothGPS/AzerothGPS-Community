@@ -1,10 +1,10 @@
--- "What's new in v1.4.3" (item 34, Kooki3z 2026-11-24; 1.4.3's content 2026-11-28): a picture of the center map over
--- Stormwind's Trade District with the 3D arrow beside it (cropped from Kooki3z's own screenshots, whatsnewart.py), a
--- line on what changed, and 1.4.3's new settings live (the same settings as Options, applied at once): Use 3D Arrow
--- (Help's own entry), the center map's key, turning it with you and its faint map art. Kept off it (Kooki3z
--- 2026-11-29), both on by default: Share my route with Shortest Path's addons (no New tag either) and Textured
--- interior maps (Help's list and its New tag keep it). Reset Defaults (lit only while one of the settings differs from
--- its default; resets only these, never the key: a key binding has no default to go back to) and Close.
+-- "What's new in v1.4.4" (item 34, Kooki3z 2026-11-24; 1.4.4's content 2026-11-29): a picture of the center map over
+-- Stormwind's Trade District with the 3D arrow beside it (cropped from Kooki3z's own screenshots, whatsnewart.py, kept
+-- from 1.4.3), a line on what changed, and 1.4.4's new settings live (the same settings as Options, applied at once):
+-- the 3D arrow, everyone's arrow since 1.4.4 (Core.lua's arrowStyle144; Help's own entry, its button Use Classic Arrow
+-- the way back), the center map's key, and its two new options: Tap the key to toggle the center map and, under it,
+-- Hide when combat starts. Reset Defaults (lit only while one of the settings differs from its default; resets only
+-- these, never the key: a key binding has no default to go back to) and Close.
 --
 -- WHO SEES IT: a player updating gets this popup once, some seconds after the world is entered (the saved stamp
 -- `db.whatsNewSeen` under W.VERSION; set as it opens, so a /reload meanwhile doesn't bring it back), and nothing else:
@@ -19,7 +19,7 @@ local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 local W = {}
 ns.WhatsNew = W
 
-W.VERSION = "1.4.3"
+W.VERSION = "1.4.4"
 W.DELAY = 6 -- seconds after the world is entered (as the setup's)
 W.W, W.H = 580, 300 -- (the least; grown to the content, W.Window: wide enough for the picture at its own pixels)
 W.IMAGE = "Interface\\AddOns\\AzerothGPS\\Media\\WhatsNew\\centerMap"
@@ -30,10 +30,13 @@ W.IMAGE_PX = { 512, 352 } -- (the picture's pixels, the top left of its W.IMAGE_
 W.IMAGE_CANVAS = { 512, 512 } -- (whatsnewart.py: Kooki3z's screenshots of the center map over Stormwind's Trade District)
 -- The center map's key (Bindings.xml), first, as Options > Map's Set Key button (Options.lua's KeyBind).
 W.BINDING = "AZEROTHGPS_CENTERMAP"
--- The new settings shown after it, in order (all on by default); Reset Defaults resets these.
-W.KEYS = { "centerMapRotate", "centerMapArt" }
--- The 3D arrow first of all (Kooki3z, 1.4.3): Options > Help's own one-click entry (Options.lua's O.WHATS_NEW, an entry
--- with `set`: Use 3D Arrow / Use Classic Arrow, O.NewsAction / O.NewsClick), its button and what it says beside it
+-- The new settings shown after it, in order (the toggle off by default, its combat choice on), then Faint map art (on
+-- by default since 1.4.4; Kooki3z: back in the popup "to select between the 2", the picture swapping with it);
+-- Reset Defaults resets these.
+W.KEYS = { "centerMapToggle", "centerMapToggleCombat", "centerMapArt" }
+-- The 3D arrow first of all (Kooki3z, 1.4.3; 1.4.4: the default, the button the way back): Options > Help's own
+-- one-click entry (Options.lua's O.WHATS_NEW, an entry with `set`: Use 3D Arrow / Use Classic Arrow, O.NewsAction /
+-- O.NewsClick), its button and what it says beside it
 -- (the new art needs a relog after updating: "Log out and back in to load the new art." until Arrow.Showing3D).
 W.ARROW_KEY = "arrowStyle"
 
@@ -66,11 +69,16 @@ function W.Value(key)
   if Default(key) == true then return st[key] ~= false end
   return st[key] == true
 end
--- A setting's side effects as Options' own, for the value it has now: the arrow's art; false for a key not of these.
+-- A setting's side effects as Options' own, for the value it has now: the arrow's art, the center map shown or hidden
+-- again (a toggled-on one gone with the toggle); false for a key not of these.
 function W.Applied(key)
   if key == W.ARROW_KEY then
     if ns.Arrow and ns.Arrow.Apply then pcall(ns.Arrow.Apply) end
-  elseif key ~= "centerMapRotate" and key ~= "centerMapArt" then -- (the center map reads them as it draws)
+  elseif key == "centerMapArt" then -- (the center map reads it as it draws; the picture swaps, W.SyncContent)
+  elseif key == "centerMapToggle" or key == "centerMapToggleCombat" then
+    local G = ns.GPS
+    if ns.centerMap and G and G.SyncCenterMap then pcall(G.SyncCenterMap) end
+  else
     return false
   end
   return true
@@ -187,7 +195,7 @@ end
 local function KeyButton(parent)
   local O = ns.Options
   if not (O and O.KeyBind) then return nil end
-  local holder = O.KeyBind(parent, L["Center map key (hold)"], W.BINDING,
+  local holder = O.KeyBind(parent, L["Center map key"], W.BINDING,
     L["Click, then press a key (Shift, Ctrl or Alt with it if you like). Hold it to show the center map; let go to hide it. Escape cancels, right-click clears it. Also in the game's Key Bindings, under AddOns."],
     { own = true, changed = function() if O.Refresh then pcall(O.Refresh) end end })
   holder.key = "bind:" .. W.BINDING
@@ -218,7 +226,7 @@ function W.Build(parent, x, y, w)
   c.line:SetJustifyH("LEFT")
   c.line:SetWidth(w) -- (wrapped at the content's width, measured so: item 64, "...and can j..." cut off)
   if c.line.SetWordWrap then c.line:SetWordWrap(true) end
-  c.line:SetText(L["New: a 3D direction arrow, and a see-through map in the middle of the screen while you hold its key, with your route and the ground you can walk on:"])
+  c.line:SetText(L["New: the 3D direction arrow is now everyone's arrow (Use Classic Arrow switches back), and a tap of the center map's key can now leave it shown:"])
   local iw = math.min(W.IMAGE_W, w - 24)
   local ih = math.floor(iw * W.IMAGE_PX[2] / W.IMAGE_PX[1] + 0.5)
   local lineH = (c.line.GetStringHeight and c.line:GetStringHeight()) or 0
@@ -260,14 +268,18 @@ function W.Build(parent, x, y, w)
   local function Add(ctl) if ctl then c.controls[#c.controls + 1] = ctl end end
   Add(ArrowButton(blk))
   Add(KeyButton(blk))
-  Add(Check(blk, "centerMapRotate", L["Turn the center map with me"], L["On: where you face is up on the center map (heading-up), you in its middle. Off: north stays up and your arrow turns."]))
-  Add(Check(blk, "centerMapArt", L["Faint map art under the center map"], L["The terrain map's own art faintly under the center map's route and icons. Off: no map art, the game world shows through."]))
+  Add(Check(blk, "centerMapToggle", L["Tap the key to toggle the center map"], L["On: a quick tap of the center map key shows it and leaves it shown; tap it again to hide it. Held 2 seconds or longer, the key works as before: shown while held, hidden when you let go. Keep the center map shown wins over this, and going into a dungeon or raid turns it off."]))
+  -- (under it, gray while the toggle is off: as Options')
+  Add(Check(blk, "centerMapToggleCombat", L["Hide when combat starts"], L["A center map you tapped on hides as combat starts; tap the key again to show it. Holding the key in combat still shows it."],
+    function() return W.Value("centerMapToggle") end))
+  Add(Check(blk, "centerMapArt", L["Faint map art under the center map"], L["The terrain map's own art faintly under the center map's route and icons (on by default). Off: no map art, the game world shows through."]))
   local yy = -20
   for _, ctl in ipairs(c.controls) do
     ctl:ClearAllPoints()
     -- (the key's label lines up with the checkboxes' labels; its button needs a little more height)
     local bind = ctl.key == "bind:" .. W.BINDING
-    ctl:SetPoint("TOPLEFT", blk, "TOPLEFT", bind and 22 or 0, yy)
+    local sub = ctl.key == "centerMapToggleCombat" -- (indented under the toggle, as in Options)
+    ctl:SetPoint("TOPLEFT", blk, "TOPLEFT", (bind and 22) or (sub and 20) or 0, yy)
     yy = yy - ((bind or ctl.key == W.ARROW_KEY) and 30 or 26)
   end
   blk:SetHeight(-yy)

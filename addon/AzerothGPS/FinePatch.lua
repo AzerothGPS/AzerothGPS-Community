@@ -179,12 +179,147 @@ function FP.Needs(cont, x, y, z)
   return out
 end
 
+---------------------------------------------------------------------------------------------------- walled towns
+-- (1.4.4, Kooki3z 2026-11-28 in Dalaran: "tries to go over walls"; finepatch.WALLED) A walled town on a platform over
+-- the ground is one patch over the whole town, and its fence (Data/FinePatches.lua's ns.FinePatchFences, the coarse
+-- cells over ground only the world grid walks: under the platform) keeps the world grid out: its walks never step into
+-- the fence from outside (WorldGrid.lua's search, by FP.FenceFor), so a walk past the town goes round it, and a leg
+-- ending in it is the patch's (every floor in the fence is the patch's: no F_OK, no door), in by the town's gates.
+FP.WALL_CELL = 533.3333333 / 64 -- (the world grid's cell: finepatch.COARSE_PER to a map tile)
+FP.FENCE_NEAR_YD = 300 -- yards round a leg's straight line (and half its length) a fence counts for its search
+FP.FENCE_SNAP_CELLS = 3 -- fine cells round an end with no patch floor of its own its floor is looked for in
+FP.fences = {}
+-- A continent's fences: { set = { [gx * 65536 + gy] = id }, boxes = { { id, x0, y0, x1, y1 } } } or false.
+function FP.Fences(cont)
+  local got = FP.fences[cont]
+  if got ~= nil then return got end
+  local list = ns.FinePatchFences and ns.FinePatchFences[cont]
+  if type(list) ~= "table" or not list[1] then
+    FP.fences[cont] = false
+    return false
+  end
+  local K = FP.WALL_CELL
+  local set, boxes = {}, {}
+  for _, f in ipairs(list) do
+    local gx0, gy0, w, h, body = tostring(f.cells or ""):match("^(-?%d+),(-?%d+),(%d+),(%d+)|(.*)$")
+    if gx0 then
+      gx0, gy0, w, h = tonumber(gx0), tonumber(gy0), tonumber(w), tonumber(h)
+      local i = 0
+      for row in (body .. ";"):gmatch("([^;]*);") do
+        for a, b in row:gmatch("(%d+)%-(%d+)") do
+          for q = tonumber(a), tonumber(b) do set[(gx0 + i) * 65536 + gy0 + q] = f.id end
+        end
+        i = i + 1
+      end
+      boxes[#boxes + 1] = { f.id, gx0 * K, gy0 * K, (gx0 + w) * K, (gy0 + h) * K, name = f.name }
+    end
+  end
+  got = boxes[1] and { set = set, boxes = boxes } or false
+  FP.fences[cont] = got
+  return got
+end
+
+-- The walled town's patch id whose fence holds (x, y), or nil.
+function FP.FenceAt(cont, x, y)
+  if not FP.On() then return nil end
+  local F = FP.Fences(cont)
+  if not F then return nil end
+  local K = FP.WALL_CELL
+  return F.set[floor(x / K) * 65536 + floor(y / K)]
+end
+
+-- The fence set the world grid's search keeps out of on a leg from (sx, sy) to (tx, ty) (WorldGrid.lua's WG.Costs:
+-- `x.fence`), or nil: none near the leg, or an end in one (that leg is the patch's, FP.Walk; when the patch can't, the
+-- world grid's own walk as before).
+function FP.FenceFor(cont, sx, sy, tx, ty)
+  if not (cont and sx and tx and FP.On()) then return nil end
+  local F = FP.Fences(cont)
+  if not F then return nil end
+  if FP.FenceAt(cont, sx, sy) or FP.FenceAt(cont, tx, ty) then return nil end
+  local pad = FP.FENCE_NEAR_YD + 0.5 * math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
+  local x0, x1 = math.min(sx, tx) - pad, math.max(sx, tx) + pad
+  local y0, y1 = math.min(sy, ty) - pad, math.max(sy, ty) + pad
+  for _, b in ipairs(F.boxes) do
+    if b[2] <= x1 and b[4] >= x0 and b[3] <= y1 and b[5] >= y0 then return F.set end
+  end
+  return nil
+end
+
+-- Whether the straight line from (ax, ay) to (bx, by) passes a fence cell of `set` (sampled every 2 yd).
+function FP.LineFenced(set, ax, ay, bx, by)
+  if not set then return false end
+  local K = FP.WALL_CELL
+  local n = math.max(1, math.ceil(math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2) / 2))
+  for q = 0, n do
+    local px, py = ax + (bx - ax) * q / n, ay + (by - ay) * q / n
+    if set[floor(px / K) * 65536 + floor(py / K)] then return true end
+  end
+  return false
+end
+
+-- An end in a walled town's fence: the patch's floor there nearest z within SPOT_Z; with no height (or the ground's,
+-- Router.GroundZ: a map label's, Dalaran's shops 55 yd over it), the town's: the lowest floor there over the ground
+-- (FENCE_UNDER_Z or more over the lowest, that one is the ground under the platform), from the end's fine cell or the
+-- nearest with floors within FENCE_SNAP_CELLS (a label over a wall). The height, or nil (not in a fence, no patch floor).
+FP.FENCE_UNDER_Z = 8 -- (finepatch.UNDER_Z)
+FP.GROUND_SAME_Z = 2 -- yards: a height this near the ground's (Router.GroundZ) is taken for none
+function FP.FenceZ(cont, x, y, z)
+  if not FP.FenceAt(cont, x, y) then return nil end
+  local reg = FP.Region(cont, x, y)
+  if not reg then return nil end
+  local CG, BG = ns.CityGrid, ns.BuildingGrid
+  local Rt = ns.Router
+  if z and Rt and Rt.GroundZ then
+    local gz = Rt.GroundZ(cont, x, y)
+    if gz and abs(gz - z) <= FP.GROUND_SAME_Z then z = nil end
+  end
+  for _, p in ipairs(reg.places) do
+    if x >= p.wx0 and y >= p.wy0 and x < p.wx1 and y < p.wy1 then
+      local c = FP.Grid(p)
+      if c then
+        local lx, ly = BG.ToFrame(p, x, y)
+        for ring = 0, FP.FENCE_SNAP_CELLS do
+          local zs, near, nd = {}, nil, nil
+          for di = -ring, ring do
+            for dj = -ring, ring do
+              if math.max(abs(di), abs(dj)) == ring then
+                local ci = CG.CellAt(c, lx + di * c.cell, ly + dj * c.cell)
+                if ci then
+                  local f = CG.First(c, ci)
+                  for k = 0, CG.Count(c, ci) - 1 do
+                    local sz = CG.Z(c, f + k) + p.z
+                    zs[#zs + 1] = sz
+                    if z and abs(sz - z) <= FP.SPOT_Z and (not nd or abs(sz - z) < nd) then near, nd = sz, abs(sz - z) end
+                  end
+                end
+              end
+            end
+          end
+          if near then return near end
+          if zs[1] then
+            table.sort(zs)
+            for i = 2, #zs do
+              if zs[i] - zs[1] >= FP.FENCE_UNDER_Z then return zs[i] end
+            end
+            return zs[1]
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
 FP.stats = { legs = 0, inside = 0, doors = 0, noWay = 0 }
 
 -- The leg through a patch (WorldGrid.lua's WG.FineWalk): a route, "pending", or false (not a patch's leg, or the
 -- patch has no way: the coarse grid's walk as before).
 function FP.Walk(wc, cont, sx, sy, sz, tx, ty, tz, opts)
   if not FP.On() then return false end
+  -- (an end in a walled town's fence: on the patch's floor there, FP.FenceZ; a shop's map label in Dalaran has the
+  -- ground's height, 55 yd under its street)
+  tz = FP.FenceZ(cont, tx, ty, tz) or tz
+  if FP.FenceAt(cont, sx, sy) then sz = FP.FenceZ(cont, sx, sy, sz) or sz end
   local pt, ct = FP.Need(cont, tx, ty, tz)
   local ps, cs = nil, nil
   if sz then ps, cs = FP.Need(cont, sx, sy, sz) end

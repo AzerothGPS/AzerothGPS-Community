@@ -23,6 +23,10 @@ def game():
     pytest.importorskip("lupa.lua51")
     from azerothgps.gameharness import start
     lua, ns = start()
+    # (a first install: the 3D arrow, the default since 1.4.4; these tests start from the classic one, as written for
+    # 1.4.3, and put it back after each)
+    assert ns.settings.gps.arrowStyle == "3d"
+    _style(ns, "classic")
     yield lua, ns
     ns.settings.gps.arrowStyle = "classic"
 
@@ -40,7 +44,7 @@ def _style(ns, v):
 def test_the_3d_style_is_listed_and_its_atlas_loads(game):
     lua, ns = game
     A, st = ns.Arrow, ns.settings.gps
-    assert st.arrowStyle == "classic" and A.Style() == "classic"  # (the classic arrow by default)
+    assert st.arrowStyle == "classic" and A.Style() == "classic"  # (the fixture's: the classic arrow chosen)
     ns.Options.Show()
     try:
         c = next(c for c in ns.Options.settingControls.values() if c.key == "arrowStyle" and not c.mirror)
@@ -302,7 +306,7 @@ def test_whats_new_has_the_3d_arrow_with_a_button_that_turns_it_on_and_back(game
     # (Kooki3z for 1.4.3: "make a whatsnew item for the new arrow with option to turn it on right then")
     lua, ns = game
     O, A, st = ns.Options, ns.Arrow, ns.settings.gps
-    assert str(O.WHATS_NEW_VERSION) == "1.4.3"
+    assert str(O.WHATS_NEW_VERSION) == "1.4.4"  # (1.4.4: the 3D arrow everyone's, the button the way back)
     entry = O.WHATS_NEW[1]
     assert "3D direction arrow" in str(O.NewsText(entry)) and entry.set.key == "arrowStyle"
     try:
@@ -378,3 +382,75 @@ def test_no_file_comes_from_the_reference_picture():
     assert not found, found
     src = (REPO / "app" / "azerothgps" / "arrow3d.py").read_text(encoding="utf-8")
     assert "Image.open" not in src and "imread" not in src  # (the art reads no picture)
+
+
+# The 3D arrow the default since 1.4.4 (Kooki3z: "make the 3d arrow default"). 1.4.3 saved "classic" for everyone, its
+# default then (Core.lua's Merge), so it can't be told from a choice: every saved "classic" moves to "3d" once (InitDB's
+# arrowStyle144), in every profile; from then on a "classic" is the player's own and stays.
+def _fresh_start(saved=None):
+    pytest.importorskip("lupa.lua51")
+    from azerothgps.gameharness import start
+    return start(saved=saved)
+
+
+# (a 1.4.3 player who never touched Arrow style: "classic" saved by the defaults, a profile the same)
+UNTOUCHED_143 = ('AzerothGPSDB = { setup = { shown = 1 }, whatsNewSeen = "1.4.3", settings = { gps = { size = 400, '
+                 'arrowStyle = "classic", roadTolerance = 3 } }, profiles = { Alt = { gps = { arrowStyle = "classic" } }, '
+                 'Picked = { gps = { arrowStyle = "3d" } } }, chars = {} }')
+
+
+def test_a_first_install_gets_the_3d_arrow():
+    lua, ns = _fresh_start()
+    assert str(ns.DEFAULTS.gps.arrowStyle) == "3d"
+    assert ns.settings.gps.arrowStyle == "3d" and ns.Arrow.Style() == "3d"
+    ns.Arrow.Apply()
+    assert ns.Arrow.styleShown == "3d" and ns.Arrow.arrowTex._tex == ns.Arrow.ARROW3D_FILE
+    assert ns.db.arrowStyle144 is True
+
+
+def test_an_untouched_1_4_3_player_moves_to_the_3d_arrow_once_in_every_profile():
+    lua, ns = _fresh_start(saved=UNTOUCHED_143)
+    db = ns.db
+    assert db.settings.gps.arrowStyle == "3d" and ns.Arrow.Style() == "3d"
+    assert db.profiles.Alt.gps.arrowStyle == "3d" and db.profiles.Picked.gps.arrowStyle == "3d"
+    assert db.arrowStyle144 is True and db.settings.gps.size == 400  # (nothing else touched)
+
+
+def test_classic_chosen_after_the_move_is_kept():
+    # (the move done: Classic picked in Options, the What's New popup or Help's button stays Classic at every login)
+    lua, ns = _fresh_start(saved=UNTOUCHED_143.replace("whatsNewSeen", "arrowStyle144 = true, whatsNewSeen"))
+    db = ns.db
+    assert db.settings.gps.arrowStyle == "classic" and ns.Arrow.Style() == "classic"
+    assert db.profiles.Alt.gps.arrowStyle == "classic" and db.profiles.Picked.gps.arrowStyle == "3d"
+    ns.Arrow.Apply()
+    assert ns.Arrow.styleShown == "classic"
+    # (a first install that picks Classic: the move already done at its first login, so Classic at the next)
+    lua2, ns2 = _fresh_start()
+    assert ns2.db.arrowStyle144 is True
+    lua3, ns3 = _fresh_start(saved='AzerothGPSDB = { arrowStyle144 = true, settings = { gps = { arrowStyle = "classic" } }, '
+                                   'chars = {} }')
+    assert ns3.settings.gps.arrowStyle == "classic"
+
+
+def test_reset_defaults_gives_the_3d_arrow():
+    lua, ns = _fresh_start(saved=UNTOUCHED_143.replace("whatsNewSeen", "arrowStyle144 = true, whatsNewSeen"))
+    assert ns.settings.gps.arrowStyle == "classic"
+    ns.Options.ResetToDefaults()
+    assert ns.settings.gps.arrowStyle == "3d" and ns.Arrow.Style() == "3d" and ns.Arrow.styleShown == "3d"
+
+
+def test_the_3d_default_never_shows_a_blank_arrow_before_the_art_is_loaded():
+    # (an update from before 1.4.3 to the 3D default: the game doesn't know Arrow3D.tga until a relog, loose files load
+    # at login only; the classic arrow shows meanwhile, then the 3D one once it's known)
+    lua, ns = _fresh_start(saved='AzerothGPSDB = { setup = { shown = 1 }, settings = { gps = { size = 400 } }, chars = {} }')
+    A = ns.Arrow
+    assert ns.settings.gps.arrowStyle == "3d"
+    lua.execute("AGPS_KNOWN = false AGPS_NS.GPS.ArtFileKnown = function() return AGPS_KNOWN end")
+    A.styleShown = None
+    A.Apply()
+    assert A.Style() == "3d" and not A.Showing3D()
+    assert A.styleShown == "classic" and A.arrowTex._tex != A.ARROW3D_FILE
+    assert A.arrowTex._atlas or A.arrowTex._tex  # (the classic art: never nothing)
+    lua.execute("AGPS_KNOWN = true")
+    A.Apply()
+    assert A.styleShown == "3d" and A.arrowTex._tex == A.ARROW3D_FILE

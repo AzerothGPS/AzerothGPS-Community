@@ -455,7 +455,11 @@ function N.SwimSpans(part, i)
   v = false
   local pts, k = part.pts, part.kinds and part.kinds[i]
   local x1, y1, x2, y2 = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
-  if x2 and k == R.KIND_OFFROAD then
+  -- (a city grid's swim across a capital's water, CityGrid.SwimPiece (1.4.4): all of the piece, however short)
+  local CG = ns.CityGrid
+  if x2 and k == R.KIND_OFFROAD and CG and CG.SwimPiece and CG.SwimPiece(part.cont, x1, y1, x2, y2) then
+    v = { 0, 1 }
+  elseif x2 and k == R.KIND_OFFROAD then
     local wet = N.GridWaterSpans(part, i) -- (a grid piece: its grid's own water; else the terrain's cells)
     if wet == nil then wet = P.WaterSpans(part.cont, x1, y1, x2, y2) end
     -- (from a capital's water, its own cells (CityGrid.InWater: a canal the terrain's 8-yd cells don't see): the swim
@@ -1080,6 +1084,50 @@ local function TownLabels(cont, side, list, town, root)
   end
   return { labels = labels, kind = kind, name = name }
 end
+-- The named room of a model's (ns.Interiors, ns.WMOs: the game's own names for its rooms, as the minimap's zone text)
+-- that (x, y) on `cont` is in, at height z when given (within ROOM_Z_PAD of its box): the smallest such, or nil.
+N.ROOM_Z_PAD = 3
+function N.RoomNameAt(cont, x, y, z)
+  local base = Geo and Geo.Base and Geo.Base(cont) or cont
+  local list = x and y and ns.Interiors and ns.Interiors[base]
+  if not (list and ns.WMOs) then return nil end
+  local best, ba
+  for _, p in ipairs(list) do
+    local w = x >= p[6] and x <= p[8] and y >= p[7] and y <= p[9] and ns.WMOs[p[1]]
+    if w and w.groups then
+      local dx, dy = x - p[2], y - p[3]
+      local c, s = math.cos(p[5]), math.sin(p[5])
+      local lx, ly, lz = dx * c + dy * s, -dx * s + dy * c, z and z - p[4]
+      for _, g in ipairs(w.groups) do
+        if g.n and g.n ~= "" and lx >= g[1] and lx <= g[4] and ly >= g[2] and ly <= g[5]
+            and (not lz or (lz >= g[3] - N.ROOM_Z_PAD and lz <= g[6] + N.ROOM_Z_PAD)) then
+          local a = (g[4] - g[1]) * (g[5] - g[2])
+          if not ba or a < ba then best, ba = g.n, a end
+        end
+      end
+    end
+  end
+  return best
+end
+-- Whether height z at (x, y) on `cont` is down under the map's ground there (Router.UNDER_GROUND_Z or more: halls or a
+-- cave under it). False with no height.
+function N.UnderGround(cont, x, y, z)
+  local R = ns.Router
+  local gz = z and x and R and R.GroundZ and R.GroundZ(cont, x, y)
+  return type(gz) == "number" and z < gz - (R.UNDER_GROUND_Z or 10)
+end
+-- The name an elite area or the other faction's town is said by where the route walks past it from (x1, y1) to
+-- (x2, y2), at height z: down under the ground, the room there (N.RoomNameAt: in Blackrock Mountain's Grinding Quarry
+-- and Masonary, Kooki3z's run 2026-11-29, "Through elite territory: Blackchar Cave" and "This route goes through
+-- Blackchar Cave (elite enemies)", a cave out in Searing Gorge, the map's label nearest); else N.HostileTownName's.
+function N.HostilePlaceName(cont, side, i, x1, y1, x2, y2, z)
+  if z and x1 then
+    local mx, my = (x1 + (x2 or x1)) / 2, (y1 + (y2 or y1)) / 2
+    local room = N.UnderGround(cont, mx, my, z) and N.RoomNameAt(cont, mx, my, z)
+    if room then return room end
+  end
+  return N.HostileTownName(cont, side, i, x1, y1, x2, y2)
+end
 function N.HostileTownName(cont, side, i, x1, y1, x2, y2)
   local R = ns.Router
   local list = ns.Hostile and ns.Hostile[cont] and ns.Hostile[cont][side]
@@ -1335,7 +1383,9 @@ function N.HostileOnRoute(r)
           yards[key] = (yards[key] or 0) + yd
           -- (named where the route walks the most past it: N.HostileTownName)
           if not at[key] or yd > at[key][7] then
-            at[key] = { c, t, pts[i], pts[i + 1], pts[i + 2], pts[i + 3], yd }
+            local fz = part.fz
+            local za, zb = fz and fz[(i + 1) / 2], fz and fz[(i + 3) / 2]
+            at[key] = { c, t, pts[i], pts[i + 1], pts[i + 2], pts[i + 3], yd, za and zb and (za + zb) / 2 or za or zb }
           end
         end
       end
@@ -1345,7 +1395,7 @@ function N.HostileOnRoute(r)
   for key, yd in pairs(yards) do
     if yd >= N.HOSTILE_WARN_YD then
       local a = at[key]
-      local name = N.HostileTownName(a[1], side, a[2], a[3], a[4], a[5], a[6]) or "?"
+      local name = N.HostilePlaceName(a[1], side, a[2], a[3], a[4], a[5], a[6], a[8]) or "?"
       -- (an elite area's, item 91: its third value true; a name both a town's and an area's is the town's)
       local elite = R.EliteAreaOf and R.EliteAreaOf(a[1], side, a[2]) ~= nil or nil
       if seen[name] then
@@ -3743,6 +3793,12 @@ function N.TrackCityZ(level, px, py)
     -- game was last left here (a /reload upstairs), else where its roads near are all one floor: at its door)
     -- (the Deeprun Tram's ways in only on coming out of it: the keep's road runs 25 yd over Stormwind's)
     local outOfTram = N.tramAt and now >= N.tramAt and now - N.tramAt < N.TRAM_OUT_SECONDS
+    -- (a dungeon's portal: its floor only on coming out of that dungeon. Not standing over or under it: Molten Core's
+    -- portal on Blackrock Mountain's span floor, 181, lies under the ring over the lava, 262, and walking the ring to
+    -- Blackrock Depths (1.4.4, Kooki3z's run 2026-11-29) the floor followed started down on the span within TRACK_LIFT_YD
+    -- of it, the route went from there, "Leave the road" off the ring, and on along the ring no route was worked out)
+    local ia = N.instanceAt
+    local outOf = ia and now >= ia.at and now - ia.at < N.TRAM_OUT_SECONDS and ia.level
     -- (item 104: the height band from range checks to NPCs standing still nearby, when there's one: a start it rules
     -- out (a lift's foot, the floor of a /reload, the innkeeper's) isn't taken, and the roads out of it don't count)
     local HB = ns.HeightBand
@@ -3750,7 +3806,8 @@ function N.TrackCityZ(level, px, py)
     local function Allowed(cz) return cz and (not band or HB.InBand(band, cz)) and cz or nil end
     for _, t in ipairs(ns.Transports or {}) do
       if t[8] ~= "tram" then
-        if t[1] == level and t.z1 and (t[2] - px) ^ 2 + (t[3] - py) ^ 2 <= N.TRACK_LIFT_YD ^ 2 then z = t.z1 end
+        if t[1] == level and t.z1 and (t[8] ~= "portal" or (outOf and t[4] == outOf))
+            and (t[2] - px) ^ 2 + (t[3] - py) ^ 2 <= N.TRACK_LIFT_YD ^ 2 then z = t.z1 end
       elseif outOfTram then
         for e = 1, 2 do
           local c, x, y = t[e * 3 - 2], t[e * 3 - 1], t[e * 3]
@@ -4292,6 +4349,14 @@ function N.WeighedYards(cont, pts, exempt, blocked)
     yards = yards + N.PlanYards(cont, x1, y1, x2, y2, false, exempt)
     local c = P and P.SegmentCost and P.SegmentCost(cont, x1, y1, x2, y2, 0)
     if c then yards = yards + math.max(0, c - math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)) end
+    -- (a city grid's swim across a capital's water, CityGrid.SwimPiece (1.4.4): at the swim's weight, not the ground's
+    -- the capital's water grid reads it as)
+    local CG = ns.CityGrid
+    if CG and CG.SwimPiece and CG.SwimPiece(cont, x1, y1, x2, y2) then
+      local WG = ns.WorldGrid
+      local sw = WG and WG.SwimWeight and WG.SwimWeight() or 1.5
+      yards = yards + math.max(0, sw - 1) * math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+    end
   end
   return yards
 end
@@ -5341,9 +5406,161 @@ end
 function N.OffRouteYd(r, i, t)
   local T = ns.Turns
   local k = T and T.ScaleOnPart and r and r.fullFirst and T.ScaleOnPart(r.fullFirst, r.cum, i, t) or 1
-  return OFF_ROUTE_YD * k
+  return (N.leashBaseYd or OFF_ROUTE_YD) * k
 end
 N.OFF_ROUTE_YD = OFF_ROUTE_YD
+
+-- The route leash (API 26, 1.4.4: a companion addon's say in how easily straying off the route works it out again;
+-- RouteApi.lua's SetOffRouteTolerance and SetRerouteHold, docs/api.md). Nothing saved: forgotten on /reload, or when
+-- its owner lets go. Never moves the character or touches the stops.
+-- 1. The yards off before an automatic recalculation: OFF_ROUTE_YD in place of 30 while an owner has set it, from
+--    LEASH_MIN_YD to LEASH_MAX_YD; several owners: the most lenient. Still scaled per stretch (N.OffRouteYd).
+N.LEASH_MIN_YD, N.LEASH_MAX_YD = 10, 150
+N.leashYards = {} -- [owner] = yards
+N.leashBaseYd = nil -- (the one in use: nil for OFF_ROUTE_YD)
+function N.SetLeashYards(owner, yd)
+  if owner == nil then return nil, "invalid" end
+  if yd == nil then
+    N.leashYards[owner] = nil
+  else
+    yd = tonumber(yd)
+    if not yd or yd ~= yd then return nil, "invalid" end
+    N.leashYards[owner] = math.max(N.LEASH_MIN_YD, math.min(N.LEASH_MAX_YD, yd))
+  end
+  local best
+  for _, v in pairs(N.leashYards) do
+    if not best or v > best then best = v end
+  end
+  N.leashBaseYd = best
+  return N.leashYards[owner] or N.leashBaseYd or OFF_ROUTE_YD -- (owner's, clamped; let go: the one in use)
+end
+
+-- Where the player at (px, py) is against route `r`'s walk from them (r.fullFirst), measured as Follow does (the
+-- pieces on the player's floor only) but nothing trimmed or noted: { yards (off it), tolerance (N.OffRouteYd there),
+-- offRoute, piece, t (of the way along it), along (yards along the walk there), length (the walk's), x, y (the nearest
+-- point), level }. Nil when there's no walk first (a flight, a ride) or none of it on the player's floor.
+function N.OffRouteAt(r, px, py)
+  local full = r and r.fullFirst
+  local cum = r and r.cum
+  if not (full and full.pts and #full.pts >= 4 and cum and px and py) then return nil end
+  local pts = full.pts
+  local floors = full.fz or full.zs
+  local tz = floors and N.FollowedZ(full.cont)
+  if floors and not tz and N.Swimming() then tz = N.GridTrackZ(full.cont) end
+  local best, bi, bt
+  for i = r.followIdx or 1, #pts / 2 - 1 do
+    local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+    local away = tz and floors[i] and floors[i + 1]
+      and (tz < math.min(floors[i], floors[i + 1]) - N.SAME_FLOOR_Z or tz > math.max(floors[i], floors[i + 1]) + N.SAME_FLOOR_Z)
+    if not away and cum[i] and cum[i + 1] then
+      local vx, vy = bx - ax, by - ay
+      local L2 = vx * vx + vy * vy
+      local t = 0
+      if L2 > 0 then t = math.max(0, math.min(1, ((px - ax) * vx + (py - ay) * vy) / L2)) end
+      local d2 = (ax + vx * t - px) ^ 2 + (ay + vy * t - py) ^ 2
+      if not best or d2 < best then best, bi, bt = d2, i, t end
+    end
+  end
+  if not best then return nil end
+  local ax, ay, bx, by = pts[2 * bi - 1], pts[2 * bi], pts[2 * bi + 1], pts[2 * bi + 2]
+  local yards, tol = math.sqrt(best), N.OffRouteYd(r, bi, bt)
+  return { yards = yards, tolerance = tol, offRoute = yards > tol, piece = bi, t = bt,
+    along = cum[bi] + (cum[bi + 1] - cum[bi]) * bt, length = cum[#pts / 2] or 0,
+    x = ax + (bx - ax) * bt, y = ay + (by - ay) * bt, level = full.cont }
+end
+
+-- 2. Holding an automatic recalculation off the route: an owner's fn(info) asked before the whole trip is worked out
+--    again because the player left it (never for a way back on ahead, Rejoin, which goes on as ever; nor for stops set
+--    by the player or an addon, arriving, another continent or instance, or a route dropped: those all bump `version`
+--    or drop the route, and are routed as ever). fn returns "hold" (or true), a reason and the seconds to hold (default
+--    HOLD_DEFAULT_SECONDS, at most HOLD_MAX_SECONDS); asked again once that runs out. A stray is held HOLD_TOTAL_SECONDS
+--    in all, then worked out again whatever's said, till the player's back on the route. An error is an "allow" (pcall).
+--    fn may be "combat": held while the player is in combat.
+N.HOLD_DEFAULT_SECONDS, N.HOLD_MAX_SECONDS, N.HOLD_TOTAL_SECONDS = 10, 60, 180
+N.rerouteHolds = {} -- [owner] = fn or "combat"
+N.leashStray = nil -- (this stray's holds: { version, since, untilT, owner, reason, spent })
+function N.SetRerouteHold(owner, fn)
+  if owner == nil then return false, "invalid" end
+  if fn ~= nil and type(fn) ~= "function" and fn ~= "combat" then return false, "invalid" end
+  N.rerouteHolds[owner] = fn
+  local s = N.leashStray
+  if s and s.owner == owner and fn == nil then s.untilT, s.owner, s.reason = nil, nil, nil end -- (its hold let go)
+  if not next(N.rerouteHolds) then N.leashStray = nil end
+  return fn ~= nil
+end
+-- Back on the route (Follow kept it), or another trip: the next stray starts its holds afresh.
+function N.LeashBack() N.leashStray, N.leashFresh = nil, nil end
+-- Whether the whole trip's recalculation for the player off route `old` at (px, py) waits: an owner holds it (above).
+-- Only for this trip's route (`old`: the one shown, or kept while a finished search asked for it again), not one dropped
+-- afresh (N.Invalidate's `fresh`).
+function N.RerouteHeld(old, px, py, cont, now)
+  if not next(N.rerouteHolds) or N.leashAsking then return false end
+  if not (old and old.version == version and old.fullFirst and px) then return false end
+  if N.leashFresh then
+    N.leashFresh, N.leashStray = nil, nil
+    return false
+  end
+  now = now or GetTime()
+  local s = N.leashStray
+  if s and s.version ~= version then s = nil end
+  if s and s.spent then return false end -- (held as long as a stray may be: worked out again)
+  if s and s.untilT and now < s.untilT then return true end
+  if not s then
+    s = { version = version, since = now }
+    N.leashStray = s
+  end
+  if now - s.since >= N.HOLD_TOTAL_SECONDS then
+    s.spent, s.untilT, s.owner, s.reason = true, nil, nil, nil
+    N.stats = N.stats or {}
+    N.stats.leashSpent = (N.stats.leashSpent or 0) + 1
+    if ns.Debug and ns.Debug.Log then pcall(ns.Debug.Log, "reroute hold ran out", { seconds = N.HOLD_TOTAL_SECONDS }) end
+    return false
+  end
+  local at = N.OffRouteAt(old, px, py)
+  local combat = InCombatLockdown and InCombatLockdown() and true or false
+  local d = N.dest
+  local info = { reason = "offroute", yards = at and at.yards, tolerance = at and at.tolerance, level = cont,
+    x = px, y = py, combat = combat, heldSeconds = now - s.since, maxSeconds = N.HOLD_TOTAL_SECONDS - (now - s.since),
+    stops = #N.stops, stop = d and { x = d.x, y = d.y, level = d.cont, name = d.name } or nil }
+  local owner, reason, secs
+  N.leashAsking = true -- (an owner's fn asking for the route again doesn't ask it again)
+  for o, fn in pairs(N.rerouteHolds) do
+    local ok, verdict, why, n
+    if fn == "combat" then
+      ok, verdict, why = true, combat and "hold" or nil, "combat"
+    else
+      ok, verdict, why, n = pcall(fn, info)
+    end
+    if ok and (verdict == "hold" or verdict == true) then
+      owner, reason, secs = o, why, n
+      break
+    end
+  end
+  N.leashAsking = nil
+  if owner == nil then
+    s.untilT, s.owner, s.reason = nil, nil, nil
+    return false
+  end
+  secs = tonumber(secs)
+  if not secs or secs ~= secs then secs = N.HOLD_DEFAULT_SECONDS end
+  secs = math.max(1, math.min(N.HOLD_MAX_SECONDS, secs))
+  s.untilT = math.min(now + secs, s.since + N.HOLD_TOTAL_SECONDS)
+  s.owner, s.reason = owner, type(reason) == "string" and reason or nil
+  N.stats = N.stats or {}
+  N.stats.leashHolds = (N.stats.leashHolds or 0) + 1
+  if ns.Debug and ns.Debug.Log then
+    pcall(ns.Debug.Log, "reroute held", { owner = tostring(owner), reason = s.reason, seconds = secs,
+      off = at and math.floor(at.yards + 0.5) or nil })
+  end
+  return true
+end
+-- The hold on now, for the API: { owner, reason, secondsLeft, heldSeconds } or nil.
+function N.RerouteHold(now)
+  local s = N.leashStray
+  now = now or GetTime()
+  if not (s and s.version == version and s.untilT and now < s.untilT) then return nil end
+  return { owner = s.owner, reason = s.reason, secondsLeft = s.untilT - now, heldSeconds = now - s.since }
+end
 
 -- Committed to the way (1.4.3, Kooki3z 2026-11-28: "for routing to prevent route flipping mid accent/decent, can we
 -- assume when routing in buildings with floors the route cant change without evidence to do so? im thinking the hall
@@ -5908,6 +6125,17 @@ local function RideOn(px, py, cont, walk, offroad, L, key, path, secs, row, info
   return r
 end
 
+-- The seconds left in the air on flight `f` (Taxi.Current's) landing at `land` (MasterNamed's), from (px, py): the
+-- planned flight time counting down, at least the distance left along the flight's path at flight speed; and that
+-- path from the player on.
+function N.FlightSecsLeft(px, py, land, f)
+  local left, path = N.FlightLeft(f.from, f.to, px, py, land, f.fromNode, f.toNode)
+  local secs = left / (N.FLIGHT_SPEED * N.FlightSpeedFactor())
+  local total = FlightSeconds(f.from, f.to, f.fromNode, f.toNode)
+  if total then secs = math.max(secs, total - (GetTime() - f.start)) end
+  return secs, path
+end
+
 function N.FlyingRoute(px, py, cont, walk, offroad, f)
   local land = MasterNamed(f.to, f.toNode)
   -- (a city's level counts as its continent: the bat out of Undercity flies through the city and its
@@ -5919,13 +6147,107 @@ function N.FlyingRoute(px, py, cont, walk, offroad, f)
   -- time left in the air: the planned flight time counting down, at least the distance left
   -- along the flight's path at flight speed (N.FlightLeft: through its stops on the way; a
   -- straight line to the landing held a flight with stops up, reported 2026-10-01)
-  local left, path = N.FlightLeft(f.from, f.to, px, py, land, f.fromNode, f.toNode)
-  local secs = left / (N.FLIGHT_SPEED * N.FlightSpeedFactor())
-  local total = FlightSeconds(f.from, f.to, f.fromNode, f.toNode)
-  if total then secs = math.max(secs, total - (GetTime() - f.start)) end
+  local secs, path = N.FlightSecsLeft(px, py, land, f)
   local row = { cont, px, py, land[1], land[2], land[3], secs, "flight", f.from or "?", f.to, "flight master", flying = true }
   return RideOn(px, py, cont, walk, offroad, land, version .. ":" .. f.to .. ":" .. tostring(offroad), path, secs, row,
     { to = f.to, kind = "flight" })
+end
+
+-- Request Stop on a flight (Taxi.RequestStop, 1.4.4): the flight master it lands at instead, the next one on its way
+-- from where the player is: along the flight's stops (`f.hops`, the game's flight map's; else the flight network's
+-- trip, Flights()), the end of the leg nearest the player. Its node id and name, or nil when it can't be told.
+function N.FlightNextStop(f, px, py, cont)
+  if not (f and px) then return nil end
+  local hops = f.hops
+  if not (type(hops) == "table" and #hops >= 2) then
+    local _, a = MasterNamed(f.from, f.fromNode)
+    local _, b = MasterNamed(f.to, f.toNode)
+    local fl = a and b and Flights()
+    local trip = fl and fl.trips[a] and fl.trips[a][b]
+    hops = trip and trip.hops
+  end
+  if not (hops and #hops >= 2) then return nil end
+  local m = Masters()
+  local base = cont and Geo.Base(cont)
+  local bi, bd
+  for i = 1, #hops - 1 do
+    local A, B = m[hops[i]], m[hops[i + 1]]
+    if not (A and B) or (base and (Geo.Base(A[1]) ~= base or Geo.Base(B[1]) ~= base)) then return nil end
+    local vx, vy = B[2] - A[2], B[3] - A[3]
+    local L2 = vx * vx + vy * vy
+    local t = L2 > 0 and math.max(0, math.min(1, ((px - A[2]) * vx + (py - A[3]) * vy) / L2)) or 0
+    local d = (A[2] + vx * t - px) ^ 2 + (A[3] + vy * t - py) ^ 2
+    if not bd or d < bd then bi, bd = i, d end
+  end
+  local node = hops[bi + 1]
+  return node, m[node][4]
+end
+
+-- Request Stop asked (Taxi's flight `early` "asked"): the flight master it lands at worked out from here and told
+-- Taxi (T.LandEarly), the flight as it is then. Nothing else is worked out: a route's way on from that flight master is
+-- the flight's own (N.FlyingRoute, once), and the route worked out again on landing as after any flight.
+function N.SettleEarlyStop(f, px, py, cont)
+  local T = ns.Taxi
+  if not (f and f.early == "asked" and px and T and T.LandEarly) then return f end
+  local ok, node, name = pcall(N.FlightNextStop, f, px, py, cont)
+  if not ok then node, name = nil, nil end
+  T.LandEarly(node, name)
+  return T.Current() or f
+end
+
+-- On a flight with no route followed (cleared, paused, or none set; 1.4.4, Kooki3z: "when canceling or pausing route
+-- on a flight, still show the rest of the flight duration, destination, and ETA with blue flight arrow until player
+-- lands"): the flight's own { kind = "flight", to (its landing's name; nil after a Request Stop where it can't be told:
+-- "Flying to the next stop"), seconds (left in the air, as a route's flight counts them: N.FlightSecsLeft; nil when
+-- unknown) }, or nil when not on a flight or its landing isn't known (a quest's flight). Nothing is worked out again
+-- for it.
+function N.FlightInfo(px, py, cont)
+  local f = ns.Taxi and ns.Taxi.Current and ns.Taxi.Current()
+  if not f then return nil end
+  f = N.SettleEarlyStop(f, px, py, cont)
+  if not f.to then
+    if f.early == "unknown" then return { kind = "flight" } end
+    return nil
+  end
+  local land = MasterNamed(f.to, f.toNode)
+  local secs
+  if land and px and cont and Geo.Base(land[1]) == Geo.Base(cont) then
+    secs = N.FlightSecsLeft(px, py, land, f)
+  else -- (not flown over the continent the player's on, or not in the data: the planned time alone)
+    local total = FlightSeconds(f.from, f.to, f.fromNode, f.toNode)
+    secs = total and f.start and math.max(0, total - (GetTime() - f.start)) or nil
+  end
+  return { kind = "flight", to = f.to, seconds = secs }
+end
+
+-- The clock time `seconds` from now, as the game's clock shows it (24-hour or not, its own option): "Lands at 14:32".
+function N.ClockIn(seconds)
+  local at = (time and time() or 0) + math.floor((seconds or 0) + 0.5)
+  local mil = GetCVarBool and GetCVarBool("timeMgrUseMilitaryTime")
+  if mil == nil and GetCVar then mil = GetCVar("timeMgrUseMilitaryTime") == "1" end
+  if mil then return date("%H:%M", at) end
+  local h, m = tonumber(date("%H", at)), date("%M", at)
+  -- (the game's own AM and PM, in its language)
+  local am, pm = rawget(_G, "TIMEMANAGER_AM") or "AM", rawget(_G, "TIMEMANAGER_PM") or "PM"
+  return string.format("%d:%s %s", (h + 11) % 12 + 1, m, h < 12 and am or pm)
+end
+
+-- The arrow window's lines for a flight with no route followed (N.FlightInfo): where it lands, when, at what time,
+-- and "Routing is paused" (paused) under them.
+function N.FlightLines(fi)
+  local lines = { "|cffffd100" .. N.RidingText("flight", fi.to) .. "|r", N.RidingWhen("flight", fi.seconds) }
+  lines[3] = fi.seconds and Format(L["|cffffffffLands at %s|r"], N.ClockIn(fi.seconds)) or ""
+  lines[4] = N.paused and (N.PausedHead() or "") or ""
+  return lines
+end
+
+-- The directions' head line for a flight with no route followed (N.FlightInfo), else nil: as a route's flight's.
+function N.FlightHead(px, py, cont)
+  local fi = N.FlightInfo(px, py, cont)
+  if not fi then return nil end
+  local head = "|cffffd100" .. N.RidingText("flight", fi.to) .. "|r  " .. N.RidingWhen("flight", fi.seconds)
+  if fi.seconds then head = head .. "   " .. Format(L["|cffffffffLands at %s|r"], N.ClockIn(fi.seconds)) end
+  return head
 end
 
 -- What the player is riding, for the directions (`kind`: the route's `flying.kind`): "Flying to %s", and when it lands
@@ -5933,9 +6255,12 @@ N.RIDING_TO = { flight = L["Flying to %s"], boat = L["Riding the boat to %s"], z
   tram = L["Riding the Deeprun Tram to %s"] }
 N.RIDING_WHEN = { flight = L["lands in %s"], boat = L["arrives in %s"], zeppelin = L["arrives in %s"], tram = L["arrives in %s"] }
 function N.RidingText(kind, to)
+  if to == nil and (kind == nil or kind == "flight") then return L["Flying to the next stop"] end
   return Format(N.RIDING_TO[kind] or N.RIDING_TO.flight, tostring(to))
 end
 function N.RidingWhen(kind, seconds)
+  -- (a flight landing early at a flight master that can't be told: its time unknown, not a wrong one)
+  if seconds == nil and (kind == nil or kind == "flight") then return L["landing time unknown"] end
   return Format(N.RIDING_WHEN[kind] or N.RIDING_WHEN.flight, N.FormatTime(seconds))
 end
 
@@ -6533,7 +6858,8 @@ function N.Heading(px, py)
 end
 function N.NoteRejoin(why)
   N.stats = N.stats or {}
-  local k = why == "rejoin" and "rejoins" or why == "leg" and "legReplans" or "fullReplans"
+  local k = why == "rejoin" and "rejoins" or why == "leg" and "legReplans" or why == "held" and "heldReplans"
+    or "fullReplans"
   N.stats[k] = (N.stats[k] or 0) + 1
 end
 -- None found from about here for this trip (N.rejoinFailed): not looked for again till REJOIN_RETRY_YD on, nor off
@@ -7016,6 +7342,8 @@ function N.Route(px, py, cont)
   end
   N.SyncSwim() -- (swimming allowed or left out: the option, the trip's)
   cont = N.PlayerLevel(cont)
+  -- (in a dungeon or raid: when, so that coming out at its portal the portal's floor is the player's, N.TrackCityZ)
+  if N.IsInstanceLevel(cont) then N.instanceAt = { level = cont, at = GetTime() } end
   N.playerX, N.playerY = px, py
   if px then N.Trail(px, py, cont) end -- (the way they're going: Rejoin's, never back the way they came)
   local d = N.dest
@@ -7045,6 +7373,12 @@ function N.Route(px, py, cont)
   -- on a flight: the flight, then on from where it lands; no rerouting until then
   local f = ns.Taxi and ns.Taxi.Current and ns.Taxi.Current()
   if f then
+    f = N.SettleEarlyStop(f, px, py, cont) -- (Request Stop: the flight lands at the next flight master on its way)
+    if not f.to and f.early == "unknown" and r and r.flying and r.flying.kind == "flight" then
+      -- (landing early where it can't be told: "the next stop", its time unknown, not the flight master picked's)
+      r.flying = { kind = "flight" }
+      return r
+    end
     if f.to then
       local _, walkSpeed = N.Speeds()
       local fr = N.FlyingRoute(px, py, cont, walkSpeed, offroad, f)
@@ -7160,9 +7494,11 @@ function N.Route(px, py, cont)
   local age = r and now - N.routeTime or math.huge
   local same = r and N.routeOffroad == offroad and N.routeCont == cont
   if same and age < REROUTE_STALE and (age < rerouteSecs or moved <= rerouteYd ^ 2) then
-    -- (not recalculated yet: the walked part behind the player trimmed off meanwhile)
+    -- (not recalculated yet: the walked part behind the player trimmed off meanwhile. Past FOLLOW_MAX_AGE too, until the
+    -- recalculation when the player has moved rerouteYd: its start stayed put for those yards, behind the player,
+    -- every 20 s (1.4.4, in Blackrock Mountain's Grinding Quarry the route's way ahead pointed 5 yd back))
     local tx, ty = N.trimX or N.routeX, N.trimY or N.routeY
-    if age < FOLLOW_MAX_AGE and (px - tx) ^ 2 + (py - ty) ^ 2 >= N.TRIM_MOVED_YD ^ 2
+    if (px - tx) ^ 2 + (py - ty) ^ 2 >= N.TRIM_MOVED_YD ^ 2
         and Follow(r, px, py, N.TRIM_AHEAD_YD) then
       N.trimX, N.trimY = px, py
     end
@@ -7171,6 +7507,7 @@ function N.Route(px, py, cont)
   -- moving along the route: just follow it (no recalculation)
   if same and age < FOLLOW_MAX_AGE and Follow(r, px, py) then
     N.routeX, N.routeY, N.trimX, N.trimY = px, py, px, py
+    N.LeashBack() -- (back on it: a later stray's holds start afresh)
     return r
   end
   -- the route so far, to compare with (also after Invalidate)
@@ -7189,6 +7526,9 @@ function N.Route(px, py, cont)
   if ns.Router.WARM and not ns.Router.SYNC_WALKS then -- (as in game; tests: at once)
     local cm0 = N.FC.commit -- (the way committed to, before Follow looks: N.RejoinFloor)
     local off = old and not Follow(old, px, py)
+    if old and not off then N.LeashBack() end
+    -- (this trip's route, shown, or kept while it's asked for again: only its stray may be held, N.RerouteHeld)
+    local shown = old ~= nil and (r == nil or r == old)
     -- (a provisional route's recalculation, a search it waited on done, first in the queue too: behind the ride check's
     -- walks, 80 of them from the Wetlands' western marsh, the swim to the bay below Stromgarde landed half a minute
     -- after its walk, the 5.4k yd road round by Thandol Span shown meanwhile, issue #742)
@@ -7240,6 +7580,14 @@ function N.Route(px, py, cont)
       N.DropRejoinCheck() -- (the check of the way back on before it: superseded)
       local function Failed()
         if v ~= version then return end
+        -- (an owner holding the whole trip's recalculation, API 26: the route kept as it is; a way back on looked for
+        -- again REJOIN_RETRY_YD on, as nothing else is being worked out meanwhile)
+        if shown and (N.route == nil or N.route == old)
+            and N.RerouteHeld(old, N.playerX or px, N.playerY or py, cont, GetTime()) then
+          N.rejoinFailed = { v, px, py }
+          N.NoteRejoin("held")
+          return
+        end
         N.rejoinFailed = { v, px, py, old.firstStretch }
         N.NoteRejoin("full")
         Replan()
@@ -7263,7 +7611,7 @@ function N.Route(px, py, cont)
           end
         end
       end, true, nil, Failed)
-    else
+    elseif not (off and shown and N.RerouteHeld(old, px, py, cont, now)) then
       Replan()
     end
     -- (the trip put in a quick order when set, N.OrderNow: the fastest order worked out now, after the way to its first
@@ -7280,17 +7628,33 @@ function N.Route(px, py, cont)
   -- (whether they're off it asked of Rejoin itself, `onCheck`: Follow here would trim the route and note its floors
   -- before the whole trip's recalculation compares with it, which the tests' at-once path never did)
   local cm0 = N.FC.commit
+  -- (this trip's route, shown or kept: only its stray may be held, API 26's N.RerouteHeld; as in the game)
+  local shown = old ~= nil and (r == nil or r == old)
   if old and N.REJOIN_FIRST and old.fullFirst and N.RejoinDue(px, py, old) then
     local t0 = ns.PerfStart and ns.PerfStart()
     local rj, why = Rejoin(old, px, py, cont, offroad, N.RejoinFloor(cm0, old), true)
     if t0 and rj then ns.PerfEnd("route calculation", t0) end -- (a recalculation as the whole trip's is)
-    if why ~= "on" then N.NoteRejoin(rj and why or "full") end
+    local held = not rj and why ~= "on" and shown and N.RerouteHeld(old, px, py, cont, now)
+    if why ~= "on" then N.NoteRejoin(rj and why or held and "held" or "full") end
     if rj then
       N.rejoinFailed = nil
       N.CarryCommit(old, rj)
       return Apply(rj, nil, px, py, cont, offroad, now)
     end
+    if held then
+      N.rejoinFailed = { version, px, py }
+      N.route = old
+      return old
+    end
     if why ~= "on" then N.rejoinFailed = { version, px, py, old.firstStretch } end
+    if why == "on" then N.LeashBack() end
+  elseif shown and next(N.rerouteHolds) then
+    local at = N.OffRouteAt(old, px, py)
+    if (not at or at.offRoute) and N.RerouteHeld(old, px, py, cont, now) then
+      N.route = old
+      return old
+    end
+    if at and not at.offRoute then N.LeashBack() end
   end
   local t0 = ns.PerfStart and ns.PerfStart()
   local new = Compute(px, py, cont, d, offroad)
@@ -7562,6 +7926,9 @@ end
 -- `fresh`: something the player changed (an option): the new route applies right away,
 -- without comparing it with the current one (see KeepOld).
 function N.Invalidate(all, fresh)
+  -- (afresh: the options, the flights or teleports known, the roads changed: that route is routed again even while an
+  -- addon holds its stray's recalculation, API 26's N.RerouteHeld. A search done (no `fresh`) isn't that: held still)
+  if fresh then N.leashFresh, N.leashStray = true, nil end
   N.route = nil -- (kept stays, to compare the recalculation with)
   if all ~= false then later.done, later.redos = {}, nil end -- redone a few a frame; shown until replaced
   if fresh then pairCosts, pairCount = {}, 0 end
@@ -8189,6 +8556,7 @@ function N.SwimSpeed() return lastSwim end
 function N.SwimRatio() return N.swimRatio end
 function N.ResetSpeeds()
   lastSwim, N.swimRatio, lastRun, plainSeen = N.SWIM_SPEED, nil, DEFAULT_RUN, nil
+  N.swimLand, N.swimLandPending, N.swimLandAt = nil, nil, nil
   local cdb = ns.CharDB and ns.CharDB()
   if cdb then cdb.moveSpeeds, cdb.mountSpeed = nil, nil end
 end
@@ -8244,6 +8612,80 @@ function N.Speeds()
   end
   local walk = (ability and ability.active and not mounted) and ability.speed or lastRun
   return cur, walk, mount, mounted and mount ~= nil, ability
+end
+function N.PlainRun() return lastRun end
+
+-- A yard swum, in yards of the way on land, for every swim a route weighs (the world grid's rivers, lakes and coasts,
+-- the capitals' canals and lakes, the caves', the prepared blocks, the plan's walk against a ride: WorldGrid.SwimWeight,
+-- Passability.SwimCost, Nav.WeighedYards): the speed the player moves at on land now, over the swim speed, which no run
+-- speed buff raises (Kooki3z 2026-11-29: "if the player has Ghost Wolf the bridge might actually be faster because swim
+-- speed doesn't get increased by movement speed buffs unless Aquatic Form"). On land: the plain run, a movement
+-- ability's while it's on (Ghost Wolf, Travel Form, Cat Form, the Aspects: N.MoveAbility, its learned speed), a mount's
+-- while mounted (the mount left at the water's edge, as N.TripSecs times it: each swim then costs REMOUNT_S more at
+-- the mount's speed, N.SwimEnterYd). Over the plain run / swim read on foot (N.SwimRatio; none yet, the base 1.5).
+-- Water walking and Aquatic Form: water as fast as land (N.WaterFast, Passability.waterFast), as before.
+-- Kept as applied (N.swimLand): in the same state (on foot, the same ability on, mounted or not) it follows the readings
+-- at once (a swim speed item, the run's Speed stat), as the weight always did; another state counts only once it has
+-- held another value (SWIM_LAND_CHANGE or more, or mounted against not) for SWIM_LAND_HOLD_S (N.CheckSwimLand, from
+-- N.Status): then the routes are worked out again in the background; a form toggled for a moment, a mount up and down,
+-- changes nothing.
+N.SWIM_LAND_CHANGE = 0.1
+N.SWIM_LAND_HOLD_S = 2
+N.SWIM_LAND_EVERY = 0.5
+N.REMOUNT_S = 1.5 -- (seconds: back on the mount out of the water, its cast)
+N.SWIM_LAND_MIN, N.SWIM_LAND_MAX = 1.3, 4 -- (a yard swum never as cheap as one walked but with water walking: item 62)
+function N.SwimLandLive()
+  local ok, _, walk, mount, mounted = pcall(N.Speeds)
+  if not ok then return nil end
+  local land = (mounted and mount) or walk or lastRun
+  local r = (N.swimRatio or 1.5) * land / math.max(lastRun, 0.1)
+  local ab = N.MoveAbility()
+  local state = mounted and "m" or (ab and ab.active and not mounted and tostring(ab.spell)) or "-"
+  return math.max(N.SWIM_LAND_MIN, math.min(N.SWIM_LAND_MAX, r)), mounted and true or false, land, state
+end
+function N.SwimLand()
+  local r, m, land, state = N.SwimLandLive()
+  local s = N.swimLand
+  if not s then
+    s = { ratio = r or 1.5, mounted = m or false, land = land or lastRun, state = state or "-" }
+    N.swimLand = s
+  elseif r and state == s.state then
+    s.ratio, s.land = r, land -- (the same state: the readings at once)
+  end
+  return s
+end
+-- The swim weight (see above): a yard swum in yards on land, swimming allowed and not as fast as land.
+function N.SwimLandWeight() return N.SwimLand().ratio end
+-- Yards more each swim costs (into the water off a mount: the remount, at its speed); 0 on foot.
+function N.SwimEnterYd()
+  local s = N.SwimLand()
+  return s.mounted and N.REMOUNT_S * s.land or 0
+end
+-- The speeds read again (every SWIM_LAND_EVERY s): a new swim weight held SWIM_LAND_HOLD_S applied and the routes
+-- worked out again. Whether it changed.
+function N.CheckSwimLand(now)
+  now = now or GetTime()
+  if N.swimLandAt and now - N.swimLandAt < N.SWIM_LAND_EVERY and now >= N.swimLandAt then return false end
+  N.swimLandAt = now
+  local cur = N.SwimLand()
+  local r, m, land, state = N.SwimLandLive()
+  if not r then return false end
+  if state == cur.state or (math.abs(r - cur.ratio) < N.SWIM_LAND_CHANGE - 1e-9 and m == cur.mounted) then
+    N.swimLandPending = nil
+    return false
+  end
+  local p = N.swimLandPending
+  if not p or math.abs(p.ratio - r) >= N.SWIM_LAND_CHANGE - 1e-9 or p.mounted ~= m then
+    N.swimLandPending = { ratio = r, mounted = m, land = land, at = now }
+    return false
+  end
+  if now - p.at < N.SWIM_LAND_HOLD_S then return false end
+  N.swimLand, N.swimLandPending = { ratio = r, mounted = m, land = land, state = state }, nil
+  local P = ns.Passability
+  if P and P.ClearSegMemo then P.ClearSegMemo() end
+  if ns.Router and ns.Router.WallsChanged then ns.Router.WallsChanged() end -- (the walks worked out again)
+  N.Invalidate(true, true)
+  return true
 end
 
 ---------------------------------------------------------------------------
@@ -9247,6 +9689,36 @@ local function CheckArrival(px, py, cont)
   return false
 end
 
+-- A stop that stays when it's reached (CheckArrival keeps it): a leveling guide's step (done when its guide checks it
+-- off), a boss not dead yet, a quest stop waiting on its quests. Your body (corpse run) has its own words.
+function N.StaysOnArrival(d)
+  if not d or d.corpse then return false end
+  if d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup then return true end
+  if d.boss and not d.bossDone then return true end
+  if QuestingOn() and not d.questDone and (d.quest or (d.quests and StopQuests(d)[1])) then return true end
+  return false
+end
+-- Standing on such a stop (1.4.4, Kooki3z: "when at a stop that doesn't clear like RestedXP stops and within 2 yards or
+-- less ... hold turning the arrow and say "Arrived" under the arrow ... until player moves away more than 2 yds again.
+-- The arrow switching back shouldn't require reroute and should be instant"): within HOLD_YD across (2D) of the stop
+-- the route leads to, on its continent and not on another floor known (N.OffStopFloor); held until more than
+-- HOLD_LEAVE_YD away (a half yard more, so standing right on the ring doesn't flicker it). Looked at every frame by the
+-- arrow (Arrow.lua's Update); it reads only the stop and the player, never the route: no reroute.
+N.HOLD_YD, N.HOLD_LEAVE_YD = 2, 2.5
+N.heldAt = nil -- (the stop held at)
+function N.ArrivedHold(px, py, cont)
+  local d = N.dest
+  if not (d and px and d.x and N.StaysOnArrival(d)) or N.paused then
+    N.heldAt = nil
+    return false
+  end
+  cont = N.PlayerLevel(cont)
+  local r = N.heldAt == d and N.HOLD_LEAVE_YD or N.HOLD_YD
+  local held = cont == d.cont and (d.x - px) ^ 2 + (d.y - py) ^ 2 <= r * r and not N.OffStopFloor(d)
+  N.heldAt = held and d or nil
+  return held and true or false
+end
+
 -- "Working out the route...", and now and then said another way (asked, 2026-10-01): in Murloc one time
 -- in twenty, gnome engineers at it one in five, goblin engineers another one in five (N.WORKING_FLAVORS:
 -- each its share of the times and its lines). Picked once each time a
@@ -9598,6 +10070,7 @@ function N.Status(px, py, cont)
   cont = N.PlayerLevel(cont)
   N.TrackCityZ(cont, px, py) -- (down in a city with floors: the player's floor followed as they move)
   N.CheckOffGridBlocks(px, py, cont) -- (out of a canal: the walks left out from it put back)
+  N.CheckSwimLand() -- (a form, a speed ability or a mount on or off: the swims weighed again)
   N.TrackRaisedZ(cont, px, py) -- (and onto a bridge drawn over the land, from its end)
   N.NoteFloorEvidence() -- (item 106: a fall seen, for the floors followed)
   N.SampleGridFloor(cont, px, py) -- (and the world grid's floors the player may be on, where its tiles are decoded)
@@ -9607,11 +10080,14 @@ function N.Status(px, py, cont)
   if not N.dest then
     N.QuestCheck(px, py, cont) -- (no route: the quest areas you're in, for the arrow window)
     if N.arrivedAt then return L["|cff40ff40Arrived|r"] end -- (the last stop just reached)
-    return nil
+    return N.FlightHead(px, py, cont) -- (on a flight: where it lands and when, until landing; else nil)
   end
   N.QuestCheck(px, py, cont)
   if CheckArrival(px, py, cont) then return L["|cff40ff40Arrived|r"] end
-  if N.paused then return N.PausedText() end
+  if N.paused then
+    local head = N.FlightHead(px, py, cont)
+    return head and head .. "\n" .. N.PausedText() or N.PausedText()
+  end
   if N.questing then
     -- in the stop's quest area: the objectives instead of directions (and the way to the
     -- spot, until it's reached)

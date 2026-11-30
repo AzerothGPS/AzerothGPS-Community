@@ -522,7 +522,7 @@ def test_a_pond_is_walked_round_when_that_is_cheaper_than_swimming_it(game, trip
     else:
         tx, ty, _ = ns.Layers.MapToWorld(1424, *stop)
     r = trip((sx, sy), (tx, ty))
-    assert r is not None and not P.avoidSwim and P.SwimCost() == P.SWIM_COST
+    assert r is not None and not P.avoidSwim and P.SwimCost() == ns.Nav.SwimLandWeight()  # (1.4.4: run / swim)
     assert r.swimYards < 5, (round(r.swimYards), round(r.walkYards))
     # (round its south shore: a few yards more than straight across, far less than the swim's extra cost)
     first = r.parts[1].pts
@@ -567,7 +567,7 @@ def test_water_as_fast_as_land_is_priced_as_land_and_crosses_the_pond(game, trip
         # a shaman with Water Walking but no Fish Oil: water's a swim, round the pond
         _bags(lua, ns, spells=(546,))
         r = route()
-        assert N.WaterFast() is None and not P.waterFast and P.SwimCost() == P.SWIM_COST
+        assert N.WaterFast() is None and not P.waterFast and P.SwimCost() == N.SwimLandWeight()  # (1.4.4: run / swim)
         assert r.swimYards < 5, round(r.swimYards)
         _bags(lua, ns, spells=(546,), items={17058: 5})
     elif how == "elixir":
@@ -765,7 +765,8 @@ def test_avoiding_a_swim_is_for_its_stop_only(game):  # noqa: F811
 def test_the_swim_weight_comes_from_one_reading_on_foot(game):  # noqa: F811
     """Item 62/63a (Kooki3z, a mage at GM speed 5, then 1 and a /reload: still 350 yd swum down the Southfury). The
     ratio is read only on foot (not mounted, no ability, no form), from one GetUnitSpeed; a mounted or boosted reading
-    leaves it; `/agps debug speeds reset` starts over; never under SWIM_MIN."""
+    leaves it; `/agps debug speeds reset` starts over; never under SWIM_MIN. (1.4.4: the swim weight is that ratio
+    times the land speed over the plain run, Nav.SwimLandWeight: on foot the ratio itself.)"""
     lua, ns = game
     N, WG = ns.Nav, ns.WorldGrid
     old = lua.eval("GetUnitSpeed")
@@ -773,14 +774,18 @@ def test_the_swim_weight_comes_from_one_reading_on_foot(game):  # noqa: F811
     try:
         lua.execute("GetUnitSpeed = function() return 0, 7, 7, 4.72 end; IsMounted = function() return false end")
         N.Speeds()
+        assert abs(N.SwimRatio() - 7 / 4.72) < 1e-6
+        N.swimLand = None
         assert abs(WG.SwimWeight() - 7 / 4.72) < 1e-6
         # (mounted: a fast swim read with the mount's run: the ratio kept)
         lua.execute("GetUnitSpeed = function() return 14, 14, 14, 30 end; IsMounted = function() return true end")
         N.Speeds()
-        assert abs(WG.SwimWeight() - 7 / 4.72) < 1e-6
+        assert abs(N.SwimRatio() - 7 / 4.72) < 1e-6
         # (GM speed on foot: both fast, the ratio the same)
         lua.execute("GetUnitSpeed = function() return 0, 35, 35, 23.6 end; IsMounted = function() return false end")
         N.Speeds()
+        assert abs(N.SwimRatio() - 35 / 23.6) < 1e-6
+        N.swimLand = None
         assert abs(WG.SwimWeight() - 35 / 23.6) < 1e-6
         lua.globals().SlashCmdList.AZEROTHGPS("debug speeds reset")
         assert N.SwimRatio() is not None  # (read again at once, by the command's own reading)

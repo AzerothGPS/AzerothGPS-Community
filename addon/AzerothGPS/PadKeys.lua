@@ -443,6 +443,27 @@ function K.Close()
   K.Refresh()
   return true
 end
+-- The search frames up now (K.Candidates shown), for K.AfterPress: taken just before a pad press.
+function K.ShownNow()
+  local out = {}
+  for _, f in ipairs(K.Candidates()) do
+    if f.IsShown and f:IsShown() then out[f] = true end
+  end
+  return out
+end
+-- After a pad press (Pad.lua's bindings; Kooki3z for 1.4.4: "if search or other text boxes that support the pop up
+-- keyboard are selected using a controller, automatically open the keyboard"): a search the press brought up (not up
+-- in `before`, K.ShownNow) and the controller's now gets the keyboard at once, as X would. Never one already up, so
+-- closing the keyboard (X, Done, up off its top row) never opens it again; the search closed and opened again does.
+-- Not a target that opens its own on its A (Options' box: the D-pad only moves onto it, PadOptions.lua), nor one
+-- that came up with its results already listed (Quick Find's right-click, G.FillSearch: the D-pad's to choose).
+function K.AfterPress(before)
+  if K.open or not K.Wants() then return false end
+  local t = K.Target()
+  if not t or (before and before[t]) or t.PadNoAutoKeys then return false end
+  if t.PadPrefilled and t.PadPrefilled() then return false end
+  return K.Open()
+end
 function K.Toggle()
   if K.open then return K.Close() end
   return K.Open()

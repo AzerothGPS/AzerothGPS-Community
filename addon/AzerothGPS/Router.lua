@@ -20,9 +20,41 @@ R.OFFROAD_PENALTY = 1.25 -- road mode: off-road yards cost this much more than r
 -- up to 5 times as much (the roads kept more), above 0 less, none at the top (a yard off the roads costs one on them:
 -- the straight way over open ground wins whenever it's shorter). At 0, exactly the factor (routes as before).
 R.ROAD_TOLERANCE_MIN, R.ROAD_TOLERANCE_MAX = -10, 10
-function R.RoadFactor(f)
+-- The Road tolerance in use (every reader's): an addon's while one has set it (API 26, AzerothGPS.SetRoadTolerance:
+-- for this session only, never saved; several: the latest set), else the option's; nil when neither is a number.
+R.roadTolerances = {} -- [owner] = { value, n (the order set) }
+R.roadToleranceOverride = nil
+local tolerancesSet = 0
+function R.RoadTolerance()
+  local o = R.roadToleranceOverride
+  if o ~= nil then return o end
   local st = ns.settings and ns.settings.gps
-  local t = st and tonumber(st.roadTolerance) or (ns.DEFAULTS and ns.DEFAULTS.gps and ns.DEFAULTS.gps.roadTolerance) or 0
+  return st and tonumber(st.roadTolerance) or nil
+end
+-- Owner `owner`'s Road tolerance (a whole number, ROAD_TOLERANCE_MIN to MAX, as the option's slider), or nil to let
+-- go. Returns the value in use after, or nil and "invalid". Routes are worked out again when it changes.
+function R.SetRoadTolerance(owner, v)
+  if owner == nil then return nil, "invalid" end
+  if v == nil then
+    R.roadTolerances[owner] = nil
+  else
+    v = tonumber(v)
+    if not v or v ~= v then return nil, "invalid" end
+    v = math.floor(math.max(R.ROAD_TOLERANCE_MIN, math.min(R.ROAD_TOLERANCE_MAX, v)) + 0.5)
+    tolerancesSet = tolerancesSet + 1
+    R.roadTolerances[owner] = { v, tolerancesSet }
+  end
+  local best
+  for _, e in pairs(R.roadTolerances) do
+    if not best or e[2] > best[2] then best = e end
+  end
+  local was = R.RoadTolerance()
+  R.roadToleranceOverride = best and best[1] or nil
+  if R.RoadTolerance() ~= was and ns.Nav and ns.Nav.OptionsChanged then ns.Nav.OptionsChanged() end
+  return R.RoadTolerance()
+end
+function R.RoadFactor(f)
+  local t = R.RoadTolerance() or (ns.DEFAULTS and ns.DEFAULTS.gps and ns.DEFAULTS.gps.roadTolerance) or 0
   if t == 0 then return f end
   t = math.max(R.ROAD_TOLERANCE_MIN, math.min(R.ROAD_TOLERANCE_MAX, t))
   local s = t > 0 and 1 - t / R.ROAD_TOLERANCE_MAX or 1 + 4 * t / R.ROAD_TOLERANCE_MIN
@@ -338,13 +370,24 @@ R.TRACK_Z_BEND = 2
 -- hpa-bench's Fargodeep Mine to Thelsamar lost the tram, 941 s -> 2,623 s by the boats)
 -- yards: two points of a walk this near across, TRACK_OVER_ALONG or more apart along it, R.LAYER_Z or more apart in height
 R.TRACK_OVER_YD, R.TRACK_OVER_ALONG = 6, 20
--- Whether any of a drawn line's points (every FLOORS_STEP-th, and its last) is in a capital or on stacked floors.
+-- Whether any of a drawn line's points (every FLOORS_STEP-th, and its last) is in a capital or on stacked floors, or
+-- (with its heights, dz) in halls deep under the mountain over them, HALLS_DEEP_Z or more under the map's ground: there
+-- too the floor followed takes the road's heights (Nav.InHallsUnderGround, TrackCityZ). Kooki3z's run 2026-11-29 down
+-- Blackrock Mountain's span floor to Blackrock Depths' door (#927's piece 1795410792: 182 at the span, 165 at the door,
+-- a hump of 172-175 between): its road was one straight line between its ends, 4-6 yd over the floor walked; the floor
+-- followed was the road's, the route from it started on the rock over the floor in the Masonary, "Turn left now",
+-- "turn right in 36 yd" and back. Not a cave's (tens of yards under a hill): Blackrock Mountain's are 500 down.
 R.FLOORS_STEP = 4
-function R.FloorsAt(cont, dx, dy, M)
+R.HALLS_DEEP_Z = 100
+function R.FloorsAt(cont, dx, dy, M, dz)
   for q = 1, M do
     if (q % R.FLOORS_STEP == 1 or q == M) and (R.CapitalAt(cont, dx[q], dy[q]) or R.OnFloors(cont, dx[q], dy[q])) then
       return true
     end
+  end
+  for q = 1, dz and M or 0, R.FLOORS_STEP do
+    local gz = dz[q] and R.GroundZ(cont, dx[q], dy[q])
+    if gz and dz[q] < gz - R.HALLS_DEEP_Z then return true end
   end
   return false
 end
@@ -383,7 +426,7 @@ function R.ZBends(dx, dy, dz, own, M, cont)
     along[q] = along[q - 1] + math.sqrt((dx[q] - dx[q - 1]) ^ 2 + (dy[q] - dy[q - 1]) ^ 2)
     if not dz[q] then return out end
   end
-  if not (R.TurnsOver(dx, dy, dz, along, M) or (cont and R.FloorsAt(cont, dx, dy, M))) then return out end
+  if not (R.TurnsOver(dx, dy, dz, along, M) or (cont and R.FloorsAt(cont, dx, dy, M, dz))) then return out end
   local stack = { 1, M }
   while #stack > 0 do
     local b, a = table.remove(stack), table.remove(stack)

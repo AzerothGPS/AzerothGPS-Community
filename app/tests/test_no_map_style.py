@@ -673,8 +673,12 @@ def _placed(lua, ns, spot):
     qx, qy = V.Screen(d[1], d[2])
     off = [abs(sx - wx), abs(sy - wy), abs(ax - qx), abs(ay - qy)]
     if G.crossShown:
-        cx, cy = V.Ours(G.CrossHair()[0], None)
-        off += [abs(cx), abs(cy)]
+        # (the crosshair on its own layer over our frame, G.crossLayer, not on the canvas OpenMap moves: off the
+        # frame's middle by its own anchor alone)
+        h = G.CrossHair()[0]
+        assert lua.eval("rawequal")(h._parent, G.crossLayer) and G.crossLayer._parent != G.Canvas()
+        c = h._pts["CENTER"]
+        off += [abs(c[4] or 0), abs(c[5] or 0)]
     return max(off)
 
 

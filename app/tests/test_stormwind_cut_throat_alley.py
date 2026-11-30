@@ -56,8 +56,33 @@ def test_cut_throat_alley_to_the_cathedral_leaves_by_the_alleys_west_door(game):
 
 def test_from_the_alleys_door_over_the_plaza_to_the_bridge_not_down_to_the_canal(game):
     lua, ns = game
-    r, pts = _route(lua, ns, DOOR_OUT, CATHEDRAL)
+    # (swimming left out, Options > Routing's "Allow swimming": the walk, over the plaza and the bridge)
+    st = ns.settings.gps
+    st.allowSwim = False
+    try:
+        ns.Nav.SyncSwim()
+        r, pts = _route(lua, ns, DOOR_OUT, CATHEDRAL)
+    finally:
+        st.allowSwim = True
+        ns.Nav.SyncSwim()
     assert (r.blocked or 0) == 0
     assert not r.swum
     assert r.length <= 450, r.length  # (415)
     assert _near(pts, BRIDGE_EAST) <= 4, _near(pts, BRIDGE_EAST)
+
+
+def test_from_the_alleys_door_the_canal_swum_across_when_faster(game):
+    """1.4.4's swims (test_canal_swims_144): into the canal off the landing by the door (no wall at body height there in
+    the city's collision), straight across and out at the way out by (-8592, 646), then the walk: about 300 yd, faster
+    than the 415 over the bridge. Never down the ramp to the canal walkway under the bridge."""
+    lua, ns = game
+    r, pts = _route(lua, ns, DOOR_OUT, CATHEDRAL)
+    assert (r.blocked or 0) == 0
+    assert not r.swum  # (not the Router's own water roads)
+    swims = [i for i in range(1, len(pts)) if ns.CityGrid.SwimPiece(0, *pts[i - 1], *pts[i])]
+    assert len(swims) == 1, swims
+    (ax, ay), (bx, by) = pts[swims[0] - 1], pts[swims[0]]
+    swum = math.dist((ax, ay), (bx, by))
+    assert 20 < swum < 50
+    assert math.dist((bx, by), (-8592, 646)) < 10
+    assert (r.length - swum) / 7 + swum / 4.72 < 415 / 7

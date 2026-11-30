@@ -4,7 +4,8 @@
 -- order). Everything here is safe to call before the map exists; it returns nil then.
 local _, ns = ...
 
-local API = { version = 24 }
+local API = { version = 27 } -- (27, 1.4.4: NewMap, a map of its own in another addon's window, NewMap.lua; 26 the
+-- route leash, RouteApi.lua; 25 the stops' RouteToStops)
 _G.AzerothGPS = API
 -- (API 24) The same table as AzerothGPS.API too, as Shortest Path Forever's is ShortestPathForever.API: a companion made
 -- for that one reads ours by changing one name. The route's read calls (Journey, Route...) are RouteApi.lua's.
@@ -301,6 +302,286 @@ end
 function API.Previewing()
   return (ns.Router and ns.Router.preview ~= nil) and true or false
 end
+
+-- ==== (API 25, 1.4.4) A route from a list of stops, and the quest log's stops: RouteToStops, QuestStopsFor ====
+-- (asked 2026-11-29 by a companion's developer who marks quests and routes them, approved by Kooki3z; their addon
+-- reached into Nav.SetStops, Layers.QuestStops and GPS.QuestRoute, which change with every update.) Nothing about how
+-- routes are planned is new here: RouteToStops sets the stops as the Quest Route button does (Nav.SetStops, the fastest
+-- order), with the button's checks (combat, the dungeon route, the questions it asks, the most stops), and QuestStopsFor
+-- finds the stops the button would (Layers.QuestStops), for the quests asked. Every answer is a new table; the caller's
+-- tables are read and never kept. Neither raises an error: false and a reason code instead (docs/api.md lists them).
+-- Never moves the character, never anything protected. A stop: { continent, x, y, z, name, quest, turnin } in world
+-- coordinates (as PlayerWorld: x north, y west, yards; `continent` the level, as PlayerLevel), or { map, x, y, ... }
+-- with x east and y south from 0 to 1 on uiMap `map` (as LocateWorld / MapToWorld).
+API.STOP_NAME_MAX = 100 -- a stop's name, in bytes, at most (longer is cut, at a whole character)
+API.QUEST_MATCH_YD = 10 -- a quest's stop given this near where Layers.QuestStops finds it: that one (its area, its NPC)
+local STOPS_WORLD_MAX = 100000 -- (world coordinates beyond any map: not a place)
+local StopsL = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
+
+local function StopsFinite(v)
+  return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
+local function StopsQuestID(v)
+  return StopsFinite(v) and v > 0 and v % 1 == 0 and v < 2147483648
+end
+-- A name as plain text: the game's color codes, links (their text kept), textures and escapes out, on one line,
+-- trimmed and cut to STOP_NAME_MAX bytes. nil when nothing is left.
+local function StopsPlain(s)
+  if type(s) ~= "string" then return nil end
+  s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", "")
+    :gsub("|A.-|a", ""):gsub("|n", " "):gsub("|", ""):gsub("%c", " "):gsub("%s+", " ")
+  s = s:gsub("^ ", ""):gsub(" $", "")
+  if #s > API.STOP_NAME_MAX then
+    s = s:sub(1, API.STOP_NAME_MAX)
+    -- (not halfway through a character: a lead byte at the end without all its bytes dropped)
+    local lead = s:find("[\192-\255][\128-\191]*$")
+    if lead then
+      local b, need = s:byte(lead), 1
+      if b >= 240 then need = 4 elseif b >= 224 then need = 3 elseif b >= 192 then need = 2 end
+      if #s - lead + 1 < need then s = s:sub(1, lead - 1) end
+    end
+    s = s:gsub(" $", "")
+  end
+  return s ~= "" and s or nil
+end
+-- Whether `level` is one routes know: a continent of a zone map, an underground city's level, a dungeon's.
+local stopsLevels
+local function StopsKnownLevel(level)
+  if not (StopsFinite(level) and level % 1 == 0) then return false end
+  if (ns.CityLevels and ns.CityLevels[level]) or (ns.Instances and ns.Instances[level]) then return true end
+  if not stopsLevels then
+    local known = {}
+    for _, m in pairs(ns.Maps or {}) do
+      if type(m) == "table" and m.bounds and StopsFinite(m.continent) and m.continent >= 0 then known[m.continent] = true end
+    end
+    if next(known) then stopsLevels = known else return false end -- (the maps not loaded yet: looked at again)
+  end
+  return stopsLevels[level] == true
+end
+-- A caller's stop read into a new one of Nav's ({ x, y, cont, z, name, quest, turnin, questRoute }), or nil and the
+-- field that's wrong.
+local function StopsRead(s)
+  if type(s) ~= "table" then return nil, "stop" end
+  local x, y, level, map = s.x, s.y, s.continent, s.map
+  if map ~= nil then
+    local m = StopsFinite(map) and ns.Maps and ns.Maps[map]
+    local b = type(m) == "table" and m.bounds
+    if not b then return nil, "map" end
+    if not (StopsFinite(x) and x >= 0 and x <= 1) then return nil, "x" end
+    if not (StopsFinite(y) and y >= 0 and y <= 1) then return nil, "y" end
+    -- (as Layers.MapToWorld: an underground city's own map gives its level)
+    local lc = ns.Geo.MapCont(map)
+    if not StopsKnownLevel(lc) then return nil, "map" end
+    if level ~= nil and level ~= lc and level ~= ns.Geo.Base(lc) then return nil, "continent" end
+    x, y, level = b[3] - y * (b[3] - b[1]), b[4] - x * (b[4] - b[2]), lc
+  else
+    if not StopsKnownLevel(level) then return nil, "continent" end
+    if not (StopsFinite(x) and math.abs(x) <= STOPS_WORLD_MAX) then return nil, "x" end
+    if not (StopsFinite(y) and math.abs(y) <= STOPS_WORLD_MAX) then return nil, "y" end
+  end
+  if s.z ~= nil and not (StopsFinite(s.z) and math.abs(s.z) <= STOPS_WORLD_MAX) then return nil, "z" end
+  if s.name ~= nil and type(s.name) ~= "string" then return nil, "name" end
+  if s.quest ~= nil and not StopsQuestID(s.quest) then return nil, "quest" end
+  if s.turnin ~= nil and type(s.turnin) ~= "boolean" then return nil, "turnin" end
+  if s.turnin and s.quest == nil then return nil, "turnin" end
+  -- (a quest's stop as Layers.QuestStops makes one, and Nav.QuestStop a quest's icon double-clicked: done by its quest)
+  return { x = x, y = y, cont = level, z = s.z, name = StopsPlain(s.name), quest = s.quest,
+    turnin = s.turnin or nil, questRoute = s.quest and true or nil }
+end
+-- Whether AzerothGPS is asking the player something now (a zone too high, a group quest...): its question box shown.
+local function StopsAsking()
+  local box = GPS() and GPS().askBox
+  return box and box.IsShown and box:IsShown() and true or false
+end
+
+local function RouteToStops(stops, opts)
+  local N, G, Lay = ns.Nav, GPS(), ns.Layers
+  if not (N and N.SetStops and G and G.Ask and Lay and Lay.QuestStops) then return false, "not_ready" end
+  if opts ~= nil and type(opts) ~= "table" then return false, "bad_options" end
+  local fastest = true
+  if opts and opts.fastest ~= nil then
+    if type(opts.fastest) ~= "boolean" then return false, "bad_options" end
+    fastest = opts.fastest
+  end
+  if type(stops) ~= "table" then return false, "bad_stops" end
+  local n = #stops
+  if n > (N.MAX_STOPS or 100) then return false, "too_many_stops" end
+  if n == 0 and next(stops) == nil then return false, "no_stops" end
+  local keys = 0
+  for k in pairs(stops) do -- (a list 1 to n, nothing else: not a map of stops, nor one with holes)
+    if not (type(k) == "number" and k >= 1 and k <= n and k % 1 == 0) then return false, "bad_stops" end
+    keys = keys + 1
+  end
+  if keys ~= n then return false, "bad_stops" end
+  local list, quests = {}, nil
+  for i = 1, n do
+    local d, field = StopsRead(stops[i])
+    if not d then return false, "bad_stop", i, field end
+    list[i] = d
+    if d.quest then
+      quests = quests or {}
+      quests[d.quest] = true
+    end
+  end
+  -- (the Quest Route button's checks, in its order: the dungeon route first (said in chat, as it does), then combat)
+  if N.DungeonLocked() then
+    if N.SayLocked then N.SayLocked() end
+    return false, "dungeon_locked"
+  end
+  if InCombatLockdown and InCombatLockdown() then return false, "in_combat" end
+  if StopsAsking() then return false, "prompt_pending" end
+  if quests then
+    -- (a quest's stop where the button finds it: the button's own, with its area's other parts, its NPC's spot and
+    -- height, so the order is the button's; elsewhere, the stop as given, still done by its quest)
+    local found = Lay.QuestStops(false, false, quests)
+    for i, d in ipairs(list) do
+      if d.quest then
+        for k, q in ipairs(found) do
+          if q.quest == d.quest and (q.turnin or false) == (d.turnin or false) and ns.Geo.Base(q.cont) == ns.Geo.Base(d.cont)
+              and (q.x - d.x) ^ 2 + (q.y - d.y) ^ 2 <= API.QUEST_MATCH_YD ^ 2 then
+            q.name = d.name or q.name
+            list[i] = q
+            table.remove(found, k) -- (each found once: the same quest given twice is two stops, the second as given)
+            break
+          end
+        end
+        if not list[i].name then
+          local title = StopsPlain(Lay.QuestTitle and Lay.QuestTitle(d.quest)) or string.format(StopsL["Quest %d"], d.quest)
+          list[i].name = d.turnin and N.TurnInName and N.TurnInName(title) or title
+        end
+      end
+    end
+    -- (as the button: the choices of quests no longer in the log let go, and its directions' rows for group quests)
+    if N.ForgetGoneQuests and Lay.LogQuests then N.ForgetGoneQuests(Lay.LogQuests()) end
+    if G.GroupQuestsOf then G.groupQuests = G.GroupQuestsOf(list) end
+  end
+  -- The route set: less the quests the player left out (Leave Out, or a stop of it removed), as GPS.SetQuestRoute.
+  local function Set()
+    local kept = {}
+    for _, d in ipairs(list) do
+      local left = d.quest and ((not d.turnin and G.groupChoice and G.groupChoice[d.quest] == "leave")
+        or (N.QuestDropped and N.QuestDropped(d)))
+      if not left then kept[#kept + 1] = d end
+    end
+    if quests and N.SaveQuestChoices then N.SaveQuestChoices() end
+    if #kept == 0 then return false, "left_out" end
+    local ok, asking = N.SetStops(kept, fastest, nil, (not fastest) or nil)
+    if not ok then return false, asking and "asking" or "refused" end
+    if quests then
+      N.questRouteStale = nil
+      if N.CheckQuestsDone and Lay.LogQuests then N.CheckQuestsDone(Lay.LogQuests(), true) end
+    end
+    if G.RouteChanged then G.RouteChanged() end
+    return true, #N.stops
+  end
+  -- (a group or red quest not decided yet: asked first, one after another, as the button asks; the route on the answers)
+  local ask = quests and G.GroupQuestsToAsk and G.GroupQuestsToAsk(list) or {}
+  if not ask[1] then return Set() end
+  local function Next(i)
+    local q = ask[i]
+    if not q then return Set() end
+    G.Ask("AzerothGPSGroupQuest", G.GroupQuestText(q), StopsL["Keep"], StopsL["Leave Out"],
+      function() G.groupChoice[q.id] = "keep" Next(i + 1) end,
+      function() G.groupChoice[q.id] = "leave" Next(i + 1) end)
+  end
+  Next(1)
+  return false, "asking"
+end
+-- RouteToStops(stops, opts): the route replaced by `stops` (1 to Nav.MAX_STOPS), in the fastest order (opts.fastest,
+-- true unless false: false keeps them in the order given). True and how many stops the route has; false, a reason
+-- code (and for "bad_stop" the stop's index and the field). In a pcall: never an error.
+local function StopsAnswer(ok, ...)
+  if not ok then return false, "error" end
+  return ...
+end
+function API.RouteToStops(stops, opts) return StopsAnswer(pcall(RouteToStops, stops, opts)) end
+
+local function QuestStopsFor(ids)
+  local Lay = ns.Layers
+  if not (Lay and Lay.QuestStops and Lay.LogQuests and C_QuestLog) then return false, "not_ready" end
+  if StopsQuestID(ids) then ids = { ids } end
+  if type(ids) ~= "table" then return false, "bad_quests" end
+  local n = #ids
+  if n > ((ns.Nav and ns.Nav.MAX_STOPS) or 100) then return false, "too_many_quests" end
+  if n == 0 and next(ids) == nil then return false, "no_quests" end
+  local keys = 0
+  for k in pairs(ids) do
+    if not (type(k) == "number" and k >= 1 and k <= n and k % 1 == 0) then return false, "bad_quests" end
+    keys = keys + 1
+  end
+  if keys ~= n then return false, "bad_quests" end
+  local order, want = {}, {}
+  for i = 1, n do
+    local id = ids[i]
+    if not StopsQuestID(id) then return false, "bad_quest", i end
+    if not want[id] then
+      want[id] = true
+      order[#order + 1] = id
+    end
+  end
+  if InCombatLockdown and InCombatLockdown() then return false, "in_combat" end -- (the game hides quest places then)
+  local found = Lay.QuestStops(false, false, want)
+  local byQuest = {}
+  for _, d in ipairs(found) do byQuest[d.quest] = byQuest[d.quest] or d end
+  local inLog = {}
+  for _, id in ipairs(Lay.LogQuests()) do inLog[id] = true end
+  local out = {}
+  local info = { located = 0, todo = 0, turnin = 0, missing = 0, notInLog = {}, noLocation = {} }
+  for _, id in ipairs(order) do
+    local d = byQuest[id]
+    if d then
+      out[#out + 1] = { continent = d.cont, x = d.x, y = d.y, z = StopsFinite(d.z) and d.z or nil,
+        name = StopsPlain(d.name), quest = id, turnin = d.turnin and true or nil }
+      info.located = info.located + 1
+      if d.turnin then info.turnin = info.turnin + 1 else info.todo = info.todo + 1 end
+    else
+      local missing = inLog[id] and info.noLocation or info.notInLog
+      missing[#missing + 1] = id
+      info.missing = info.missing + 1
+    end
+  end
+  return out, info
+end
+-- QuestStopsFor(questIDs): the stops the Quest Route button would make for those quests (a list, or one questID), in
+-- the order asked, each { continent, x, y, z, name, quest, turnin } (RouteToStops' shape, new tables), and
+-- { located, todo, turnin, missing, notInLog = { questID, ... }, noLocation = { questID, ... } }; false and a reason
+-- code (and for "bad_quest" its index). The button's own filters (this zone only, tracked only, turn-ins only...) and
+-- the quests the player left out aren't applied here: RouteToStops leaves those out.
+function API.QuestStopsFor(ids) return StopsAnswer(pcall(QuestStopsFor, ids)) end
+-- ==== (end of API 25's RouteToStops / QuestStopsFor) ====
+
+-- (API 27, 1.4.4, issue #1026) NewMap(parent, opts): a map of its own in another addon's frame, the seamless style's
+-- stitched art alone with its own view and clicks, never AzerothGPS's own map, the route or the directions (NewMap.lua;
+-- docs/api.md). m, or nil and why ("in_use": one at a time). In a pcall: never an error.
+function API.NewMap(parent, opts)
+  local NM = ns.NewMap
+  if not (NM and NM.New) then return nil, "not_ready" end
+  local ok, m, why = pcall(NM.New, parent, opts)
+  if not ok then return nil, "error" end
+  return m, why
+end
+
+-- ==== (API 27, 1.4.4) Choices(parent, opts): a choice menu in a companion's own window ====
+-- Buttons in the map window's look, picked with the mouse or a controller (the D-pad, A, B: Choices.lua; docs/api.md).
+-- menu, or nil and why ("bad_parent", "bad_options", "not_ready", "error"). In a pcall: never an error.
+function API.Choices(parent, opts)
+  local C = ns.Choices
+  if not (C and C.New) then return nil, "not_ready" end
+  local ok, m, why = pcall(C.New, parent, opts)
+  if not ok then return nil, "error" end
+  return m, why
+end
+-- (API 27) PadButton(button, label, tip): a button of yours on the map (on API.MapButtonParent(), placed by you, not a
+-- map menu button) reached by the controller in the map menu with our own buttons, where A clicks it; label nil lets it
+-- go. True, or false and why ("bad_button", "secure", "not_ready"). Pad.lua's Pad.RegisterButton.
+function API.PadButton(button, label, tip)
+  local P = ns.Pad
+  if not (P and P.RegisterButton) then return false, "not_ready" end
+  local ok, done, why = pcall(P.RegisterButton, button, label, tip)
+  if not ok then return false, "error" end
+  return done, why
+end
+-- ==== (end of API 27's Choices) ====
 
 -- (API 13, asked 2026-10-05 for a companion) A page of your own in AzerothGPS's options window, after the built-in
 -- pages, under a section named after your addon (`owner` less "AzerothGPS": "AzerothGPS_Example" -> "Example"); add

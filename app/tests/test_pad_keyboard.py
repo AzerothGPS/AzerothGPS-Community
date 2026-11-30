@@ -717,3 +717,177 @@ def test_options_search_without_a_controller_has_no_keyboard(pad):  # noqa: F811
     P.SawInput(False)
     K.Refresh()
     assert not K.Wants() and not K.open and not (K.legend and K.legend._shown)
+
+
+# ---------------------------------------------------------------- the keyboard open at once (1.4.4)
+# (Kooki3z for 1.4.4: "if search or other text boxes that support the pop up keyboard are selected using a controller,
+# automatically open the keyboard"): a search brought up by a pad press opens its keyboard on it at once; the mouse's
+# click never does; closing it never opens it again; the search closed and opened again does. Options' box: the D-pad
+# onto it only lights it, its A opens it.
+
+def _menu_press(lua, ns, button, key="PAD1"):
+    """`button` pressed from the map menu with the pad (its focus, then A), as the player does."""
+    P = ns.Pad
+    if not P.MenuOpen():
+        assert P.OpenMenu()
+    P.Tick(0.016)
+    P.SetFocus(button)
+    _press(lua, key, True)
+    _press(lua, key, False)
+    P.Tick(0.016)
+
+
+def test_the_search_opened_with_the_pad_opens_its_keyboard_at_once(kb):
+    lua, ns, panel = kb
+    P, K, G = ns.Pad, ns.PadKeys, ns.GPS
+    assert not panel._shown and not K.open
+    _menu_press(lua, ns, G.searchButton)
+    assert panel._shown and K.open and K.frame._shown and _same(lua, K.frame.target, panel)
+    assert _plain(K.legend.text._text) == "D-pad: Move   A: Type   X: Close Keyboard   B: Delete"
+    # (the D-pad on its keys straight away, and A types)
+    K.at[1], K.at[2] = 1, 4
+    _tap(lua, P, "PAD1")
+    assert _text(panel) == "r"
+
+
+def test_a_mouse_click_on_search_never_opens_the_keyboard(kb):
+    lua, ns, panel = kb
+    P, K, G = ns.Pad, ns.PadKeys, ns.GPS
+    b = G.searchButton
+    # (the pad in use, the player reaching for the mouse: its click, not a pad press)
+    b._scripts.OnClick(b, "LeftButton")
+    _tick(P, 0.016, 0.016)
+    assert panel._shown and not K.open and not K.frame
+    assert _plain(K.legend.text._text) == "D-pad: Choose   A: Pick   X: Keyboard   B: Close"
+    b._scripts.OnClick(b, "LeftButton")  # (closed)
+    P.SawInput(False)  # (the mouse in use)
+    b._scripts.OnClick(b, "LeftButton")
+    _tick(P)
+    assert panel._shown and not K.open
+    # (the keyboard's Quick Search the same: never through the pad's bindings)
+    panel.Hide(panel)
+    P.SawInput(True)
+    G.FocusSearch()
+    _tick(P)
+    assert panel._shown and not K.open
+
+
+def test_closing_the_keyboard_never_opens_it_again_and_opening_the_search_again_does(kb):
+    lua, ns, panel = kb
+    P, K, G = ns.Pad, ns.PadKeys, ns.GPS
+    _menu_press(lua, ns, G.searchButton)
+    assert K.open
+    _tap(lua, P, "PAD3")  # (X: closed)
+    _tick(P, 0.016, 0.3, 0.016)
+    assert not K.open and panel._shown
+    _tap(lua, P, "PADDDOWN")  # (other presses with the search up: still closed)
+    assert not K.open
+    _tap(lua, P, "PAD3")
+    assert K.open
+    K.at[1], K.at[2] = len(K.frame.rows), 3  # (Done)
+    assert str(K.Key().kind) == "done"
+    _tap(lua, P, "PAD1")
+    _tick(P, 0.016, 0.016)
+    assert not K.open and panel._shown
+    G.SearchSetText("re")
+    _tap(lua, P, "PAD3")
+    K.at[1], K.at[2] = 1, 1
+    _tap(lua, P, "PADDUP")  # (up off its top row: into the list)
+    assert not K.open and lit(lua, panel) == [3]
+    _tap(lua, P, "PADDUP")
+    assert not K.open and lit(lua, panel) == [2]
+    _tap(lua, P, "PAD2")  # (B: the search closed)
+    assert not panel._shown
+    _menu_press(lua, ns, G.searchButton)  # (opened again: the keyboard again)
+    assert panel._shown and K.open
+
+
+def test_a_search_opened_with_its_results_listed_keeps_the_dpad_on_them(kb):
+    lua, ns, panel = kb
+    P, K, G = ns.Pad, ns.PadKeys, ns.GPS
+    # (Quick Find's right-click, G.FillSearch: the places listed, the D-pad's to choose)
+    before = K.ShownNow()
+    G.FillSearch("re")
+    assert K.AfterPress(before) is False and not K.open and G.SearchCount() == 3
+    panel.Hide(panel)
+    _tick(P)
+    before = K.ShownNow()
+    G.FocusSearch()  # (empty: the keyboard)
+    assert K.AfterPress(before) is True and K.open
+
+
+def test_find_herbs_and_ore_opened_with_the_pad_opens_its_keyboard(pad):  # noqa: F811
+    lua, ns = pad
+    P, K, Lay = ns.Pad, ns.PadKeys, ns.Layers
+    st = ns.settings.gps
+    st.nodeAvailable, st.nodeFilter = False, lua.eval("{}")
+    lua.execute("AGPS_NS.GPS.PlayerMoving = function() return false end")
+    assert P.Apply()
+    # (the map menu's Find Herbs and Ore, its action as the menu runs it)
+    b = lua.eval("""(function()
+      local b = CreateFrame("Button", nil, UIParent)
+      b:SetScript("OnClick", function() if AGPS_NS.GPS.mapMenu then AGPS_NS.GPS.mapMenu:Hide() end
+        AGPS_NS.Layers.ToggleNodeFinder() end)
+      b:Show()
+      return b
+    end)()""")
+    try:
+        _menu_press(lua, ns, b)
+        f = Lay.finder
+        assert f._shown and K.open and _same(lua, K.frame.target, f)
+        _tap(lua, P, "PAD3")  # (closed: not again)
+        _tick(P, 0.016, 0.016)
+        assert not K.open and f._shown
+        _tap(lua, P, "PAD2")  # (B: the finder closed)
+        assert not f._shown
+        _menu_press(lua, ns, b)
+        assert f._shown and K.open
+        # (opened by the mouse: no keyboard)
+        f.Hide(f)
+        _tick(P)
+        Lay.ToggleNodeFinder()
+        _tick(P)
+        assert f._shown and not K.open
+    finally:
+        if Lay.finder:
+            Lay.finder.Hide(Lay.finder)
+        Lay.SetFinderKind(None)
+        Lay.SetNodeFilter(None, False)
+
+
+def test_options_search_opens_on_a_never_on_the_dpad_moving_onto_it(pad):  # noqa: F811
+    lua, ns = pad
+    O, P, PO = _opts(lua, ns)
+    K = ns.PadKeys
+    O.ShowPage("General")
+    PO.Do("left")  # (the page list)
+    for _ in range(len(list(PO.ListItems().values())) + 2):
+        _press(lua, "PADDUP")
+        if str(PO.side) == "search":
+            break
+    assert PO.side == "search" and _same(lua, K.Target(), PO.keysTarget)
+    assert not K.open  # (only lit: the D-pad passing through)
+    _press(lua, "PADDDOWN")
+    _press(lua, "PADDUP")
+    assert PO.side == "search" and not K.open
+    _press(lua, "PAD1")  # (A: selected, the keyboard)
+    assert K.open and PO.KeysOpen()
+    _press(lua, "PAD3")  # (X: closed, not again)
+    assert not K.open and PO.side == "search"
+    _press(lua, "PADDLEFT")
+    assert not K.open
+    PO.FocusSearch("list")
+    _press(lua, "PAD1")
+    assert K.open
+    K.Close()
+    # (Options opened by a press of the map's with the box last in focus: not opened by that)
+    lua.execute("AzerothGPSOptions:Hide()")
+    P.Apply()
+    before = K.ShownNow()
+    O.Show()
+    P.Apply()
+    PO.side = "search"
+    K.Refresh()
+    assert K.AfterPress(before) is False and not K.open
+    lua.execute("AzerothGPSOptions:Hide()")
+    P.Apply()

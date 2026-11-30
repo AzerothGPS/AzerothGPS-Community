@@ -85,7 +85,8 @@ NEW = ["arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
        # (1.4.3, Kooki3z: the center map, a see-through map in the middle of the screen while its key is held)
        "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapRotate", "centerMapArt", "centerMapOutlines",
        "centerMapShape", "centerMapShapeAuto", "centerMapFade", "centerMapKeep", "centerMapUnlocked",
-       "centerMapArtOutside"]  # (Kooki3z: round, faded, kept, moved)
+       "centerMapArtOutside",  # (Kooki3z: round, faded, kept, moved)
+       "centerMapToggle", "centerMapToggleCombat"]  # (1.4.4, Kooki3z: its key tapped toggles it; hidden as combat starts)
 # Where each setting's control is: the page a player would look on.
 HOME = {
     "General": "shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies",
@@ -94,7 +95,7 @@ HOME = {
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)
     "Map": "style seamExploredOnly seamTerrainYd seamTerrainBlend seamContinentAt seamContinentBlend seamWorldAt "
            "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
-           "useWorldMap escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked",
+           "useWorldMap escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked centerMapToggle centerMapToggleCombat",
     # (2026-11-19: a Minimap page again, the GPS map in its place and the game's own)
     "Minimap": "replaceMinimap replaceMinimapSize replaceMinimapCollapseOnMove replaceMinimapCollapseOnCombat "
                "replaceMinimapIdle replaceMinimapKeepSquare replaceMinimapRoute replaceMinimapResume replaceMinimapNoBorder replaceMinimapLogo replaceMinimapLogoUnlocked replaceMinimapLogoKeep "

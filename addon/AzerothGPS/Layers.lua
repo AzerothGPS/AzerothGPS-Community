@@ -1003,16 +1003,18 @@ end
 
 -- `onlyZone`: just the quests whose spot is in the zone the player is in (counts.elsewhere:
 -- how many were left out). `onlyTracked`: just the quests the player tracks (Lay.QuestTracked;
--- counts.untracked: how many were left out).
-function Lay.QuestStops(onlyZone, onlyTracked)
+-- counts.untracked: how many were left out). `onlyIDs` (questID -> true; API 25's QuestStopsFor): just those quests,
+-- the others not counted at all. counts.missingIDs: the missing ones' questIDs, in the same order as `missing`.
+function Lay.QuestStops(onlyZone, onlyTracked, onlyIDs)
   local Q = C_QuestLog
   local out, placed = {}, {}
-  local counts = { todo = 0, turnin = 0, missing = {}, elsewhere = 0, untracked = 0 }
+  local counts = { todo = 0, turnin = 0, missing = {}, missingIDs = {}, elsewhere = 0, untracked = 0 }
   local myZone = onlyZone and Lay.ZoneOf(C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
   if not Q then return out, counts end
   local wanted = {}
   for _, id in ipairs(Lay.LogQuests()) do
-    if not onlyTracked or Lay.QuestTracked(id) then wanted[id] = true else counts.untracked = counts.untracked + 1 end
+    if onlyIDs and not onlyIDs[id] then -- (not asked for: left out, not counted)
+    elseif not onlyTracked or Lay.QuestTracked(id) then wanted[id] = true else counts.untracked = counts.untracked + 1 end
   end
   local function secret(v) return ns.IsSecret and ns.IsSecret(v) end
   -- (the city levels' own maps: a pin there is down in the city)
@@ -1081,7 +1083,10 @@ function Lay.QuestStops(onlyZone, onlyTracked)
         local mapID, u, v = Q.GetNextWaypoint(id)
         if mapID and u and v and ns.Maps and ns.Maps[mapID] then add(id, mapID, u, v) end
       end
-      if not placed[id] then counts.missing[#counts.missing + 1] = QuestTitle(id) or string.format(L["Quest %d"], id) end
+      if not placed[id] then
+        counts.missing[#counts.missing + 1] = QuestTitle(id) or string.format(L["Quest %d"], id)
+        counts.missingIDs[#counts.missingIDs + 1] = id
+      end
     end
   end
   return out, counts

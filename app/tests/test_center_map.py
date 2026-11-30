@@ -35,6 +35,7 @@ def center(game):
             "layerRoute", "layerStops", "worldGrid", "centerMapFade", "centerMapShapeAuto"]
     was = {k: st[k] for k in keys}
     st.centerMapFade = 20  # (the checks' numbers at a 20% edge; the default is 40)
+    st.centerMapArt = False  # (the checks start with no ground art, ticked where they need it; on by default since 1.4.4)
     lua.execute("AzerothGPS_CenterMap('down')")
     c = ns.centerMap
     yield lua, ns, c
@@ -79,7 +80,7 @@ def test_the_key_is_bound_by_name_and_runs_on_release_too(game):
     xml = (ADDON / "Bindings.xml").read_text(encoding="utf-8")
     m = re.search(r'<Binding name="AZEROTHGPS_CENTERMAP"([^>]*)>\s*AzerothGPS_CenterMap\(keystate\)', xml)
     assert m and 'runOnUp="true"' in m.group(1)
-    assert lua.globals().BINDING_NAME_AZEROTHGPS_CENTERMAP == "Show the center map (hold)"
+    assert lua.globals().BINDING_NAME_AZEROTHGPS_CENTERMAP == "Show the center map"  # (no "(hold)" since 1.4.4)
 
 
 def test_held_it_shows_let_go_it_hides(center):
@@ -196,11 +197,12 @@ def test_its_options_are_on_the_map_page_and_found_by_the_search(game):
     found = {c.key: c.page for c in O.settingControls.values() if str(c.key).startswith("centerMap")}
     assert found == {k: "Map" for k in ("centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapRotate",
                                          "centerMapArt", "centerMapArtOutside", "centerMapOutlines", "centerMapShape", "centerMapShapeAuto", "centerMapFade",
-                                         "centerMapKeep", "centerMapUnlocked")}
+                                         "centerMapKeep", "centerMapUnlocked", "centerMapToggle",
+                                         "centerMapToggleCombat")}
     assert O.keyBinds[O.CENTER_MAP_BINDING] is not None
     d = ns.DEFAULTS.gps
     assert (d.centerMapSize, d.centerMapAlpha, d.centerMapZoom, d.centerMapRotate, d.centerMapArt,
-            d.centerMapOutlines) == (45, 50, 120, True, False, True)
+            d.centerMapOutlines) == (45, 50, 120, True, True, True)  # (faint art on by default since 1.4.4)
     # (the search finds them)
     by_key = {c.key: c for c in O.settingControls.values() if not c.mirror}
     try:
@@ -423,6 +425,7 @@ def test_the_outline_pass_stays_in_its_slices(where, spot, indoors):
     from test_frame_budget import _VM_CLOCK, VM_PER_MS, VM_HOOK
     lua, ns = start()
     lua.execute(HIDE_MAPS)
+    ns.settings.gps.centerMapArt = False  # (the outlines' own pass: faint art, on by default since 1.4.4, off here)
     CM = ns.CenterMap
     lua.execute("AzerothGPS_CenterMap('down')")
     c = ns.centerMap

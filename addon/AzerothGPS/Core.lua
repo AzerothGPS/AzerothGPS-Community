@@ -26,12 +26,16 @@ ns.DEFAULTS = {
     extraWindow = false,
     -- the center map (1.4.3, Kooki3z: a see-through map in the middle of the screen while a key is held; GPSFrame's
     -- G.center): its side a share of the screen's height (%), its opacity (%), its zoom (yards to its edge), heading-up,
-    -- the terrain's ground art under it (faint), the walkable ground's edges outlined (CenterMap.lua)
-    centerMapSize = 45, centerMapAlpha = 50, centerMapZoom = 120, centerMapRotate = true, centerMapArt = false,
+    -- the terrain's ground art under it (faint; on by default since 1.4.4, Kooki3z: 1.4.3's saved off moved to on once,
+    -- InitDB's centerMapArt144), the walkable ground's edges outlined (CenterMap.lua)
+    centerMapSize = 45, centerMapAlpha = 50, centerMapZoom = 120, centerMapRotate = true, centerMapArt = true,
     centerMapOutlines = true,
     -- (its shape (GPSFrame G.CENTER_SHAPES; Auto: a screen corner's when it's moved into one), its edge faded over this percent of its radius; kept shown without the key; unlocked to be moved and sized
     -- by its mover (CenterMap.lua CM.Mover), its spot an offset from the screen's middle)
     centerMapShape = "circle", centerMapShapeAuto = true, centerMapFade = 40, centerMapArtOutside = 25, centerMapKeep = false, centerMapUnlocked = false, centerMapX = 0, centerMapY = 0,
+    -- (1.4.4, Kooki3z: its key tapped toggles it, held 2 s or more it's a hold (GPSFrame's G.CenterMapHeld); a toggled-on
+    -- one hidden as combat starts, on by default)
+    centerMapToggle = false, centerMapToggleCombat = true,
     -- companion addons' buttons (AzerothGPS_StreetView's figure and Street Guess's) at the end of the map menu's
     -- column, not on its row going right (1.4.2, Kooki3z 2026-11-27; GPSFrame's G.SyncCompanions)
     companionsInMenu = false,
@@ -215,8 +219,10 @@ ns.DEFAULTS = {
     -- (two panels since 1.1.9, asked 2026-10-30: the arrow and the directions; dirPoint and dirSize made from arrowPoint
     -- and arrowSize the first time, Arrow.FromOld)
     arrowPx = 58, -- the arrow's size
-    arrowStyle = "classic", -- its look: "classic" (the game's flat arrow) or "3d" (our faceted 3D arrowhead, 1.4.3: Arrow.lua's
-    -- A.Style, Media\Arrow3D\Arrow3D.tga, app/azerothgps/arrow3d.py)
+    arrowStyle = "3d", -- its look: "classic" (the game's flat arrow) or "3d" (our faceted 3D arrowhead, 1.4.3: Arrow.lua's
+    -- A.Style, Media\Arrow3D\Arrow3D.tga, app/azerothgps/arrow3d.py). 3D by default since 1.4.4 (Kooki3z: "make the 3d
+    -- arrow default"); 1.4.3's saved "classic", its default then, moved to it once (InitDB, arrowStyle144). Until the
+    -- game knows the art (an update from before 1.4.3, before a relog) the classic arrow shows (Arrow.lua's A.Showing3D)
     arrowSnap = true, -- the arrow against a side of the directions, the two moved as one (off: each on its own)
     arrowSide = "left", -- that side: "left", "right", "top", "bottom"; "hide": no arrow, the directions alone (asked
     -- 2026-11-17; only while the directions show: Arrow.lua's Hidden)
@@ -391,8 +397,8 @@ BINDING_NAME_AZEROTHGPS_SEARCH = L["Quick Search"]
 -- (the Target button's key, 1.3.14: Bindings.xml's CLICK binding, GPSFrame's G.MakeTargetButton)
 _G["BINDING_NAME_CLICK AzerothGPSTargetButton:LeftButton"] = L["Target the NPC stop"]
 -- (the center map, 1.4.3: shown while the key is held, Bindings.xml's runOnUp; GPSFrame's G.CenterMapHeld. A frame of
--- our own shown and hidden, nothing secure: in combat too)
-BINDING_NAME_AZEROTHGPS_CENTERMAP = L["Show the center map (hold)"]
+-- our own shown and hidden, nothing secure: in combat too; 1.4.4: or tapped to toggle it, `centerMapToggle`)
+BINDING_NAME_AZEROTHGPS_CENTERMAP = L["Show the center map"]
 function AzerothGPS_CenterMap(keystate)
   if not ns.settings then return end
   local G = ns.GPS
@@ -951,6 +957,29 @@ local function InitDB()
     for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
       if type(t) == "table" and type(t.gps) == "table" and (t.gps.roadTolerance == 0 or t.gps.roadTolerance == nil) then
         t.gps.roadTolerance = ns.DEFAULTS.gps.roadTolerance
+      end
+    end
+  end
+  -- (1.4.4: the 3D arrow by default, was the classic one. 1.4.3 saved "classic" for everyone, its default then, so a
+  -- saved "classic" can't be told from one never changed: the only way to it in 1.4.3 was picking 3D and going back.
+  -- Every saved "classic" (or none) moved to "3d" once, in every profile; "3d" stays, and from then on a "classic" is
+  -- the player's own choice (Options, the What's New button) and is kept)
+  -- (1.4.4: Faint map art under the center map on by default, was off. 1.4.3's defaults saved false for everyone, so
+  -- a saved false can't be told from one never changed: every saved false (or none) moved to on once, in every
+  -- profile; from then on an off is the player's own choice and is kept)
+  if not db.centerMapArt144 then
+    db.centerMapArt144 = true
+    if gps and gps.centerMapArt ~= true then gps.centerMapArt = true end
+    for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
+      if type(t) == "table" and type(t.gps) == "table" then t.gps.centerMapArt = true end
+    end
+  end
+  if not db.arrowStyle144 then
+    db.arrowStyle144 = true
+    if gps and (gps.arrowStyle == "classic" or gps.arrowStyle == nil) then gps.arrowStyle = ns.DEFAULTS.gps.arrowStyle end
+    for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
+      if type(t) == "table" and type(t.gps) == "table" and (t.gps.arrowStyle == "classic" or t.gps.arrowStyle == nil) then
+        t.gps.arrowStyle = ns.DEFAULTS.gps.arrowStyle
       end
     end
   end

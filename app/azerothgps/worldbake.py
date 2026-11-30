@@ -1150,6 +1150,16 @@ def _cross(ax, ay, bx, by, cx, cy, dx, dy) -> bool:
 def cut_walls(g: Grid, walls: list, log=print) -> int:
     """The shipped walls are truth (drawn in game, "no wall hopping allowed"): every grid link and road link across one
     is dropped (a cliff's wall only the way up). Returns the links dropped."""
+    return cut_wall_links(g, walls, log) + cut_wall_roads(g, walls, log)
+
+
+def cut_wall_links(g: Grid, walls: list, log=print) -> int:
+    """cut_walls' grid links: every one across a wall dropped (a cliff's wall only the way up). Before the roads are
+    marked (assemble): a road's link is made only where the grid has no way left, so a way cut after it was looked for
+    left the road with none. The tunnel from Plaguewood to the Thondroril River (1.4.4, Kooki3z's trip 3 against Shortest
+    Path): the grid's links across its narrow bend crossed the rocks' model walls (cell middle to cell middle), the road
+    through the gap between them (opened PUNCH_YD either side) got no link while those links stood, then they were cut,
+    and the tunnel was no way: the route went 4.3k yd round by Darrowshire. Returns the links dropped."""
     cut = 0
     c = g.cell
     for ax, ay, bx, by, down in walls:
@@ -1173,6 +1183,23 @@ def cut_walls(g: Grid, walls: list, log=print) -> int:
                                 continue
                             g.links[s, d] = -1
                             cut += 1
+    log(f"  cont {g.cont}: {len(walls)} shipped wall pieces, {cut} grid links across them dropped")
+    return cut
+
+
+def walls_then_roads(g: Grid, roads, walls: list, log=print) -> None:
+    """The grid's links across `walls` cut, then `roads` marked (None: none) and their links, made where the grid has
+    no way left, cut where they cross a wall themselves (cut_wall_links' doc)."""
+    cut_wall_links(g, walls, log)
+    if roads is not None:
+        mark_roads(g, roads, log)
+        cut_wall_roads(g, walls, log)
+
+
+def cut_wall_roads(g: Grid, walls: list, log=print) -> int:
+    """cut_walls' road links: every one across a wall dropped (a cliff walked down is no wall to a road: its road
+    crosses it). After the roads are marked. Returns the links dropped."""
+    cut = 0
     keep = []
     for r in g.road:
         pts = r[4]
@@ -1187,7 +1214,7 @@ def cut_walls(g: Grid, walls: list, log=print) -> int:
     g.road_out = defaultdict(list)
     for r in keep:
         g.road_out[r[0]].append(r)
-    log(f"  cont {g.cont}: {len(walls)} shipped wall pieces, {cut} links across them dropped")
+    log(f"  cont {g.cont}: {cut} road links across the shipped walls dropped")
     return cut
 
 
@@ -1297,11 +1324,12 @@ def assemble(cont: int, per_tile: int = CELL_PER_TILE, log=print, roads=True, ti
     tiles = grid_tiles(cont, per_tile) if tiles is None else sorted(tiles)
     g = Grid(cont, tiles, per_tile, log)
     g._ground = Heights(cont)
-    if roads:
-        mark_roads(g, land_roads(cont, log), log)
+    # (the grid's own links cut first, the falls into caves and the links across walls: the roads' links are made where
+    # the grid has no way left (mark_roads), and a way cut after that left a road through a wall's gap with none.
+    # cut_wall_links' doc: the Plaguewood tunnel, 1.4.4)
     cut_ceiling_drops(g, log)
     walls = shipped_walls(cont)
-    cut_walls(g, walls, log)
+    walls_then_roads(g, land_roads(cont, log) if roads else None, walls, log)
     if roads:
         lift_links(g, log)
         mark_recorded(g, recorded_walks(cont), log)

@@ -7,7 +7,7 @@ local Format = ns.Format or string.format
 local T = {}
 ns.Taxi = T
 
-local pending -- { from, to, fromNode, toNode } set when a flight is chosen
+local pending -- { from, to, fromNode, toNode, hops, early, fullTo, fullToNode } set when a flight is chosen
 local flightStart
 local loadedAt = GetTime and GetTime() or 0 -- (and again at login: T.RESTORE_GRACE)
 
@@ -179,16 +179,45 @@ local function SlotNodes(slot)
   return here, to
 end
 
+-- The flight masters the flight to slot `slot` stops over, as the game routes it (GetNumRoutes, TaxiGetNodeSlot: the
+-- flight map's own lines), node ids from the one here to `slot`'s; nil when the game doesn't say or one isn't known.
+local function SlotHops(slot)
+  if not (GetNumRoutes and TaxiGetNodeSlot) then return nil end
+  local n = GetNumRoutes(slot)
+  if not (type(n) == "number" and n >= 1) then return nil end
+  local mapID = GetTaxiMapID and GetTaxiMapID()
+  local nodes = mapID and C_TaxiMap and C_TaxiMap.GetAllTaxiNodes and C_TaxiMap.GetAllTaxiNodes(mapID) or {}
+  local bySlot, here = {}, nil
+  for _, nd in ipairs(nodes) do
+    if nd.slotIndex then bySlot[nd.slotIndex] = nd.nodeID end
+    if nd.state == 0 then here = nd.nodeID end -- (Enum.FlightPathState.Current)
+  end
+  if not here then return nil end
+  local hops = { here }
+  for i = 1, n do
+    local id = bySlot[TaxiGetNodeSlot(slot, i, true)]
+    if not id then return nil end
+    hops[#hops + 1] = id
+  end
+  return hops
+end
+
+-- The flight's fields kept in the character's saved data (cdb.flying), with `at` and `start` as given.
+local function SaveFlying(cdb, p, at, start)
+  cdb.flying = { from = p.from, to = p.to, fromNode = p.fromNode, toNode = p.toNode, hops = p.hops, early = p.early,
+    fullTo = p.fullTo, fullToNode = p.fullToNode, at = at, start = start }
+end
+
 -- The flight master picked on the flight map (slot `slot`): the flight that follows is to it.
 function T.Took(slot)
   local from = CurrentNode()
   pending = { from = from and TaxiNodeName(from), to = TaxiNodeName(slot) }
   local ok, fromNode, toNode = pcall(SlotNodes, slot)
   if ok then pending.fromNode, pending.toNode = fromNode, toNode end
+  local okH, hops = pcall(SlotHops, slot)
+  if okH then pending.hops = hops end
   local cdb = Saved()
-  if cdb then
-    cdb.flying = { from = pending.from, to = pending.to, fromNode = pending.fromNode, toNode = pending.toNode }
-  end
+  if cdb then SaveFlying(cdb, pending) end
 end
 
 -- Remember which node the player picked (hook only observes the call).
@@ -206,21 +235,22 @@ local function Airborne()
     -- (after a /reload GetTime runs on; after a relog or a restart it doesn't: then by the server's clock)
     local start = s.start
     if not (start and start <= now and math.abs((now - start) - (snow - s.at)) <= 3) then start = now - (snow - s.at) end
-    pending = { from = s.from, to = s.to, fromNode = s.fromNode, toNode = s.toNode }
+    pending = { from = s.from, to = s.to, fromNode = s.fromNode, toNode = s.toNode, hops = s.hops, early = s.early,
+      fullTo = s.fullTo, fullToNode = s.fullToNode }
     flightStart = start
     s.start = start
     return
   end
   flightStart = now
-  if cdb then
-    local p = pending or {}
-    cdb.flying = { from = p.from, to = p.to, fromNode = p.fromNode, toNode = p.toNode, at = snow, start = now }
-  end
+  if cdb then SaveFlying(cdb, pending or {}, snow, now) end
 end
 
 -- The flight the player is on: { from, to (flight master names, as the flight map shows
--- them), fromNode, toNode (node ids, when known), start (GetTime) }, or nil when not flying. `to` is unknown when
--- the flight was picked another way than the flight map (a quest's flight) or saved before this version.
+-- them), fromNode, toNode (node ids, when known), start (GetTime), hops (the node ids it stops over, from the
+-- game's flight map, when it said), early (Request Stop: "asked", then "next" (landing at `to`, the next flight master
+-- on the way; `fullTo`, `fullToNode` the one picked), "last" (the next one was the one picked) or "unknown") }, or nil
+-- when not flying. `to` is unknown when the flight was picked another way than the flight map (a quest's flight),
+-- saved before this version, or landing early at a flight master that can't be told.
 local OnTaxiChanged
 function T.Current()
   local on = UnitOnTaxi and UnitOnTaxi("player")
@@ -235,8 +265,49 @@ function T.Current()
   -- them for flights, so the start was "now" at every redraw and the countdown sat at the whole flight's
   -- time, reported 2026-10-01; and no flight's time was ever learned)
   if not flightStart then Airborne() end
-  return { from = pending and pending.from, to = pending and pending.to, fromNode = pending and pending.fromNode,
-    toNode = pending and pending.toNode, start = flightStart }
+  local p = pending or {}
+  return { from = p.from, to = p.to, fromNode = p.fromNode, toNode = p.toNode, start = flightStart, hops = p.hops,
+    early = p.early, fullTo = p.fullTo, fullToNode = p.fullToNode }
+end
+
+-- Request Stop (1.4.4, Kooki3z: "consider a player uses Request Stop which stops the flight on the next stop"): the
+-- game's TaxiRequestEarlyLanding (the Request Stop button over the action bars on a flight) lands the flight at the
+-- next flight master on its way, not the one picked. Only watched (a hook after the game's own call): which flight master
+-- that is needs where the player is, so Nav works it out at its next look (Nav.FlightInfo, T.LandEarly).
+function T.RequestStop()
+  if not (UnitOnTaxi and UnitOnTaxi("player")) then return false end
+  if not flightStart then T.Current() end -- (the clock started, the saved flight restored)
+  pending = pending or {}
+  if pending.early then return false end -- (asked once: the next flight master, then nothing more)
+  pending.early = "asked"
+  local cdb = Saved()
+  if cdb and cdb.flying then cdb.flying.early = "asked" end
+  return true
+end
+
+-- The flight master Request Stop lands at (Nav's answer to "asked"): node `node` named `name`, or neither when it can't
+-- be told (shown as "the next stop", its time unknown). The flight's own landing (the one picked) kept as fullTo.
+function T.LandEarly(node, name)
+  if not (pending and pending.early == "asked") then return false end
+  if node ~= nil and (node == pending.toNode or (pending.toNode == nil and name == pending.to)) then
+    pending.early = "last"
+  else
+    pending.fullTo, pending.fullToNode = pending.to, pending.toNode
+    pending.to, pending.toNode = name, node
+    pending.early = (node ~= nil or name ~= nil) and "next" or "unknown"
+  end
+  local cdb = Saved()
+  if cdb and cdb.flying then SaveFlying(cdb, pending, cdb.flying.at, cdb.flying.start) end
+  return true
+end
+
+if TaxiRequestEarlyLanding then
+  hooksecurefunc("TaxiRequestEarlyLanding", function() pcall(T.RequestStop) end)
+end
+-- (and the button itself, should this client's call it by another name: after its own click, nothing else done)
+local leave = rawget(_G, "MainMenuBarVehicleLeaveButton")
+if leave and leave.HookScript then
+  leave:HookScript("OnClick", function() pcall(T.RequestStop) end)
 end
 
 OnTaxiChanged = function()
@@ -248,7 +319,9 @@ OnTaxiChanged = function()
     flightStart = nil
     -- (landed: on the flight master's floor, evidence for the floors followed; HeightBand.Landed, item 135d)
     if ns.HeightBand and ns.HeightBand.Landed then pcall(ns.HeightBand.Landed) end
-    if pending and pending.from and pending.to and secs > 5 then
+    -- (not a flight landed early by Request Stop: its time isn't the flight's from one to the other)
+    local early = pending and (pending.early == "asked" or pending.early == "next" or pending.early == "unknown")
+    if pending and pending.from and pending.to and secs > 5 and not early then
       local flights = ns.CharDB().flights
       local key = pending.from .. " > " .. pending.to
       local f = flights[key] or { from = pending.from, to = pending.to, seconds = 0, samples = 0 }
