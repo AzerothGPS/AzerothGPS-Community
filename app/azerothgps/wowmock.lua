@@ -195,10 +195,10 @@ local VERB = { "Set", "Get", "Is", "Can", "Create", "Enable", "Disable", "Regist
   "Restart", "Flash", "Stretch", "Fade", "Append", "Insert", "Execute", "Enable", "Has", "Num", "Wrap", "Intersects",
   "Rotate", "Load", "Save", "Cancel", "Run", "Fire" }
 
-WMT = { __index = function(_, k)
-  local m = M[k]
-  if m then return m end
-  if type(k) ~= "string" then return nil end
+-- (a method made from its name is kept, M's from then on: the game's widget call is one C call, and the tests' slow
+-- client clocks, test_frame_budget's _VM_CLOCK, count instructions; looking the name up through VERB at every call
+-- counted the stand-in's work as the addon's, test_center_map_fps.py)
+local function Made(k)
   local n = numeric[k]
   if n then return function() return n end end
   if k:match("^Create") then return function(s, ...) return NewWidget(k:sub(7), nil, s) end end
@@ -207,7 +207,16 @@ WMT = { __index = function(_, k)
   for _, v in ipairs(VERB) do
     if k:sub(1, #v) == v then return function() end end
   end
-  return nil -- (a field: the template's parts, the addon's own)
+  return nil
+end
+local field = {} -- (names no method is made from: a field, the template's parts, the addon's own; nil)
+WMT = { __index = function(_, k)
+  local m = M[k]
+  if m then return m end
+  if type(k) ~= "string" or field[k] then return nil end
+  m = Made(k)
+  if m then M[k] = m else field[k] = true end
+  return m
 end }
 
 function CreateFrame(kind, name, parent, template)

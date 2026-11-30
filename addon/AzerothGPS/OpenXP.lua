@@ -111,15 +111,12 @@ function O.Key(w)
 end
 
 local function Clean(t)
-  if type(t) ~= "string" then return nil end
-  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("\n.*", ""):gsub("%s+", " ")
-  t = t:match("^%s*(.-)%s*$")
-  return t ~= "" and t or nil
+  return ns.Nav.StepText(t, false, true) and t or nil
 end
 
--- The stop's name: the step's title from its pin (a numbered badge's tooltip's first line, or a quest giver's name),
--- else the text under OpenXP's arrow, else "Step".
-function O.Name(w)
+-- The step's text: its title from its pin (a numbered badge's tooltip's first line, or a quest giver's name), else
+-- the text under OpenXP's arrow; nil when there's none.
+function O.StepText(w)
   local e, t = w.entry, nil
   if e then
     local lines = rawget(e, "lines")
@@ -133,7 +130,16 @@ function O.Name(w)
       if ok then t = Clean(s) end
     end
   end
-  return "OpenXP: " .. (t or L["Step"])
+  return t
+end
+
+-- The stop's name: the step's text (Nav's N.StepText: its markup taken out, cut), else "OpenXP: Step n"; the guide's
+-- line ("OpenXP, step 12"); the whole text (to find its NPC by).
+function O.Name(w)
+  local N = ns.Nav
+  local t = O.StepText(w)
+  local name, label = N.GuideStopName("OpenXP", t, w.pos)
+  return name, label, N.StepText(t, false, true)
 end
 
 -- The route's OpenXP stop: index, stop (or nil).
@@ -174,6 +180,7 @@ function O.Tick()
   -- (where floors stack: as RestedXP Route's, X.HeightXY)
   local X = ns.RestedXP
   local H = X and X.HeightXY
+  if d then N.RenameStop(d, O.Name(w)) end -- (its text changed since; no new route)
   if d and d.z == nil and H then
     local hz = H(d.cont, d.x, d.y)
     if hz then
@@ -188,7 +195,9 @@ function O.Tick()
       ns.Print(L["OpenXP Route: off (the route was changed). Click OpenXP Route to follow the guide again."])
       return
     end
-    N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = O.Name(w), openxp = key }, 1, true)
+    local name, guide, full = O.Name(w)
+    N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = name, guide = guide,
+      npcText = full, openxp = key }, 1, true)
   end
   O.lastKey = key
 end

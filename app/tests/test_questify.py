@@ -46,7 +46,7 @@ def test_each_questify_step_is_the_next_stop_and_done_when_questify_moves_on():
     assert Q.On()
     s = _stops(ns)
     assert len(s) == 1 and s[0][:3] == (round(where.x), round(where.y), 1)
-    assert s[0][3] == "Questify: Turn in Vanquish the Betrayers"
+    assert s[0][3] == "Turn in Vanquish the Betrayers"
     # getting there doesn't finish it
     lua.execute(f"AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = {where.x}, {where.y}, 1")
     Q.Tick()

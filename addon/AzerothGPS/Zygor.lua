@@ -5,7 +5,8 @@
 -- on the way, the destination stays this one) is the route's first stop; when Zygor moves on (the goal done, the step
 -- checked off or skipped), that stop is done and the next place is the stop. Getting there doesn't finish it (Zygor says
 -- when: N.CheckArrival). A step with no place to go leaves no stop until one that has. Another route picked turns it
--- off, and so does RestedXP Route (one guide at a time). Read only: nothing in Zygor is changed or called.
+-- off, and so does RestedXP Route (one guide at a time). Read only: nothing in Zygor is changed;
+-- only its goals' GetText is called, for a step's text (Z.StepText).
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
 
@@ -64,16 +65,42 @@ function Z.Key(w)
     tostring(w.m), w.x, w.y)
 end
 
--- The stop's name: the waypoint's title (its color codes and "(in zone)" line taken out), else "Step n".
-function Z.Name(w)
-  local t = w.title
-  if type(t) == "string" then
-    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("\n.*", ""):gsub("%s+", " ")
-    t = t:match("^%s*(.-)%s*$")
+-- The step's text as Zygor shows it: the waypoint's title, unless it's the one Zygor makes for a waypoint the guide
+-- gave none (its map and spot, "Durotar 42,67", or "Step 12"), else its goal's line in Zygor's window, else the first of
+-- its step's other lines (not a goto's), by Zygor's own Goal:GetText (read only, as Zygor's viewer does each frame);
+-- nil when there's none.
+local function Str(v) return type(v) == "string" and v:find("%S") and v or nil end
+local function GoalText(g)
+  if type(g) ~= "table" or g.action == "goto" or g.action == "mapmarker" or g.action == "at" or g.action == "fly" then
+    return nil
   end
-  local s = w.goal.parentStep
-  if type(t) ~= "string" or t == "" then t = s.num and L["Step %s"]:format(tostring(s.num)) or L["Step"] end
-  return "Zygor: " .. t
+  if type(g.GetText) == "function" then
+    local ok, t = pcall(g.GetText, g, false, false, false, true)
+    if ok and Str(t) and t ~= "?" then return t end
+  end
+  return Str(rawget(g, "text"))
+end
+function Z.StepText(w)
+  local g = w.goal
+  local s = g.parentStep
+  local own = ns.Nav.StepText(w.title, false, true)
+  if own and not own:find("%d+,%d+$") and not own:find("^Step %d+$") then return w.title end
+  local t = GoalText(g)
+  if t then return t end
+  for _, o in ipairs(type(s.goals) == "table" and s.goals or {}) do
+    t = o ~= g and GoalText(o)
+    if t and ns.Nav.StepText(t) then return t end
+  end
+  return nil
+end
+
+-- The stop's name: the step's text (Nav's N.StepText: its markup and "(in zone)" line taken out, cut), else "Zygor:
+-- Step n"; the guide's line ("Zygor, step 12"); the whole text (to find its NPC by).
+function Z.Name(w)
+  local N = ns.Nav
+  local t = Z.StepText(w)
+  local name, label = N.GuideStopName("Zygor", t, w.goal.parentStep.num)
+  return name, label, N.StepText(t, false, true)
 end
 
 -- The route's Zygor stop: index, stop (or nil).
@@ -102,6 +129,7 @@ function Z.Tick()
   -- 2026-11-09: "use it for both"), else an NPC's spot's (Nav's N.SpawnZ), else an NPC talked to there, else the
   -- followed floor: as RestedXP Route's)
   local H = X and X.HeightXY
+  if d then N.RenameStop(d, Z.Name(w)) end -- (its text filled in since; no new route)
   if d and d.z == nil and H then
     local z = H(d.cont, d.x, d.y)
     if z then
@@ -116,7 +144,9 @@ function Z.Tick()
       ns.Print(L["Zygor Route: off (the route was changed). Click Zygor Route to follow the guide again."])
       return
     end
-    N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = Z.Name(w), zygor = key }, 1, true)
+    local name, guide, full = Z.Name(w)
+    N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = name, guide = guide, npcText = full,
+      zygor = key }, 1, true)
   end
   Z.lastKey = key
 end

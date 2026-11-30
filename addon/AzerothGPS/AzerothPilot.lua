@@ -75,25 +75,30 @@ function A.Key(w)
   return string.format("%s:%s:%.1f,%.1f", tostring(a and a.ActiveRoute or ""), tostring(w.index or ""), w.x, w.y)
 end
 
--- The stop's name: the step's text (its color codes taken out), else "Step".
-function A.Name(w)
+-- The step's text as APR shows it (APR:GetStepString), else its label, instruction or title; nil when there's none.
+function A.StepText(w)
   local step, t = w.step, nil
   local a = APR()
+  local function ok(v) return type(v) == "string" and ns.Nav.StepText(v, false, true) and v or nil end
   if type(step) == "table" then
     if a and type(a.GetStepString) == "function" then
-      local ok, s = pcall(a.GetStepString, a, step)
-      if ok and type(s) == "string" and s ~= "" then t = s end
+      local fine, s = pcall(a.GetStepString, a, step)
+      if fine then t = ok(s) end
     end
     for _, k in ipairs({ "label", "instruction", "title" }) do
-      if not t and type(step[k]) == "string" and step[k] ~= "" then t = step[k] end
+      if not t then t = ok(step[k]) end
     end
   end
-  if type(t) == "string" then
-    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("\n.*", ""):gsub("%s+", " ")
-    t = t:match("^%s*(.-)%s*$")
-  end
-  if type(t) ~= "string" or t == "" then t = L["Step"] end
-  return "Azeroth Pilot: " .. t
+  return t
+end
+
+-- The stop's name: the step's text (Nav's N.StepText: its markup taken out, cut), else "Azeroth Pilot: Step n"; the
+-- guide's line ("Azeroth Pilot, step 12"); the whole text (to find its NPC by).
+function A.Name(w)
+  local N = ns.Nav
+  local t = A.StepText(w)
+  local name, label = N.GuideStopName("Azeroth Pilot", t, w.index)
+  return name, label, N.StepText(t, false, true)
 end
 
 -- The route's APR stop: index, stop (or nil).
@@ -119,6 +124,7 @@ function A.Tick()
   -- there, the followed floor)
   local X = ns.RestedXP
   local H = X and X.HeightXY
+  if d then N.RenameStop(d, A.Name(w)) end -- (its text changed since; no new route)
   if d and d.z == nil and H then
     local hz = H(d.cont, d.x, d.y)
     if hz then
@@ -133,7 +139,9 @@ function A.Tick()
       ns.Print(L["Azeroth Pilot Route: off (the route was changed). Click Azeroth Pilot Route to follow the guide again."])
       return
     end
-    N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = A.Name(w), apr = key }, 1, true)
+    local name, guide, full = A.Name(w)
+    N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = name, guide = guide,
+      npcText = full, apr = key }, 1, true)
   end
   A.lastKey = key
 end

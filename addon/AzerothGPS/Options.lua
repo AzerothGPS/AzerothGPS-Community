@@ -527,7 +527,7 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (its highlights the What's New popup's too, WhatsNew.lua: the arrow's button and the settings there)
-O.WHATS_NEW_VERSION = "1.4.4"
+O.WHATS_NEW_VERSION = "1.4.4.1"
 O.WHATS_NEW = {
   -- (1.4.4: the 3D arrow everyone's arrow, Core.lua's arrowStyle144 moving 1.4.3's saved classic arrow to it once,
   -- Kooki3z: "Yes switch everyone to 3D"; the button the way back)

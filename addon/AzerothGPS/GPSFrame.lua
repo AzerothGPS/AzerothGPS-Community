@@ -2119,6 +2119,26 @@ function G.LaidKeptMoving(laidFor)
     or ((laidFor:sub(1, 3) == "in:" or laidFor:sub(1, 5) == "cave:" or laidFor:sub(1, 5) == "inst:")
       and laidFor:sub(-8) == ":terrain")
 end
+-- Whether the center map's tiles laid last (`lt`, G.laidTiles, for `laidFor`) are turned with the player instead of laid
+-- out and cut again (1.4.5, Kooki3z: "center map causes major fps drop"; heading-up, every turn of the player re-laid
+-- the land's tiles and cut the walkable ground's pieces from them again, 20 times a second): the round shape only (its
+-- mask turns with nothing: a piece's fade is the same at any turn), tiles laid out past the view (G.LaidKeptMoving),
+-- none with a coastline mask or an edge feather (laid square to the world map: north up only). The pieces it drew
+-- (lt.drawn) each placed again turned round the layer's middle and their own; G.Update checks they still cover it.
+function G.TurnedTiles(lt, laidFor)
+  -- (the interiors' edge blend, view.interiorEdge, is north up only: never turned)
+  if not (G.center and lt.drawn and G.CenterRound() and G.LaidKeptMoving(laidFor)) then return false end
+  if lt.turnable == nil then
+    lt.turnable = true
+    for _, q in ipairs(lt.drawn) do
+      if q.mask or q.grad then
+        lt.turnable = false
+        break
+      end
+    end
+  end
+  return lt.turnable
+end
 G.INTERIOR_TERRAIN_SHADE = 1 -- the terrain round a building: its color times this (0.8, 20% darker, till 2026-11-15:
 -- "lets remove the darken the rest of the map effect when viewing a building's interior")
 G.INTERIOR_TERRAIN_FEATHER_YD = 6 -- yards over which a building's dark ground fades out onto the terrain (a knob)
@@ -3683,14 +3703,23 @@ function G.AutoArtTexOk(fid)
   return ok
 end
 
-local function DrawQuads(quads)
+-- `dRot` (the center map turning, G.TurnedTiles): `quads` are the ones it drew last (G.centerDrawn), each turned by
+-- that much more round the layer's middle, nothing laid out or cut again.
+local function DrawQuads(quads, dRot)
   local parent = G.quadLayer or canvas
   -- (the center map: no ground art unless asked for (Kooki3z: "if going into an interior it should do the raise the roof
   -- effect like our minimap does")
   -- (with it, in a building or cave its inside map as the GPS map's, the roof raised; only with the art: Kooki3z, "raise
   -- the roof view should only be available if using the faint map art". Outdoors the walkable ground stands out)
+  local cmask -- (the center map's soft-edge mask: looked up once a lay, not once a tile)
   if G.center and not G.CenterArt() then quads = G.NO_QUADS
-  elseif G.center then quads = G.CenterWalkableQuads(quads) end
+  elseif G.center then
+    if not dRot then quads = G.CenterWalkableQuads(quads) end
+    cmask = G.CenterMask()
+  end
+  if G.center then G.centerDrawn = quads end
+  local dc, ds = 1, 0
+  if dRot then dc, ds = math.cos(dRot), math.sin(dRot) end
   for i, q in ipairs(quads) do
     local t = Acquire(i)
     if q.color then -- (the edge blend's masks under the tiles: G.LayoutMinimap)
@@ -3701,28 +3730,61 @@ local function DrawQuads(quads)
     elseif t.fid ~= q[1] then
       t:SetTexture(q[1])
       t.fid = q[1]
+      t.u0, t.qr = nil, nil -- (a new file: its crop and turn set again)
     end
     if q.grad then -- (its feathers: G.EdgeFeathers)
       G.SetAlphaGradient(t, q.grad)
       t.grad = true
     elseif q.tint then -- (an interior's dark ground: G.InteriorGround)
-      t:SetVertexColor(q.tint[1], q.tint[2], q.tint[3], q.tint[4])
-      t.grad = true
+      local c = q.tint
+      if t.grad ~= "tint" or t.tr ~= c[1] or t.tg ~= c[2] or t.tb ~= c[3] or t.ta ~= c[4] then
+        t:SetVertexColor(c[1], c[2], c[3], c[4])
+        t.tr, t.tg, t.tb, t.ta = c[1], c[2], c[3], c[4]
+      end
+      t.grad = "tint"
     elseif t.grad then
       t:SetVertexColor(1, 1, 1, 1)
       t.grad = nil
     end
-    t:ClearAllPoints()
-    t:SetPoint("CENTER", parent, "CENTER", q[2], q[3])
-    t:SetSize(q[4], q[5])
-    t:SetTexCoord(q[7], q[8], q[9], q[10])
-    t:SetRotation(q[6] * G.rotSign)
-    t:SetDrawLayer(q.layer or "ARTWORK", q[11])
-    G.SetQuadMask(t, q.mask, parent, q)
-    if G.center then G.CenterMaskOn(t) end -- (the center map: its art faded to its edge)
-    t:Show()
+    if q.grad then t.tr = nil end -- (a gradient's colors: the tint set again after one)
+    -- (each of a tile's values set only when it changed: a turn lays the same tiles again at another angle, their sizes,
+    -- crops and layers as they were; the center map turning with the player, issue: "center map causes major fps drop")
+    local qx, qy = q[2], q[3]
+    if dRot then qx, qy = qx * dc - qy * ds, qx * ds + qy * dc end -- (Geo.Rotate's)
+    if t.qx ~= qx or t.qy ~= qy or t.qp ~= parent then
+      if t.qp ~= parent then t:ClearAllPoints() end -- (one point only, CENTER: set again, it replaces itself)
+      t:SetPoint("CENTER", parent, "CENTER", qx, qy)
+      t.qx, t.qy, t.qp = qx, qy, parent
+    end
+    if t.qw ~= q[4] or t.qh ~= q[5] then
+      t:SetSize(q[4], q[5])
+      t.qw, t.qh = q[4], q[5]
+    end
+    if t.u0 ~= q[7] or t.u1 ~= q[8] or t.v0 ~= q[9] or t.v1 ~= q[10] then
+      t:SetTexCoord(q[7], q[8], q[9], q[10])
+      t.u0, t.u1, t.v0, t.v1 = q[7], q[8], q[9], q[10]
+    end
+    local r = (q[6] + (dRot or 0)) * G.rotSign
+    if t.qr ~= r then
+      t:SetRotation(r)
+      t.qr = r
+    end
+    local layer = q.layer or "ARTWORK"
+    if t.ql ~= layer or t.qs ~= q[11] then
+      t:SetDrawLayer(layer, q[11])
+      t.ql, t.qs = layer, q[11]
+    end
+    if q.mask or t.agpsMaskOn then G.SetQuadMask(t, q.mask, parent, q) end
+    if cmask and t.agpsCenterMask ~= cmask then G.CenterMaskOn(t, cmask) end -- (the center map: its art faded to its edge)
+    if not t.qShown then
+      t:Show()
+      t.qShown = true
+    end
   end
-  for i = #quads + 1, poolUsed do pool[i]:Hide() end
+  for i = #quads + 1, poolUsed do
+    pool[i]:Hide()
+    pool[i].qShown = nil
+  end
   poolUsed = #quads
 end
 
@@ -4961,54 +5023,101 @@ G.eliteStrips, G.eliteStripN = {}, 0
 -- The union of circles { {x, y, r}, ... } (screen pixels) as rows: { {y, x1, x2}, ... }, rows `row` tall from the
 -- lowest circle's bottom, each row's spans merged (none overlapping), clipped to |x|, |y| <= `lim`. Each circle's spans
 -- go to the rows it covers only (an enemy city in view is a few hundred circles).
-function G.AvoidedRows(circles, row, lim)
-  local out = {}
-  if #circles == 0 then return out end
+-- `out` (optional): a list to fill again (its rows' tables reused, the rest cut off), no garbage a redraw.
+-- Each row's spans' left ends and right ends, sorted apart (C's sort, numbers only) and swept: a point is inside while
+-- more left ends than right ends are at or before it, so the union needs no pairs kept together (an enemy city's
+-- hundreds of circles cross a row dozens of times; kept in order one by one, that was most of a turn's redraw).
+G.avRowL, G.avRowR = {}, {} -- (by row: the left ends, the right ends; reused)
+-- `clipR` (the round center map's radius): only what's inside that circle (nothing past it is seen), circles and
+-- spans wholly outside it left out.
+function G.AvoidedRows(circles, row, lim, out, clipR)
+  local spare = out
+  out = out or {}
+  local nOut = 0
+  local function Put(y, a, b)
+    nOut = nOut + 1
+    local r = out[nOut]
+    if r and spare then
+      r[1], r[2], r[3] = y, a, b
+    else
+      out[nOut] = { y, a, b }
+    end
+  end
+  local function Done()
+    for i = #out, nOut + 1, -1 do out[i] = nil end
+    return out
+  end
+  if #circles == 0 then return Done() end
   local y0, y1 = math.huge, -math.huge
   for _, c in ipairs(circles) do
     y0, y1 = math.min(y0, c[2] - c[3]), math.max(y1, c[2] + c[3])
   end
   y0, y1 = math.max(y0, -lim), math.min(y1, lim)
-  if y1 <= y0 then return out end
+  if y1 <= y0 then return Done() end
   local n = math.ceil((y1 - y0) / row - 0.5)
-  local byRow = {}
+  local byL, byR, cnt = G.avRowL, G.avRowR, {} -- (cnt[k]: row k's spans this call)
+  local sqrt, abs, mx, mn = math.sqrt, math.abs, math.max, math.min
+  local R2 = clipR and clipR * clipR
   for _, c in ipairs(circles) do
-    local k0 = math.max(0, math.ceil((c[2] - c[3] - y0) / row - 0.5))
-    local k1 = math.min(n - 1, math.floor((c[2] + c[3] - y0) / row - 0.5))
+    local cx, cy, r = c[1], c[2], c[3]
+    local k0 = mx(0, math.ceil((cy - r - y0) / row - 0.5))
+    local k1 = mn(n - 1, math.floor((cy + r - y0) / row - 0.5))
+    if clipR and sqrt(cx * cx + cy * cy) - r >= clipR then k1 = -1 end -- (wholly outside it)
     for k = k0, k1 do
-      local d = y0 + row / 2 + k * row - c[2]
-      if math.abs(d) < c[3] then
-        local w = math.sqrt(c[3] * c[3] - d * d)
-        local sp = byRow[k]
-        if not sp then
-          sp = {}
-          byRow[k] = sp
-        end
-        sp[#sp + 1] = { math.max(c[1] - w, -lim), math.min(c[1] + w, lim) }
-      end
-    end
-  end
-  local function byLeft(p, q) return p[1] < q[1] end
-  for k = 0, n - 1 do
-    local spans = byRow[k]
-    if spans then
-      local y = y0 + row / 2 + k * row
-      table.sort(spans, byLeft)
-      local cur
-      for _, sp in ipairs(spans) do
-        if sp[2] > sp[1] then
-          if cur and sp[1] <= cur[2] then
-            cur[2] = math.max(cur[2], sp[2])
+      local yk = y0 + row / 2 + k * row
+      local d = yk - cy
+      if abs(d) < r then
+        local w = sqrt(r * r - d * d)
+        local a, b = mx(cx - w, -lim), mn(cx + w, lim)
+        if R2 then -- (outside the circle's chord at this row: not seen)
+          local e2 = R2 - yk * yk
+          if e2 <= 0 then
+            b = a
           else
-            if cur then out[#out + 1] = { y, cur[1], cur[2] } end
-            cur = { sp[1], sp[2] }
+            local xe = sqrt(e2)
+            if b <= -xe or a >= xe then b = a end
           end
         end
+        if b > a then
+          local L, Rr = byL[k], byR[k]
+          if not L then
+            L, Rr = {}, {}
+            byL[k], byR[k] = L, Rr
+          end
+          local m = (cnt[k] or 0) + 1
+          L[m], Rr[m] = a, b
+          cnt[k] = m
+        end
       end
-      if cur then out[#out + 1] = { y, cur[1], cur[2] } end
     end
   end
-  return out
+  local sort = table.sort
+  for k = 0, n - 1 do
+    local m = cnt[k]
+    if m then
+      local L, Rr = byL[k], byR[k]
+      for i = #L, m + 1, -1 do L[i], Rr[i] = nil, nil end -- (the last call's longer list cut to this one's)
+      if m > 1 then
+        sort(L)
+        sort(Rr)
+      end
+      local y = y0 + row / 2 + k * row
+      -- (a left end at a right end's spot joins them: spans touching are one, as before)
+      local i, j, on, start = 1, 1, 0, nil
+      while j <= m do
+        if i <= m and L[i] <= Rr[j] then
+          if on == 0 then start = L[i] end
+          on = on + 1
+          i = i + 1
+        else
+          on = on - 1
+          if on == 0 then Put(y, start, Rr[j]) end
+          j = j + 1
+        end
+      end
+    end
+  end
+  return Done()
 end
 -- The hover's text of zone frame `f`: "Enemy guards: <town>", or an elite area's (item 91): "Elite enemies (level
 -- 33-36): avoided".
@@ -5104,6 +5213,9 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
     if not (pc == cont or (pc and Geo.Base and Geo.Base(pc) == cont)) then px, py = nil, nil end
     zones = N.EnemyZonesShown(cont, cx - yd, cy - yd, cx + yd, cy + yd, px, py, N.route)
   end
+  -- (the center map: its rows only over its own square, the canvas clipping the rest; nothing past its edge is seen,
+  -- its fade there 0)
+  local rowLim = G.center and (half or 0) or lim
   local circles, gold = {}, {}
   if lineLayer and G.markLayer then
     for _, z in ipairs(zones) do
@@ -5116,7 +5228,9 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
           into[#into + 1] = { dx, dy, size / 2 }
           used = used + 1
           local f = G.avoidedPool[used]
-          if not f then
+          if G.center then -- (the center map takes no mouse: no hover frames to place, G.EnemyAreaHover)
+            f = false
+          elseif not f then
             f = CreateFrame("Frame", nil, lineLayer)
             -- (only its circle, for the hover's test (G.AvoidedAt); nothing drawn: the union is. No mouse: it took the
             -- hover for its tooltip, a frame over lineLayer's own, so a jump or swim on the route inside an area showed
@@ -5127,31 +5241,38 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
             if f.SetMouseClickEnabled then pcall(f.SetMouseClickEnabled, f, false) end
             G.avoidedPool[used] = f
           end
-          f.agpsCont, f.agpsI, f.agpsElite = cont, z[4], z[5]
-          f:SetSize(size, size)
-          f:ClearAllPoints()
-          f:SetPoint("CENTER", G.markLayer, "CENTER", dx, dy)
-          f:Show()
+          if f then -- (G.AvoidedAt's)
+            f.agpsCont, f.agpsI, f.agpsElite = cont, z[4], z[5]
+            f:SetSize(size, size)
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", G.markLayer, "CENTER", dx, dy)
+            f:Show()
+          end
         end
       end
     end
   end
-  for i = used + 1, G.avoidedUsed do G.avoidedPool[i]:Hide() end
-  G.avoidedUsed = used
+  local framed = G.center and 0 or used -- (the hover frames laid)
+  for i = framed + 1, G.avoidedUsed do G.avoidedPool[i]:Hide() end
+  G.avoidedUsed = framed
   -- (each union's fill: one strip a span; the guards' red, the elites' gold)
-  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, lim, 1)
-  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, lim, 2)
+  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, rowLim, 1)
+  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, rowLim, 2)
   return used
 end
 -- The union of `circles` (screen pixels) filled in `color` at AVOIDED_ALPHA on the strips of `pool` (`shown` of them up
 -- before), `sub` their sublevel; returns how many are up now.
+G.avRowsOut, G.avPieces = {}, {} -- (the rows and a row's pieces: reused each redraw)
 function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub)
   local n = 0
   if circles[1] and lineLayer and G.markLayer then
-    for _, rw in ipairs(G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim)) do
+    local ml = G.markLayer
+    local cf = G.center and G.cf
+    local clipR = cf and cf.round and cf.R > 0 and cf.R or nil -- (the round center map: only inside its circle)
+    for _, rw in ipairs(G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim, G.avRowsOut, clipR)) do
       -- (the center map: a row reaching its soft edge cut into pieces, each at its middle's fade; Kooki3z, in BRD:
       -- "the elite/enemy-area circles don't respect the circle (and corner) edge fade". One piece, whole, elsewhere)
-      local pieces = G.center and G.CenterRowPieces(rw[2], rw[3], rw[1]) or nil
+      local pieces = G.center and G.CenterRowPieces(rw[2], rw[3], rw[1], G.avPieces) or nil
       for q = 1, pieces and #pieces / 3 or 1 do
         local x0, x1, f = rw[2], rw[3], 1
         if pieces then x0, x1, f = pieces[3 * q - 2], pieces[3 * q - 1], pieces[3 * q] end
@@ -5160,20 +5281,34 @@ function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub)
         if not t then
           t = lineLayer:CreateTexture(nil, "BACKGROUND", nil, sub)
           t:SetColorTexture(color[1], color[2], color[3], G.AVOIDED_ALPHA)
+          t:SetPoint("CENTER", ml, "CENTER", 0, 0)
           pool[n] = t
         end
-        t:ClearAllPoints()
-        t:SetPoint("CENTER", G.markLayer, "CENTER", (x0 + x1) / 2, rw[1])
-        t:SetSize(x1 - x0, G.AVOIDED_ROW_PX)
+        -- (each value set only when it changed; one point only, CENTER: set again, it replaces itself)
+        local x, y, w = (x0 + x1) / 2, rw[1], x1 - x0
+        if t.sx ~= x or t.sy ~= y then
+          t:SetPoint("CENTER", ml, "CENTER", x, y)
+          t.sx, t.sy = x, y
+        end
+        if t.sw ~= w then
+          t:SetSize(w, G.AVOIDED_ROW_PX)
+          t.sw = w
+        end
         if G.center and t.agpsFade ~= f then -- (its color's own alpha times the fade; the center map's only)
           t:SetAlpha(f)
           t.agpsFade = f
         end
-        t:Show()
+        if not t.sShown then
+          t:Show()
+          t.sShown = true
+        end
       end
     end
   end
-  for i = n + 1, shown do pool[i]:Hide() end
+  for i = n + 1, shown do
+    pool[i]:Hide()
+    pool[i].sShown = nil
+  end
   return n
 end
 -- The road end picked (G.roadEnd), glowing: the flight masters' circle over it, pulsing, hung off the marks' layer as the
@@ -6109,6 +6244,7 @@ local function StopPin(i)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(self.title, 1, 1, 1)
+    if self.guide then GameTooltip:AddLine(self.guide, 0.7, 0.7, 0.7) end -- (the guide and its step under the step's text)
     if self.floor then
       GameTooltip:AddLine(self.floor > 0 and L["Upstairs: take the stairs inside"] or L["Downstairs: the stairs down inside"],
         G.STAIRS_COLOR[1], G.STAIRS_COLOR[2], G.STAIRS_COLOR[3])
@@ -6236,6 +6372,7 @@ local function DrawStopPins(toScreen, viewCont)
     b.floorBadge:SetShown(fl and true or false)
     b.floor = fl or nil
     b.title, b.pendingIndex, b.stopIndex, b.learnNode = title, pendingIndex, stopIndex, d.learnNode
+    b.guide = stopIndex and type(d.guide) == "string" and d.guide or nil -- (a guide step's: "RestedXP, step 89")
     b.ride, b.hop, b.dock = d.ride, d.hop, d.dock
     if G.clickThrough then
       b.agpsMouse = true -- restored when click-through ends
@@ -9704,18 +9841,77 @@ end
 -- A row of an area's fill (G.LayAvoidedStrips: x0..x1 at height y, pixels round the middle) as pieces { x0, x1, fade,
 -- ... } at the center map's edge: whole where the fade is 1 at both ends (that region is convex), else cut into pieces
 -- at most CENTER_PIECE_SHARE of the ring long, each at its fade (its ends' and middle's), none past the edge.
-function G.CenterRowPieces(x0, x1, y)
-  local F = G.CenterFade
-  if F(x0, y) >= 1 and F(x1, y) >= 1 then return { x0, x1, 1 } end
+-- `out` (optional): a list to fill again. The circle's and the square's inside their inner ring (the fade 1 there) one
+-- whole piece, only the parts out in the ring cut (a row across the map was cut whole into 48 pieces, every one of
+-- them placed and faded at each turn of the center map); a corner shape's cut whole as before.
+function G.CenterRowPieces(x0, x1, y, out)
+  out = out or {}
   local cf = G.cf
-  local w = cf and cf.w or 20
-  local k = math.max(1, math.min(G.CENTER_MAX_PIECES * 2, math.ceil((x1 - x0) / math.max(1, w * G.CENTER_PIECE_SHARE))))
-  local out = {}
-  for q = 1, k do
-    local a, b = x0 + (x1 - x0) * (q - 1) / k, x0 + (x1 - x0) * q / k
-    local f = (F(a, y) + 2 * F((a + b) / 2, y) + F(b, y)) / 4 -- (its ends' and middle's: whole only wholly inside)
-    if f > 0.02 then out[#out + 1], out[#out + 2], out[#out + 3] = a, b, f end
+  local F = G.CenterRowFade
+  local y2, R, w -- (the circle's: its fade worked out from y squared, nothing past its edge, the row cut to its chord)
+  if cf and cf.round and G.center and cf.R > 0 then
+    R, w, y2 = cf.R, cf.w, y * y
+    if y2 >= R * R then return G.CenterRowDone(out, 0) end
+    local xe = math.sqrt(R * R - y2)
+    if x0 < -xe then x0 = -xe end
+    if x1 > xe then x1 = xe end
+    if x1 <= x0 then return G.CenterRowDone(out, 0) end
   end
+  if F(x0, y, y2, R, w) >= 1 and F(x1, y, y2, R, w) >= 1 then
+    out[1], out[2], out[3] = x0, x1, 1
+    return G.CenterRowDone(out, 3)
+  end
+  local step = math.max(1, (cf and cf.w or 20) * G.CENTER_PIECE_SHARE)
+  local most = G.CENTER_MAX_PIECES * 2
+  -- (the inner ring's chord at this row: |x| <= xi has the fade 1)
+  local xi
+  if cf and cf.R > 0 and not cf.sx then
+    local inner = cf.R - cf.w
+    if cf.round then
+      if inner > 0 and math.abs(y) < inner then xi = math.sqrt(inner * inner - y * y) * (1 - 1e-9) end
+    elseif inner > 0 and math.abs(y) <= inner then
+      xi = inner
+    end
+  end
+  local Cut, m = G.CenterRowCut, 0
+  if xi and x0 < xi and x1 > -xi and F(math.max(x0, -xi), y, y2, R, w) >= 1 and F(math.min(x1, xi), y, y2, R, w) >= 1 then
+    local a, b = math.max(x0, -xi), math.min(x1, xi)
+    if x0 < a then m = Cut(out, m, x0, a, math.max(1, math.min(most, math.ceil((a - x0) / step))), y, y2, R, w) end
+    out[m + 1], out[m + 2], out[m + 3] = a, b, 1
+    m = m + 3
+    if b < x1 then m = Cut(out, m, b, x1, math.max(1, math.min(most, math.ceil((x1 - b) / step))), y, y2, R, w) end
+    return G.CenterRowDone(out, m)
+  end
+  m = Cut(out, m, x0, x1, math.max(1, math.min(most, math.ceil((x1 - x0) / step))), y, y2, R, w)
+  return G.CenterRowDone(out, m)
+end
+-- (CenterRowPieces' helpers, no closure a row: the fade at (x, y), the circle's from `y2` (y squared), R and w, else
+-- G.CenterFade; `k` pieces from a0 to a1 put in `out` after its first `m` values, each at its ends' and middle's fade,
+-- none at 0: the new count; the list cut off after `m`)
+function G.CenterRowFade(x, y, y2, R, w)
+  if not y2 then return G.CenterFade(x, y) end
+  local d = math.sqrt(x * x + y2)
+  if d <= R - w then return 1 end
+  if d >= R then return 0 end
+  return (R - d) / w
+end
+function G.CenterRowCut(out, m, a0, a1, k, y, y2, R, w)
+  local F = G.CenterRowFade
+  local fb = F(a0, y, y2, R, w)
+  for q = 1, k do
+    local a, b = a0 + (a1 - a0) * (q - 1) / k, a0 + (a1 - a0) * q / k
+    local fa = fb
+    fb = F(b, y, y2, R, w)
+    local f = (fa + 2 * F((a + b) / 2, y, y2, R, w) + fb) / 4 -- (its ends' and middle's: whole only wholly inside)
+    if f > 0.02 then
+      out[m + 1], out[m + 2], out[m + 3] = a, b, f
+      m = m + 3
+    end
+  end
+  return m
+end
+function G.CenterRowDone(out, m)
+  for i = #out, m + 1, -1 do out[i] = nil end
   return out
 end
 G.CENTER_PIECE_SHARE = 0.25 -- (a line's pieces in the faded ring: at most this share of its width long)
@@ -9780,8 +9976,8 @@ function G.CenterSplitSegs(pool, n)
   return first + m - 1
 end
 -- The center map's art under its soft-edge mask (one mask, set once on each tile).
-function G.CenterMaskOn(t)
-  local m = G.CenterMask()
+function G.CenterMaskOn(t, m)
+  m = m or G.CenterMask()
   if m and t.agpsCenterMask ~= m and t.AddMaskTexture then
     t:AddMaskTexture(m)
     t.agpsCenterMask = m
@@ -12344,14 +12540,23 @@ function G.Update()
   -- they sit on (G.quadLayer) is moved once instead of every tile placed again.
   local lt = G.laidTiles
   local wantSig
+  G.turnedTiles = nil
   local function TilesKept(laidFor)
     wantSig = laidFor
     -- (laid for this very view, still: kept TILE_REFRESH_STILL; issue #191, laying them again was most of an idle redraw)
     local laidHere = still and lt and math.abs((cx - lt.x) * s) < G.STILL_PX and math.abs((cy - lt.y) * s) < G.STILL_PX
+    G.turnedTiles = nil
+    local turned = lt and math.abs(lt.rot - rot) >= G.STILL_ROT and G.TurnedTiles(lt, laidFor)
     local fine = lt and lt.laidSig == laidFor and lt.quads
       and now - lt.at < (laidHere and G.TILE_REFRESH_STILL or G.TILE_REFRESH)
-      and lt.s == s and lt.half == half and lt.version == G.drawVersion and math.abs(lt.rot - rot) < G.STILL_ROT
+      and lt.s == s and lt.half == half and lt.version == G.drawVersion and (turned or math.abs(lt.rot - rot) < G.STILL_ROT)
     if not fine then return nil end
+    if turned then -- (still covering the round map's view, its middle moved on: G.TurnedTiles)
+      local zoomYd = half / s
+      if math.sqrt((cx - lt.x) ^ 2 + (cy - lt.y) ^ 2) + zoomYd > zoomYd * 1.42 - 2 then return nil end
+      G.turnedTiles = true
+      return lt.quads
+    end
     if not still then
       -- (only the land and the zones overdraw; a heading square to the view has the least room over it. An inside map
       -- or a cave's over the terrain too: laid with the terrain's tiles round it, its art out past them. Laid again on
@@ -12703,12 +12908,16 @@ function G.Update()
   if quads ~= (lt and lt.quads) then -- (laid out afresh: drawn, round this center)
     DrawQuads(quads)
     G.laidTiles = { quads = quads, laidSig = wantSig, at = now, x = cx, y = cy, rot = rot, s = s, half = half,
-      version = G.drawVersion }
+      version = G.drawVersion, baseRot = rot, drawn = G.center and G.centerDrawn or nil }
     if G.quadLayer then
       G.quadLayer:ClearAllPoints()
       G.quadLayer:SetPoint("CENTER", canvas, "CENTER", 0, 0)
     end
   elseif G.quadLayer and lt then -- (kept: the layer where the tiles' center now is)
+    if G.turnedTiles then -- (the center map turned: the same tiles turned round their middle, G.TurnedTiles)
+      DrawQuads(lt.drawn, rot - lt.baseRot)
+      lt.rot = rot
+    end
     local ldx, ldy = Geo.ScreenOffset(cx, cy, lt.x, lt.y)
     ldx, ldy = Geo.Rotate(ldx * s, ldy * s, rot)
     G.quadLayer:ClearAllPoints()
@@ -13436,7 +13645,9 @@ function G.Update()
   end -- (not iconsKept)
   ns.PerfEnd("redraw: icons", pt)
   pt = ns.PerfStart()
-  G.UpdateNavPanel(px, py, cont, hidden, route, dest)
+  -- (not on the center map: it shows no text, and the route's upkeep is the other maps', the arrow's or the pump
+  -- frame's; there it was a second Nav.Status a redraw)
+  if not G.center then G.UpdateNavPanel(px, py, cont, hidden, route, dest) end
   ns.PerfEnd("redraw: text", pt)
   -- Once the player starts moving after choosing a destination, follow them again --
   -- but not during the Route Here tour: only dragging or zooming cancels that, and it
@@ -22678,7 +22889,7 @@ function G.Init()
             ns.Nav.Tick()
             local r = ns.Nav.Route(ipx, ipy, ipc)
             if r and ns.Nav.RedAsking and ns.Nav.RedAsking() then r = nil end
-            G.UpdateNavPanel(ipx, ipy, ipc, nil, r, ns.Nav.dest)
+            if not G.center then G.UpdateNavPanel(ipx, ipy, ipc, nil, r, ns.Nav.dest) end
           end)
           ns.PerfEnd("map text", t1)
           if not okP then G.LogError("map text", errP) end
