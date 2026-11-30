@@ -2196,14 +2196,15 @@ function Lay.AttachNpc(stop, name, noHeight)
   return stop
 end
 -- The shipped flight master nearest (x, y) on `level`'s continent within FLIGHT_NPC_YD (a taxi node is a few yards off
--- its NPC: Thunder Bluff's 3.6 yd off Tal): { id, name, cont, x, y, z } or nil.
+-- its NPC: Thunder Bluff's 3.6 yd off Tal): { id, name, cont, x, y, z } or nil. `anyNpc`: any shipped NPC there, a
+-- flight master or not (Nighthaven's two ship with gossip only: Nav.FlightMasterZ, a landing's height).
 Lay.FLIGHT_NPC_YD = 15
-function Lay.FlightMasterNear(level, x, y)
+function Lay.FlightMasterNear(level, x, y, anyNpc)
   if not (level and x and y) then return nil end
   local base = Geo.Base(level)
   local best, bd
   for _, n in ipairs((Lay.ShippedNpcs())) do
-    if n.svc and n.svc:find("f", 1, true) then
+    if anyNpc or (n.svc and n.svc:find("f", 1, true)) then
       local sp = n.spawns
       for i = 1, #sp - 3, 4 do
         local d2 = (sp[i + 1] - x) ^ 2 + (sp[i + 2] - y) ^ 2

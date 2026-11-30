@@ -2,6 +2,12 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
+## 1.4.4.2
+
+### Fixed
+
+- Routes to Thunder Bluff (and other high flight masters) take the direct flight again, instead of walking the whole way or flying somewhere nearby and running.
+
 ## 1.4.4.1
 
 ### Fixed

@@ -2321,6 +2321,22 @@ end
 
 local flightCache -- { key, masters = { [node] = { cont, x, y, name } }, trips = { [from] = { [to] = row } } }
 
+-- A flight master's height: its shipped NPC's (Layers.FlightMasterNear; Nighthaven's ship with no flight service, so
+-- any NPC by the node), else the map's ground there (N.GroundAt: the Eastern Plaguelands' towers have no NPC shipped),
+-- else nil. A flight's ends carry it (the row's
+-- z1, z2), so the walks to and from it start and end at its floor, not the ground under it: Thunder Bluff's wind rider
+-- master is up on the bluff, 100 yd over Mulgore. Without it the walk from that landing to a stop on the bluff was
+-- searched from the ground below, found no way up within the side walk's cap and weighed as never arriving, and the
+-- plan lost to a walk all the way (Kooki3z 2026-11-30: from Thousand Needles to Thunder Bluff "the fastest now is no
+-- flight path", or a flight to Camp Taurajo and the run up through Mulgore).
+function N.FlightMasterZ(m)
+  local Lay = ns.Layers
+  local n = m and Lay and Lay.FlightMasterNear and (Lay.FlightMasterNear(m[1], m[2], m[3])
+    or Lay.FlightMasterNear(m[1], m[2], m[3], true))
+  if n and n.z then return n.z end
+  return m and N.GroundAt and N.GroundAt(m[1], m[2], m[3]) or nil
+end
+
 -- Flight masters (Data/Pois.lua kind 1): { [nodeID] = { cont, x, y, name, faction, en = the data's English name } };
 -- cont is the city level for one down in a city (Undercity's: p[7]). The name is the game's (ns.TaxiName: in its
 -- language, as the flight map and Taxi.lua's recorded flights have it), else the data's.
@@ -2608,7 +2624,7 @@ local function Flights()
         local secs = (air[to] or took and N.RecordedFlightSecs(took) or yards / speed) + N.FLIGHT_OVERHEAD
         trips[from][to] = { a[1], a[2], a[3], b[1], b[2], b[3], secs, "flight", a[4], b[4],
           fresh[from] and "new flight master" or "flight master", pts = pts, learn = fresh[from] and true or nil,
-          from = from, to = to, hops = stops }
+          from = from, to = to, hops = stops, z1 = N.FlightMasterZ(a), z2 = N.FlightMasterZ(b) }
       end
     end
   end

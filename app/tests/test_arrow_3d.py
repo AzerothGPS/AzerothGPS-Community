@@ -308,7 +308,7 @@ def test_whats_new_has_the_3d_arrow_with_a_button_that_turns_it_on_and_back(game
     O, A, st = ns.Options, ns.Arrow, ns.settings.gps
     # (1.4.4: the 3D arrow everyone's, the button the way back; a hotfix, 1.4.4.1, keeps 1.4.4's list under its own
     # number for release.yml, as test_whatsnew's check)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.4", "1.4.4.1")
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.4", "1.4.4.1", "1.4.4.2")
     entry = O.WHATS_NEW[1]
     assert "3D direction arrow" in str(O.NewsText(entry)) and entry.set.key == "arrowStyle"
     try:

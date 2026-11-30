@@ -90,6 +90,7 @@
  "tests/test_flight_chains.py": 2.1,
  "tests/test_flight_info_no_route.py": 18.3,
  "tests/test_flight_known_nodes.py": 12.4,
+ "tests/test_flight_landing_height_145.py": 2.5,
  "tests/test_flight_reload.py": 18.9,
  "tests/test_flightmaster_arrival.py": 2.5,
  "tests/test_floor_commit_143.py": 3.1,

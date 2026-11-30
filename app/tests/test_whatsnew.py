@@ -293,7 +293,7 @@ def test_options_help_s_what_s_new_is_this_popup_s_release():
     # (a hotfix, 1.4.4.1, keeps the popup at its release's 1.4.4 so players who saw it aren't shown it again; Help's
     # list carries the hotfix's own number for release.yml. Kooki3z 2026-11-30)
     assert str(W.VERSION) == "1.4.4"
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.4", "1.4.4.1")
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.4", "1.4.4.1", "1.4.4.2")
     text = getattr(O, "NewsText", None) or (lambda e: e)
     lines = [str(text(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
