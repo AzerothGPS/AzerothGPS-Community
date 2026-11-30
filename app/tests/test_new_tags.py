@@ -18,10 +18,17 @@ def _newest(O):
     return max(vs, key=lambda v: tuple(int(x) for x in v.split(".")))
 
 
+def _oldest(O):
+    vs = [str(v) for v in O.NEW_TAGS.values()]
+    return min(vs, key=lambda v: tuple(int(x) for x in v.split(".")))
+
+
 def _ready(lua, ns):
     O = ns.Options
     O.Show()
-    O.RUNNING_VERSION = _newest(O)  # (the harness's own version is an old one's; the tags of the newest release)
+    # (the harness's own version is an old one's; running the oldest tagged release, every tag in the table shows: its
+    # own and the later ones')
+    O.RUNNING_VERSION = _oldest(O)
     ns.db.newSeen = None
     O.RefreshNewTags()
     return O
@@ -73,7 +80,6 @@ def _control(it):
 def test_every_tag_is_a_real_setting_or_key_and_gets_its_badge(game):
     lua, ns, O = game
     items = _items(O)
-    newest = _newest(O)
     tags = {str(k): str(v) for k, v in O.NEW_TAGS.items()}
     assert tags, "the table is empty"
     keys = {str(c.key) for c in ns.Options.settingControls.values()}
@@ -83,13 +89,14 @@ def test_every_tag_is_a_real_setting_or_key_and_gets_its_badge(game):
             assert ns.Options.keyBinds[tag[5:]] is not None, tag
         else:
             assert tag in keys, f"{tag}: no control with that setting"
-        if v == newest:
-            assert tag in items, f"{tag}: no badge made"
+        assert tag in items, f"{tag}: no badge made"
     # (1.4.3's: the center map, its key and textured interior maps; never Share my route with Shortest Path's addons,
     # on by default and untagged, Kooki3z 2026-11-29)
     assert {"texturedInteriors", "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapRotate",
             "centerMapOutlines", "centerMapArt", "bind:AZEROTHGPS_CENTERMAP", "arrowStyle"} <= set(items)
     assert "shareRouteSpf" not in tags and "shareRouteSpf" not in items
+    # (1.4.4's: Arrow style again, the 3D arrow its default now, Kooki3z: "make the 3d arrow default")
+    assert tags["arrowStyle"] == "1.4.4"
 
 
 def test_a_tagged_settings_row_its_section_and_its_page_show_new(game):
@@ -154,7 +161,7 @@ def test_seen_state_is_saved_account_wide_and_read_at_login(game):
     lua2, ns2 = _start(saved='AzerothGPSDB = { newSeen = { texturedInteriors = "%s" } }' % v)
     O2 = ns2.Options
     O2.Show()
-    O2.RUNNING_VERSION = _newest(O2)
+    O2.RUNNING_VERSION = _oldest(O2)
     O2.RefreshNewTags()
     items2 = _items(O2)
     assert not _shown(items2["texturedInteriors"]) and _shown(items2["centerMapSize"])

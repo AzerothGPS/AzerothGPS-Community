@@ -66,7 +66,9 @@ def test_every_tile_s_ways_are_for_its_shipped_map_data():
 
 def test_the_ways_are_well_under_the_size_budget():
     total = sum(f.stat().st_size for f in HPA_DIR.glob("Hpa*.lua"))
-    assert total < 2.5e6, total
+    # (2.5 MB until 1.4.4's one-way ground downhill, item 150: its ways down slopes too steep to climb took the shipped
+    # ways from 2.42 to 2.51 MB)
+    assert total < 2.75e6, total
 
 
 @pytest.fixture

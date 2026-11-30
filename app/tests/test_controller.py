@@ -1118,11 +1118,12 @@ def test_the_controllers_highlight_clears_a_new_tag(pad):
     # themselves: test_new_tags.py)
     lua, ns = pad
     O, P, PO = _opts(lua, ns)
-    newest = max((str(v) for v in O.NEW_TAGS.values()), key=lambda v: tuple(int(x) for x in v.split(".")))
-    O.RUNNING_VERSION = newest
+    # (running the oldest tagged release: every tag shows, the Map page's 1.4.3 ones too after 1.4.4's arrowStyle)
+    oldest = min((str(v) for v in O.NEW_TAGS.values()), key=lambda v: tuple(int(x) for x in v.split(".")))
+    O.RUNNING_VERSION = oldest
     ns.db.newSeen = None
     try:
-        tagged = [k for k, v in O.NEW_TAGS.items() if str(v) == newest and not str(k).startswith("bind:")]
+        tagged = [k for k, v in O.NEW_TAGS.items() if not str(k).startswith("bind:")]
         assert tagged
         O.ShowPage("Map")
         PO.Refocus()
@@ -1135,7 +1136,7 @@ def test_the_controllers_highlight_clears_a_new_tag(pad):
                 seen = str(f.agpsNewId)
                 break
             _press(lua, "PADDDOWN")
-        assert seen and not O.IsNew(seen) and str(ns.db.newSeen[seen]) == newest
+        assert seen and not O.IsNew(seen) and str(ns.db.newSeen[seen]) == str(O.NEW_TAGS[seen])
         # (a slider: its bar highlighted)
         key = "centerMapZoom"
         holder = _control(ns, key)

@@ -278,6 +278,111 @@ def test_the_bottom_right_buttons_are_clear_of_openmaps_frames_in_the_world_map(
         """)
 
 
+OPENMAP_API = """
+  AGPS_OM_WAS = OpenMapAPI
+  OpenMapAPI = { IsStitched = function() return false end, CanvasFromWorldPos = function() return nil end }
+"""
+OPENMAP_API_UNDO = "OpenMapAPI = AGPS_OM_WAS AGPS_OM_WAS = nil"
+
+
+def test_back_to_your_position_is_left_of_openmaps_corner_tab_in_the_world_map(wm):  # noqa: F811
+    """Kooki3z's screenshot 2026-11-29 for 1.4.4 (OpenMap, the game's world map): Back to Your Position was hidden under
+    OpenMap's tab, the square button low on the map's right edge over its "?" corner button. With OpenMap loaded it is
+    just left of that tab at the tab's height, anchored to it, clear of the tab, the "?", the coordinates and the tabs
+    above; the tab not found, at its default spot; without OpenMap, where it always was."""
+    lua, ns = wm
+    G, st = ns.GPS, ns.settings.gps
+    st.useWorldMap = True
+    G.ApplySettings()
+    lua.globals().ToggleWorldMap()
+    try:
+        assert G.WorldMapHosted()
+        imp, rc = G.mapButtons["import"], G.mapButtons.recenter
+        lua.execute(OPENMAP_CORNER)
+        # (the button layer as big as the map's box, where it is: the column's anchor)
+        lua.execute("""
+          local top = AGPS_NS.GPS.TopLayer()
+          top.GetLeft = function() return 20 end
+          top.GetRight = function() return 795 end
+          top.GetBottom = function() return 10 end
+          top.GetTop = function() return 565 end
+          top.GetWidth = function() return 775 end
+          top.GetHeight = function() return 555 end
+        """)
+        lua.execute("""
+          AGPS_OM_TAB = function()
+            for _, k in ipairs({ WorldMapFrame.ScrollContainer:GetChildren() }) do
+              if k:GetWidth() == 775 and k:GetFrameLevel() == 9300 then return (k:GetChildren()) end
+            end
+          end
+        """)
+        rects = [(r[1], r[2], r[3], r[4]) for r in lua.eval("AGPS_RECTS").values()]
+        tab = lua.eval("AGPS_OM_TAB()")
+        assert (tab.GetLeft(tab), tab.GetBottom(tab), tab.GetWidth(tab)) == (755, 54, 40)
+
+        def clear(x, y):
+            r, b = 795 + x, 10 + y
+            me = (r - G.CORNER_BUTTON, b, r, b + G.CORNER_BUTTON)
+            return [o for o in rects if o[0] < me[2] and o[2] > me[0] and o[1] < me[3] and o[3] > me[1]] == []
+
+        # (without OpenMap loaded: over its coordinates as before, the tab not looked for)
+        G.ApplySettings()
+        assert lua.eval("AGPS_NS.GPS.cornerTab") is None and imp._pt[1] == "BOTTOMRIGHT"
+        assert (imp._pt[2], imp._pt[3]) == (-6 - G.WORLD_MAP_CORNER, pytest.approx(18 + 24 - 10 + G.CORNER_GAP))
+        lua.execute(OPENMAP_API)
+        assert G.OpenMapInstalled()
+        G.ApplySettings()
+        # (left of the tab, 4 between, its middle at the tab's: anchored to it)
+        assert lua.eval("rawequal")(G.OpenMapCornerTab(), tab)
+        assert imp._pt[1] == "RIGHT" and lua.eval("rawequal")(imp._pt[2], tab)
+        assert (imp._pt[3], imp._pt[4], imp._pt[5]) == ("LEFT", -G.CORNER_GAP, 0)
+        assert rc._pt[1] == "BOTTOMRIGHT" and lua.eval("rawequal")(rc._pt[2], imp)
+        assert (G.cornerX, G.cornerY) == (pytest.approx(-44), pytest.approx(51))
+        assert clear(G.cornerX, G.cornerY)
+        # (the strip's room: the column there, left of the tab, over the coordinates' top)
+        col = tuple(G.CornerColumnRect().values())
+        assert col[0] == pytest.approx(775 - 44 - 28) and col[2] == pytest.approx(775 - 44) and col[1] == pytest.approx(51)
+        # (the default spot: as in the screenshot, the same spot)
+        assert tuple(G.OPENMAP_TAB_SPOT.values()) == (-44, 51)
+        # (kept by the world map's tick)
+        lua.execute("AGPS_NS.GPS.wmState.levelAt = nil")
+        G.WorldMapTick()
+        assert imp._pt[1] == "RIGHT" and lua.eval("rawequal")(imp._pt[2], tab)
+        # (its tabs hidden: the default spot, still clear of what's there)
+        lua.execute("for _, k in ipairs({ AGPS_OM_TAB():GetParent():GetChildren() }) do k:Hide() end")
+        lua.execute("AGPS_NS.GPS.wmState.levelAt = nil")
+        G.WorldMapTick()
+        assert lua.eval("AGPS_NS.GPS.cornerTab") is None and imp._pt[1] == "BOTTOMRIGHT"
+        assert (imp._pt[2], imp._pt[3]) == (-44, 51) and clear(-44, 51)
+        # (dragged up the edge, its tabs with it, past the corner: not the corner's tab)
+        lua.execute("""
+          for _, k in ipairs({ AGPS_OM_TAB():GetParent():GetChildren() }) do
+            local b = k:GetBottom()
+            k.GetBottom = function() return b + 300 end
+            k:Show()
+          end
+        """)
+        assert G.OpenMapCornerTab() is None
+        # (OpenMap gone: where it always was)
+        lua.execute(OPENMAP_API_UNDO)
+        G.ApplySettings()
+        assert lua.eval("AGPS_NS.GPS.cornerTab") is None and imp._pt[1] == "BOTTOMRIGHT"
+        assert imp._pt[2] == -6 - G.WORLD_MAP_CORNER
+    finally:
+        lua.execute("if AGPS_OM_WAS ~= nil then " + OPENMAP_API_UNDO + " end")
+        lua.execute("AGPS_NS.GPS.mapButtons.import.GetFrameLevel = nil AGPS_OM_TAB = nil")
+        lua.execute("""
+          local top = AGPS_NS.GPS.TopLayer()
+          top.GetLeft, top.GetRight, top.GetBottom, top.GetTop, top.GetWidth, top.GetHeight = nil, nil, nil, nil, nil, nil
+          local box = WorldMapFrame.ScrollContainer
+          box.GetLeft, box.GetRight, box.GetBottom, box.GetTop = nil, nil, nil, nil
+          box.GetWidth = function() return 700 end
+          box.GetHeight = function() return 460 end
+          box._kids = {}
+        """)
+        G.ApplySettings()
+
+
 # StreetView's buttons (AzerothGPS_StreetView's Figure.lua, read only): its figure and Street Guess's, 28 across, going
 # up the bottom-right column from Back to Your Position (or the import button while that's hidden), 4 between.
 STREETVIEW = """

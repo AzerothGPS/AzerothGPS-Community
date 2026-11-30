@@ -735,6 +735,7 @@ function PO.KeysTarget()
   local t = CreateFrame("Frame", nil, w)
   t:SetAllPoints(box)
   t.box = box
+  t.PadNoAutoKeys = true -- (A on the box opens it, PO.Do; the D-pad onto it only lights it: PadKeys.AfterPress)
   local K = ns.PadKeys
   local function OnIt() return K.open and K.frame and K.frame.target == t or false end
   function t.PadBound() return PO.bound and true or false end

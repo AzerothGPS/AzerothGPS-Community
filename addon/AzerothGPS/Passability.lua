@@ -24,9 +24,13 @@ P.avoidSwim = false
 P.WATER_FAST_COST = 1.02
 P.KEEP_DRY_MIN_YD = 10 -- (FindPath: a walk swimming this much is straightened again keeping to the path's water)
 P.waterFast = false
+-- (1.4.4: else the land speed the player moves at now over the swim speed, Ghost Wolf, a mount: Nav.SwimLandWeight, the
+-- one weight every swim's weighed at; the prepared blocks' SWIM_COST scaled to it, as for avoidSwim)
 function P.SwimCost()
   if P.avoidSwim then return P.AVOID_SWIM_COST end
-  return P.waterFast and P.WATER_FAST_COST or P.SWIM_COST
+  if P.waterFast then return P.WATER_FAST_COST end
+  local N = ns.Nav
+  return N and N.SwimLandWeight and N.SwimLandWeight() or P.SWIM_COST
 end
 function P.SetWaterFast(on)
   on = on and true or false

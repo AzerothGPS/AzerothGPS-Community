@@ -128,7 +128,10 @@ WG.DROP_Z = 3 -- yards: a link down this far or more that the surface below does
 -- rim (worldgrid.cut_wall_links, RIM_DROP_MAX), so the 250 turn had "Jump down here (27 yd)" onto the bottom turn, 224.
 WG.NO_DROP_IN = {
   [0] = {
-    { -7630, -1145, -7555, -1093, 205, 258 }, -- (the tomb's coiled ramp, 263 at its head to 213 at its foot)
+    -- (the tomb's coiled ramp, 263 at its head to 213 at its foot. Its south side out to -1160 (1.4.4): with the ring's
+    -- links baked at the walk's heights, the route from the ring dropped 22 yd off the ledge by the tomb's door at
+    -- (-7587, -1145) onto the 238 turn's floor south of the walk, at (-7593, -1152): just out of the box as it was)
+    { -7630, -1160, -7555, -1093, 205, 258 },
   },
 }
 function WG.NoDropAt(cont, x, y, z)
@@ -908,6 +911,7 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
   x.red = not (opts and opts.redFree) and not said and Rt.RedZones and Rt.RedZones() or nil
   if x.red then x.redExempt = { [Rt.ZoneAt(cont, sx, sy)] = true, [Rt.ZoneAt(cont, tx, ty)] = true } end
   x.swim = WG.SwimWeight(c)
+  x.swimEnter = WG.SwimEnterYd()
   -- (the stop's own swim avoided, Nav.AvoidLegSwim: this leg's water at the avoided swim's cost)
   if opts and opts.noSwim and P then x.swim = math.max(x.swim, P.AVOID_SWIM_COST or 10) end
   if x.red and x.swim > 1 then
@@ -943,6 +947,11 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
   -- ones too: the bake cuts the links across them, but a line pulled past a gate's post cut its corner through the
   -- palisade; the coverage sweep, bake8: 71 stops, Splintertree Post's, Hammerfall's, Brill's)
   x.lineWalls = P and P.CrossesWall and true or false
+  -- (a walled town's fence near the leg, neither end in it: never stepped into from outside, so the walk goes round the
+  -- town; a leg ending in it is the town's patch's. FinePatch.lua's FP.FenceFor, 1.4.4: Dalaran's streets lie over
+  -- ground only the grid walks, under the platform)
+  local FPm = ns.FinePatch
+  x.fence = FPm and FPm.FenceFor and c.per and FPm.FenceFor(cont, sx, sy, tx, ty) or nil
   x.any = x.side ~= nil or x.red ~= nil
   -- (the player's own roads, erasers and remove strokes not yet in the data: by cell)
   local tracks = ns.db and ns.db.tracks
@@ -1138,16 +1147,21 @@ end
 -- WATER_FAST_COST; swimming left out (Allow swimming off, a removed swim): its AVOID_SWIM_COST. (Kooki3z 2026-11-22: "yes
 -- use my current swim speed in the grid too"; the data's 1.5 was the base run over the base swim)
 WG.SWIM_ENTER_YD = 20 -- (a swim's start: this many yards more, so a bridge or ford near it is walked instead)
-WG.SWIM_MIN, WG.SWIM_MAX = 1.3, 3 -- (a yard swum never as cheap as one walked but with water walking: item 62)
+WG.SWIM_MIN, WG.SWIM_MAX = 1.3, 4 -- (a yard swum never as cheap as one walked but with water walking: item 62)
+-- (1.4.4: the land speed the player moves at now over the swim speed, Ghost Wolf, a mount: Nav.SwimLandWeight, the one
+-- weight every swim's weighed at)
 function WG.SwimWeight(c)
   local P, N = ns.Passability, ns.Nav
   if P and P.avoidSwim then return P.AVOID_SWIM_COST or 10 end
   if P and P.waterFast then return P.WATER_FAST_COST or 1 end
-  -- (run / swim from one reading on foot, Nav.SwimRatio; none yet: the data's)
-  if N and N.Speeds then pcall(N.Speeds) end
-  local ratio = N and N.SwimRatio and N.SwimRatio()
+  local ratio = N and N.SwimLandWeight and N.SwimLandWeight()
   if not ratio then return max(WG.SWIM_MIN, c and c.swim or 1.5) end
   return max(WG.SWIM_MIN, min(WG.SWIM_MAX, ratio))
+end
+-- Yards each swim's start costs: SWIM_ENTER_YD, and off a mount its remount (Nav.SwimEnterYd).
+function WG.SwimEnterYd()
+  local N = ns.Nav
+  return WG.SWIM_ENTER_YD + (N and N.SwimEnterYd and N.SwimEnterYd() or 0)
 end
 
 -- (the cost context's key: a route searched with other costs is another route)
@@ -1182,13 +1196,13 @@ function CostKey(opts)
   local drop = opts and opts.maxDrop or (N and N.SafeDrop and N.SafeDrop()) or 0
   local slope = SlopeDrop(opts, drop)
   local tracks = ns.db and ns.db.tracks
-  local st = ns.settings and ns.settings.gps
   -- (and the jumps avoided on this trip: Nav.jumpBanStamp, none 0)
   local bans = N and N.jumpBans and N.jumpBans[1] and N.jumpBanStamp or 0
   return string.format("%s|%s|%.2f|%d|%d|%s%s|%s|%d|%d", side, lvl, swim, drop == huge and 9999 or floor(drop),
-    tracks and #tracks or 0, ((opts and opts.swimming) and "s" or "") .. ((Rt.ExpertJumper and Rt.ExpertJumper()) and "x" or ""),
+    tracks and #tracks or 0, ((opts and opts.swimming) and "s" or "") .. ((Rt.ExpertJumper and Rt.ExpertJumper()) and "x" or "")
+      .. (WG.SwimEnterYd() > WG.SWIM_ENTER_YD and "m" or ""), -- (mounted: each swim's remount)
     (opts and opts.indoors) and "i" or "",
-    tostring(st and st.roadTolerance or 0), bans, slope == huge and 9999 or floor(slope))
+    tostring(Rt.RoadTolerance and Rt.RoadTolerance() or 0), bans, slope == huge and 9999 or floor(slope))
 end
 
 -- The extra a yard at surface `id` (its point px, py): the guards' reach and zones too high (WG.Costs).
@@ -1329,6 +1343,16 @@ WG.FAR_DROP_CELLS = 12 -- (100 yd)
 WG.FAR_DROP_STEEP = 1 -- (45 degrees on the whole; the walked grid's own steepest is 55)
 WG.FAR_DROP_CLEAR_Z = 2.5 -- (worldgrid.DROP_CLEAR_Z)
 WG.FAR_DROP_WALL_Z = 3 -- yards the terrain between may rise over the edge, or over the cell before
+-- One-way ground downhill (item 150, 1.4.4; items 107 and 128b, issue #271): ground too steep for the mesh (a climb no
+-- one makes: recastmesh.WALK_SLOPE) but gentler than FAR_DROP_STEEP on the whole is walked DOWN, never up, where the
+-- terrain's own slope at every empty cell between is FAR_DROP_HOLE_SLOPE or more (the hole is the slope's, not a
+-- rock's, a fence's or a building's on gentle ground) and the way falls FAR_DROP_DOWN_SLOPE a yard or more on the
+-- whole. Kooki3z's walk down the ridge from Deathknell toward Brill (#1022): 112 to 81 over 31 yd of a face the
+-- terrain reads 41-46 degrees and the mesh leaves empty. A walk where the terrain is FAR_DROP_WALK_SLOPE or gentler
+-- cell to cell, else a drop; either only within the drop limit, gated by its height as a slope's drop (x.slopeDrop,
+-- x.maxDrop): an entry's `down`.
+WG.FAR_DROP_HOLE_SLOPE = math.tan(math.rad(35))
+WG.FAR_DROP_DOWN_SLOPE = math.tan(math.rad(30))
 WG.FAR_DROP_UNDER_Z = 6 -- (worldbake.UNDER_GROUND_Z)
 -- A slope walked down, not a drop (Kooki3z 2026-11-23, a grassy hillside by Bluefen: "Use Walk on Air, then jump
 -- down", 41 yd down, and he walked it): no step of the terrain between, cell to cell, steeper than FAR_DROP_WALK_SLOPE.
@@ -1398,6 +1422,7 @@ local function FarDrops(c, t, s, key, ci, zs, sx, sy)
       local k2, c2 = key, ci
       local top = zs
       local prev, steep = zs, 0 -- (the terrain cell to cell: its steepest step down, and its own slope)
+      local gentle = huge -- (the gentlest of the terrain's own slopes at the empty cells crossed: FAR_DROP_HOLE_SLOPE)
       local step = d > 4 and c.cell * sqrt(2) or c.cell
       local dl = d > 4 and sqrt(2) or 1
       for n = 1, WG.FAR_DROP_CELLS do
@@ -1416,17 +1441,22 @@ local function FarDrops(c, t, s, key, ci, zs, sx, sy)
           if n > 1 and fall >= WG.FAR_DROP_MIN then
             local px, py = Pt(c, nt, s2, c2)
             local gz = GS and GS(c.cont, px, py)
-            if Dist(sx, sy, px, py) * WG.FAR_DROP_STEEP <= fall and not IntoGround(c.cont, sx, sy, zs, px, py, z2) then
+            local yd0 = Dist(sx, sy, px, py)
+            -- (steep on the whole; or one-way ground downhill, gentler on the whole but too steep for the mesh at
+            -- every empty cell between: FAR_DROP_HOLE_SLOPE, FAR_DROP_DOWN_SLOPE)
+            local downhill = yd0 * WG.FAR_DROP_STEEP > fall and gentle >= WG.FAR_DROP_HOLE_SLOPE and gentle < huge
+              and yd0 * WG.FAR_DROP_DOWN_SLOPE <= fall
+            if (downhill or yd0 * WG.FAR_DROP_STEEP <= fall) and not IntoGround(c.cont, sx, sy, zs, px, py, z2) then
               steep = max(steep, (prev - z2) / step)
               out = out or {}
               -- (a walk down only within the walk slope over its own length too, whatever the terrain's heights between
               -- say: item 40, Kooki3z 2026-11-24 west of Darkmist Cavern, "137 yd down" walked down a sheer rock face the
               -- heightmap reads gentler (the rock is the mesh's, not the terrain's). Steeper on the whole: a drop of
               -- its full height, a jump step, a spell or the way round past the Safe drop)
-              local yd = Dist(sx, sy, px, py)
+              local yd = yd0
               local walk = steep <= WG.FAR_DROP_WALK_SLOPE and (WG.walkRuleOff or fall <= yd * WG.FAR_DROP_WALK_SLOPE)
               out[#out + 1] = { id2 = k2 * SHIFT + s2, ci = c2, x = px, y = py, z = z2,
-                walk = walk or nil, steep = steep, over = fall / max(1, yd) }
+                walk = walk or nil, steep = steep, over = fall / max(1, yd), down = downhill or nil }
             end
           end
           break
@@ -1441,6 +1471,9 @@ local function FarDrops(c, t, s, key, ci, zs, sx, sy)
           -- (the first cell out: down the fall line only, within FAR_DROP_FALL_LINE of the terrain's way down)
           if n == 1 and m > 0.3 and -(DX[d] * gx + DY[d] * gy) / (dl * m) < WG.FAR_DROP_FALL_LINE then break end
           steep = max(steep, m)
+          gentle = min(gentle, m)
+        else
+          gentle = 0
         end
         if gz then
           if gz > top + WG.FAR_DROP_WALL_Z then break end
@@ -2120,6 +2153,8 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
   -- no stop at a goal, its tables handed back in `x.res`)
   local home = x and x.home
   local flood = x and x.flood
+  -- (a walled town's fence, WG.Costs' x.fence: a step into it from outside it shut; out of it, open)
+  local fence = x and x.fence
   while hk[1] do
     local f, id = Pop(hk, hv)
     if not closed[id] then
@@ -2147,6 +2182,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
       local pv = DEC[bP]
       local sx, sy = (t.gx0 + ca + (floor(pv / 8) + 0.5) / 8) * cell, (t.gy0 + cb + (pv % 8 + 0.5) / 8) * cell
       local l1, l2, l3, l4 = DEC[b1], DEC[b2], DEC[b3], DEC[b4]
+      local fenceOut = fence and not fence[floor(sx / cell) * 65536 + floor(sy / cell)]
       LK[1], LK[2], LK[3], LK[4] = floor(l1 / 8), l1 % 8, floor(l2 / 8), l2 % 8
       LK[5], LK[6], LK[7], LK[8] = floor(l3 / 8), l3 % 8, floor(l4 / 8), l4 % 8
       local ea = any and Extra(x, id, sx, sy) or 0
@@ -2180,6 +2216,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
             local px = (nt.gx0 + floor(nci / per) + (floor(qv / 8) + 0.5) / 8) * cell
             local py = (nt.gy0 + nci % per + (qv % 8 + 0.5) / 8) * cell
             local ok = not inside or inside(px, py)
+            if ok and fenceOut and fence[floor(px / cell) * 65536 + floor(py / cell)] then ok = false end
             local dz = ((DEC[cz1] * 64 + DEC[cz2]) * 64 + DEC[cz3]) * zq + z0 - zs
             local isDrop = false
             if ok and dz <= -WG.DROP_Z then
@@ -2201,7 +2238,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
                 cost = cost * swim
                 -- (into the water from dry ground: SWIM_ENTER_YD more, once a swim: the bank, getting out. Item 60,
                 -- Kooki3z 2026-11-24: "Swim 106 yd" across the Southfury right beside its bridge)
-                if not swimA and swimB then cost = cost + WG.SWIM_ENTER_YD end
+                if not swimA and swimB then cost = cost + (x and x.swimEnter or WG.SWIM_ENTER_YD) end
               else
                 local roadB = IS_ROAD[f2]
                 if ownCells then
@@ -2256,14 +2293,17 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
         end
       end
       -- (drops off a sheer cliff over empty cells: FarDrops)
-      -- (and the slopes walked down over them, `walk`: anyone's, a plain walk; a drop only within the drop limit)
+      -- (and the slopes walked down over them, `walk`: anyone's, a plain walk; a drop only within the drop limit; one-way
+      -- ground downhill, `down`, a walk too but only within the drop limit, gated by its height as a drop's)
       local fd = expand and x and FarDrops(c, t, s, key, ci, zs, sx, sy)
       if fd then
         local banned = x.jumpBanned and x.jumpBanned(c.cont, sx, sy, zs)
         for _, e in ipairs(fd) do
           local fall = zs - e.z
           local lim = (e.over or 0) >= WG.FAR_DROP_CLEAN_SLOPE and x.maxDrop or (x.slopeDrop or x.maxDrop)
-          if (not closed[e.id2] or reopen) and (e.walk or (not banned and fall <= lim)) and (not inside or inside(e.x, e.y))
+          if (not closed[e.id2] or reopen) and ((e.walk and (not e.down or fall <= lim)) or (not banned and fall <= lim))
+            and (not inside or inside(e.x, e.y))
+            and not (fenceOut and fence[floor(e.x / cell) * 65536 + floor(e.y / cell)])
             and not P.CrossesWall(c.cont, sx, sy, e.x, e.y) and not (MW and MW(cont, sx, sy, e.x, e.y))
             and not WG.NoDropAt(c.cont, e.x, e.y, e.z) then
             local yd = Dist(sx, sy, e.x, e.y)
@@ -2306,7 +2346,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
           if not closed[L.b] or reopen then
             local p = L.pts[#L.pts]
             local bkey, bci = CellKey(c, floor(p[1] / cell), floor(p[2] / cell))
-            if bkey == L.bkey then
+            if bkey == L.bkey and not (fenceOut and fence[floor(p[1] / cell) * 65536 + floor(p[2] / cell)]) then
               local cost = L.yd * road
               -- (a lift: its wait by the cars' phase when known, Lifts.CostYards; item 135a)
               if L.kind == 5 then cost = cost + WG.LiftYards(c, L, cost) end
@@ -2505,6 +2545,7 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
       if Rt.Breathe and k % 4 == 0 then Rt.Breathe(k, 4) end
       if WG.Line(c, P[a].id, P[a].key, P[a].ci, P[a].x, P[a].y, P[bb].x, P[bb].y, P[bb].id, true)
         and not (x and x.lineWalls and ns.Passability.CrossesWall(c.cont, P[a].x, P[a].y, P[bb].x, P[bb].y))
+        and not (x and x.fence and ns.FinePatch.LineFenced(x.fence, P[a].x, P[a].y, P[bb].x, P[bb].y))
         and WG.PullAllowed(x, P, a, bb) then
         best = bb
         break
@@ -2686,8 +2727,7 @@ end
 function WG.Straighten(c, pts, kinds, hs, onLink, bends, x)
   local Rt = R()
   local WALK, ROAD = Rt.KIND_OFFROAD or 1, Rt.KIND_ROAD or 0
-  local st = ns.settings and ns.settings.gps
-  local tol = st and tonumber(st.roadTolerance)
+  local tol = Rt.RoadTolerance and Rt.RoadTolerance()
   local keepRoads = tol ~= nil and tol < 0
   local n = #pts / 2
   if n < 3 then return pts, kinds, hs, onLink, bends end
@@ -2703,6 +2743,7 @@ function WG.Straighten(c, pts, kinds, hs, onLink, bends, x)
   local function Allowed(i, jj)
     local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * jj - 1], pts[2 * jj]
     if x and x.lineWalls and Pa and Pa.CrossesWall and Pa.CrossesWall(c.cont, ax, ay, bx, by) then return false end
+    if x and x.fence and ns.FinePatch.LineFenced(x.fence, ax, ay, bx, by) then return false end
     if x and x.any then
       local before = 0
       for m = i, jj - 1 do before = before + Dear(pts[2 * m - 1], pts[2 * m], pts[2 * m + 1], pts[2 * m + 2]) end
@@ -3830,7 +3871,7 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
         -- ROAD_DETOUR_MAX times it. Kooki3z 2026-11-23: "open ground to open ground tends to want to snap to roads far
         -- away, this shouldn't be the case if it adds that much of a route")
         -- (not below Road tolerance 0: the player asked for the roads)
-        local tol = ns.settings and ns.settings.gps and tonumber(ns.settings.gps.roadTolerance) or 0
+        local tol = ns.Router.RoadTolerance and ns.Router.RoadTolerance() or 0
         -- (and only when the road's share could make it so: the road's way is the cheapest by its costs, so a plain
         -- walk P has length(P) >= length - (1 - x.road) * road; it's taken when length > ROAD_DETOUR_MAX * length(P),
         -- which needs ROAD_DETOUR_MAX * (1 - x.road) * road > (ROAD_DETOUR_MAX - 1) * length. Half that, for the

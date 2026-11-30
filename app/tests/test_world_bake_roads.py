@@ -112,3 +112,48 @@ def test_a_ramp_s_climb_is_weighed_over_its_surfaces_points_not_the_road_s_yard(
     B.mark_roads(g, _roads(g), log=lambda *a: None)
     a, b = g._floor[STEP_AT], g._floor[STEP_AT + 1]
     assert not any(r[1] == b for r in g.road_out.get(a, ()))
+
+
+def _walled_gorge():
+    """The gorge with its floor joined all along (no step), a short wall across the grid's link from cell 4 to cell 5
+    (cell middle to cell middle), and a road along the gorge's side, past the wall's end: a rock in a tunnel, the road
+    through the gap beside it (the Plaguewood tunnel's bend, 1.4.4)."""
+    g = _gorge(step=0.0)
+    east, west = DIRS.index((1, 0)), DIRS.index((-1, 0))
+    a, b = g._floor[STEP_AT], g._floor[STEP_AT + 1]
+    g.links[a, east], g.links[b, west] = b, a
+    x = (STEP_AT + 1) * g.cell
+    walls = [(x, 0.3 * g.cell, x, 0.75 * g.cell, None)]
+    y = 0.9 * g.cell
+    n = int(math.ceil(9 * g.cell))
+    roads = [(0, 0, False, [(0.5 * g.cell + 9 * g.cell * t / n, y, None) for t in range(n + 1)], 9 * g.cell)]
+    return g, walls, roads
+
+
+def test_a_road_past_a_wall_that_cuts_the_grid_s_link_keeps_its_way():
+    """The grid's links are cut by the walls before the roads are marked (worldbake.walls_then_roads): a road's link is
+    made only where the grid has no way left, and the old order (roads first) looked while the link across the wall
+    stood, made none, then the wall cut it: the gorge no way at all (the Plaguewood tunnel to the Thondroril River,
+    Kooki3z's trip 3 against Shortest Path: the route went 4.3k yd round by Darrowshire)."""
+    quiet = lambda *a: None  # noqa: E731
+    g, walls, roads = _walled_gorge()
+    B.walls_then_roads(g, roads, walls, log=quiet)
+    a, b = g._floor[STEP_AT], g._floor[STEP_AT + 1]
+    assert g.links[a, DIRS.index((1, 0))] < 0  # (the wall still cuts the grid's own link)
+    assert any(r[1] == b for r in g.road_out.get(a, ())), "no road link past the wall"
+    assert g.dist(g._floor[0], g._floor[N - 1], 1e9) < math.inf
+    # (the old order: the gorge cut in two)
+    g, walls, roads = _walled_gorge()
+    B.mark_roads(g, roads, log=quiet)
+    B.cut_walls(g, walls, log=quiet)
+    assert g.dist(g._floor[0], g._floor[N - 1], 1e9) == math.inf
+
+
+def test_a_road_across_a_wall_is_still_cut():
+    """Walls are truth: a road link that crosses one itself is dropped, as before (cut_wall_roads)."""
+    quiet = lambda *a: None  # noqa: E731
+    g, walls, roads = _walled_gorge()
+    x = (STEP_AT + 1) * g.cell
+    walls = [(x, 0.0, x, g.cell, None)]  # (the wall right across the gorge)
+    B.walls_then_roads(g, roads, walls, log=quiet)
+    assert g.dist(g._floor[0], g._floor[N - 1], 1e9) == math.inf

@@ -447,8 +447,8 @@ end
 CG.TRACK_STEP, CG.TRACK_CHUNK, CG.TRACK_FACTOR, CG.TRACK_ON_Z, CG.TRACK_DROP_DZ = 2, 6, 0.7, 2.5, 1.5
 local function TrackKey()
   local tracks = ns.db and ns.db.tracks
-  local st = ns.settings and ns.settings.gps
-  return (tracks and #tracks or 0) .. ":" .. tostring(st and st.roadTolerance or 0)
+  local tol = ns.Router and ns.Router.RoadTolerance and ns.Router.RoadTolerance()
+  return (tracks and #tracks or 0) .. ":" .. tostring(tol or 0)
 end
 function CG.TrackLinks(c)
   local key = TrackKey()
@@ -569,6 +569,14 @@ function CG.Costs(c, sx, sy, tx, ty, opts)
   local x = WG.Costs({ cont = c.cont, cell = c.cell, road = CG.ROAD_PREF, swim = 1.5 }, sx, sy, tx, ty, opts or {})
   x.streets = CG.Streets(c)
   x.maxDrop = CG.MaxDrop()
+  -- (swims across its water: run over swim, WorldGrid.SwimWeight; none while swimming is left out, Passability.avoidSwim)
+  local P = ns.Passability
+  if not (P and P.avoidSwim) and WG.SwimWeight then
+    x.swimW = WG.SwimWeight({ swim = 1.5 })
+    -- (off a mount: each swim its remount more, Nav.SwimEnterYd)
+    local N = ns.Nav
+    x.swimEnter = N and N.SwimEnterYd and N.SwimEnterYd() or 0
+  end
   return x
 end
 CG.ROAD_PREF = 0.85 -- a yard along a street costs this many (the capitals' streets; the open world's is worldgrid.ROAD_PREF), the Road tolerance's scaling on it
@@ -579,6 +587,309 @@ function CG.LiftYards(c, L)
   if L.kind ~= 5 or not (LT and LT.CostYards) then return 0 end
   local a, b = L.pts[1], L.pts[#L.pts]
   return LT.CostYards(c.lv, a[1], a[2], ((b[3] or 0) > (a[3] or 0)) and "bottom" or "top", L.cost - 1)
+end
+
+---------------------------------------------------------------------------------------------------- swims
+-- Swims across a capital's water (1.4.4; Kooki3z 2026-11-29 in Stormwind by the fishing dock between the Mage Quarter's
+-- and the Trade District's canals: the walk went round over a bridge where swimming straight across to the dock looked
+-- faster). Swimming is about 2/3 of a run, so a crossing wins when the walk round is more than about 1.5 times as long.
+-- The grid's walks may now go into the water anywhere a floor of the grid is at its edge (stepped or jumped in, from no
+-- more than SWIM_IN_Z over its surface, never from the bed under it), swim straight across, and climb out only at a
+-- way out of the water: Data/Capitals.lua's (capitals.py's build_water, from the city's collision: the floor beside the
+-- water at most 1 yd over its surface, steps down into it, a dock, a low bank; one spot each), never up a canal's wall.
+-- A swim is a link of the search (kind SWIM_KIND, its pts: the floor it starts on, into the water, out of it, the way
+-- out's floor), costing its wet yards at the costs' swim weight (WorldGrid.SwimWeight: the player's run over swim, 1.5
+-- by default; none while swimming is left out, Options' "Allow swimming" or a swim removed from the trip). Its wet piece
+-- is noted (CG.NoteSwim) and drawn, timed and said as a swim (Nav.SwimSpans, CG.SwimPiece). Bridges are walked: a
+-- straight walk over one is cheaper than any swim under it.
+CG.SWIM_KIND = 7
+CG.SWIM_MAX_YD = 100 -- yards: the longest swim's straight line
+CG.SWIM_IN_YD = 2.5 -- yards: a swim's floor is this near the water (its edge; a dock over it)
+CG.SWIM_OUT_YD = 4.5 -- yards: ... and the way out's floor this near where it leaves the water
+CG.SWIM_IN_Z = 8 -- yards: the highest over the water's surface a swim is jumped into from (no fall hurts; a bridge's deck)
+CG.SWIM_UNDER_Z = 1.5 -- yards: a floor this far under the surface is the bed (under the water), no swim's start
+CG.SWIM_MIN_YD = 4 -- wet yards a swim has at least
+CG.SWIM_EXTRA = 4 -- yards a swim costs more than its own: in and out
+CG.CLIMB_R = 4.5 -- yards: the grid's floors this near a way out are where a swim climbs out ...
+CG.CLIMB_Z = 1.5 -- ... within this of the way out's height (the grid's floors and the bake's differ by a yard) ...
+CG.CLIMB_UNDER_Z = 0.5 -- ... and no more than this under the water's surface (the steps out of it, not the bed by them)
+CG.SWIM_STEP = 2 -- yards: a swim's line looked at this often (after a look every SWIM_COARSE_YD)
+CG.SWIM_COARSE_YD = 6
+CG.SWIM_FLOORS = 2 -- a way out's floors swum to from one spot, at most
+local SWIM_TILE = 1600 / 3
+local PtSeg2 -- (CG.Crosses')
+-- The ways out of the water in city `c`'s level (Data/Capitals.lua's water roads, Router.SOURCE_SWIM: a node of a swum
+-- road that is also the end of a road on to the streets): { x, y, z, lvl (the water's surface there: the lowest of the
+-- swum roads' other ends in the water, else that of the ways out it's swum to from, in turn) }, in the data's order.
+-- Not one whose floor is more than SWIM_UNDER_Z under that surface (Thunder Bluff's by the pool over it at the bluff's
+-- foot; Stormwind's harbor's two at 90-92, the harbor at 94).
+function CG.WaysOut(c)
+  local out = {}
+  for _, o in ipairs(ns.RoadOverlays and ns.RoadOverlays[c.cont] or {}) do
+    local swim, walk = {}, {}
+    local n, nz = o.n, o.nz
+    local SW = R().SOURCE_SWIM or 7
+    for _, e in ipairs(o.e or {}) do
+      if e[4] == SW then swim[e[1]], swim[e[2]] = true, true else walk[e[1]], walk[e[2]] = true, true end
+    end
+    if n and nz then
+      -- (the water's own nodes' heights first, then on from one way out to the next while that gives any more)
+      local wet = {}
+      for pass = 1, 8 do
+        local more = false
+        for _, e in ipairs(o.e or {}) do
+          if e[4] == SW then
+            for q = 1, 2 do
+              local a, b = e[q], e[3 - q]
+              local v = walk[b] and wet[b] or (not walk[b] and nz[b]) or nil
+              if v and walk[a] and (not wet[a] or v < wet[a]) then wet[a], more = v, true end
+            end
+          end
+        end
+        if not more then break end
+      end
+      for k = 1, #n / 2 do
+        local x, y = n[2 * k - 1], n[2 * k]
+        local lvl = wet[k]
+        if swim[k] and walk[k] and lvl and nz[k] >= lvl - CG.SWIM_UNDER_Z
+            and x >= c.x0 and y >= c.y0 and x < c.xmax and y < c.ymax then
+          out[#out + 1] = { x = x, y = y, z = nz[k], lvl = lvl }
+        end
+      end
+    end
+  end
+  return out
+end
+-- City `c`'s water for its swims, worked out once (in the background's slices): { g (its water grid, Data/Capitals.lua's
+-- `<key>_water`), exits ({ x, y, z, lvl, floors = { { s, ci, z, x, y }, ... } }: the ways out with the grid's floors at
+-- them), wet ([row * 65536 + col] = true: the water grid's cells in the water, near a way out), shore ([ci] = true: the
+-- grid's cells within SWIM_IN_YD of them), links (the swims found, by number), out ([s] = the swims from surface s, or
+-- false) }; false when it has none (Undercity, Ironforge, a building's grid).
+function CG.Water(c)
+  local w = c.water
+  if w == false or (w and w.ready) then return w end
+  if not w then
+    c.water = false
+    if c.building or c.level then return false end
+    local key
+    for _, e in ipairs(ns.Capitals and ns.Capitals[c.cont] or {}) do
+      if e[1] == c.name then key = e[2] end
+    end
+    local g = key and ns.Terrain and ns.Terrain[key .. "_water"]
+    local P = ns.Passability
+    if not (g and P and P.Rows and P.DecodeRow) then return false end
+    w = { g = g, exits = {}, links = {}, out = {}, shore = {}, wet = {}, cells = {}, row = 1, cell = 1 }
+    for _, e in ipairs(CG.WaysOut(c)) do
+      e.floors = {}
+      local i0, j0 = floor((e.x - c.x0) / c.cell), floor((e.y - c.y0) / c.cell)
+      local r = math.ceil(CG.CLIMB_R / c.cell)
+      for di = -r, r do
+        for dj = -r, r do
+          local ii, jj = i0 + di, j0 + dj
+          if ii >= 0 and jj >= 0 and ii < c.w and jj < c.h then
+            local ci = ii * c.h + jj
+            for k = 0, Count(c, ci) - 1 do
+              local s = First(c, ci) + k
+              local px, py = Pt(c, s, ci)
+              local sz = Z(c, s)
+              if Dist(px, py, e.x, e.y) <= CG.CLIMB_R and abs(sz - e.z) <= CG.CLIMB_Z and sz >= e.lvl - CG.CLIMB_UNDER_Z then
+                e.floors[#e.floors + 1] = { s = s, ci = ci, z = sz, x = px, y = py }
+              end
+            end
+          end
+        end
+      end
+      if e.floors[1] then w.exits[#w.exits + 1] = e end
+    end
+    if not w.exits[1] then return false end
+    -- (the 16-yd squares a swim may be in: within SWIM_MAX_YD of a way out)
+    local B, reach = 16, CG.SWIM_MAX_YD + CG.SWIM_IN_YD + CG.CLIMB_R
+    w.B, w.near = B, {}
+    for _, e in ipairs(w.exits) do
+      for bx = floor((e.x - reach) / B), floor((e.x + reach) / B) do
+        for by = floor((e.y - reach) / B), floor((e.y + reach) / B) do w.near[bx * 65536 + by] = true end
+      end
+    end
+    c.water = w
+  end
+  -- (the water's cells there, from its grid's rows (0: in the water); each one's grid cell a shore's, and at its edge the
+  -- grid's cells within SWIM_IN_YD of it too. A row or a cell at a time, the next one taken from w: a search paused in
+  -- the middle (past its slice's end, Router.SliceOver) and another one asking meanwhile go on with the same work, never
+  -- over it again)
+  local P, Rt = ns.Passability, R()
+  local g, B, near = w.g, w.B, w.near
+  local rows, k = P.Rows(g), SWIM_TILE / g.cell
+  while w.row <= g.h do
+    local row = w.row
+    w.row = row + 1
+    local runs = rows[row] and P.DecodeRow(rows[row], g.short, g.long) or {}
+    local col = 1
+    for q = 1, #runs - 1, 2 do
+      if runs[q + 1] == 0 then
+        for cc = col, runs[q] do
+          local x, y = (32 - g.ty0 - (row - 0.5) / k) * SWIM_TILE, (32 - g.tx0 - (cc - 0.5) / k) * SWIM_TILE
+          if near[floor(x / B) * 65536 + floor(y / B)] then
+            w.wet[row * 65536 + cc] = true
+            w.cells[#w.cells + 1] = row * 65536 + cc
+          end
+        end
+      end
+      col = runs[q] + 1
+    end
+    if Rt.SliceOver and Rt.SliceOver() then coroutine.yield() end
+  end
+  local r = CG.SWIM_IN_YD + c.cell / 2
+  local wet, cells = w.wet, w.cells or {}
+  while w.cell <= #cells do
+    local q = w.cell
+    w.cell = q + 1
+    local key = cells[q]
+    local row, cc = floor(key / 65536), key % 65536
+    local x, y = (32 - g.ty0 - (row - 0.5) / k) * SWIM_TILE, (32 - g.tx0 - (cc - 0.5) / k) * SWIM_TILE
+    local edge = not (wet[key + 1] and wet[key - 1] and wet[key + 65536] and wet[key - 65536])
+    local d = edge and r or 0
+    for i = floor((x - d - c.x0) / c.cell), floor((x + d - c.x0) / c.cell) do
+      for j = floor((y - d - c.y0) / c.cell), floor((y + d - c.y0) / c.cell) do
+        if i >= 0 and j >= 0 and i < c.w and j < c.h
+            and (d == 0 or Dist(x, y, c.x0 + (i + 0.5) * c.cell, c.y0 + (j + 0.5) * c.cell) <= r) then
+          w.shore[i * c.h + j] = true
+        end
+      end
+    end
+    if q % 64 == 0 and Rt.SliceOver and Rt.SliceOver() then coroutine.yield() end
+  end
+  w.cells, w.ready = nil, true
+  return w
+end
+-- Whether (x, y) is in city `c`'s water near a way out (w.wet, its water grid's cell: CG.InWater's there).
+function CG.WetAt(c, w, x, y)
+  local g = w.g
+  local k = SWIM_TILE / g.cell
+  return w.wet[(floor(((32 - x / SWIM_TILE) - g.ty0) * k) + 1) * 65536 + floor(((32 - y / SWIM_TILE) - g.tx0) * k) + 1]
+    or false
+end
+-- The swim from (ax, ay) to the way out's floor (bx, by): where it goes into the water and out of it (its line wet all
+-- the way between, SWIM_STEP apart), or nil: not into it within SWIM_IN_YD, not out within SWIM_OUT_YD, land between.
+function CG.SwimLine(c, w, ax, ay, bx, by)
+  local L = Dist(ax, ay, bx, by)
+  -- (first every SWIM_COARSE_YD between its ends' dry yards: most lines from a shore cross land, found in a few looks)
+  local d = CG.SWIM_IN_YD + 0.5
+  while d < L - CG.SWIM_OUT_YD - 0.5 do
+    local t = d / L
+    if not CG.WetAt(c, w, ax + (bx - ax) * t, ay + (by - ay) * t) then return nil end
+    d = d + CG.SWIM_COARSE_YD
+  end
+  local n = max(1, math.ceil(L / CG.SWIM_STEP))
+  local first, last
+  for k = 0, n do
+    local t = k / n
+    local wet = CG.WetAt(c, w, ax + (bx - ax) * t, ay + (by - ay) * t)
+    if wet then
+      if last and last < k - 1 then return nil end -- (land between: out and in again)
+      first, last = first or k, k
+    elseif not first and t * L > CG.SWIM_IN_YD then
+      return nil
+    end
+  end
+  if not first or (1 - last / n) * L > CG.SWIM_OUT_YD or (last - first) / n * L < CG.SWIM_MIN_YD then return nil end
+  local t1, t2 = first / n, last / n
+  return ax + (bx - ax) * t1, ay + (by - ay) * t1, ax + (bx - ax) * t2, ay + (by - ay) * t2
+end
+-- Whether the dry way from (ax, ay) at height z into the water (or out of it) at (bx, by) runs through a wall at body
+-- height (the bake's `walls`, from the city's collision: navfeatures.walled_cells, 1.2 and 1.8 yd over a floor; a
+-- parapet, a building's side; a railing under that is jumped over) on a floor about at z, or a cell walled whole past
+-- its first.
+function CG.SwimWallCut(c, z, ax, ay, bx, by)
+  local walls = c.walls
+  if not walls then return false end
+  local L = Dist(ax, ay, bx, by)
+  local n = max(1, math.ceil(L / 0.5))
+  local seen, first = {}, CG.CellAt(c, ax, ay)
+  for k = 0, n do
+    local ci = CG.CellAt(c, ax + (bx - ax) * k / n, ay + (by - ay) * k / n)
+    if ci and not seen[ci] then
+      seen[ci] = true
+      local wl = walls[ci]
+      if wl == true then
+        if ci ~= first then return true end
+      elseif wl then
+        local f = First(c, ci)
+        for _, wall in ipairs(wl) do
+          if abs(Z(c, f + wall[5]) - z) <= CG.WALL_FLOOR_Z and CG.Crosses(ax, ay, bx, by, wall[1], wall[2], wall[3], wall[4]) then
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+-- The swims from surface s (cell ci) of city `c`: a list of numbers into w.links, or false. Each way out's nearest floor
+-- with a straight swim to it (CG.SwimLine), from a floor no lower than the bed and no higher than SWIM_IN_Z over it.
+function CG.SwimOut(c, w, s, ci)
+  local got = w.out[s]
+  if got ~= nil then return got end
+  if not w.shore[ci] then return false end
+  local list = false
+  local px, py = Pt(c, s, ci)
+  local z = Z(c, s)
+  local function Try(e, f)
+    local x1, y1, x2, y2 = CG.SwimLine(c, w, px, py, f.x, f.y)
+    if not x1 or CG.SwimWallCut(c, z, px, py, x1, y1) or CG.SwimWallCut(c, f.z, f.x, f.y, x2, y2) then return false end
+    w.links[#w.links + 1] = { a = s, b = f.s, bci = f.ci, kind = CG.SWIM_KIND, swim = true, wet = Dist(x1, y1, x2, y2),
+      dry = Dist(px, py, x1, y1) + Dist(x2, y2, f.x, f.y),
+      pts = { { px, py, z }, { x1, y1, e.lvl }, { x2, y2, e.lvl }, { f.x, f.y, f.z } } }
+    list = list or {}
+    list[#list + 1] = #w.links
+    return true
+  end
+  do
+    for _, e in ipairs(w.exits) do
+      if z >= e.lvl - CG.SWIM_UNDER_Z and z <= e.lvl + CG.SWIM_IN_Z
+          and Dist(px, py, e.x, e.y) <= CG.SWIM_MAX_YD + CG.CLIMB_R then
+        -- (its nearest floor first; a swim to it, then to the next nearest it swims straight to, up to SWIM_FLOORS: the
+        -- walk on from the best of them, not a step back up the steps from the nearest)
+        local f0, d0
+        for _, f in ipairs(e.floors) do
+          local d = Dist(px, py, f.x, f.y)
+          if f.s ~= s and (not d0 or d < d0 or (d == d0 and f.s < f0.s)) then f0, d0 = f, d end
+        end
+        if f0 and d0 <= CG.SWIM_MAX_YD and Try(e, f0) and CG.SWIM_FLOORS > 1 then
+          local fl = {}
+          for _, f in ipairs(e.floors) do
+            if f.s ~= s and f ~= f0 then fl[#fl + 1] = { f = f, d = Dist(px, py, f.x, f.y) } end
+          end
+          table.sort(fl, function(p, q) return p.d < q.d or (p.d == q.d and p.f.s < q.f.s) end)
+          local got = 1
+          for q = 1, min(#fl, CG.SWIM_FLOORS) do
+            if got >= CG.SWIM_FLOORS or fl[q].d > CG.SWIM_MAX_YD then break end
+            if Try(e, fl[q].f) then got = got + 1 end
+          end
+        end
+      end
+    end
+  end
+  w.out[s] = list
+  return list
+end
+-- The swims' wet pieces drawn on routes, by their end: [cont][x2:y2] = { x1, y1, x2, y2 } (CG.SwimPiece).
+CG.swims = {}
+function CG.NoteSwim(cont, x1, y1, x2, y2)
+  local t = CG.swims[cont]
+  if not t then
+    t = {}
+    CG.swims[cont] = t
+  end
+  t[string.format("%.1f:%.1f", x2, y2)] = { x1, y1, x2, y2 }
+end
+-- Whether a route's piece from (x1, y1) to (x2, y2) on `cont` is a grid's swim (CG.NoteSwim): it ends where one does and
+-- starts on its line (the player's way along it cuts a piece's start).
+function CG.SwimPiece(cont, x1, y1, x2, y2)
+  local t = cont and x2 and CG.swims[cont]
+  local p = t and t[string.format("%.1f:%.1f", x2, y2)]
+  if not p then return false end
+  if abs(p[3] - x2) > 0.05 or abs(p[4] - y2) > 0.05 then return false end
+  return PtSeg2(x1, y1, p[1], p[2], p[3], p[4]) <= 0.25
 end
 
 function CG.Search(c, starts, goals, tx, ty, x)
@@ -599,6 +910,9 @@ function CG.Search(c, starts, goals, tx, ty, x)
   if Rt.Ghost and Rt.Ghost() then castDrop = math.huge end
   -- (a spell jump with a lift near for the same climb: Router.LiftFirstYards; nil, none to weigh)
   local liftFloor = Rt.LiftFirstFloor and Rt.LiftFirstFloor(c.lv, maxDrop) or nil
+  -- (swims across the city's water, CG.SwimOut: each wet yard at the costs' swim weight; none when it has none)
+  local swimW = x and x.swimW
+  local water = swimW and CG.Water(c) or nil
   CG.TrackLinks(c)
   local t0 = debugprofilestop and debugprofilestop()
   local g, prev, via, cellOf, closed = {}, {}, {}, {}, {}
@@ -692,7 +1006,7 @@ function CG.Search(c, starts, goals, tx, ty, x)
           -- on the walk's first try without Expert jumper, CG.Walk)
           -- (and a step down right after another, a ledge in two: walked round as the open world's chains are)
           -- (and none from within reach of a jump avoided on this trip, Nav.AvoidJump)
-          local chain = L.drop and x and x.noDrops and via[s] and c.links[via[s]].drop
+          local chain = L.drop and x and x.noDrops and via[s] and via[s] > 0 and c.links[via[s]].drop
           if not closed[L.b] and L.bci and not chain
               and not (L.drop and (L.drop > maxDrop or (x and x.noDrops and L.drop > stepDown)))
               and not (L.drop and L.drop > stepDown and noDropIn and CG.NoDropAt(c.name, L.pts[#L.pts][1], L.pts[#L.pts][2]))
@@ -711,6 +1025,21 @@ function CG.Search(c, starts, goals, tx, ty, x)
             end
             if not g[L.b] or cost < g[L.b] then
               g[L.b], prev[L.b], via[L.b], cellOf[L.b] = cost, s, li, L.bci
+              local p = L.pts[#L.pts]
+              Push(hk, hv, cost + hw * Dist(p[1], p[2], tx, ty), L.b)
+            end
+          end
+        end
+      end
+      -- (a swim: its link's number negative in `via`, w.links')
+      local so = water and CG.SwimOut(c, water, s, ci)
+      if so then
+        for _, li in ipairs(so) do
+          local L = water.links[li]
+          if not closed[L.b] then
+            local cost = gs + L.dry + L.wet * swimW + CG.SWIM_EXTRA + (x.swimEnter or 0)
+            if not g[L.b] or cost < g[L.b] then
+              g[L.b], prev[L.b], via[L.b], cellOf[L.b] = cost, s, -li, L.bci
               local p = L.pts[#L.pts]
               Push(hk, hv, cost + hw * Dist(p[1], p[2], tx, ty), L.b)
             end
@@ -738,7 +1067,7 @@ end
 -- (the wall's way is a straight line between its crossings of the cell: a tent's corner bends off it).
 CG.WALL_NEAR = 0.45
 CG.WALL_FLOOR_Z = 3 -- (a cell's wall stands over its floors this near the one it was found over)
-local function PtSeg2(px, py, ax, ay, bx, by)
+function PtSeg2(px, py, ax, ay, bx, by)
   local vx, vy = bx - ax, by - ay
   local L2 = vx * vx + vy * vy
   local t = L2 > 0 and max(0, min(1, ((px - ax) * vx + (py - ay) * vy) / L2)) or 0
@@ -882,7 +1211,7 @@ function CG.Pull(c, steps, sx, sy, tx, ty)
     local nb = P[best]
     if nb.link then
       -- (a road link: its points, as the road went)
-      local L = c.links[nb.link]
+      local L = nb.link > 0 and c.links[nb.link] or c.water.links[-nb.link]
       local kind = WALK
       if L.kind == 4 then kind = Rt.KIND_DROP or 4
       elseif L.kind == 9 then kind = Rt.KIND_JUMP or 8 -- (a running jump across a gap: navfeatures)
@@ -891,6 +1220,8 @@ function CG.Pull(c, steps, sx, sy, tx, ty)
       if L.drop and Rt.NoteDrop and #pts >= 2 then Rt.NoteDrop(pts[#pts - 1], pts[#pts], L.drop) end
       local k0 = #kinds
       for _, p in ipairs(L.pts) do Put(p[1], p[2], p[3], kind) end
+      -- (a swim: its wet piece noted, drawn and said as one, Nav.SwimSpans)
+      if L.swim then CG.NoteSwim(c.lv, L.pts[2][1], L.pts[2][2], L.pts[3][1], L.pts[3][2]) end
       -- (on to the cell's own point, unless another link goes on from it: a recorded walk's links one after another,
       -- each out to its cell's point and back made a spur every few yards down Darnassus's spiral)
       local nx = P[best + 1]
@@ -1000,7 +1331,9 @@ function CG.Reuse(c, sx, sy, sz, tkey)
         local t = L2 > 0 and max(0, min(1, ((sx - ax) * vx + (sy - ay) * vy) / L2)) or 0
         local px, py = ax + vx * t, ay + vy * t
         local d = Dist(sx, sy, px, py)
-        if d <= CG.REUSE_YD and (not best or d < best) and r.route.kinds[i] == (R().KIND_OFFROAD or 1) then
+        -- (never onto a swim's wet piece, CG.SwimPiece: no floor of the grid there)
+        if d <= CG.REUSE_YD and (not best or d < best) and r.route.kinds[i] == (R().KIND_OFFROAD or 1)
+            and not CG.SwimPiece(c.lv, ax, ay, qx, qy) then
           local z = hs and hs[i] and hs[i + 1] and hs[i] + (hs[i + 1] - hs[i]) * t
           local tgt = CG.SurfacesAt(c, px, py, z)[1]
           if tgt and (not z or abs(tgt.z - z) <= CG.FLOOR_Z) then

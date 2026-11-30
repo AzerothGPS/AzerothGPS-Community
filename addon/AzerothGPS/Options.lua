@@ -367,7 +367,9 @@ O.NEW_TAGS = {
   centerMapUnlocked = "1.4.3", centerMapArtOutside = "1.4.3",
   -- (not shareRouteSpf, Routing's Share my route with addons made for Shortest Path: on by default, no tag; Kooki3z
   -- 2026-11-29, kept off What's New too)
-  arrowStyle = "1.4.3", -- (Directions: Arrow style, the 3D arrow)
+  -- 1.4.4
+  arrowStyle = "1.4.4", -- (Directions: Arrow style: new in 1.4.3, the 3D arrow its default since 1.4.4, Kooki3z)
+  centerMapToggle = "1.4.4", centerMapToggleCombat = "1.4.4", -- (Map, Center map: tap its key to toggle it)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -524,18 +526,21 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- (what the button sets), back (what its second click puts back), useLabel, backLabel (the button's text either way),
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
--- (1.4.3: its highlights the What's New popup's too, WhatsNew.lua: the arrow's button and the settings there)
-O.WHATS_NEW_VERSION = "1.4.3"
+-- (its highlights the What's New popup's too, WhatsNew.lua: the arrow's button and the settings there)
+O.WHATS_NEW_VERSION = "1.4.4"
 O.WHATS_NEW = {
-  { text = L["- A 3D direction arrow, in the same colors, tipping up or down where the route climbs or drops (Options > Directions: Arrow style)."],
+  -- (1.4.4: the 3D arrow everyone's arrow, Core.lua's arrowStyle144 moving 1.4.3's saved classic arrow to it once,
+  -- Kooki3z: "Yes switch everyone to 3D"; the button the way back)
+  { text = L["- The 3D direction arrow is now everyone's arrow; Use Classic Arrow switches back (Options > Directions: Arrow style)."],
     set = { key = "arrowStyle", value = "3d", back = "classic", useLabel = L["Use 3D Arrow"], backLabel = L["Use Classic Arrow"],
       onText = L["3D arrow on."], waitText = L["Log out and back in to load the new art."],
       ready = function() return ns.Arrow and ns.Arrow.Showing3D and ns.Arrow.Showing3D() end } },
-  L["- Center map: hold a key to see a see-through map in the middle of the screen, turning with you (Options > Map)."],
-  L["- Caves and buildings with no map of their own show the game's floor art (Options > Map: Textured interior maps)."],
-  L["- While a route is worked out, the map shows a faded rough path at once."],
-  L["- Straying a little off the route finds the way back onto it ahead, keeping the rest of the trip."],
-  L["- New and changed settings have a small New tag until you hover them."],
+  L["- Center map: tap its key to toggle it on and off, and hide it as combat starts (Options > Map)."],
+  L["- Better routes in Dalaran, the Plaguewood and Blackrock Mountain."],
+  L["- Swims across canals and lakes now weigh how fast you move on land."],
+  L["- Routes go down slopes too steep to climb when the drop is safe."],
+  L["- At a guide step that stays until done, the arrow turns blue and says Arrived."],
+  L["- On a flight, clearing or pausing the route keeps the landing time and arrow until you land."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
@@ -2441,13 +2446,24 @@ local function BuildWindow()
   -- Bindings.xml's AZEROTHGPS_CENTERMAP)
   header(L["Center map"], L["Hold its key to see a see-through map in the middle of the screen, turning with you: the route, stops and icons. Let go and it's gone. It never takes the mouse, and works in combat."] .. " " .. L["Hidden in dungeons and raids."])
   O.CENTER_MAP_BINDING = "AZEROTHGPS_CENTERMAP"
-  AddText(group, L["Center map key (hold)"])
+  AddText(group, L["Center map key"])
   do
-    local kb = KeyBind(page, L["Center map key (hold)"], O.CENTER_MAP_BINDING,
+    local kb = KeyBind(page, L["Center map key"], O.CENTER_MAP_BINDING,
       L["Click, then press a key (Shift, Ctrl or Alt with it if you like). Hold it to show the center map; let go to hide it. Escape cancels, right-click clears it. Also in the game's Key Bindings, under AddOns."])
     place(kb)
     NewTag("bind:" .. O.CENTER_MAP_BINDING, kb.button, { kb.button }, kb.label) -- (after its button: no room by the label)
   end
+  -- (1.4.4, Kooki3z: "tick a box for toggle option to display the center map with the same hold button, if they hold
+  -- the button for 2 or more seconds then its a hold, less is a toggle", and "auto hide when entering combat as a sub
+  -- choice to enabling toggle": GPSFrame's G.CenterMapHeld and G.CenterCombatStarted)
+  Key("centerMapToggle")
+  check(L["Tap the key to toggle the center map"], L["On: a quick tap of the center map key shows it and leaves it shown; tap it again to hide it. Held 2 seconds or longer, the key works as before: shown while held, hidden when you let go. Keep the center map shown wins over this, and going into a dungeon or raid turns it off."],
+    function() return GPS().centerMapToggle == true end, function(v) GPS().centerMapToggle = v and true or false end)
+  Key("centerMapToggleCombat")
+  check(L["Hide when combat starts"], L["A center map you tapped on hides as combat starts; tap the key again to show it. Holding the key in combat still shows it."],
+    function() return GPS().centerMapToggleCombat ~= false end,
+    function(v) GPS().centerMapToggleCombat = v and true or false end,
+    function() return GPS().centerMapToggle == true end, INDENT)
   do
     local G = ns.GPS
     local function Pct(v) return ("%d%%"):format(v) end
@@ -2475,8 +2491,8 @@ local function BuildWindow()
   check(L["Outline the ground you can walk on"], L["Thin light lines along the edges of the ground you can walk on around you, on your own floor: halls, streets, buildings and caves, and outdoors cliffs, water and buildings."],
     function() return GPS().centerMapOutlines ~= false end, function(v) GPS().centerMapOutlines = v and true or false end)
   Key("centerMapArt")
-  check(L["Faint map art under the center map"], L["The terrain map's own art faintly under the center map's route and icons. Off: no map art, the game world shows through."],
-    function() return GPS().centerMapArt == true end, function(v) GPS().centerMapArt = v and true or false end)
+  check(L["Faint map art under the center map"], L["The terrain map's own art faintly under the center map's route and icons (on by default). Off: no map art, the game world shows through."],
+    function() return GPS().centerMapArt ~= false end, function(v) GPS().centerMapArt = v and true or false end)
   -- (Kooki3z: "the rest at about a quarter of the opacity of the walkable area": GPSFrame's G.CenterWalkableQuads)
   Key("centerMapArtOutside")
   do
@@ -2484,7 +2500,7 @@ local function BuildWindow()
     local s = Slider(page, L["Faint art outside the walkable ground"], G.CENTER_ART_OUTSIDE_RANGE[1],
       G.CENTER_ART_OUTSIDE_RANGE[2], 5, function(v) return ("%d%%"):format(v) end,
       function() return math.floor(G.CenterArtOutside() * 100 + 0.5) end, function(v) GPS().centerMapArtOutside = v end,
-      function() return GPS().centerMapArt == true end,
+      function() return GPS().centerMapArt ~= false end,
       L["The faint map art away from the ground you can walk on, as a share of the walkable ground's: lower makes the walkable ground stand out."])
     AddText(group, L["The faint map art away from the ground you can walk on, as a share of the walkable ground's: lower makes the walkable ground stand out."])
     place(s, 44, INDENT)
@@ -3341,7 +3357,8 @@ local function BuildWindow()
   Key("arrowEase")
   check(L["Smooth arrow turns"], L["A big change of direction (a turn coming up, stairs) swings the arrow round smoothly: slow, then faster, then slow again. Turning yourself, it follows at once."],
     function() return GPS().arrowEase ~= false end, function(v) GPS().arrowEase = v and true or false end, ArrowOn, INDENT)
-  -- (Kooki3z for 1.4.3: "a 3D arrow like it", keeping the arrow's colors: Arrow.lua's A.Style)
+  -- (Kooki3z for 1.4.3: "a 3D arrow like it", keeping the arrow's colors: Arrow.lua's A.Style; the default since 1.4.4,
+  -- Kooki3z: "make the 3d arrow default")
   Key("arrowStyle")
   Choice(L["Arrow style"], {
     { value = "classic", text = L["Classic"], tip = L["The flat arrow, as before."] },

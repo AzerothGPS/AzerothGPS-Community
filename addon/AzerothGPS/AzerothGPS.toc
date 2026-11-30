@@ -5,7 +5,7 @@
 ## Author: AzerothGPS
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 AzerothGPS
-## Version: 1.4.3
+## Version: 1.4.4
 ## IconTexture: Interface\AddOns\AzerothGPS\Media\Device
 ## SavedVariables: AzerothGPSDB
 ## LoadSavedVariablesFirst: 1
@@ -134,6 +134,8 @@ PadOptions.lua
 Config.lua
 Api.lua
 RouteApi.lua
+NewMap.lua
+Choices.lua
 Tutorial.lua
 Setup.lua
 WhatsNew.lua

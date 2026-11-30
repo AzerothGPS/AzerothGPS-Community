@@ -296,8 +296,27 @@ local function SetUse(t)
 end
 A.SetUse = SetUse
 
+-- Standing on a stop that stays when reached (a guide's step, a boss, a quest stop waiting: Nav's N.StaysOnArrival), within
+-- N.HOLD_YD of it (N.ArrivedHold, looked at every frame by Update; 1.4.4, Kooki3z: "switch to grey or blue flight arrow
+-- and hold turning the arrow and say "Arrived" under the arrow in text until player moves away more than 2 yds again"):
+-- the arrow the flight's blue, a little smaller and higher in its panel, held where it last pointed (Update turns it no
+-- more), "Arrived" under it. Walked off the ring, the next look is as before, that frame: nothing about the route changes.
+A.HELD_SCALE = 0.7
+local function ShowArrived()
+  A.heldShown = true
+  arrow:SetVertexColor(0.6, 0.8, 1)
+  arrow:SetSize(Px() * A.HELD_SCALE, Px() * A.HELD_SCALE)
+  arrow:ClearAllPoints()
+  arrow:SetPoint("CENTER", slot, "CENTER", 0, K(7))
+  dist:SetText(L["|cff40ff40Arrived|r"])
+  dist:Show()
+  jumpIcon:Hide()
+  lastSet.rot, lastSet.color, lastSet.jump = nil, nil, nil -- (off the ring: set again at once)
+end
+
 local function UpdateText(px, py, cont)
   local N = ns.Nav
+  A.heldShown = nil
   A.shore = nil -- (swimming with no route: the shore to get out at, set below)
   ns.Nav.Status(px, py, cont) -- keeps the route current and advances stops, even with the GPS hidden
   -- the route starting with a hearthstone or teleport from here (its step 1): said as that, with its
@@ -329,6 +348,15 @@ local function UpdateText(px, py, cont)
   bang:Hide()
   dist:Hide()
   local r, d = N.route, N.dest
+  -- (on a flight, the route cleared or paused: the flight's own, the arrow up and blue, until landing; Nav.FlightInfo)
+  local flight = (not d or N.paused) and N.FlightInfo and N.FlightInfo(px, py, cont)
+  if flight then
+    path, maneuvers = nil, {}
+    A.Turn(0, 0)
+    arrow:SetVertexColor(0.6, 0.8, 1)
+    lastSet.rot, lastSet.color = nil, nil
+    return RenderLines(N.FlightLines(flight))
+  end
   if d and N.paused then
     -- routing paused (Nav.SetPaused): the arrow as on a flight, up and blue, no turns; "Routing is paused" (or why it
     -- was paused) and how to resume, then the stop as the crow flies
@@ -400,7 +428,9 @@ local function UpdateText(px, py, cont)
   local m = maneuvers[1]
   local stopsOnly = S().dirStopsOnly
   local cur, walk, mount, mounted = N.Speeds()
+  local held = A.held and not r.flying and not use and not cast
   if N.areaQuests and not r.flying then
+    if held then ShowArrived() end
     -- in a quest's area on the way (not the stop's): its objectives first with a small
     -- "!" by the arrow, then the next turn and the stop, the arrow still leading on
     bang:ClearAllPoints()
@@ -432,6 +462,7 @@ local function UpdateText(px, py, cont)
     useIcon:Show()
     useGlow:Show()
   end
+  if held then ShowArrived() end
   -- the stop: its marker and name, distance and ETA
   local speed = (cur and cur > 0.5 and not r.flying) and cur or (mounted and mount or walk)
   local yards, eta = N.FormatDistance(r.walkYards), N.FormatTime(N.TripSecs(r.walkYards, r.swimYards, r.rideSeconds, speed))
@@ -444,7 +475,10 @@ local function UpdateText(px, py, cont)
     line4:SetText("")
     return FillRows(LaterStops(r, speed), 1, line1, false, MoreStops)
   end
-  if r.flying then
+  if held then -- (standing on it: "Arrived", as the map's route panel says at a stop reached)
+    line1:SetText(L["|cff40ff40Arrived|r"])
+    line2:SetText("")
+  elseif r.flying then
     line1:SetText(N.RidingText(r.flying.kind, r.flying.to))
     line2:SetText(N.RidingWhen(r.flying.kind, r.flying.seconds))
   elseif use then
@@ -569,8 +603,8 @@ function A.Easing() return A.easeState.ease ~= nil end
 -- Media/Arrow3D/Arrow3D.tga, its ARROW3D_COLS x ARROW3D_ROWS cells. The nearest turn's frame is shown and SetRotation
 -- turns it the rest of the way (within half a step, 5 degrees). Light gray, tinted by the same SetVertexColor as the
 -- classic arrow: green on course, white for a turn, red behind you, orange at a jump, gray while a route is worked out,
--- blue on a flight or paused. The file is new in 1.4.3: until the game knows it (a relog after updating) the classic
--- arrow shows.
+-- blue on a flight or paused, or standing on a stop that stays (ShowArrived). The file is new in 1.4.3: until the game
+-- knows it (a relog after updating) the classic arrow shows.
 A.ARROW3D_FILE = "Interface\\AddOns\\AzerothGPS\\Media\\Arrow3D\\Arrow3D"
 A.ARROW3D_YAWS, A.ARROW3D_COLS, A.ARROW3D_ROWS = 36, 16, 8
 A.ARROW3D_STEP = 2 * math.pi / A.ARROW3D_YAWS
@@ -699,6 +733,13 @@ local function Update(dt)
   A.lastX, A.lastY, A.lastFacing = px, py, facing
   -- a quest picked up or finished since the quest route was made: the Sprint icon pulses in the corner
   local N = ns.Nav
+  -- (on a stop that stays, within N.HOLD_YD: the arrow held, "Arrived" under it; on or off the ring, the text and look
+  -- are set this frame, not at the next text update)
+  local held = (px and N.ArrivedHold and N.ArrivedHold(px, py, cont)) or false
+  if held ~= (A.held or false) then
+    A.held = held
+    textWait = 0
+  end
   if N.questRouteStale and not N.OnQuestRoute() then N.questRouteStale = nil end
   if N.questRouteStale then
     stale:SetAlpha(0.55 + 0.45 * math.sin(GetTime() * 4))
@@ -760,6 +801,7 @@ local function Update(dt)
     return
   end
   if not px or not path or Hidden() then return end
+  if A.heldShown then return end -- (standing on a stop that stays: held where it last pointed, ShowArrived)
   local tx, ty = ns.Turns.Target(path, px, py)
   if not tx then return end
   local rel = ns.Turns.RelativeAngle(px, py, Geo.Facing(), tx, ty)
@@ -1135,6 +1177,7 @@ function A.Init()
   line1:SetPoint("RIGHT", -8, 0)
   line1:SetJustifyH("LEFT")
   A.line1 = line1 -- (the tests)
+  A.distText = dist -- (the tests: "Arrived" under the arrow)
   line2 = dir:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   line2:SetPoint("TOPLEFT", line1, "BOTTOMLEFT", 0, -2)
   line2:SetPoint("RIGHT", -8, 0)

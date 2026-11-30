@@ -46,7 +46,7 @@ S.TIP_OWNER = "AzerothGPS tips" -- (Nav.arriveHooks)
 -- The settings the setup can change: taken as it opens, put back by Skip / closing.
 S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "useWorldMap",
   -- (and the What's New page's, WhatsNew.lua: item 34, a first install's last page)
-  "centerMapRotate", "centerMapArt", "arrowStyle" }
+  "centerMapToggle", "centerMapToggleCombat", "centerMapArt", "arrowStyle" }
 S.SIZES = { { "small", L["Small"] }, { "medium", L["Medium"] }, { "large", L["Large"] } }
 
 local function GPS() return ns.settings.gps end

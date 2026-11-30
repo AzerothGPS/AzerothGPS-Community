@@ -213,6 +213,8 @@ function Pad.Wanted()
   -- (the first-run setup showing: the pad is its, Setup.lua)
   return Pad.Active() and Pad.MapOpen() and not InCombat() and not (Pad.Opt and Pad.Opt.Open())
     and not (ns.Setup and ns.Setup.padBound)
+    and not (ns.Choices and ns.Choices.padBound) -- (a companion's choice menu with the focus: the pad is its, Choices.lua)
+    and not (ns.NewMap and ns.NewMap.padBound) -- (a companion's own map with its controller on: the pad is its, NewMap.lua)
 end
 
 -- Our buttons the bindings click: "AnyDown" and "AnyUp", so a held D-pad or trigger is known.
@@ -235,7 +237,14 @@ local function KeyButton(key)
     if down ~= false then Pad.SawInput(true) end
     local g = G()
     if g and g.MarkActivity then g.MarkActivity() end -- (the map in use: its quiet clock, G.MinimapIdle)
+    -- (a search brought up by this press, the map menu's Search or Find Herbs and Ore: its on-screen keyboard open on
+    -- it at once, PadKeys.AfterPress; Kooki3z for 1.4.4: "if search or other text boxes that support the pop up
+    -- keyboard are selected using a controller, automatically open the keyboard". Only a pad press here: the mouse's
+    -- click and the keyboard's Quick Search never come this way)
+    local PK = ns.PadKeys
+    local before = PK and PK.ShownNow and PK.ShownNow()
     Pad.PressKey(key, down ~= false)
+    if before then PK.AfterPress(before) end
   end)
   Pad.buttons[key] = b
   return b
@@ -329,6 +338,8 @@ Pad.TOGGLE_UI_NOTE = "|cffff4040" .. L["NOTICE:"] .. "|r\n"
 function Pad.Apply()
   if Pad.Opt then Pad.Opt.Apply() end -- (Options' own: PadOptions.lua)
   if ns.Setup and ns.Setup.PadApply and not ns.Setup.inPadApply then ns.Setup.PadApply() end -- (the setup's: Setup.lua)
+  if ns.Choices and ns.Choices.PadApply and not ns.Choices.inPadApply then ns.Choices.PadApply() end -- (Choices.lua)
+  if ns.NewMap and ns.NewMap.PadApply and not ns.NewMap.inPadApply then ns.NewMap.PadApply() end -- (NewMap.lua)
   -- (in the lockdown no binding call at all, not even a pcall'd one: it would be blocked and reported; they were
   -- cleared as the fight began)
   if Locked() then
@@ -361,6 +372,8 @@ end
 function Pad.Clear()
   if Pad.Opt then Pad.Opt.Clear() end
   if ns.Setup and ns.Setup.PadClear then ns.Setup.PadClear() end
+  if ns.Choices and ns.Choices.PadClear then ns.Choices.PadClear() end
+  if ns.NewMap and ns.NewMap.PadClear then ns.NewMap.PadClear() end
   if owner and not Locked() then pcall(ClearOverrideBindings, owner) end
   Pad.bound, Pad.held, Pad.holds = false, {}, {}
   if Pad.pick then Pad.EndPick(true) end
@@ -381,6 +394,7 @@ function Pad.SawInput(used)
   Pad.ShowMarks(Pad.bound)
   if ns.PadKeys then ns.PadKeys.Refresh() end -- (the search's legend and keyboard: the controller's only)
   if Pad.Opt and Pad.Opt.UpdateLook then Pad.Opt.UpdateLook() end -- (Options' look too)
+  if ns.Choices and ns.Choices.OnPadUsed then pcall(ns.Choices.OnPadUsed, used) end -- (a choice menu's ring too)
   local g = G()
   if g and g.RefreshDrawHint then g.RefreshDrawHint() end -- (drawing an area: its hint in the pad's or the mouse's words)
 end
@@ -397,11 +411,16 @@ function Pad.ShowMarks(on)
   if on and canvas and not reticle then
     -- (the map's own crosshair's look, white, not a color of its own: asked 2026-11-16, "when controller support is on,
     -- the crosshair is changed to yellow, lets not do that"; hidden while the map's own is shown, G.crossShown)
-    reticle = CreateFrame("Frame", nil, canvas)
+    -- (on the map's crosshair's own layer, GPSFrame's G.crossLayer: over every map icon in every map mode, the world
+    -- map's and other map addons' pins too, under the map's menus; on the canvas it was under them there. Kooki3z
+    -- 2026-11-29: "this should always be on top")
+    local host = g.crossLayer or canvas
+    reticle = CreateFrame("Frame", nil, host)
     reticle:SetSize(20, 20)
-    reticle:SetPoint("CENTER", canvas, "CENTER", 0, 0)
-    reticle:SetFrameLevel((canvas:GetFrameLevel() or 1) + 50)
-    reticle.agpsOverHud = true -- (no map icon: over the map's buttons and text too, GPSFrame's G.ApplyHud)
+    reticle:SetPoint("CENTER", host, "CENTER", 0, 0)
+    reticle:SetFrameLevel((host:GetFrameLevel() or 1) + (host == canvas and 50 or 0))
+    reticle:EnableMouse(false)
+    reticle.agpsNoLook = true
     local h = reticle:CreateTexture(nil, "OVERLAY")
     h:SetColorTexture(1, 1, 1, 0.85)
     h:SetSize(18, 2)
@@ -693,10 +712,30 @@ end
 -- { { frame, control id }, ... } as things are now
 function Pad.HintTargets()
   local out = {}
-  if not (Pad.bound and Pad.marksOn) or (InCombatLockdown and InCombatLockdown()) then return out end
   local function add(b, id, swap)
     if b and b.IsShown and b:IsShown() and Pad.Key(id) then out[#out + 1] = { b, id, swap } end
   end
+  -- (a companion's choice menu with the pad, Choices.lua: A's icon over its item in focus, Back's over the button it
+  -- was opened from, as the map menu's flyouts; the controller in use only)
+  local CH = ns.Choices
+  if CH and CH.padBound then
+    if Pad.used and not (InCombatLockdown and InCombatLockdown()) and CH.HintTargets then
+      for _, e in ipairs(CH.HintTargets()) do add(e[1], e[2]) end
+    end
+    return out
+  end
+  -- (a companion's own map with the pad: its buttons the companion asked hints on, m:PadHint, NewMap.lua; each with its
+  -- binding, `e[4]`: LB + B's close is no control of the GPS map's)
+  local NMm = ns.NewMap
+  if NMm and NMm.padBound then
+    if Pad.used and not (InCombatLockdown and InCombatLockdown()) and NMm.HintTargets then
+      for _, e in ipairs(NMm.HintTargets()) do
+        if e[1] and e[1].IsShown and e[1]:IsShown() and e[4] then out[#out + 1] = { e[1], e[2], nil, e[4] } end
+      end
+    end
+    return out
+  end
+  if not (Pad.bound and Pad.marksOn) or (InCombatLockdown and InCombatLockdown()) then return out end
   local q = Pad.Question()
   -- (asked on the map with the map closed: the "?" by the minimap's logo, item 54, Menu's icon over it)
   if q and q.IsVisible and not q:IsVisible() then
@@ -837,7 +876,7 @@ function Pad.HintTick(dt)
       h.target, h.wide = b, wide
     end
     h:SetFrameLevel((b:GetFrameLevel() or 1) + 8)
-    local text = Pad.HintText(id)
+    local text = e[4] and Pad.IconLabel(e[4], Pad.HINT_UNITS) or Pad.HintText(id)
     if h.id ~= id or h.shown ~= text then
       h.text:SetText(text)
       h.id, h.shown = id, text
@@ -1981,6 +2020,96 @@ end
 -- the next, down and left the one before), the stop's button presses the one in focus (a group's opens its buttons,
 -- the focus on its first), Back shuts an open group or Quick Find first, then the menu. Its tooltip shows as on hover.
 -- Nothing of Blizzard's gamepad focus: a ring of our own.
+-- A companion addon's own button on the map (API 27, AzerothGPS.PadButton: one it places itself on
+-- API.MapButtonParent(), not a map menu button): with the map menu open the D-pad reaches it in with our buttons, by
+-- where it is on the screen (the column's if it's nearer the column, else the row's), and A clicks it (its OnClick, as
+-- for ours). Hidden: skipped. Never a protected (secure) button: our insecure code can't click one, so it's refused.
+Pad.companionButtons, Pad.companionList = {}, {}
+local function Plain(s)
+  if type(s) == "number" then s = tostring(s) end
+  if type(s) ~= "string" then return nil end
+  s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("[\r\n]+", " ")
+  s = s:gsub("|", "||")
+  return s ~= "" and s or nil
+end
+-- true when registered (or, `label` nil, let go); false and why ("bad_button", "secure")
+function Pad.RegisterButton(b, label, tip)
+  if type(b) ~= "table" or type(b.GetScript) ~= "function" or type(b.IsShown) ~= "function" then
+    return false, "bad_button"
+  end
+  if label == nil then
+    if Pad.companionButtons[b] then
+      Pad.companionButtons[b] = nil
+      for i = #Pad.companionList, 1, -1 do
+        if Pad.companionList[i] == b then table.remove(Pad.companionList, i) end
+      end
+      if Pad.focus == b then Pad.SetFocus(nil) end
+    end
+    return true
+  end
+  local okP, prot = pcall(function() return b.IsProtected and b:IsProtected() end)
+  if okP and prot then return false, "secure" end
+  if not Pad.companionButtons[b] then Pad.companionList[#Pad.companionList + 1] = b end
+  Pad.companionButtons[b] = { label = Plain(label), tip = Plain(tip) }
+  return true
+end
+-- the registered buttons shown now, in the order registered
+function Pad.PadButtonsShown()
+  local out = {}
+  for _, b in ipairs(Pad.companionList) do
+    local ok, on = pcall(function() return b:IsVisible() end)
+    if ok and on then out[#out + 1] = b end
+  end
+  return out
+end
+local function Mid(b)
+  local ok, x, y = pcall(function() return b:GetCenter() end)
+  if ok and type(x) == "number" and type(y) == "number" then return x, y end
+  return nil
+end
+-- each shown registered button into the column (going up: by its height) or the row (going right: by its x), after
+-- the last of ours below or left of it; on the column when it's nearer it
+function Pad.PlaceCompanions(col, row)
+  -- (one the map already has, a companion's button taken in as a quick slot (the one under its figure, GPSFrame's
+  -- G.SyncCompanions): left where it is, never listed twice: twice, the D-pad's left found it again and stayed on it)
+  local have = {}
+  for _, b in ipairs(col) do have[b] = true end
+  for _, b in ipairs(row) do have[b] = true end
+  for _, b in ipairs(Pad.PadButtonsShown()) do
+    if not have[b] then
+    have[b] = true
+    local x, y = Mid(b)
+    local dc, dr = math.huge, math.huge
+    if x then
+      for _, o in ipairs(col) do local ox = Mid(o) if ox then dc = math.min(dc, math.abs(ox - x)) end end
+      for _, o in ipairs(row) do local _, oy = Mid(o) if oy then dr = math.min(dr, math.abs(oy - y)) end end
+    end
+    local onCol = (#row == 0) or (#col > 0 and dc <= dr)
+    local list = onCol and col or row
+    local at = #list + 1
+    if x then
+      for i, o in ipairs(list) do
+        local ox, oy = Mid(o)
+        if ox and ((onCol and oy > y) or (not onCol and ox > x)) then at = i break end
+      end
+    end
+    table.insert(list, at, b)
+    end
+  end
+end
+-- The map menu's ring back on a button of the menu's (a companion's choice menu let go: Choices.lua), the menu opened
+-- for it if it closed meanwhile. True when it's there.
+function Pad.FocusButton(b)
+  if not (b and Pad.bound) then return false end
+  if not Pad.MenuOpen() then Pad.OpenMenu() end
+  for _, x in ipairs(Pad.MenuButtons()) do
+    if x == b then
+      Pad.SetFocus(b)
+      return true
+    end
+  end
+  return false
+end
 function Pad.MenuOpen()
   local g = G()
   return (g and g.mapMenu and g.mapMenu:IsShown() and Pad.bound) and true or false
@@ -2027,9 +2156,49 @@ function Pad.MenuButtons()
     return a[2] < b[2]
   end)
   for _, s in ipairs(slots) do out[#out + 1] = s[1].button end
+  -- (a companion's own buttons on the map, API.PadButton: in with the column and the row, by where they are)
+  if Pad.PadButtonsShown()[1] then
+    local col, row = Pad.MenuParts()
+    if col then
+      out = {}
+      for _, b in ipairs(col) do out[#out + 1] = b end
+      for _, b in ipairs(row) do out[#out + 1] = b end
+    end
+  end
   return out
 end
 Pad.RING_SHARE = 1.5 -- (the focus ring round a button, its size by the button's)
+-- The focus ring's frame (the map menu's, and a companion's choice menu's: Choices.lua), and it put round button `b`.
+function Pad.NewRing(parent)
+  local r = CreateFrame("Frame", nil, parent)
+  local t = r:CreateTexture(nil, "OVERLAY")
+  t:SetAllPoints()
+  t:SetTexture("Interface\\AddOns\\AzerothGPS\\Media\\MapMenu")
+  t:SetBlendMode("ADD")
+  t:SetVertexColor(1, 0.82, 0.1)
+  r.tex = t
+  if r.EnableMouse then r:EnableMouse(false) end
+  r:Hide()
+  return r
+end
+function Pad.PlaceRing(r, b)
+  r:SetParent(b)
+  r:ClearAllPoints()
+  r:SetPoint("CENTER", b, "CENTER")
+  -- (the round frame's art drawn at its size, pixel for pixel: GPSFrame's G.FitFrameArt; a round button's by its size in
+  -- whole pixels)
+  local a = b.agpsArt
+  local GPS = ns.GPS
+  local want = (a and a.F and a.F / a.ppu or b:GetWidth() or 26) * Pad.RING_SHARE
+  if GPS and GPS.FitFrameArt then
+    local u = GPS.FitFrameArt(r.tex, b, want)
+    r:SetSize(u, u)
+  else
+    r:SetSize(want, want)
+  end
+  r:SetFrameLevel((b:GetFrameLevel() or 1) + 5)
+  r:Show()
+end
 local ring
 function Pad.SetFocus(b)
   local old = Pad.focus
@@ -2039,38 +2208,32 @@ function Pad.SetFocus(b)
     if leave then pcall(leave, old) end
   end
   Pad.focus = b
+  if Pad.companionTip and Pad.companionTip ~= b then
+    if GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner() == Pad.companionTip and GameTooltip_Hide then
+      GameTooltip_Hide()
+    end
+    Pad.companionTip = nil
+  end
   if not b then
     if ring then ring:Hide() end
     return
   end
-  if not ring then
-    ring = CreateFrame("Frame", nil, b)
-    local t = ring:CreateTexture(nil, "OVERLAY")
-    t:SetAllPoints()
-    t:SetTexture("Interface\\AddOns\\AzerothGPS\\Media\\MapMenu")
-    t:SetBlendMode("ADD")
-    t:SetVertexColor(1, 0.82, 0.1)
-    ring.tex = t
-  end
-  ring:SetParent(b)
-  ring:ClearAllPoints()
-  ring:SetPoint("CENTER", b, "CENTER")
-  -- (the round frame's art drawn at its size, pixel for pixel: GPSFrame's G.FitFrameArt; a round button's by its size in
-  -- whole pixels)
-  local a = b.agpsArt
-  local GPS = ns.GPS
-  local want = (a and a.F and a.F / a.ppu or b:GetWidth() or 26) * Pad.RING_SHARE
-  if GPS and GPS.FitFrameArt then
-    local u = GPS.FitFrameArt(ring.tex, b, want)
-    ring:SetSize(u, u)
-  else
-    ring:SetSize(want, want)
-  end
-  ring:SetFrameLevel((b:GetFrameLevel() or 1) + 5)
-  ring:Show()
+  if not ring then ring = Pad.NewRing(b) end
+  Pad.PlaceRing(ring, b)
   Pad.ring = ring
   local enter = b:GetScript("OnEnter")
-  if enter then pcall(enter, b) end
+  if enter then
+    pcall(enter, b)
+  else
+    local e = Pad.companionButtons[b] -- (a companion's API.PadButton: its label and tip)
+    if e and e.label and GameTooltip then
+      GameTooltip:SetOwner(b, "ANCHOR_LEFT")
+      GameTooltip:SetText(e.label, 1, 1, 1)
+      if e.tip then GameTooltip:AddLine(e.tip, nil, nil, nil, true) end
+      GameTooltip:Show()
+      Pad.companionTip = b
+    end
+  end
 end
 -- the focus `step` along the menu's buttons (0: the first, if none yet), wrapping round
 function Pad.Move(step)
@@ -2106,6 +2269,7 @@ function Pad.MenuParts()
     local list = (w == "barUp" or w == "menuUp") and col or row
     list[#list + 1] = sl[1].button
   end
+  Pad.PlaceCompanions(col, row)
   return col, row
 end
 -- The D-pad in the map menu (asked 2026-11-16: "Up/Down is only the vertical column and left/right is only the bottom
@@ -2733,7 +2897,8 @@ do
       local ok, err = pcall(Pad.Tick, dt)
       if not ok and ns.GPS and ns.GPS.LogError then ns.GPS.LogError("controller", err) end
     end
-    if Pad.bound or #Pad.hints > 0 then -- (the buttons' hints: placed and faded, hidden once not wanted)
+    if Pad.bound or #Pad.hints > 0 or (ns.Choices and ns.Choices.padBound) or (ns.NewMap and ns.NewMap.padBound) then -- (the buttons' hints: placed and faded,
+      -- hidden once not wanted; a companion's choice menu's too)
       local ok, err = pcall(Pad.HintTick, dt)
       if not ok and ns.GPS and ns.GPS.LogError then ns.GPS.LogError("controller", err) end
     end

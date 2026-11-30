@@ -308,13 +308,46 @@ function T.Compass(dx, dy)
   return COMPASS[math.floor(((a % 360) + 22.5) / 45) % 8 + 1]
 end
 
--- A named place near the route past distance s (for "toward <place>").
+-- The route's height at distance s along the path (its own heights, else its floors'), or nil.
+function T.HeightAt(path, s)
+  local cum, zs, fz = path.cum, path.zs or {}, path.fz or {}
+  local n = cum and #cum or 0
+  local function H(i) return zs[i] or fz[i] or nil end
+  if n < 1 then return nil end
+  if s <= 0 or n < 2 then return H(1) end
+  if cum[n] < s then return H(n) end
+  local lo, hi = 2, n
+  while lo < hi do
+    local mid = math.floor((lo + hi) / 2)
+    if cum[mid] >= s then hi = mid else lo = mid + 1 end
+  end
+  local a, b = H(lo - 1), H(lo)
+  if not (a and b) then return a or b end
+  local seg = cum[lo] - cum[lo - 1]
+  return a + (b - a) * (seg > 0 and (s - cum[lo - 1]) / seg or 0)
+end
+
+-- A named place near the route past distance s (for "toward <place>"). Down in halls or a cave under the ground, the
+-- room it's in there (Nav.RoomNameAt), never a map label up on the land over it: in Blackrock Mountain's Masonary
+-- "Turn left now toward Blackchar Cave", a cave out in Searing Gorge 100 yd off and 100 yd up (Kooki3z's run
+-- 2026-11-29); the same room as here, none. In a room with no name (most caves'), the map's labels as before.
 local function Toward(path, s)
   local list = ns.Pois and ns.Pois[path.cont]
   if not list then return nil end
   local px, py = T.PointAt(path, s)
-  local qx, qy = T.PointAt(path, math.min(path.total, s + T.TOWARD_AHEAD))
+  local ahead = math.min(path.total, s + T.TOWARD_AHEAD)
+  local qx, qy = T.PointAt(path, ahead)
   if Dist(px, py, qx, qy) < 50 then return nil end
+  local N = ns.Nav
+  if N and N.UnderGround then
+    local qz = T.HeightAt(path, ahead)
+    if N.UnderGround(path.cont, qx, qy, qz) then
+      local pz = T.HeightAt(path, s)
+      local here = N.RoomNameAt(path.cont, px, py, pz)
+      local there = N.RoomNameAt(path.cont, qx, qy, qz)
+      if there then return there ~= here and there or nil end
+    end
+  end
   local best, bestD
   for _, p in ipairs(list) do
     if p[1] == 2 or p[1] == 3 then
