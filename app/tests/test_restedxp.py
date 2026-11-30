@@ -81,7 +81,7 @@ def test_each_restedxp_step_is_the_next_stop_and_done_when_restedxp_checks_it_of
     assert X.On()
     # the route is RestedXP's step, where its arrow points (AzerothGPS's x, y = HereBeDragons' wy, wx)
     s = _stops(ns)
-    assert len(s) == 1 and s[0][:3] == (2270, 330, 0) and s[0][3] == "RestedXP: Go to Executor Zygand"
+    assert len(s) == 1 and s[0][:3] == (2270, 330, 0) and s[0][3] == "Go to Executor Zygand"
     # getting there doesn't finish it: RestedXP says when the step is done
     assert N.Status(2270.0, 330.0, 0) != "|cff40ff40Arrived|r"
     X.Tick()
@@ -117,7 +117,7 @@ def test_another_route_turns_it_off():
     assert any("RestedXP Route: off" in str(m) for m in lua.eval("AGPS_PRINTS").values())
     # clicked again: on, the route RestedXP's step again; and off by the button leaves no RestedXP stop
     X.Toggle()
-    assert X.On() and [s[3] for s in _stops(ns)] == ["RestedXP: Go to Executor Zygand"]
+    assert X.On() and [s[3] for s in _stops(ns)] == ["Go to Executor Zygand"]
     X.Toggle()
     assert not X.On() and _stops(ns) == []
 

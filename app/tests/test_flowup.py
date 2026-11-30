@@ -85,7 +85,7 @@ def test_each_step_is_the_next_stop_and_done_when_flowup_moves_on():
     assert F.On()
     s = _stops(ns)
     assert len(s) == 1 and s[0][:3] == (-8900, 40, 0)
-    assert s[0][3] == "FlowUp: Kill Kobold Vermin"
+    assert s[0][3] == "Kill Kobold Vermin"
     assert s[0][4].startswith("s-010:")
     assert _prints(lua)[-1].startswith("FlowUp Route: on. Each FlowUp step")
     # getting there doesn't finish it

@@ -48,7 +48,7 @@ def test_each_zygor_step_is_the_next_stop_and_done_when_zygor_moves_on():
     assert Z.On()
     # the route is Zygor's step, where its arrow is taking the player (the title's color codes and zone line taken out)
     s = _stops(ns)
-    assert len(s) == 1 and s[0][:3] == (round(where.x), round(where.y), 1) and s[0][3] == "Zygor: Razor Hill"
+    assert len(s) == 1 and s[0][:3] == (round(where.x), round(where.y), 1) and s[0][3] == "Razor Hill"
     # getting there doesn't finish it: Zygor says when the goal is done
     lua.execute(f"AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = {where.x}, {where.y}, 1")
     Z.Tick()

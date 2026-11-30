@@ -65,15 +65,12 @@ function Q.Key(w)
   return string.format("%s:%s,%.1f,%.1f", tostring(w.title or ""), tostring(w.mapId), tonumber(w.x), tonumber(w.y))
 end
 
--- The stop's name: the title (its color codes taken out), else "Step".
+-- The stop's name: the target's title as Questify shows it (Nav's N.StepText: its markup taken out, cut), else
+-- "Questify: Step"; the guide's line ("Questify": it gives no step number); the whole text (to find its NPC by).
 function Q.Name(w)
-  local t = w.title
-  if type(t) == "string" then
-    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("\n.*", ""):gsub("%s+", " ")
-    t = t:match("^%s*(.-)%s*$")
-  end
-  if type(t) ~= "string" or t == "" then t = L["Step"] end
-  return "Questify: " .. t
+  local N = ns.Nav
+  local name, label = N.GuideStopName("Questify", w.title, nil)
+  return name, label, N.StepText(w.title, false, true)
 end
 
 -- The route's Questify stop: index, stop (or nil).
@@ -101,6 +98,7 @@ function Q.Tick()
   -- there, the followed floor)
   local X = ns.RestedXP
   local H = X and X.HeightXY
+  if d then N.RenameStop(d, Q.Name(w)) end -- (its text changed since; no new route)
   if d and d.z == nil and H then
     local hz = H(d.cont, d.x, d.y)
     if hz then
@@ -115,7 +113,9 @@ function Q.Tick()
       ns.Print(L["Questify Route: off (the route was changed). Click Questify Route to follow the guide again."])
       return
     end
-    N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = Q.Name(w), questify = key }, 1, true)
+    local name, guide, full = Q.Name(w)
+    N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = name, guide = guide, npcText = full,
+      questify = key }, 1, true)
   end
   Q.lastKey = key
 end

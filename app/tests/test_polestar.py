@@ -53,7 +53,7 @@ def test_each_polestar_step_is_the_next_stop_and_done_when_polestar_moves_on():
     assert P.On()
     # the route is Polestar's step, where its arrow is guiding (the label's color codes taken out)
     s = _stops(ns)
-    assert len(s) == 1 and s[0][:3] == (round(where.x), round(where.y), 1) and s[0][3] == "Polestar: Talk to Gar'Thok"
+    assert len(s) == 1 and s[0][:3] == (round(where.x), round(where.y), 1) and s[0][3] == "Talk to Gar'Thok"
     # getting there doesn't finish it: Polestar says when the goal is done
     lua.execute(f"AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = {where.x}, {where.y}, 1")
     P.Tick()

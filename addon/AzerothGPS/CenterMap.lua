@@ -590,31 +590,35 @@ end
 -- edge to edge. Over MAX_RECTS: the whole cells, meshed the same. Only the grids square to the world (the land's, a
 -- capital's, a cave's; a building's or a patch's turn with it: nil, none dimmed).
 CM.MAX_RECTS = 300 -- (pieces laid with the tiles: a slow client's frame has room for about this many)
+-- (a run's key: its first and last columns from J0, as one number; no string or table a run, 1.4.5)
+CM.MESH_SPAN = 65536
 function CM.Mesh(on, I0, I1, J0, J1, Breathe)
   local rects = {}
-  local open = {} -- (by "j0:j1": the rectangle growing down those columns)
+  local open = {} -- (by its run's key: the row the rectangle growing down those columns started on)
+  local SPAN = CM.MESH_SPAN
+  local floor = floor
   for I = I0, I1 + 1 do
-    local runs, run = {}, nil
+    local runs, run = {}, nil -- (this row's runs, by key)
     if I <= I1 then
       for J = J0, J1 + 1 do
         local v = J <= J1 and on(I, J)
         if v and not run then
           run = J
         elseif not v and run then
-          runs[run .. ":" .. (J - 1)] = { run, J - 1 }
+          runs[(run - J0) * SPAN + (J - 1 - J0)] = true
           run = nil
         end
       end
     end
-    for k, r in pairs(open) do
+    for k, i0 in pairs(open) do
       if runs[k] then
         runs[k] = nil -- (the same run: the rectangle grows)
-      else
-        rects[#rects + 1] = { r[1], I - 1, r[2], r[3] } -- (closed: rows r[1]..I-1, columns r[2]..r[3])
+      else -- (closed: rows i0..I-1, its columns)
+        rects[#rects + 1] = { i0, I - 1, floor(k / SPAN) + J0, k % SPAN + J0 }
         open[k] = nil
       end
     end
-    for k, r in pairs(runs) do open[k] = { I, r[1], r[2] } end
+    for k in pairs(runs) do open[k] = I end
     if Breathe then Breathe() end
   end
   table.sort(rects, function(p, q) return p[1] < q[1] or (p[1] == q[1] and p[3] < q[3]) end)
@@ -623,16 +627,18 @@ end
 function CM.WalkRects(src, fl, Breathe)
   if src.p then return nil end
   local inn, Key, Known, Near, i0, j0, rc = fl.inn, fl.Key, fl.Known, fl.Near, fl.i0, fl.j0, fl.rc
-  local function V(i, j) return inn[Key(i, j)] and 1 or 0 end
-  -- half cells: (I, J) the half cell whose middle is at lattice (I / 2 - 0.25, J / 2 - 0.25)
+  -- half cells: (I, J) the half cell whose middle is at lattice (I / 2 - 0.25, J / 2 - 0.25). Inside where the cells'
+  -- bilinear field there is at least a half: its corners' weights are 9/16, 3/16, 3/16 and 1/16 (the middle a quarter
+  -- cell from the nearest), so that's where the nearest cell, (floor(I / 2), floor(J / 2)), is walkable (the three
+  -- others make 7/16 at most). Looked up so, the same rectangles, a quarter of the work (1.4.5: the field worked out
+  -- for every half cell was most of a trace with the faint art on)
+  local fu0, fv0, r2 = fl.fu, fl.fv, fl.r2
+  local W = 2 * rc + 3
+  local base = (rc + 1 - i0) * W + (rc + 1 - j0) -- (Key(i, j) = i * W + j + base)
   local function Half(I, J)
     local u, v = I / 2 - 0.25, J / 2 - 0.25
-    local i, j = floor(u), floor(v)
-    if not Near(u, v) then return false end
-    local fu, fv = u - i, v - j
-    local f = V(i, j) * (1 - fu) * (1 - fv) + V(i + 1, j) * fu * (1 - fv) + V(i, j + 1) * (1 - fu) * fv
-      + V(i + 1, j + 1) * fu * fv
-    return f >= 0.5
+    if (u - fu0) ^ 2 + (v - fv0) ^ 2 > r2 then return false end -- (fl.Near)
+    return inn[floor(I / 2) * W + floor(J / 2) + base] ~= nil
   end
   local out = {}
   local rects = CM.Mesh(Half, 2 * (i0 - rc), 2 * (i0 + rc) + 1, 2 * (j0 - rc), 2 * (j0 + rc) + 1, Breathe)

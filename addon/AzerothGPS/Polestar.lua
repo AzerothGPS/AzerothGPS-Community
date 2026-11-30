@@ -83,15 +83,12 @@ function P.Key(w)
     tonumber(w.x), tonumber(w.y))
 end
 
--- The stop's name: the waypoint's label (its color codes taken out), else "Step n".
+-- The stop's name: the waypoint's label as Polestar's arrow shows it (Nav's N.StepText: its markup taken out, cut),
+-- else "Polestar: Step n"; the guide's line ("Polestar, step 12"); the whole text (to find its NPC by).
 function P.Name(w)
-  local t = w.label
-  if type(t) == "string" then
-    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("\n.*", ""):gsub("%s+", " ")
-    t = t:match("^%s*(.-)%s*$")
-  end
-  if type(t) ~= "string" or t == "" then t = L["Step %s"]:format(tostring(w.stepIndex)) end
-  return "Polestar: " .. t
+  local N = ns.Nav
+  local name, label = N.GuideStopName("Polestar", w.label, w.stepIndex)
+  return name, label, N.StepText(w.label, false, true)
 end
 
 -- The route's Polestar stop: index, stop (or nil).
@@ -119,6 +116,7 @@ function P.Tick()
   -- heights, an NPC's spot's, an NPC talked to there, the followed floor)
   local X = ns.RestedXP
   local H = X and X.HeightXY
+  if d then N.RenameStop(d, P.Name(w)) end -- (its text changed since; no new route)
   if d and d.z == nil and H then
     local hz = H(d.cont, d.x, d.y)
     if hz then
@@ -133,7 +131,9 @@ function P.Tick()
       ns.Print(L["Polestar Route: off (the route was changed). Click Polestar Route to follow the guide again."])
       return
     end
-    N.InsertStop({ x = x, y = y, z = z or (H and H(cont, x, y)), cont = cont, name = P.Name(w), polestar = key }, 1, true)
+    local name, guide, full = P.Name(w)
+    N.InsertStop({ x = x, y = y, z = z or (H and H(cont, x, y)), cont = cont, name = name, guide = guide,
+      npcText = full, polestar = key }, 1, true)
   end
   P.lastKey = key
 end

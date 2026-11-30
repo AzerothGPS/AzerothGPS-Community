@@ -95,13 +95,12 @@ function F.Key(w)
   return string.format("%s:%.1f,%.1f@%s", tostring(w.id or ""), w.x, w.y, tostring(w.cont))
 end
 
--- The stop's name: the step's plain text (its color tags taken out), else "Step".
+-- The stop's name: the step's plain text (Nav's N.StepText: its markup taken out, cut), else "FlowUp: Step"; the
+-- guide's line ("FlowUp"); the whole text (to find its NPC by).
 function F.Name(w)
-  local t = w.name
-  if t then
-    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
-  end
-  return "FlowUp: " .. ((t and t ~= "") and t or L["Step"])
+  local N = ns.Nav
+  local name, label = N.GuideStopName("FlowUp", w.name, nil)
+  return name, label, N.StepText(w.name, false, true)
 end
 
 -- The route's FlowUp stop: index, stop (or nil).
@@ -141,6 +140,7 @@ function F.Tick()
   -- (where floors stack: as RestedXP Route's, X.HeightXY)
   local X = ns.RestedXP
   local H = X and X.HeightXY
+  if d then N.RenameStop(d, F.Name(w)) end -- (its text changed since; no new route)
   if d and d.z == nil and H then
     local hz = H(d.cont, d.x, d.y)
     if hz then
@@ -155,7 +155,9 @@ function F.Tick()
       ns.Print(L["FlowUp Route: off (the route was changed). Click FlowUp Route to follow the guide again."])
       return
     end
-    N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = F.Name(w), flowup = key }, 1, true)
+    local name, guide, full = F.Name(w)
+    N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = name, guide = guide,
+      npcText = full, flowup = key }, 1, true)
   end
   F.lastKey = key
 end

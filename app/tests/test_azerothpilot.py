@@ -49,16 +49,16 @@ def test_each_step_is_the_next_stop_and_done_when_azeroth_pilot_moves_on():
     s = _stops(ns)
     # (the arrow's y is our x, its x our y; on the player's continent; the step's text without its colors)
     assert len(s) == 1 and s[0][:3] == (330, 2270, 1)
-    assert s[0][3] == "Azeroth Pilot: Turn in Vanquish the Betrayers"
+    assert s[0][3] == "Turn in Vanquish the Betrayers"
     # getting there doesn't finish it
     lua.execute("AGPS_POS[1], AGPS_POS[2] = 330.0, 2270.0")
     A.Tick()
     assert len(_stops(ns)) == 1 and N.stops[1].apr
-    # APR moves on: that stop done, the next one the stop (no text: "Step")
+    # APR moves on: that stop done, the next one the stop (no text: "Step 13")
     lua.execute("AGPS_STEP.index = 13 AGPS_STEP.step = {} APR.Arrow.x, APR.Arrow.y = 2300.0, 360.0")
     A.Tick()
     s = _stops(ns)
-    assert len(s) == 1 and s[0][:2] == (360, 2300) and s[0][3] == "Azeroth Pilot: Step"
+    assert len(s) == 1 and s[0][:2] == (360, 2300) and s[0][3] == "Azeroth Pilot: Step 13"
     # no arrow, a step reached (its x set to 0), one with no place (0, 0): no stop, still following
     for setup in ("APR.Arrow.Active = false", "APR.Arrow.x = 0", "APR.Arrow.x, APR.Arrow.y = 0, 0"):
         lua.execute("APR.Arrow.Active, APR.Arrow.x, APR.Arrow.y = true, 2300.0, 360.0 " + setup)

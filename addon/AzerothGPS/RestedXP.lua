@@ -146,16 +146,31 @@ function X.Key(e)
   return string.format("%s:%.1f,%.1f@%s", tostring(e.step.index or e.step.title or "?"), e.wx, e.wy, tostring(X.Cont(e)))
 end
 
--- The stop's name: the waypoint's or the step's title (RestedXP's color tags taken out), else "Step n".
-function X.Name(e)
+-- The step's text as RestedXP shows it: the waypoint's title, the step's arrow text ("Talk to|nKanati": its
+-- lines joined), its title, else its first line in RestedXP's window (the step's elements' text, `>>Talk to Kanati`, or the
+-- text RestedXP made of them); and whether it's the arrow text (its lines joined). Nil when there's none.
+function X.StepText(e)
   local s = e.step
-  local t = e.title or s.arrowtext or s.title
-  if type(t) == "string" then
-    t = t:gsub("RXP_[A-Z]+_", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " ")
-    t = t:match("^%s*(.-)%s*$")
+  local function str(v) return type(v) == "string" and v:find("%S") and v or nil end
+  if str(e.title) then return e.title end
+  if str(s.arrowtext) then return s.arrowtext, true end
+  if str(s.title) then return s.title end
+  for _, f in ipairs(type(s.elements) == "table" and s.elements or {}) do
+    if type(f) == "table" and not f.hideTooltip then
+      local t = str(f.tooltipText) or str(f.rawtext) or str(f.text)
+      if t and ns.Nav.StepText(t) then return t end
+    end
   end
-  if type(t) ~= "string" or t == "" then t = s.index and L["Step %s"]:format(tostring(s.index)) or L["Step"] end
-  return "RestedXP: " .. t
+  return str(s.text)
+end
+
+-- The stop's name: the step's text (Nav's N.StepText: its markup taken out, cut), else "RestedXP: Step n"; the guide's
+-- line ("RestedXP, step 89"); the whole text (to find its NPC by).
+function X.Name(e)
+  local N = ns.Nav
+  local t, join = X.StepText(e)
+  local name, label = N.GuideStopName("RestedXP", t, e.step.index, join)
+  return name, label, N.StepText(t, join, true)
 end
 
 -- The route's RestedXP stop: index, stop (or nil).
@@ -177,6 +192,7 @@ function X.Tick()
     N.RemoveStop(i)
     d = nil
   end
+  if d then N.RenameStop(d, X.Name(e)) end -- (its text filled in since: a quest's name; no new route)
   if d and d.z == nil then
     -- (its floor told since: the player's followed floor taken up, an NPC there talked to)
     local z = X.Height(e, d.cont)
@@ -193,7 +209,9 @@ function X.Tick()
       return
     end
     local cont = X.Cont(e)
-    N.InsertStop({ x = e.wy, y = e.wx, z = X.Height(e, cont), cont = cont, name = X.Name(e), rxp = key }, 1, true)
+    local name, guide, full = X.Name(e)
+    N.InsertStop({ x = e.wy, y = e.wx, z = X.Height(e, cont), cont = cont, name = name, guide = guide, npcText = full,
+      rxp = key }, 1, true)
   end
   X.lastKey = key
 end

@@ -2,7 +2,15 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.5 (in progress)
+## 1.4.4.1
+
+### Fixed
+
+- The center map no longer lowers your frame rate.
+
+### Changed
+
+- Following a leveling guide, the destination is now the step's own text, such as "Talk to Kanati", instead of "RestedXP: Step 89".
 
 ## 1.4.4
 

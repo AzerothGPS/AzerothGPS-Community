@@ -92,7 +92,7 @@ def test_each_step_is_the_next_stop_and_done_when_openxp_moves_on():
     # (the pin's y is our x, its x our y; its own continent; the step's title without its colors; only the pulsing
     # pin of OpenXP's own table: not the next step's, a mob's or another addon's)
     assert len(s) == 1 and s[0][:3] == (-8900, 40, 0)
-    assert s[0][3] == "OpenXP: Kill Kobold Vermin"
+    assert s[0][3] == "Kill Kobold Vermin"
     assert s[0][4] == "Alliance-PoleStar-01-60:4:-8900.0,40.0"
     assert _prints(lua)[-1].startswith("OpenXP Route: on. Each OpenXP step")
     # getting there doesn't finish it
@@ -103,7 +103,7 @@ def test_each_step_is_the_next_stop_and_done_when_openxp_moves_on():
     lua.execute('AGPS_OXP_STEP(5, 120.0, -8800.0, 0, "Talk to Marshal McBride", true)')
     O.Tick()
     s = _stops(ns)
-    assert len(s) == 1 and s[0][:2] == (-8800, 120) and s[0][3] == "OpenXP: Talk to Marshal McBride"
+    assert len(s) == 1 and s[0][:2] == (-8800, 120) and s[0][3] == "Talk to Marshal McBride"
     # a step with no place (no pin), the guide done or dropped: no stop, still following
     lua.execute("AGPS_OXP_STEP(nil)")
     O.Tick()
@@ -111,10 +111,10 @@ def test_each_step_is_the_next_stop_and_done_when_openxp_moves_on():
     # a pin with no title: the arrow's text, else "Step"
     lua.execute('AGPS_OXP_STEP(6, 130.0, -8810.0, 0, nil)')
     O.Tick()
-    assert _stops(ns)[0][3] == "OpenXP: Kill Kobold Vermin"
+    assert _stops(ns)[0][3] == "Kill Kobold Vermin"
     lua.execute('AGPS_OXP_LABEL = nil AGPS_OXP_STEP(7, 140.0, -8820.0, 0, nil)')
     O.Tick()
-    assert _stops(ns)[0][3] == "OpenXP: Step"
+    assert _stops(ns)[0][3] == "OpenXP: Step 7"
     # kept over a /reload
     N.Restore()
     O.lastKey = None

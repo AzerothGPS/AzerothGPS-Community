@@ -265,8 +265,9 @@ end
 -- Whether map `G` shows the strip now: the option on, not the minimap square, not closed for this route (its X), a
 -- route with a profile.
 -- (the map sent back to the minimap square, G.MinimapMode: too small for it, as the square's own map)
+-- (nor the center map, G.center: its own settings say no, `heightProfile` false, but S() is the player's)
 function MX.StripWanted(G, r)
-  if G.square or S().heightProfile == false or (G.MinimapMode and G.MinimapMode()) then return nil end
+  if G.square or G.center or S().heightProfile == false or (G.MinimapMode and G.MinimapMode()) then return nil end
   if MX.ClosedForRoute() then return nil end -- (its X clicked, item 122)
   local part, at = MX.ProfilePart(r)
   local p = part and MX.Profile(part)
@@ -487,9 +488,11 @@ end
 -- The floors at the map's middle, looked at again when it moved FLOOR_MOVE_YD (at most every FLOOR_MIN_EVERY), else
 -- every FLOOR_EVERY: st.spot = { level,
 -- x, y, floors, kind, at }, or nil where there are none (or the picker's off, the minimap square, zoomed far out).
+-- (nor on the center map, G.center: its own settings say no, `floorPicker` false, but S() is the player's; there its
+-- look at the world grid's heights decoded a tile in the frame as the player walked, a 180 ms frame on a slow client)
 function MX.LookFloors(st, level, x, y, zoom, now)
   local G = st.G
-  if G.square or S().floorPicker == false or not (level and x) or (zoom and zoom > MX.FLOOR_MAX_ZOOM)
+  if G.square or G.center or S().floorPicker == false or not (level and x) or (zoom and zoom > MX.FLOOR_MAX_ZOOM)
       or (G.MinimapMode and G.MinimapMode()) then
     st.spot, st.pick = nil, nil
     return nil

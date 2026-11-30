@@ -142,6 +142,7 @@ local function Copy(d)
     apr = d.apr, -- (an Azeroth Pilot Reloaded step's: its key, AzerothPilot.lua)
     openxp = d.openxp, -- (an OpenXP step's: its key, OpenXP.lua)
     flowup = d.flowup, -- (a FlowUp step's: its key, FlowUp.lua)
+    guide = d.guide, -- (a guide step's guide and step, "RestedXP, step 89": its map pin's tooltip, N.GuideStopName)
     questie = d.questie, -- (Questie's "Set TomTom Target", Import.QuestieTarget)
     npcId = d.npcId, npcName = d.npcName, -- (an NPC's from the search or its pin: its creature id and name, the Target button's)
     listed = d.listed, -- (a trip in its listed order's, N.keepOrder)
@@ -1795,14 +1796,74 @@ function N.AddStop(d, fastest, force)
   return true
 end
 
+-- A guide step's text as the guide shows it, made a stop's name (Kooki3z 2026-11-30, for 1.4.5: "when following
+-- leveling guides dont say the step number as the destination, use the step title text like "Talk to Kanati" not
+-- "RestedXP: Step 89""): its color codes, textures, atlases and RestedXP's color tags taken out, a link's text kept
+-- (brackets dropped), its first line with any text (all its lines with `join`: RestedXP's arrow text, "Talk to\n
+-- Kanati"), its spaces collapsed, cut at STEP_TEXT_MAX characters with "...". With `full`, not cut (Layers.AttachNpc's
+-- text). Nil when nothing's left.
+N.STEP_TEXT_MAX = 48
+function N.StepText(t, join, full)
+  if type(t) ~= "string" then return nil end
+  t = t:gsub("\\n", "\n"):gsub("|n", "\n")
+  t = t:gsub("|H.-|h%[?(.-)%]?|h", "%1") -- (a link: its text)
+  t = t:gsub("|cRXP_[A-Z]+_", ""):gsub("RXP_[A-Z]+_", "") -- (RestedXP's color tags, "|cRXP_FRIENDLY_Kanati|r")
+  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
+  t = t:gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|K.-|k", ""):gsub("||", "|")
+  if join then
+    t = t:gsub("[ \t\r\n]+", " ")
+  else
+    local first
+    for line in (t .. "\n"):gmatch("(.-)\n") do
+      if line:find("[^ \t\r]") then first = line break end
+    end
+    t = first or ""
+  end
+  -- (spaces by hand, not %s: by the locale it can match a letter's byte, as the C runtime's under the tests)
+  t = t:gsub("[ \t\r\n]+", " "):gsub("^ ?>>", ""):gsub("^ +", ""):gsub(" +$", "") -- (and RestedXP's ">>")
+  if t == "" then return nil end
+  if full then return t end
+  -- (by characters, not bytes: the game's other languages)
+  local chars = {}
+  for ch in t:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
+  if #chars <= N.STEP_TEXT_MAX then return t end
+  local keep = N.STEP_TEXT_MAX - 3
+  local cut = keep
+  for k = keep, math.floor(keep * 0.6), -1 do -- (at a word's end, when there's one near)
+    if chars[k + 1] == " " then cut = k break end
+  end
+  -- (only ASCII spaces and marks off its end: %p, as %s, can take a letter's last byte)
+  return (table.concat(chars, "", 1, cut):gsub("[ ,.;:!?%-]+$", "")) .. "..."
+end
+
+-- A guide step's stop name and the guide's own line under it (the stop's `guide`: the map pin's tooltip, "RestedXP,
+-- step 89"): the step's text (N.StepText), else "<guide>: Step n" as before; `num` the step's number, or nil.
+function N.GuideStopName(guide, text, num, join)
+  local t = N.StepText(text, join)
+  local label = num and Format(L["%s, step %s"], guide, tostring(num)) or guide
+  if t then return t, label end
+  return guide .. ": " .. (num and Format(L["Step %s"], tostring(num)) or L["Step"]), label
+end
+
+-- A guide's stop `d` named again as its step's text changes (the guide's text filled in after the stop was put in: a
+-- quest's name from the server): only its name and guide line, no new route (the directions and the arrow name it
+-- from the stop each time they're shown). True when it changed.
+function N.RenameStop(d, name, guide)
+  if type(d) ~= "table" or type(name) ~= "string" or (d.name == name and d.guide == guide) then return false end
+  d.name, d.guide = name, guide
+  Save()
+  return true
+end
+
 -- Put a stop in at place `at` (1: the next one; RestedXP.lua's step). Not asked about zones too high (a guide's step).
 function N.InsertStop(d, at, force)
   if Locked(force) then return false end
   if #N.stops >= N.MAX_STOPS then return false end
   local c = Copy(d)
+  local npcText = d.npcText -- (a guide step's whole text, not cut: to find its NPC by; not kept on the stop)
   -- (a guide's step at an NPC, named in its text: that NPC's, for the Target button; Layers.AttachNpc)
   if (c.rxp or c.zygor or c.polestar or c.questify or c.apr or c.openxp or c.flowup) and ns.Layers and ns.Layers.AttachNpc then
-    ns.Layers.AttachNpc(c, c.name, true)
+    ns.Layers.AttachNpc(c, npcText or c.name, true)
   end
   c.icon = c.icon or N.NextMarker(N.stops)
   table.insert(N.stops, math.max(1, math.min(at or 1, #N.stops + 1)), c)
