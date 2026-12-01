@@ -16991,6 +16991,7 @@ do
   local C3, D0, D1 = char(195), char(208), char(209)
   local LATIN = C3 .. "([" .. char(128) .. "-" .. char(158) .. "])" -- (À-Þ: UTF-8 C3 80-9E)
   local CYRILLIC = D0 .. "([" .. char(128) .. "-" .. char(175) .. "])" -- (Ѐ-Я: D0 80-AF)
+  local LEADS = "[" .. C3 .. D0 .. "]"
   local function latin(c)
     local b = c:byte()
     if b == 151 then return nil end -- (the multiplication sign)
@@ -17008,6 +17009,7 @@ do
   for i = 65, 90 do ASCII[char(i)] = char(i + 32) end
   function G.SearchLower(s)
     s = (s or ""):gsub("[A-Z]", ASCII)
+    if not s:find(LEADS) then return s end -- (no accented or Cyrillic capital can be in it)
     s = s:gsub(LATIN, latin)
     s = s:gsub(CYRILLIC, cyrillic)
     return s
@@ -17292,27 +17294,103 @@ end
 -- The enemy mobs as search entries (Layers.ShippedMobs, Data/Mobs.lua; 1.4.0, Kooki3z 2026-11-22: "add all enemy mobs
 -- to the search function, only showing the closest one in the list"): those an enemy of the player's faction, each
 -- once, found by name only (no generic words), the skull beside it and "Enemy, <place>" in grey; placed at its camp
--- nearest the player when shown (G.PlaceMob). None with the option `searchEnemies` off. Made once per faction.
+-- nearest the player when shown (G.PlaceMob). None with the option `searchEnemies` off.
+-- Their index, made once per faction (G.mobSearch; issue #1034, the first search's cost): `mobs` those listed, `shown`
+-- their names as shown (the game's own only on a client in another language), every name lowered in one go and joined
+-- by "\n" (`lower`; `en` the English ones where any differ) with each one's start (`at`, `enAt`), and `entries` each
+-- one's search entry, made when first wanted (G.MobEntry). A search for one word looks for it in the joined names
+-- (G.MobsMatching), never at each mob.
 G.MOB_ICON = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
-function G.ShippedMobEntries()
+function G.MobSearchIndex()
   local Lay = ns.Layers
-  if not (Lay and Lay.ShippedMobs) then return {} end
+  if not (Lay and Lay.ShippedMobs) then return nil end
   local s = ns.settings and ns.settings.gps
-  if s and s.searchEnemies == false then return {} end
+  if s and s.searchEnemies == false then return nil end
   local list = Lay.ShippedMobs()
   local fac = ns.Nav.Faction and ns.Nav.Faction() or false
   local c = G.mobSearch
-  if c and c.list == list and c.fac == fac and c.names == ns.npcNamesVer then return c.entries end
-  local out = {}
+  if c and c.list == list and c.fac == fac and c.names == ns.npcNamesVer then return c end
+  local mine, names = {}, {}
   for _, m in ipairs(list) do
     if m.side == "B" or not fac or m.side == fac then
-      local shown = ns.NpcName and ns.NpcName(m.id, m.name) or m.name
-      out[#out + 1] = { name = shown, lower = G.SearchLower(shown),
-        en = shown ~= m.name and G.SearchLower(m.name) or nil, mob = m, id = m.id, tex = G.MOB_ICON, sub = L["Enemy"] }
+      mine[#mine + 1], names[#names + 1] = m, m.name
     end
   end
-  G.mobSearch = { list = list, fac = fac, entries = out, names = ns.npcNamesVer }
-  return out
+  local shown, own = names, false
+  if ns.NpcName and ns.GameLocalized and ns.GameLocalized() then
+    shown = {}
+    for k, m in ipairs(mine) do
+      shown[k] = ns.NpcName(m.id, m.name) or m.name
+      if shown[k] ~= m.name then own = true end
+    end
+  end
+  c = { list = list, fac = fac, names = ns.npcNamesVer, mobs = mine, shown = shown, entries = {} }
+  c.lower, c.at = G.JoinLower(shown)
+  if own then c.en, c.enAt = G.JoinLower(names) end
+  G.mobSearch = c
+  return c
+end
+-- `names` lowered (G.SearchLower) as one string, each after a "\n", and each one's start in it.
+function G.JoinLower(names)
+  local joined = {}
+  for k, n in ipairs(names) do joined[k] = n:find("\n", 1, true) and n:gsub("\n", " ") or n end
+  local blob, at, pos = G.SearchLower(table.concat(joined, "\n")), {}, 1
+  for k = 1, #names do
+    at[k] = pos
+    pos = (blob:find("\n", pos, true) or #blob + 1) + 1
+  end
+  return blob, at
+end
+-- Mob `k`'s search entry in index `c` (G.MobSearchIndex), made the first time.
+function G.MobEntry(c, k)
+  local e = c.entries[k]
+  if e then return e end
+  local function piece(blob, at)
+    local j = at[k + 1]
+    return blob:sub(at[k], j and j - 2 or #blob)
+  end
+  local m, shown = c.mobs[k], c.shown[k]
+  local own = shown ~= m.name
+  e = { name = shown, lower = piece(c.lower, c.at), en = own and piece(c.en, c.enAt) or nil, mob = m, id = m.id,
+    tex = G.MOB_ICON, sub = L["Enemy"] }
+  c.entries[k] = e
+  return e
+end
+-- Every mob's search entry (a search of several words looks at each).
+function G.ShippedMobEntries()
+  local c = G.MobSearchIndex()
+  if not c then return {} end
+  if not c.all then
+    c.all = {}
+    for k = 1, #c.mobs do c.all[k] = G.MobEntry(c, k) end
+  end
+  return c.all
+end
+-- The mobs of index `c` whose name has `q` (one word, lowered) in it, as the search's loop would find them: their
+-- numbers in `c.mobs` in order, and how well each matches (G.SEARCH_TIER: the name starts with it, a word of it does,
+-- or it's inside a word), by its name as shown, else its English one.
+function G.MobsMatching(c, q)
+  local tiers, ks = {}, {}
+  local function scan(blob, at)
+    if not blob then return end
+    local find, breaks, k, pos = string.find, G.WORD_BREAKS, 1, 1
+    while true do
+      local p = find(blob, q, pos, true)
+      if not p then return end
+      while at[k + 1] and at[k + 1] <= p do k = k + 1 end -- (the name it's in: the matches come in order)
+      if not tiers[k] then
+        tiers[k] = p == at[k] and 1 or (breaks[blob:byte(p - 1)] and 3 or 4)
+        ks[#ks + 1] = k
+      end
+      pos = at[k + 1] or #blob + 1 -- (the next name: each one's first match only)
+    end
+  end
+  scan(c.lower, c.at)
+  if c.en then
+    scan(c.en, c.enAt)
+    table.sort(ks)
+  end
+  return ks, tiers
 end
 -- Search entry `e` of a mob, found: at its camp nearest the player (px, py on level `pc`; one on the player's continent
 -- or island first, Layers.NearestSpawn), "Enemy, <place>" in grey.
@@ -17541,9 +17619,11 @@ G.SEARCH_TIER = { starts = 1, kind = 2, word = 3, inside = 4 }
 -- (the order's key for what's off the player's continent or island: past any yards on it, then by world map fractions)
 G.SEARCH_FAR_KEY = 1e7
 -- Whether position `i` of `s` (lower case) starts a word: the first, or after a space, "-", "(", "'", "," or ".".
+G.WORD_BREAKS = {} -- (the bytes before a word: %s, "-", "(", ")", "'", ",", ".")
+for _, c in ipairs({ 9, 10, 11, 12, 13, 32, 45, 40, 41, 39, 44, 46 }) do G.WORD_BREAKS[c] = true end -- (%s - ( ) ' , .)
 function G.SearchWordStart(s, i)
   if not (s and i) then return false end
-  return i == 1 or s:sub(i - 1, i - 1):find("[%s%-%(%)',%.]") ~= nil
+  return i == 1 or G.WORD_BREAKS[s:byte(i - 1)] == true
 end
 function G.SearchPlaces(text, max)
   max = max or 8
@@ -17583,6 +17663,31 @@ function G.SearchPlaces(text, max)
     end
   end
   return out
+end
+-- The `n` first of `list` by `less`, in order (as table.sort's first `n`): the search wants 8 of hundreds found, and
+-- sorting them all was most of a two-letter search's time (issue #1034). `list` is left as it was.
+G.TOP_N_INSERT = 32
+function G.TopN(list, n, less)
+  local top = {}
+  if n < 1 then return top end
+  if n > G.TOP_N_INSERT then -- (many wanted: a sort, insertion would cost n times the list)
+    for k, e in ipairs(list) do top[k] = e end
+    table.sort(top, less)
+    for k = #top, n + 1, -1 do top[k] = nil end
+    return top
+  end
+  for _, e in ipairs(list) do
+    local k = #top
+    if k < n or less(e, top[k]) then
+      if k == n then top[k], k = nil, k - 1 end
+      while k > 0 and less(e, top[k]) do
+        top[k + 1] = top[k]
+        k = k - 1
+      end
+      top[k + 1] = e
+    end
+  end
+  return top
 end
 function G.SearchPlacesPlain(text, max)
   local q = G.SearchLower(text):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
@@ -17665,18 +17770,24 @@ function G.SearchPlacesPlain(text, max)
     end
   end
   for _, e in ipairs(G.ShippedNpcEntries(class)) do all[#all + 1] = e end
-  -- (the enemy mobs, Data/Mobs.lua, 1.4.0: by name, each once; placed only when listed, below)
-  for _, e in ipairs(G.ShippedMobEntries()) do all[#all + 1] = e end
+  -- (the enemy mobs, Data/Mobs.lua, 1.4.0: by name, each once; placed only when listed, below. One word: looked for in
+  -- their joined names after the loop, G.MobsMatching; several: each looked at in the loop)
+  local mobIndex = G.MobSearchIndex()
+  if mobIndex and #words > 1 then
+    for _, e in ipairs(G.ShippedMobEntries()) do all[#all + 1] = e end
+  end
   local px, py, pc = Geo.PlayerWorld()
   local base = pc and Geo.Base(pc)
   local memo = {} -- (the kinds typed, worked out once each: G.EntryKindTyped)
   -- (the vendors selling an item typed, asked 2026-11-15: "sharp arrow", nearest first, "Sells Sharp Arrow" in grey)
   local sold = not generic and G.VendorItemsTyped(q, words) or nil
+  local npcWord, enemyWord = L["NPC"], L["Enemy"] -- (looked up once: thousands of entries)
+  local EntryKindTyped = G.EntryKindTyped
   for _, e in ipairs(all) do
     local i = e.lower:find(q, 1, true)
     if not i and e.en then i = e.en:find(q, 1, true) end
-    if e.shipped then e.sub = e.title or L["NPC"] end -- (its place, once shown: below)
-    if e.mob then e.sub = L["Enemy"] end
+    if e.shipped then e.sub = e.title or npcWord end -- (its place, once shown: below)
+    if e.mob then e.sub = enemyWord end
     local sells = sold and sold[e.shipped and e.id or e.seller or false]
     e.sells = nil
     local t -- (how well it matches: G.SEARCH_TIER)
@@ -17690,7 +17801,7 @@ function G.SearchPlacesPlain(text, max)
       t = 2 -- (an NPC of the kind typed is listed by it, nearest first, even named so: "Innkeeper Renee")
     elseif i == 1 then
       t = 1
-    elseif G.EntryKindTyped(words, e, memo) then
+    elseif (e.kind or e.kinds) and EntryKindTyped(words, e, memo) then -- (a mob has no kind)
       t = 2
     elseif sells then
       t, e.sells = 2, sells
@@ -17719,6 +17830,23 @@ function G.SearchPlacesPlain(text, max)
     e.yd = (t and not e.mob and px and e.cont and Geo.Base(e.cont) == base)
       and math.sqrt((e.x - px) ^ 2 + (e.y - py) ^ 2) or nil
   end
+  if mobIndex and #words == 1 then
+    local ks, tiers = G.MobsMatching(mobIndex, q)
+    local shown = mobIndex.shown
+    -- (only the best `max` made into entries: by how well, then by name, as `better` below orders them)
+    ks = G.TopN(ks, max or 8, function(a, b)
+      if tiers[a] ~= tiers[b] then return tiers[a] < tiers[b] end
+      local x, y = shown[a], shown[b]
+      if #x ~= #y then return #x < #y end
+      return x < y
+    end)
+    for _, k in ipairs(ks) do
+      local e = G.MobEntry(mobIndex, k)
+      e.sub, e.sells, e.yd = enemyWord, nil, nil
+      tier[e] = tiers[k]
+      mobs[#mobs + 1] = e
+    end
+  end
   local FAR = math.huge
   local function order(a, b)
     if #a.name ~= #b.name then return #a.name < #b.name end
@@ -17731,8 +17859,8 @@ function G.SearchPlacesPlain(text, max)
   end
   -- (the mobs: their camps read only for the best `max` by name, "de" finds hundreds; those placed at the camp nearest
   -- the player, "Enemy, Elwynn Forest", and ordered by it with the rest)
-  table.sort(mobs, better)
-  for k = 1, math.min(#mobs, max or 8) do
+  mobs = G.TopN(mobs, max or 8, better)
+  for k = 1, #mobs do
     local e = mobs[k]
     G.PlaceMob(e, px, py, pc)
     e.yd = (px and e.cont and Geo.Base(e.cont) == base) and math.sqrt((e.x - px) ^ 2 + (e.y - py) ^ 2) or nil
@@ -17768,14 +17896,12 @@ function G.SearchPlacesPlain(text, max)
     end
     if tier[e] == 4 then key[e] = key[e] + 4 * G.SEARCH_FAR_KEY end
   end
-  table.sort(found, function(a, b)
+  local out = G.TopN(found, max or 8, function(a, b)
     if key[a] ~= key[b] then return key[a] < key[b] end
     if tier[a] ~= tier[b] then return tier[a] < tier[b] end
     if est[a] ~= est[b] then return est[a] < est[b] end
     return order(a, b)
   end)
-  local out = {}
-  for k = 1, math.min(#found, max or 8) do out[k] = found[k] end
   -- (a shipped NPC shown: its title and where it is, "Armorer, Brill", as one talked to; "Sells Sharp Arrow, Orgrimmar")
   for _, e in ipairs(out) do
     if e.shipped or e.sells then e.sub = G.SearchSub(e) end

@@ -2640,16 +2640,26 @@ end
 -- function, only showing the closest one in the list"): read from its one string at the first search, never at login,
 -- and only each line's head (id, name, levels, side): a mob's spawns are read when the search finds it (L.MobSpawns).
 -- Each { id, name, lo, hi (its levels), side (the enemy of "A", "H" or "B": both), rank (creature_template's: 0
--- normal, 1 elite, 2 rare elite, 3 boss, 4 rare; item 91), packed (its spawns' text) }. Read again when the string
--- changes (the tests' own).
+-- normal, 1 elite, 2 rare elite, 3 boss, 4 rare; item 91), src, at (its spawns' text is src's from `at` to the line's
+-- end, cut only once the mob is listed, L.MobSpawns: copying every mob's spawns at the first search, and a pattern
+-- walking through them, were most of its cost, #1034) }. Read again when the string changes (the tests' own).
+Lay.MOB_HEAD = "^(%d+)|([^|\n]+)|(%d+)|(%d+)|(%a)|(%d)|()"
 function Lay.ShippedMobs()
   local packed = ns.MobsPacked
   if Lay.mobsFrom == packed and Lay.shippedMobs then return Lay.shippedMobs end
   local out = {}
   if type(packed) == "string" then
-    for id, name, lo, hi, side, rank, spawns in packed:gmatch("(%d+)|([^|\n]+)|(%d+)|(%d+)|(%a)|(%d)|([^\n]*)") do
-      out[#out + 1] = { id = tonumber(id), name = name, lo = tonumber(lo), hi = tonumber(hi), side = side,
-        rank = tonumber(rank), packed = spawns }
+    -- (line by line, each line's end found plainly and only its head matched)
+    local find, match, head, pos = string.find, string.match, Lay.MOB_HEAD, 1
+    while true do
+      local nl = find(packed, "\n", pos, true)
+      local id, name, lo, hi, side, rank, at = match(packed, head, pos)
+      if id then
+        out[#out + 1] = { id = tonumber(id), name = name, lo = tonumber(lo), hi = tonumber(hi), side = side,
+          rank = tonumber(rank), src = packed, at = at }
+      end
+      if not nl then break end
+      pos = nl + 1
     end
   end
   Lay.mobsFrom, Lay.shippedMobs = packed, out
@@ -2660,7 +2670,12 @@ end
 function Lay.MobSpawns(m)
   if m.spawns then return m.spawns end
   local sp = {}
-  for group in (m.packed or ""):gmatch("[^;]+") do
+  local text = m.packed or ""
+  if m.src then
+    local nl = m.src:find("\n", m.at, true)
+    text = m.src:sub(m.at, (nl or 0) - 1)
+  end
+  for group in text:gmatch("[^;]+") do
     local k, lv, x, y, z = 0
     for txt in group:gmatch("%-?%d+") do
       local v = tonumber(txt)

@@ -215,3 +215,55 @@ def test_the_first_mob_search_reads_only_whats_listed_within_a_frame(horde):
     read = sum(1 for i in range(1, len(mobs) + 1) if mobs[i].spawns is not None)
     assert 0 < read <= 8  # (only the listed mobs' spawns read)
     assert any(e.mob for e in res)
+
+
+def test_a_one_word_search_finds_the_mobs_the_loop_over_every_mob_would(horde):
+    # (issue #1034: one word is looked for in the mobs' joined names, G.MobsMatching, not at each mob; the same mobs and
+    # how well each matches as the search's loop gives them: the name starts with it 1, a word of it does 3, inside 4)
+    lua, ns = horde
+    G = ns.GPS
+    check = lua.eval("""function(G, q)
+      local c = G.MobSearchIndex()
+      local ks, tiers = G.MobsMatching(c, q)
+      local want, n = {}, 0
+      for k, e in ipairs(G.ShippedMobEntries()) do
+        local i = e.lower:find(q, 1, true)
+        local hay = e.lower
+        if not i and e.en then i, hay = e.en:find(q, 1, true), e.en end
+        if i then
+          n = n + 1
+          want[k] = i == 1 and 1 or (G.SearchWordStart(hay, i) and 3 or 4)
+        end
+      end
+      if #ks ~= n then return "found " .. #ks .. ", the loop " .. n end
+      for j, k in ipairs(ks) do
+        if j > 1 and ks[j - 1] >= k then return "out of order at " .. j end
+        if want[k] ~= tiers[k] then return "tier of " .. c.mobs[k].name end
+      end
+      return n
+    end""")
+    for q in ("er", "sk", "rattlecage", "soldier", "-", "'", "zz", "s'"):
+        r = check(G, q)
+        assert isinstance(r, (int, float)), (q, r)
+    assert check(G, "er") > 100 and check(G, "zzzz") == 0
+
+
+def test_top_n_is_the_sorts_first_n(game):
+    lua, ns = game
+    r = lua.eval("""function(G)
+      math.randomseed(7)
+      local less = function(a, b) return a < b end
+      for trial = 1, 200 do
+        local list = {}
+        for i = 1, math.random(0, 60) do list[i] = math.random() end
+        local n = math.random(0, 50)
+        local sorted = {}
+        for i, v in ipairs(list) do sorted[i] = v end
+        table.sort(sorted, less)
+        local top = G.TopN(list, n, less)
+        if #top ~= math.min(n, #list) then return "count, trial " .. trial end
+        for i = 1, #top do if top[i] ~= sorted[i] then return "order, trial " .. trial end end
+      end
+      return "ok"
+    end""")(ns.GPS)
+    assert r == "ok"
