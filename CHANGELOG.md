@@ -2,6 +2,12 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
+## 1.4.5 (in progress)
+
+### Changed
+
+- Roads: new roads in Burning Steppes.
+
 ## 1.4.4.2
 
 ### Fixed
