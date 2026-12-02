@@ -1030,6 +1030,10 @@ function R.WithTracks(roads, tracks, cont)
   -- or replaces its roads: issue #1040, a walk ended by Razor Hill's barracks was joined through the wall onto its
   -- doorway's roads, and the route to the Warrior trainer went straight through the wall. An erasure still takes them)
   local indoor0 = roads.indoor
+  -- (the track being applied's floor, `fl` (below), and its R.FloorIndex, `heights`: declared here, as `shut` reads
+  -- `fl`; declared below it, `shut` read a nil global and took every road with heights as floorless, issue #1042: a
+  -- stair inside Brill's inn lost its foot)
+  local fl, heights
   local function shut(ed)
     return curAdd and not fl and indoor0 ~= nil and (indoor0[ed] or inside[ed]) and true or false
   end
@@ -1159,7 +1163,7 @@ function R.WithTracks(roads, tracks, cont)
   -- alone is under the track, that one).
   -- (the floors are those of the roads as they were before the track: one it has cut away already
   -- doesn't make the floor over it the only one there; `heights`, R.FloorIndex of them, made per track)
-  local fl, heights
+  -- (`fl` and `heights` are declared above `shut`, which reads `fl`: issue #1042)
   local LandHeightOK -- (below)
   local FS = R.FLOOR_STACK_YD
   -- (the track's height at (x, y): its point's nearest there when it has one per point, `zs` (asked 2026-10-06: a
