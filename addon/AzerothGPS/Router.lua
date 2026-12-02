@@ -1025,6 +1025,14 @@ function R.WithTracks(roads, tracks, cont)
   -- Darnassus's spiral stairs, whose last turn the next piece, beside it at about its height, replaced)
   local walkOf, curWalk = {}, nil
   local function sameWalk(ed) return curWalk ~= nil and walkOf[ed] == curWalk end
+  -- (a building's inside (Data/Indoors.lua, BuildGraph's `indoorOf`; and the roads drawn on its floors, `inside`): out
+  -- only by its doors. A road with no floor (a walk recorded over the land, a road drawn on it) never joins, cuts, splits
+  -- or replaces its roads: issue #1040, a walk ended by Razor Hill's barracks was joined through the wall onto its
+  -- doorway's roads, and the route to the Warrior trainer went straight through the wall. An erasure still takes them)
+  local indoor0 = roads.indoor
+  local function shut(ed)
+    return curAdd and not fl and indoor0 ~= nil and (indoor0[ed] or inside[ed]) and true or false
+  end
   local function inherit(from, to)
     if caveOf and caveOf[from] then caveOf[to] = true end
     if dropOf and dropOf[from] then dropOf[to] = dropOf[from] end
@@ -1277,7 +1285,7 @@ function R.WithTracks(roads, tracks, cont)
       tick()
       -- (a walk with its heights: never onto its own roads but where its pieces meet, `only`: a short piece's end snapped
       -- back onto the piece before it, and was lost; issue #65)
-      if (only and only[ed]) or (not only and not (fl and fl.zs and sameWalk(ed))) then
+      if not shut(ed) and ((only and only[ed]) or (not only and not (fl and fl.zs and sameWalk(ed)))) then
         local d2, along, qx, qy = Closest(ed, x, y)
         local tight = raised[ed] or kindOf[ed] == "lift" -- (a bridge, a floor, a lift: only R.TRACK_SNAP_RAISED)
         if d2 and (not best or d2 < best) and not (tight and d2 > R.TRACK_SNAP_RAISED ^ 2)
@@ -1345,7 +1353,7 @@ function R.WithTracks(roads, tracks, cont)
     local cand = {}
     for _, b in ipairs(boxes) do
       for _, ed in ipairs(near(b[1] - reach, b[2] + reach, b[3] - reach, b[4] + reach)) do
-        if not sameWalk(ed) then cand[ed] = true end
+        if not sameWalk(ed) and not shut(ed) then cand[ed] = true end
       end
     end
     local ends, kept, fresh = {}, {}, {}
@@ -1489,7 +1497,7 @@ function R.WithTracks(roads, tracks, cont)
             local bb = EdgeBox(ed)
             -- (never along a lift or crossing it: a ride up or down, not a road a stairs or a walk at its foot replaces;
             -- Freewind Post's stairs ran on in line with the lift at its foot and cut it out, 2026-11-20)
-            if not sameWalk(ed) and not (kindOf[ed] == "lift" or ed[4] == R.SOURCE_LIFT) and math.max(bb[1] - x, 0, x - bb[2]) ^ 2 + math.max(bb[3] - y, 0, y - bb[4]) ^ 2 < best then
+            if not sameWalk(ed) and not shut(ed) and not (kindOf[ed] == "lift" or ed[4] == R.SOURCE_LIFT) and math.max(bb[1] - x, 0, x - bb[2]) ^ 2 + math.max(bb[3] - y, 0, y - bb[4]) ^ 2 < best then
               local d2, along, _, _, vx, vy = Closest(ed, x, y)
               if d2 and d2 < best and onFloor(ed, x, y, along, over) then best, bvx, bvy = d2, vx, vy end
             end
@@ -2918,7 +2926,7 @@ function BuildGraph(cont)
     -- (the player's recorded and drawn roads, on the roads as merged)
     local nz2, inside
     nodes, edges, zs, nz2, inside, trackInfo = R.WithTracks({ n = nodes, e = edges, z = roads.z,
-      nz = not roads.z and nodeZ or nil, cave = caveOf, drop = dropOf }, tracks, cont)
+      nz = not roads.z and nodeZ or nil, cave = caveOf, drop = dropOf, indoor = indoorOf }, tracks, cont)
     if nz2 then nodeZ = nz2 end -- (a copy with the drawn roads' floors: the merged one is kept as it was)
     for ed in pairs(inside or {}) do indoorOf[ed] = true end
   end

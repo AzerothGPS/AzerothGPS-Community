@@ -8,6 +8,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Roads: new roads in Burning Steppes.
 
+### Fixed
+
+- A road you recorded that ends beside a building no longer sends the route to an NPC inside straight through its wall.
+
 ## 1.4.4.2
 
 ### Fixed
