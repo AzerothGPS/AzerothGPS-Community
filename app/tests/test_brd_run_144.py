@@ -21,13 +21,14 @@ down the tomb's coil to the span's floor, then through the Grinding Quarry and t
    grew 47 yd. Blackrock Mountain's region (WG0 4:5) baked again.
 """
 
+import json
 import math
 
 import pytest
 
 pytest.importorskip("lupa")
 
-from test_brd_switchback_142 import BRD, WALK, _dense, _pieces, game  # noqa: F401
+from test_brd_switchback_142 import BRD, ROOT, WALK, _dense, _pieces, game  # noqa: F401
 
 START = (-7634.4, -1022.4)  # (his video's first frame, 25.8 30.9 on Burning Steppes' map: the bridge at 234)
 # (from the start up the ramp onto the ring, as the route goes and he walked: to the head of his recorded walk)
@@ -37,6 +38,7 @@ MC_PORTAL = (-7508.3, -1039.7, 180.9)  # (Molten Core's portal's outside spot, D
 MC = 20409
 SPAN_FLOOR = 190  # (under this: the span's floor and the halls past it; the ring is over 255)
 BLACKCHAR = "Blackchar Cave"
+AGAIN = 1796168795  # (#1037: his walk from the span's floor to the door, recorded again on 2026-12-01)
 
 
 def _start(lua, ns, x, y):
@@ -130,16 +132,24 @@ def test_up_onto_the_ring_and_round_it_the_floor_and_the_routes_stay_on_the_ring
 
 
 def test_the_road_to_the_door_has_the_walk_s_heights(game):  # noqa: F811
-    """At every point of his walk from the span's floor to the door a road within 2 yd is at the walk's height (within 3
-    yd): before, 4-6 yd over it from the span to the Masonary (178 for 175, 177 for 172, 175 for 170)."""
+    """At every point of his walk from the span's floor to the door a road nearby is at the walk's height (within 3
+    yd): before, 4-6 yd over it from the span to the Masonary (178 for 175, 177 for 172, 175 for 170). He walked it
+    again on 2026-12-01 (#1037, 1796168795: the same heights, up to 4 yd beside the old walk by the door's corridor),
+    and that newer road took the old one's place there: the newer walk's points have a road within 2 yd, the older's
+    one within 4.5 yd (the corridor's width)."""
     lua, ns = game
     R = ns.Router
+    d = json.loads((ROOT / "overrides" / "roads_0.geojson").read_text(encoding="utf-8"))
+    f = next(f for f in d["features"] if f["properties"].get("time") == AGAIN)
+    again = [(x, y, z) for (x, y), z in zip(f["geometry"]["coordinates"], f["properties"]["zs"])]
     off = []
-    for x, y, z in _pieces()[WALK[4]]:
-        hs = R.HeightsNear(0, x, y, 2.0)
-        near = [hs[i].z for i in range(1, len(hs) + 1)] if hs else []
-        if not any(abs(h - z) <= 3 for h in near):
-            off.append((round(x), round(y), round(z, 1), sorted(round(h) for h in near)))
+    # (the newer walk's last point, at the door, is trimmed off its road; the older walk's end covers it)
+    for pts, reach in ((again[:-1], 2.0), (_pieces()[WALK[4]], 4.5)):
+        for x, y, z in pts:
+            hs = R.HeightsNear(0, x, y, reach)
+            near = [hs[i].z for i in range(1, len(hs) + 1)] if hs else []
+            if not any(abs(h - z) <= 3 for h in near):
+                off.append((reach, round(x), round(y), round(z, 1), sorted(round(h) for h in near)))
     assert not off, off[:8]
 
 
