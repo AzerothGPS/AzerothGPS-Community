@@ -6,6 +6,8 @@ Kooki3z on 6195a75c ("red enemy zones now show everywhere"): as before 98, only 
 minimap's view, Nav.ENEMY_NEAR_PLAYER_YD 300) or the route (ENEMY_NEAR_ROUTE_YD 200: those it bends round or passes).
 Item 99: the hover and "Through enemy territory" name the real town, or the guards themselves."""
 
+import pytest
+
 from test_map_redraw import game  # noqa: F401
 
 ASTRANAAR = (2719.0, -379.0)  # (Ashenvale: the Alliance's sentinels)
@@ -176,3 +178,70 @@ def test_overlapping_zones_are_one_area_at_one_alpha(game):  # noqa: F811
                 row = min(by_y, key=lambda y: abs(y - py))
                 hits = sum(1 for a, b in by_y[row] if a <= px <= b)
                 assert hits == 1, (px, py, hits)
+
+
+def test_walking_by_enemy_areas_moves_their_anchor_not_every_strip(game):  # noqa: F811
+    # (issue #1039, QA c116-rt-c: walking zoomed in from Brill's square, an Alliance character, every 2-px strip of the
+    # guards' union and every circle's hover frame was placed again at each redraw, round the view's new middle: 2 ms a
+    # redraw in the game, most of "roads and quest areas". They hang off an anchor now: while the view stays within
+    # AVOIDED_PAN_SHARE of the map's half of it, at the same scale and turn, with the same zones, a redraw moves the
+    # anchor alone; each circle still on its zone's spot)
+    lua, ns = game
+    N, G, Geo, st = ns.Nav, ns.GPS, ns.Geo, ns.settings.gps
+    lua.execute("AGPS_UFG = UnitFactionGroup AGPS_POS_WAS = AGPS_POS")
+    saved, zoom = ns.CharDB().faction, st.zoom
+    st.showAvoided = True
+    is_ = lua.eval("rawequal")
+
+    def check_circles():
+        # (each circle's frame: the anchor's offset on the marks' layer plus its own, where its zone is from the view)
+        mv, a = G.markView, G.avoidedAnchor
+        side = N.EnemySide()
+        assert a._pt[1] == "CENTER" and is_(a._pt[2], G.markLayer)
+        for i in range(1, G.avoidedUsed + 1):
+            f = G.avoidedPool[i]
+            assert is_(f._pt[2], a)
+            lst = ns.Hostile[0][side]
+            dx, dy = Geo.ScreenOffset(mv.x, mv.y, lst[f.agpsI], lst[f.agpsI + 1])
+            ex, ey = Geo.Rotate(dx * mv.s, dy * mv.s, mv.rot)
+            assert a._pt[4] + f._pt[4] == pytest.approx(ex, abs=1e-6)
+            assert a._pt[5] + f._pt[5] == pytest.approx(ey, abs=1e-6)
+
+    try:
+        _as(lua, ns, "Alliance")
+        N.Clear()
+        x, y = 2300.0, 300.0  # (Brill's square: the Horde's guards all round)
+        _at(lua, x, y, 0)
+        lua.execute("AGPS_T = AGPS_T + 1")
+        G.Follow()
+        G.SetZoom(60)
+        G.Redraw()
+        G.Update()
+        assert G.avoidedStripN > 0 and G.avoidedUsed > 0
+        strips = [G.avoidedStrips[i]._pt for i in range(1, G.avoidedStripN + 1)]
+        frames = [G.avoidedPool[i]._pt for i in range(1, G.avoidedUsed + 1)]
+        margin = G.markView.half * (G.AVOIDED_PAN_SHARE or 0.5) / G.markView.s  # (yards)
+        moved = 0
+        for _ in range(4):  # (a few yards east each redraw, well inside the margin)
+            x += margin / 6
+            _at(lua, x, y, 0)
+            lua.execute("AGPS_T = AGPS_T + 0.3")
+            G.Update()
+            assert all(is_(G.avoidedStrips[i + 1]._pt, p) for i, p in enumerate(strips))  # (not placed again)
+            assert all(is_(G.avoidedPool[i + 1]._pt, p) for i, p in enumerate(frames))
+            moved = max(moved, abs(G.avoidedAnchor._pt[4]) + abs(G.avoidedAnchor._pt[5]))
+            check_circles()
+        assert moved > 1  # (the anchor went with them)
+        # (past the margin: laid again round the view, the anchor back in its middle)
+        x += 2 * margin
+        _at(lua, x, y, 0)
+        lua.execute("AGPS_T = AGPS_T + 0.3")
+        G.Update()
+        assert G.avoidedAnchor._pt[4] == 0 and G.avoidedAnchor._pt[5] == 0
+        check_circles()
+    finally:
+        st.zoom = zoom
+        ns.CharDB().faction = saved
+        lua.execute("UnitFactionGroup = AGPS_UFG AGPS_POS = AGPS_POS_WAS AGPS_T = AGPS_T + 1")
+        G.Follow()
+        G.Update()

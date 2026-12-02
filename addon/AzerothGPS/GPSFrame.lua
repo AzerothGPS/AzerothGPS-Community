@@ -5200,30 +5200,57 @@ function G.AvoidedAt()
   end
   return nil
 end
+-- Laid round an anchor (issue #1039: walking zoomed in by Brill, re-placing every strip and circle each redraw was 2 ms
+-- of it): the circles and strips hang off G.avoidedAnchor, a spot G.avLay.ax, ay in the world, laid out to
+-- AVOIDED_PAN_SHARE of the map's half past the view; while the view (the marks' layer) stays that near it at the same
+-- scale and turn and the same zones show, a redraw only moves the anchor. The center map lays them round its view each
+-- time (its fade goes by the spot on its screen).
+G.AVOIDED_PAN_SHARE = 0.5
+G.avLay = nil -- { ax, ay, s, rot, half, cont, used, zones = { x, y, r, i, area, ... } }
 function G.LayAvoided(cx, cy, cont, rot, s, half)
-  local used = 0
   local N = ns.Nav
   local st = ns.settings and ns.settings.gps
   local lim = (half or 0) * 1.5
+  local anchor = not G.center and lineLayer and G.markLayer and G.AvoidedAnchor() or nil
+  -- (where the view's middle is from the anchor's spot, on the screen; past the margin, or another scale, turn or
+  -- size: laid again round the view)
+  local A, ox, oy = anchor and G.avLay, 0, 0
+  local margin = anchor and (half or 0) * G.AVOIDED_PAN_SHARE or 0
+  if A and A.s == s and A.rot == rot and A.half == half and A.cont == cont then
+    local dx, dy = Geo.ScreenOffset(cx, cy, A.ax, A.ay)
+    ox, oy = Geo.Rotate(dx * s, dy * s, rot)
+    if math.abs(ox) > margin or math.abs(oy) > margin then A = nil end
+  else
+    A = nil
+  end
+  local ax, ay = cx, cy
+  if A then ax, ay = A.ax, A.ay else ox, oy = 0, 0 end
+  local limA = lim + margin
   local zones = {}
   if st and st.showAvoided ~= false and N and N.EnemyZonesIn and s and s > 0 then
-    local yd = lim / s -- (the visible area, turned or not: the box round its corners)
+    local yd = limA / s -- (the visible area, turned or not: the box round its corners)
     -- (only those near the player or the route: N.EnemyZonesShown)
     local px, py, pc = Geo.PlayerWorld()
     if not (pc == cont or (pc and Geo.Base and Geo.Base(pc) == cont)) then px, py = nil, nil end
-    zones = N.EnemyZonesShown(cont, cx - yd, cy - yd, cx + yd, cy + yd, px, py, N.route)
+    zones = N.EnemyZonesShown(cont, ax - yd, ay - yd, ax + yd, ay + yd, px, py, N.route)
   end
+  if A and G.AvoidedSameZones(A.zones, zones) then -- (the same, laid as they are: only the anchor moves)
+    anchor:SetPoint("CENTER", G.markLayer, "CENTER", ox, oy)
+    return A.used
+  end
+  local used = 0
   -- (the center map: its rows only over its own square, the canvas clipping the rest; nothing past its edge is seen,
   -- its fade there 0)
-  local rowLim = G.center and (half or 0) or lim
+  local rowLim = G.center and (half or 0) or limA
   local circles, gold = {}, {}
+  local to = anchor or G.markLayer
   if lineLayer and G.markLayer then
     for _, z in ipairs(zones) do
       local size = 2 * z[3] * s
       if size >= G.AVOIDED_MIN_PX then
-        local dx, dy = Geo.ScreenOffset(cx, cy, z[1], z[2])
+        local dx, dy = Geo.ScreenOffset(ax, ay, z[1], z[2])
         dx, dy = Geo.Rotate(dx * s, dy * s, rot)
-        if math.abs(dx) - size / 2 <= lim and math.abs(dy) - size / 2 <= lim then
+        if math.abs(dx) - size / 2 <= limA and math.abs(dy) - size / 2 <= limA then
           local into = z[5] and gold or circles
           into[#into + 1] = { dx, dy, size / 2 }
           used = used + 1
@@ -5245,7 +5272,7 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
             f.agpsCont, f.agpsI, f.agpsElite = cont, z[4], z[5]
             f:SetSize(size, size)
             f:ClearAllPoints()
-            f:SetPoint("CENTER", G.markLayer, "CENTER", dx, dy)
+            f:SetPoint("CENTER", to, "CENTER", dx, dy)
             f:Show()
           end
         end
@@ -5256,17 +5283,54 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
   for i = framed + 1, G.avoidedUsed do G.avoidedPool[i]:Hide() end
   G.avoidedUsed = framed
   -- (each union's fill: one strip a span; the guards' red, the elites' gold)
-  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, rowLim, 1)
-  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, rowLim, 2)
+  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, rowLim, 1, anchor)
+  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, rowLim, 2, anchor)
+  if anchor then
+    anchor:SetPoint("CENTER", G.markLayer, "CENTER", 0, 0)
+    G.avLay = { ax = ax, ay = ay, s = s, rot = rot, half = half, cont = cont, used = used, zones = G.AvoidedZoneList(zones) }
+  else
+    G.avLay = nil
+  end
   return used
+end
+-- The anchor the enemy areas hang off (G.LayAvoided): an empty frame on the marks' layer, so it glides with them.
+function G.AvoidedAnchor()
+  local a = G.avoidedAnchor
+  if not a then
+    a = CreateFrame("Frame", nil, G.markLayer)
+    a:SetSize(1, 1)
+    a:SetPoint("CENTER", G.markLayer, "CENTER", 0, 0)
+    G.avoidedAnchor = a
+  end
+  return a
+end
+-- The zones (N.EnemyZonesShown's { x, y, r, i, area }) as one flat list, and whether such a list is theirs.
+function G.AvoidedZoneList(zones)
+  local out, n = {}, 0
+  for _, z in ipairs(zones) do
+    out[n + 1], out[n + 2], out[n + 3], out[n + 4], out[n + 5] = z[1], z[2], z[3], z[4], z[5] or false
+    n = n + 5
+  end
+  return out
+end
+function G.AvoidedSameZones(list, zones)
+  if not list or #list ~= 5 * #zones then return false end
+  for k, z in ipairs(zones) do
+    local n = 5 * (k - 1)
+    if list[n + 1] ~= z[1] or list[n + 2] ~= z[2] or list[n + 3] ~= z[3] or list[n + 4] ~= z[4]
+        or list[n + 5] ~= (z[5] or false) then
+      return false
+    end
+  end
+  return true
 end
 -- The union of `circles` (screen pixels) filled in `color` at AVOIDED_ALPHA on the strips of `pool` (`shown` of them up
 -- before), `sub` their sublevel; returns how many are up now.
 G.avRowsOut, G.avPieces = {}, {} -- (the rows and a row's pieces: reused each redraw)
-function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub)
+function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub, anchor)
   local n = 0
   if circles[1] and lineLayer and G.markLayer then
-    local ml = G.markLayer
+    local ml = anchor or G.markLayer -- (G.LayAvoided's anchor, else round the view)
     local cf = G.center and G.cf
     local clipR = cf and cf.round and cf.R > 0 and cf.R or nil -- (the round center map: only inside its circle)
     for _, rw in ipairs(G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim, G.avRowsOut, clipR)) do
@@ -5286,9 +5350,9 @@ function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub)
         end
         -- (each value set only when it changed; one point only, CENTER: set again, it replaces itself)
         local x, y, w = (x0 + x1) / 2, rw[1], x1 - x0
-        if t.sx ~= x or t.sy ~= y then
+        if t.sx ~= x or t.sy ~= y or t.sTo ~= ml then
           t:SetPoint("CENTER", ml, "CENTER", x, y)
-          t.sx, t.sy = x, y
+          t.sx, t.sy, t.sTo = x, y, ml
         end
         if t.sw ~= w then
           t:SetSize(w, G.AVOIDED_ROW_PX)
@@ -11645,8 +11709,9 @@ function G.GlidePan()
   local px, py = Geo.PlayerWorld()
   if not px then return end
   local st2 = S()
-  local half = math.max(canvas:GetWidth(), canvas:GetHeight()) / 2
-  local halfH = canvas:GetHeight() / 2
+  local cw, ch = canvas:GetWidth(), canvas:GetHeight()
+  local half = math.max(cw, ch) / 2
+  local halfH = ch / 2
   local facing = Geo.Facing()
   local mmZoom, mmRot = G.MinimapView(facing) -- (the map as the minimap: its radius and turn)
   local zoom = mmZoom or approachZoom or st2.zoom
@@ -11656,27 +11721,19 @@ function G.GlidePan()
   local s = half / zoom
   local cx, cy = px, py
   if st2.rotate and not mmZoom and not G.NoMapOn() and not G.center then cx, cy = G.ScreenToWorld(px, py, 0, G.HEADING_UP_LOW * halfH, rot, s) end
-  local function Off(x, y)
-    local dx, dy = Geo.ScreenOffset(cx, cy, x, y)
-    return Geo.Rotate(dx * s, dy * s, rot)
-  end
-  local function Same(l) return l and l.s == s and l.half == half and math.abs(l.rot - rot) < G.STILL_ROT end
   local lt = G.laidTiles
   -- (a building's or an underground city's inside map, "in:", glides too: down in Undercity the minimap square only
   -- moved at each redraw, a video 2026-11-16 "minimap stutters a lot in UC")
   local kind = lt and lt.laidSig
   -- (not with the art blended at its edge, view.interiorEdge: that one isn't on the layer that slides)
   local inside = kind and kind:sub(1, 3) == "in:" and not view.interiorEdge
-  if not (Same(lt) and (kind:sub(1, 5) == "tiles" or kind:sub(1, 4) == "zone" or inside)) then return end
-  G.quadLayer:ClearAllPoints()
-  G.quadLayer:SetPoint("CENTER", canvas, "CENTER", Off(lt.x, lt.y))
-  if Same(G.laidIcons) then
-    poiLayer:ClearAllPoints()
-    poiLayer:SetPoint("CENTER", canvas, "CENTER", Off(G.laidIcons.x, G.laidIcons.y))
-  end
-  if Same(G.markView) then
-    G.markLayer:ClearAllPoints()
-    G.markLayer:SetPoint("CENTER", canvas, "CENTER", Off(G.markView.x, G.markView.y))
+  if not (G.GlideSame(lt, s, half, rot) and (kind:sub(1, 5) == "tiles" or kind:sub(1, 4) == "zone" or inside)) then return end
+  -- (each layer has its one CENTER point on the canvas: SetPoint replaces it, no ClearAllPoints first; nothing made
+  -- each frame, no closures or tables: this runs every frame of a walk, issue #1039)
+  G.GlideLayer(G.quadLayer, cx, cy, lt.x, lt.y, s, rot)
+  if G.GlideSame(G.laidIcons, s, half, rot) then G.GlideLayer(poiLayer, cx, cy, G.laidIcons.x, G.laidIcons.y, s, rot) end
+  if G.GlideSame(G.markView, s, half, rot) then
+    G.GlideLayer(G.markLayer, cx, cy, G.markView.x, G.markView.y, s, rot)
     -- (all of it slid: the player's turn alone is the arrow's, turned here every frame, and a redraw for the move
     -- alone can wait for G.GLIDE_HZ; issue #316)
     G.glided = true
@@ -11688,23 +11745,42 @@ function G.GlidePan()
     -- (in the game's world map: its canvas, the game's icons and other addons' on it, glides along too, this frame,
     -- not only at each redraw; between them it stood still under our sliding map and caught up in a step at each
     -- redraw, 5 to 10 a second: item 143, "icons are jumping still, more so on this flight path")
-    G.glideCenter = { x = cx, y = cy, s = s }
+    local gc = G.glideCenterT
+    gc.x, gc.y, gc.s = cx, cy, s
+    G.glideCenter = gc
     if G.wmState.on then
       local okW, errW = pcall(G.WorldMapSync)
       if not okW then G.LogError("world map sync", errW) end
     end
   end
   local as = areaState
-  if as and as.zoom == zoom and math.abs(as.rot - rot) < 0.0005 then
-    areaLayer:ClearAllPoints()
-    areaLayer:SetPoint("CENTER", canvas, "CENTER", Off(as.ax, as.ay))
-  end
+  if as and as.zoom == zoom and math.abs(as.rot - rot) < 0.0005 then G.GlideLayer(areaLayer, cx, cy, as.ax, as.ay, s, rot) end
+end
+G.glideCenterT = {} -- (G.glideCenter's table, filled again each frame)
+-- Whether laid layer `l` (its s, half, rot as laid) is at the scale, size and turn shown: G.GlidePan slides it.
+function G.GlideSame(l, s, half, rot)
+  return l and l.s == s and l.half == half and math.abs(l.rot - rot) < G.STILL_ROT
+end
+-- Layer `layer`, laid round world spot (x, y), slid onto the view round (cx, cy) at scale `s` turned `rot`.
+function G.GlideLayer(layer, cx, cy, x, y, s, rot)
+  local dx, dy = Geo.ScreenOffset(cx, cy, x, y)
+  layer:SetPoint("CENTER", canvas, "CENTER", Geo.Rotate(dx * s, dy * s, rot))
 end
 function G.Timed(name, fn) return ns.Timed and ns.Timed(name, fn) or fn end -- (ns.Timed: Core.lua)
+-- (asked every frame of the map's: the map's size, G.MapSize, looked at again only every REDRAW_HZ_EVERY seconds, at
+-- once when the option or the saved size changed or the settings were applied, G.redrawHzAt cleared; issue #1039)
+G.REDRAW_HZ_EVERY = 0.5
 function G.RedrawHz()
-  local hz = S().hz or 20
+  local st = S()
+  local hz = st.hz or 20
+  local c, now = G.redrawHzMemo, GetTime()
+  if c and G.redrawHzAt and now - G.redrawHzAt < G.REDRAW_HZ_EVERY and now >= G.redrawHzAt and c[1] == hz
+      and c[2] == st.size and c[3] == st.width then
+    return c[4]
+  end
   local w, h = G.MapSize()
   if math.max(w, h) > G.BIG_MAP then hz = math.min(hz, G.BIG_MAP_HZ) end
+  G.redrawHzMemo, G.redrawHzAt = { st.hz or 20, st.size, st.width, hz }, now
   return hz
 end
 
@@ -14123,6 +14199,7 @@ function G.SyncPopupsOver()
 end
 
 function G.ApplySettings()
+  G.redrawHzAt = nil -- (G.RedrawHz: the map's size looked at again)
   G.ApplySeamPlayer() -- (the OpenMap stages the player set, Options > Map)
   if not G.clone then G.NoMapAutoBack() end -- (the world map option off however it went: the setup's Skip too)
   pcall(G.UpdateEscCatcher) -- (Escape closes the map, Options > Map)
@@ -21517,7 +21594,9 @@ function G.Init()
     local up, right = 0, 0
     -- (`steady` ones counted whether shown or not, Pause Routing's: the map's size the same as a route starts, never
     -- 30 wider and the row's last pushed out; Kooki3z 2026-11-27, the row's tail like every other quick button)
-    for _, t in ipairs(G.QuickSlots(true)) do
+    local slots, n = G.QuickSlotsCounted() -- (G.QuickSlots(true)'s, unsorted: the counts don't need the order)
+    for i = 1, n do
+      local t = slots[i]
       local where = (change and change[1] == t.id) and change[2] or G.QuickPlace(t.id)
       if where == "barUp" or where == "menuUp" then up = up + 1 end
       if where == "barRight" or where == "menuRight" then right = right + 1 end
@@ -21532,9 +21611,17 @@ function G.Init()
   -- The smallest height and width that hold them all (in steps of 10, up to the screen's): the column going up needs
   -- the height, the row going right (along the bottom) the width. They're apart: an "Any shape" map narrower than its
   -- row grew taller for it, up to the whole screen (2026-10-06).
+  local minSides = {} -- (the last answer: its counts and the screen's room, and the sides)
   function G.QuickMinSides(change)
     local up, right = G.QuickCounts(change)
     local maxH, maxW = G.SizeMax(), G.WidthMax()
+    local m = minSides -- (the same counts in the same room: the same sides, no steps again; issue #1039)
+    if m[1] == up and m[2] == right and m[3] == maxH and m[4] == maxW then return m[5], m[6] end
+    local h, w = G.QuickMinSidesFor(up, right, maxH, maxW)
+    m[1], m[2], m[3], m[4], m[5], m[6] = up, right, maxH, maxW, h, w
+    return h, w
+  end
+  function G.QuickMinSidesFor(up, right, maxH, maxW)
     local h, w = G.SIZE_MIN, G.SIZE_MIN
     while h < maxH and (G.QuickCapacityAt(maxW, h)) < up do h = h + 10 end
     while w < maxW do
@@ -21751,6 +21838,21 @@ function G.Init()
     local function key(t) return rank[t.id] or (t.tail or 0) * 100000 + 1000 + base[t.id] end
     table.sort(out, function(a, b) return key(a) < key(b) end)
     return out
+  end
+  -- G.QuickSlots(true)'s slots in no particular order, in a list used again each call, and how many: no list made or
+  -- sorted (G.QuickCounts, from G.MapSize: several times a redraw and in the map's every frame, issue #1039)
+  local counted = {}
+  function G.QuickSlotsCounted()
+    local n, dev = 0, S().devTools
+    for _, t in ipairs(SLOTS) do
+      local shown = not (t.dev or t.wallDev or t.edit) or dev
+      if shown and (not t.when or t.when() or t.steady) then
+        n = n + 1
+        counted[n] = t
+      end
+    end
+    for i = #counted, n + 1, -1 do counted[i] = nil end
+    return counted, n
   end
   -- Companion addons' buttons in the map menu (1.4.2, Kooki3z 2026-11-27: "Lets make azerothgps streetview icons be in
   -- the map menu as well, always shown on the horizontal line by default with a option to have them shown on map menu

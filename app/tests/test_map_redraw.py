@@ -1683,6 +1683,62 @@ def test_walking_zoomed_in_on_a_long_off_road_leg_redraws_at_the_glide_rate(game
         G.Update()
 
 
+def test_walking_the_map_works_out_its_size_in_its_redraws_alone(game):
+    # (issue #1039, QA c116-rt-c: every frame of the map's asked G.RedrawHz, and so G.MapSize, and each G.MapSize the
+    # quick buttons' room, ten units at a time, over a fresh sorted list of them: 427 ms over the 30 s walk in the game,
+    # most of "map frame, other work". Now the frame looks at the size every REDRAW_HZ_EVERY seconds, and the buttons'
+    # room is worked out again only when their counts or the screen change)
+    lua, ns = game
+    G, N, st = ns.GPS, ns.Nav, ns.settings.gps
+    frame = lua.globals().AzerothGPSFrame
+    zoom, hz = st.zoom, st.hz
+    x0, y0 = float(lua.eval("AGPS_POS[1]")), float(lua.eval("AGPS_POS[2]"))
+    fps, secs = 60, 3
+    count = lua.eval("""function(G)
+      local c = { size = 0, room = 0 }
+      local size, room, hzOf = G.MapSize, G.QuickCapacityAt, G.RedrawHz
+      local inHz = false
+      G.MapSize = function(...) if inHz then c.size = c.size + 1 end return size(...) end
+      G.QuickCapacityAt = function(...) c.room = c.room + 1 return room(...) end
+      G.RedrawHz = function(...)
+        inHz = true
+        local ok, v = pcall(hzOf, ...)
+        inHz = false
+        if not ok then error(v, 0) end
+        return v
+      end
+      return c, function() G.MapSize, G.QuickCapacityAt, G.RedrawHz = size, room, hzOf end
+    end""")
+    try:
+        st.hz = 20
+        N.Clear()
+        lua.execute("AGPS_POS[1], AGPS_POS[2] = 2300.0, 300.0 AGPS_T = AGPS_T + 1")
+        G.Follow()
+        G.SetZoom(60)
+        N.SetStops(lua.eval("{ { x = 2867, y = 792, cont = 0, name = 'Hills' } }"), False, "red")
+        for _ in range(30):
+            lua.execute(f"AGPS_T = AGPS_T + {1 / fps}")
+            frame._scripts.OnUpdate(frame, 1 / fps)
+        c, undo = count(G)
+        x = 2300.0
+        for _ in range(fps * secs):
+            x += 7 / fps
+            lua.execute(f"AGPS_POS[1] = {x} AGPS_T = AGPS_T + {1 / fps}")
+            frame._scripts.OnUpdate(frame, 1 / fps)
+        undo()
+        assert c.size <= secs / (G.REDRAW_HZ_EVERY or 0.5) + 2, c.size  # (180 before: one a frame)
+        assert c.room == 0, c.room  # (the same buttons on the same screen: their room as it was)
+        # (the map's size changed: the redraw rate's cap follows at once)
+        st.size = 900
+        assert G.RedrawHz() == G.BIG_MAP_HZ
+    finally:
+        N.Clear()
+        st.zoom, st.hz, st.size = zoom, hz, 450
+        G.ApplySettings()
+        lua.execute(f"AGPS_POS[1], AGPS_POS[2] = {x0}, {y0} AGPS_T = AGPS_T + 1")
+        G.Update()
+
+
 def test_the_stops_marks_stay_on_their_world_spot_every_frame(game):
     # (reported twice 2026-10-07: "the boats and flight path icons are repositioning every 2-3 secs while
     # moving", "the destination icons are jumping during routing as well") the stops', rides' and detours'
