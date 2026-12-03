@@ -257,9 +257,12 @@ function API.OnLayout(owner, fn)
   if G then G.layoutHooks[owner] = fn end
 end
 
--- Redraw the map on its next frame (after changing what an overlay draws).
+-- Redraw the map soon (after changing what an overlay draws): at its next redraw the rate allows, its kept tiles and
+-- icons as they are (G.RedrawOverlays; issue #1048: a full redraw each time, asked every few yards walked, was most of a
+-- walk's map work).
 function API.Redraw()
-  if GPS() then GPS().Redraw() end
+  local G = GPS()
+  if G then (G.RedrawOverlays or G.Redraw)() end
 end
 
 -- (API 22's ShowRecorder, Recording and RecordedWalks went in 1.3.14, with the recorder: no longer in this table.)

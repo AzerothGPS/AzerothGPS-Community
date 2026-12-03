@@ -97,8 +97,9 @@ center, +x right and +y up.
   portrait when the frame is on, else 4. Line up a panel of your own there with it.
 - `OnLayout(owner, fn)`: `fn(inset)` is called when that inset changes (the window frame turned
   on or off); `fn = nil` stops.
-- `Redraw()`: the map redraws on its next frame. The map skips redraws when nothing it knows
-  about changed, so call this after changing what your overlay draws.
+- `Redraw()`: the map redraws soon: at its next redraw its rate allows (while the player walks, within a fifth of a
+  second). The map skips redraws when nothing it knows about changed, so call this after changing what your overlay
+  draws. Only the overlays and lines are drawn afresh: the map's tiles and icons stay as they were laid.
 
 ## The road recorder (version 22, gone in 1.3.14)
 

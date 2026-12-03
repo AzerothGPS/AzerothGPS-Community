@@ -6999,7 +6999,8 @@ end
 G.MINIMAP_ROUTE_HZ = 20
 G.MINIMAP_ROUTE_COLOR = { 0.3, 0.8, 1 }
 G.MINIMAP_ROUTE_WIDTH = 3
-local mm = { lines = {}, used = 0, draws = 0 }
+G.MINIMAP_ROUTE_REACH = 0.72 -- (of the minimap's yards across, round the player: past its square's corner, sqrt(2) / 2)
+local mm ={ lines = {}, used = 0, draws = 0 }
 G.minimapRoute = mm
 -- World (x, y) on the minimap, from its middle (the player at px, py), in its units: `yards` across `width`, turned
 -- by `facing` when the minimap turns (Layers.MinimapOffset the other way round).
@@ -7138,9 +7139,14 @@ function G.UpdateMinimapRoute(force)
     l:SetEndPoint("CENTER", f, cx2, cy2)
     l:Show()
   end
-  -- (only the route's chunks within the minimap's reach: G.EachSegmentNear)
-  G.EachSegmentNear(r, cont, px, py, yards, function(x1, y1, x2, y2, kind, stop, partCont, _, _, _, part, i)
+  -- (only the route's chunks within the minimap's reach: G.EachSegmentNear; its reach the square's corner, half the
+  -- width's diagonal, and each piece wholly past it on one side skipped before its guards and swims are looked at:
+  -- issue #1048, the whole width round the player was 4 times the pieces shown, 2 ms a draw walking in the game)
+  local reach = yards * G.MINIMAP_ROUTE_REACH
+  G.EachSegmentNear(r, cont, px, py, reach, function(x1, y1, x2, y2, kind, stop, partCont, _, _, _, part, i)
     if paused or (stop or 1) ~= 1 or partCont ~= level then return end -- (the way to the next stop, on this level)
+    if (x1 > px + reach and x2 > px + reach) or (x1 < px - reach and x2 < px - reach)
+        or (y1 > py + reach and y2 > py + reach) or (y1 < py - reach and y2 < py - reach) then return end
     -- (a small drop, under Router.JUMP_CALLOUT_YD: drawn as the walk, no coil; Router.JumpCalledOut)
     local R = ns.Router
     if kind == R.KIND_DROP and part and not R.JumpCalledOut(part.pts, part.kinds, i) then kind = R.KIND_OFFROAD end
@@ -18750,6 +18756,14 @@ function G.Redraw()
   elapsed = 1
   G.Mirror("Redraw") -- (the extra map window too: actions in sync across them)
 end
+-- Another addon's overlay changed (API.Redraw): drawn at the next redraw the rate allows, the kept tiles and icons left
+-- as they are (its lines are drawn afresh each redraw), and walking at the glide's rate. (Issue #1048, QA c116-rt-c: a
+-- companion asking every few yards walked (a plugin's line that follows the player) forced a full
+-- redraw each time, the icons gathered again and the glide skipped: 103 of 288 redraws, 20 ms a second.)
+function G.RedrawOverlays()
+  G.overlayDue = true
+  G.Mirror("RedrawOverlays")
+end
 
 -- The player picks a map style (issue #75: the Map Style buttons, /agps style, Options > Map): not while a game holds
 -- the map (API.HoldMap: said so, false). Live, no reload, but the Seamless style picked when the stitched map wasn't
@@ -23124,7 +23138,9 @@ function G.Init()
     if forced then G.drawVersion = G.drawVersion + 1 end -- (asked for: everything placed again, G.Update's `still`)
     -- Nothing changed (standing still, same view, same route): skip, but still redraw at
     -- least every REDRAW_IDLE seconds (ETAs, timers, refreshed layers).
-    if not ViewChanged() and not forced then
+    local asked = G.overlayDue -- (an overlay changed, G.RedrawOverlays: no idle skip)
+    G.overlayDue = nil
+    if not ViewChanged() and not forced and not asked then
       local idle = now - lastFull
       if idle < REDRAW_IDLE then return end
       -- (no route or stop, no dock countdown, no party dots, the mouse off the map, the layers

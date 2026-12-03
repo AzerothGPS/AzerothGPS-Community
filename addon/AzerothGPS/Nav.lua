@@ -393,6 +393,8 @@ N.HOSTILE_WALK_KINDS = { [0] = true, [1] = true, [4] = true }
 N.HOSTILE_WARN_YD = 20 -- walked this far past one town's guards: in the warning
 N.HOSTILE_NAME_YD = 800 -- a town's name: the nearest town or place label this near its guards, else the zone's
 local hostileSpans = setmetatable({}, { __mode = "k" }) -- [part] = { side = , [i] = spans or false }
+-- [a first part trimmed as followed] = { the whole part, its pieces before the trimmed one's first } (N.Follow's)
+N.trimmedOf = setmetatable({}, { __mode = "k" })
 -- The stretches of route part `part`'s piece i (its points i and i + 1) within their reach: { t1, t2, t1, t2, ... }
 -- (0 to 1 along the piece), or false. Sampled every Router.HOSTILE_STEP yards, as the router weighs them; each piece
 -- worked out once, when it's first drawn.
@@ -406,6 +408,15 @@ function N.HostileSpans(part, i)
   end
   local v = memo[i]
   if v ~= nil then return v end
+  -- (the first part as followed: a new trimmed copy every TRIM_MOVED_YD walked, its pieces after the first the whole
+  -- part's own, read from there, so they're sampled once a route, not again each step; issue #1048: every redraw of the
+  -- map and the minimap sampled the guards along each piece near the player again, most of the minimap route's cost)
+  local tr = N.trimmedOf[part]
+  if tr and i > 1 then
+    v = N.HostileSpans(tr[1], i + tr[2])
+    memo[i] = v
+    return v
+  end
   v = false
   local pts, k = part.pts, part.kinds and part.kinds[i]
   local x1, y1, x2, y2 = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
@@ -6019,6 +6030,7 @@ function Follow(r, px, py, ahead)
   end
   local trimmed = { cont = full.cont, pts = np, kinds = nk, stop = full.stop, zs = nz, fz = nf, leg = full.leg,
     sketch = full.sketch, unknown = full.unknown }
+  N.trimmedOf[trimmed] = { full, bi - 1 } -- (its pieces after the first: the whole part's, N.HostileSpans)
   r.parts[1], r.pts, r.kinds = trimmed, np, nk
   r.followIdx, r.consumed = bi, consumed
   local b = r.base
