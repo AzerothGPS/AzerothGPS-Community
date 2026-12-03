@@ -3520,6 +3520,34 @@ N.OFF_FLOOR_NEAR_YD = 10
 N.OFF_FLOOR_LAND_ROAD_YD = 10
 N.OFF_FLOOR_GROUND_YD = 4
 N.OFF_FLOOR_ARRIVE_YD = 3
+-- Whether the route followed to stop `d` (the next) still climbs (or goes down) to its floor ahead of the player: its
+-- walk's heights (`fz`, else `zs`) where the player is along it (from r.followIdx, Follow's) a floor off the stop's
+-- (OFF_FLOOR_Z), and a point further on within it. Then a stop a floor off isn't arrived by OFF_FLOOR_ARRIVE_YD (#1064:
+-- with the world grid on, Brill inn's Mage Trainer upstairs stands 2.3 yd over the foot of its stairs, and was "arrived"
+-- there on the ground floor before the climb). Past the climb, or no heights: the usual rules.
+function N.ClimbAhead(d)
+  local r = N.route
+  local full = r and r.fullFirst
+  local z = d and d == N.dest and N.StopHeight(d)
+  if not (z and full and full.stop == 1 and full.cont == d.cont and full.pts) then return false end
+  local floors = full.fz or full.zs
+  if not floors then return false end
+  local i0 = r.followIdx or 1
+  local here = false
+  for i = i0, math.min(i0 + 1, #full.pts / 2) do
+    local f = floors[i]
+    if type(f) == "number" then
+      if math.abs(f - z) <= N.OFF_FLOOR_Z then return false end -- (on the climb, or on its floor: the usual rules)
+      here = true
+    end
+  end
+  if not here then return false end
+  for i = i0 + 2, #full.pts / 2 do
+    local f = floors[i]
+    if type(f) == "number" and math.abs(f - z) <= N.OFF_FLOOR_Z then return true end
+  end
+  return false
+end
 N.NPC_BY_YD = 2
 -- (an NPC serving across a counter, NPC_COUNTER_SERVICES (Data/Npcs.lua's letters: b a banker, a an auctioneer): the
 -- player can't stand by it; Kooki3z 2026-11-23, "except for auctioneers and bankers, they are sometimes further away
@@ -10055,7 +10083,8 @@ local function CheckArrival(px, py, cont)
         else
           at = false
         end
-      elseif d2 > N.OFF_FLOOR_ARRIVE_YD ^ 2 then
+      elseif d2 > N.OFF_FLOOR_ARRIVE_YD ^ 2 or N.ClimbAhead(d) then
+        -- (the route to it still climbing to its floor ahead: not by x and y under or beside it, N.ClimbAhead; #1064)
         at = false
       else
         why = "within 3 yd"
