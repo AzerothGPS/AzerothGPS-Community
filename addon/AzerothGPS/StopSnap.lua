@@ -10,7 +10,8 @@
 -- - a stop already on walkable ground (a surface the player reaches, or water, on its floor in its own cell) isn't
 --   moved; a stop moved takes the floor's height as the route's (Nav's guessZ, zSource "snap");
 -- - not: a corpse (where you died), a guide's step (theirs), a dungeon's way in (its portal), the capitals (their city
---   grids), a region of the grid the game didn't load, anywhere off the open world's continents.
+--   grids), a stop with a height on a floor of a building's own grid or a fine patch (theirs too: an upstairs room),
+--   a region of the grid the game didn't load, anywhere off the open world's continents.
 -- Nav's Copy asks once a stop (`snapped` kept on it).
 local _, ns = ...
 local SS = {}
@@ -105,6 +106,19 @@ local function OffFloor(s, z, gz)
   return 0
 end
 
+-- Whether height z at (x, y) is a floor of a building's own grid (BuildingGrid.lua's BG.At: within CityGrid's FLOOR_Z)
+-- or of the fine patch whose fence holds the spot (FinePatch.lua's FP.FloorNear: within its SPOT_Z).
+function SS.OnFineFloor(cont, x, y, z)
+  local BG, FP = ns.BuildingGrid, ns.FinePatch
+  if BG and BG.At and BG.At(cont, x, y, z) then return true end
+  if FP and FP.FenceAt and FP.Region and FP.FloorNear then
+    local fid = FP.FenceAt(cont, x, y)
+    local reg = fid and FP.Region(cont, x, y)
+    if reg and FP.FloorNear(fid, reg, x, y, z) then return true end
+  end
+  return false
+end
+
 -- Where stop `d` should be: x, y, z (z nil for a stop with no height of its own), moved; or nil, left where it is.
 function SS.Spot(d)
   local WG, N, Geo = ns.WorldGrid, ns.Nav, ns.Geo
@@ -124,6 +138,10 @@ function SS.Spot(d)
   local npc = tonumber(d.npcId) ~= nil
   local z = d.z
   if z == nil and npc and N and N.SpawnZ then z = N.SpawnZ(cont, x, y) end
+  -- (a stop with a height on a floor of a building's own grid or a fine patch: that grid's, as a capital's. The world
+  -- grid's 8.33 yd cells have no floor upstairs: Brill's Mage Trainer, upstairs in the inn, went 15 yd out of it onto
+  -- the ground, and the route to him was a flat walk outside: no "Take the stairs down" on the way back, 2026-12-03)
+  if z ~= nil and SS.OnFineFloor(cont, x, y, z) then return nil end
   local cell = c.cell
   local gx, gy = floor(x / cell), floor(y / cell)
   local own = Cell(WG, c, gx, gy)
