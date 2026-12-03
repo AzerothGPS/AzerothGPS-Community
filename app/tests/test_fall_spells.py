@@ -161,6 +161,41 @@ def test_walk_on_air_glides_down_like_gliding_on_air_but_not_on_its_cooldown(cli
         lua.execute("GetSpellCooldown = function() return 0, 0, 1 end")
 
 
+def test_the_ultralight_goblin_glider_glides_down_from_the_bags_with_engineering(cliff):
+    """The Ultralight Goblin Glider (item 260825, Kooki3z 2026-12-01: "make sure this item the Ultralight Goblin Glider is
+    in the consideration for items for spell jumping"): from the bags, its use is Gliding on Air (1271049, 10 s, ends
+    on landing), a 5 min cooldown of its own; the client lets only Engineering 250 use it."""
+    lua, ns, be, route = cliff
+    glider = "GetItemCount = function(id) return id == 260825 and 1 or 0 end"
+    eng = ("GetProfessions = function() return 1 end "
+           "GetProfessionInfo = function(i) return 'Engineering', 0, %d, 300, 0, 0, 202 end")
+    try:
+        be(WARRIOR, glider, eng % 250)
+        ns.FallSpells.SkillsChanged()
+        ns.FallSpells.Refresh()
+        c = ns.FallSpells.Current()
+        assert c and c.row.item == 260825 and c.drop > 50
+        r = route()
+        assert r.length < 160 and ns.Router.KIND_DROP in kinds(r)
+        m, _text = drop_step(lua, ns, r)
+        m.dist = 3
+        assert ns.Turns.NowText(m, lua.eval("function(v) return v end")) == "Use Ultralight Goblin Glider, then jump down"
+        # (without Engineering 250: not taken, the long way)
+        be(eng % 249)
+        ns.FallSpells.SkillsChanged()
+        ns.FallSpells.Refresh()
+        assert ns.FallSpells.Current() is None
+        assert route().length > 200
+        # (no glider in the bags: nothing either)
+        be(NO_FEATHERS, eng % 300)
+        ns.FallSpells.SkillsChanged()
+        ns.FallSpells.Refresh()
+        assert ns.FallSpells.Current() is None
+    finally:
+        lua.execute("GetProfessions = nil GetProfessionInfo = nil")
+        ns.FallSpells.SkillsChanged()
+
+
 def test_the_last_feather_spent_works_the_route_out_again(cliff):
     """The reagent gone mid-route (or the spell unusable): what's ready changed, so the route is worked out again
     (Nav.OptionsChanged), without the big drop. The buff up on the cast that spent it still counts."""

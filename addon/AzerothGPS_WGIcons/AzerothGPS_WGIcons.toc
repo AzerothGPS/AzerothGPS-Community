@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: |cff2680ffAzerothGPS data: icon names|r
+## Notes: Part of AzerothGPS, loaded automatically when needed. Keep it enabled.
+## Author: AzerothGPS
+## Group: AzerothGPS
+## IconTexture: Interface\AddOns\AzerothGPS\Media\Device
+## LoadOnDemand: 1
+## Dependencies: AzerothGPS
+
+IconNames.lua

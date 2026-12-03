@@ -170,21 +170,23 @@ def test_one_guide_at_a_time():
     assert F.On() and not O.On() and len(_stops(ns)) == 1 and _stops(ns)[0][4]
 
 
-def test_flowup_route_is_on_by_itself_and_the_other_guides_first():
+def test_flowup_route_is_off_until_the_player_turns_it_on():
+    # (on by itself with its addon loaded until 1.4.5; a player's report on 1.4.4.2, 2026-12-02: "Zygor will get set
+    # to 'On' and I cant interact with any of the map options". Now only the player's pick turns a guide on)
     lua, ns = _game(off=False)
     lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = -8950.0, 0.0, 0")
     F = ns.FlowUp
-    assert F.On() and ns.CharDB().flowupFollow is None
+    assert not F.On() and ns.CharDB().flowupFollow is None
     F.Tick()
-    assert len(_stops(ns)) == 1
-    # OpenXP and Azeroth Pilot loaded too: theirs first (and asking each other doesn't loop)
+    assert _stops(ns) == []  # (nothing routed by itself)
+    F.Toggle()  # (the player's pick: its button)
+    assert F.On() and ns.CharDB().flowupFollow is True
+    # (another guide addon loaded too: neither on by itself; the one picked, only)
     lua, ns = _game(off=False)
+    lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = -8950.0, 0.0, 0")
     lua.execute("OpenXPArrow = {} APR = { Arrow = { Active = false, x = 0, y = 0 } }")
-    F, O, A = ns.FlowUp, ns.OpenXP, ns.AzerothPilot
-    assert A.On() and not O.On() and not F.On()
-    # with FlowUp Route on by hand, the others stay off by themselves
-    ns.CharDB().flowupFollow = True
-    lua.execute("RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = { index = 3, active = true } } }")
-    assert F.On() and not ns.RestedXP.On() and not A.On() and not O.On()
-    for k in ("Zygor", "Polestar", "Questify"):
-        assert not ns[k].On()
+    assert not any(ns[k].On() for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp"))
+    ns.FlowUp.Toggle()
+    assert ns.FlowUp.On() and [k for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp") if ns[k].On()] == ["FlowUp"]
+
+

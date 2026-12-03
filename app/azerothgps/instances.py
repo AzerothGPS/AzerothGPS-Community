@@ -64,6 +64,12 @@ BOSS_ORDER = Path(__file__).parent / "data" / "instance_bosses.json"  # the usua
 SKIP_MAPS = {13, 29, 44, 169}  # test maps, an unused copy, the unused Emerald Dream
 
 
+# The height of an instance's way in through another one (its `ghost` spot: the client's Map.Corpse gives none), by its
+# map id (item 185, Kooki3z 2026-12-01: Blackwing Lair's stop said "Below you, 148 yd down" at its way in): Blackwing
+# Lair's, the Orb of Command's spawn (the game server's gameobject 179879: -7662.9, -1218.7, 287.8).
+GHOST_Z = {469: 287.8}
+
+
 def level_id(map_id: int) -> int:
     return LEVEL_BASE + map_id
 
@@ -943,7 +949,10 @@ def instances_lua(cd: ClientData, built: list, log=print) -> str:
         if inst.corpse and inst.entrances and inst.entrances[0][0] not in (0, 1):
             # (in through another instance: its icon on the continent where the ghost's way in is)
             c, x, y = inst.corpse
-            out.append(f"  ghost = {{ {c}, {x:.1f}, {y:.1f} }},")
+            # (its height where the game has one: GHOST_Z, item 185)
+            gz = GHOST_Z.get(inst.map_id)
+            zs = f", {gz:.1f}" if gz is not None else ""
+            out.append(f"  ghost = {{ {c}, {x:.1f}, {y:.1f}{zs} }},")
         out.append("  bosses = {")
         out += bl
         out.append("  } }")

@@ -532,6 +532,124 @@ def test_a_double_click_on_any_icon_of_the_games_map_makes_a_stop_there(wm):
         """)
 
 
+# The game's scroll container as Blizzard_MapCanvas keeps it: its own view (current middle, 0-1 on its canvas, and scale),
+# set by InstantPanAndZoom, read by GetCurrentScrollX/Y and GetCanvasScale; each time it lays its canvas out again by
+# itself (an addon's icons made again, its window resized) it puts the scroll frame's scroll back on that view
+# (AGPS_WMS.relayout). `limit`: its scroll limit, the vertical scroll never past it.
+GAME_SCROLL = """
+  local box = WorldMapFrame.ScrollContainer
+  box.Child = NewWidget("Frame", "AGPSTestWorldMapChildShift")
+  box.Child.GetWidth = function() return 1002 end
+  box.Child.GetHeight = function() return 668 end
+  AGPS_WMS = { maps = {}, zooms = {}, sets = 0, cur = { x = 0.5, y = 0.5, s = 1 } }
+  local function Apply()
+    local c = AGPS_WMS.cur
+    AGPS_WMS.h = c.x * 1002 - box:GetWidth() / 2 / c.s
+    local v = c.y * 668 - box:GetHeight() / 2 / c.s
+    if AGPS_WMS.limit then v = math.min(v, AGPS_WMS.limit) end
+    AGPS_WMS.v = v
+  end
+  box.InstantPanAndZoom = function(_, sc, u, v, raw)
+    table.insert(AGPS_WMS.zooms, { sc, u, v, raw })
+    AGPS_WMS.cur = { x = u, y = v, s = sc }
+    Apply()
+  end
+  AGPS_WMS.relayout = Apply
+  box.GetCurrentScrollX = function() return AGPS_WMS.cur.x end
+  box.GetCurrentScrollY = function() return AGPS_WMS.cur.y end
+  box.GetCanvasScale = function() return AGPS_WMS.cur.s end
+  box.SetHorizontalScroll = function(_, h) AGPS_WMS.sets = AGPS_WMS.sets + 1 AGPS_WMS.h = h end
+  box.SetVerticalScroll = function(_, v)
+    AGPS_WMS.sets = AGPS_WMS.sets + 1
+    AGPS_WMS.v = AGPS_WMS.limit and math.min(v, AGPS_WMS.limit) or v
+  end
+  box.GetHorizontalScroll = function() return AGPS_WMS.h end box.GetVerticalScroll = function() return AGPS_WMS.v end
+  WorldMapFrame.GetMapID = function() return AGPS_WMS.map end
+  WorldMapFrame.SetMapID = function(_, id) AGPS_WMS.map = id table.insert(AGPS_WMS.maps, id) end
+"""
+GAME_SCROLL_OFF = """
+  local box = WorldMapFrame.ScrollContainer
+  box.Child, box.InstantPanAndZoom, box.SetHorizontalScroll, box.SetVerticalScroll, box.GetHorizontalScroll, box.GetVerticalScroll = nil
+  box.GetCurrentScrollX, box.GetCurrentScrollY, box.GetCanvasScale = nil
+  WorldMapFrame.GetMapID, WorldMapFrame.SetMapID = nil
+"""
+
+
+def test_the_games_icons_stay_on_ours_when_it_lays_its_canvas_out_again_standing_still(wm):
+    # Kooki3z 2026-12-02 for 1.4.5: "bug, sometimes the in game map icons shift and don't correct" (a screenshot in
+    # Silverpine Forest: the game's player arrow, Questie's and other addons' icons a step off our map, our arrow and
+    # route). The view moved since the last zoom (the player walked): only the scroll frame's own scroll was set, the
+    # game's own view stayed at the last zoom's middle, and each time the game laid its canvas out again by itself
+    # its scroll went back there; pulled there twice for the same view it was left there for good.
+    lua, ns = wm
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(GAME_SCROLL)
+    st.useWorldMap = True
+    G.ApplySettings()
+    try:
+        lua.globals().ToggleWorldMap()
+        assert G.WorldMapHosted()
+        G.LookAt(1, -600.0, -4200.0, 300.0)
+        G.Update(True)
+        assert G.WorldMapSync() is True
+        assert lua.eval("#AGPS_WMS.zooms") == 1  # (the zoom: the game's own view on ours)
+        # walked 120 yd south-east at the same zoom: a new view, its scroll set
+        G.LookAt(1, -720.0, -4320.0, 300.0)
+        G.Update(True)
+        assert G.WorldMapSync() is True
+        want_h, want_v = lua.eval("AGPS_WMS.h"), lua.eval("AGPS_WMS.v")
+        # standing there, the game lays its canvas out again now and then (an addon's icons made again)
+        for _ in range(4):
+            G.WorldMapSync()
+            lua.execute("AGPS_WMS.relayout()")
+            G.WorldMapSync()
+        assert lua.eval("AGPS_WMS.h") == pytest.approx(want_h, abs=0.01)
+        assert lua.eval("AGPS_WMS.v") == pytest.approx(want_v, abs=0.01)
+        # (and its own view is ours: laid out again once more, nothing moves)
+        lua.execute("AGPS_WMS.relayout()")
+        assert lua.eval("AGPS_WMS.h") == pytest.approx(want_h, abs=0.01)
+        assert lua.eval("AGPS_WMS.v") == pytest.approx(want_v, abs=0.01)
+        # (once a view: standing still, nothing set again frame after frame)
+        n = lua.eval("#AGPS_WMS.zooms")
+        sets = lua.eval("AGPS_WMS.sets")
+        for _ in range(5):
+            assert G.WorldMapSync() is False
+        assert lua.eval("#AGPS_WMS.zooms") == n and lua.eval("AGPS_WMS.sets") == sets
+    finally:
+        lua.execute(GAME_SCROLL_OFF)
+        lua.execute("WorldMapFrame:Hide()")
+        G.WorldMapChanged()
+        G.Follow()
+
+
+def test_a_scroll_the_game_holds_at_its_limit_is_still_left_there(wm):
+    # (1.2.5's stutters, reported 2026-11-13: setting it again every frame fought the game every frame. With the game's
+    # own view put on ours once, a scroll it still pulls back to its limit is left there)
+    lua, ns = wm
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(GAME_SCROLL)
+    st.useWorldMap = True
+    G.ApplySettings()
+    try:
+        lua.globals().ToggleWorldMap()
+        G.LookAt(1, -600.0, -4200.0, 300.0)
+        G.Update(True)
+        assert G.WorldMapSync() is True
+        lua.execute("AGPS_WMS.limit = AGPS_WMS.v - 50 AGPS_WMS.relayout()")
+        zooms, sets = lua.eval("#AGPS_WMS.zooms"), lua.eval("AGPS_WMS.sets")
+        for _ in range(10):
+            G.WorldMapSync()
+            lua.execute("AGPS_WMS.relayout()")
+        assert lua.eval("#AGPS_WMS.zooms") - zooms <= 1
+        assert lua.eval("AGPS_WMS.sets") - sets <= 6
+    finally:
+        lua.execute("AGPS_WMS.limit = nil")
+        lua.execute(GAME_SCROLL_OFF)
+        lua.execute("WorldMapFrame:Hide()")
+        G.WorldMapChanged()
+        G.Follow()
+
+
 def test_the_games_map_is_kept_under_ours_on_a_land_with_no_continent_map(wm):
     # (seen in game 2026-11-11: "on Zephras Isle using in game map it has this permanent static image that follows the
     # player's position on map pan": Zephras Isle has zones only, and the game's map was never moved under ours there)

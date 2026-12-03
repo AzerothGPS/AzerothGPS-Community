@@ -3,8 +3,9 @@
 -- the step's waypoint in world yards, HereBeDragons' wx, wy, instance) is the route's first stop; when RestedXP moves on
 -- (the step checked off there, its waypoint reached or skipped), that stop is done and the next step's place is the stop.
 -- Getting to a RestedXP stop doesn't finish it (RestedXP says when its step is done: N.CheckArrival). A step with no
--- place to go (talk to someone right here) leaves no stop until one that has. Another route picked (Quest Route, a
--- search, a stop removed by hand) turns it off. Read only: nothing in RestedXP is changed or called.
+-- place to go (talk to someone right here) leaves no stop until one that has ("Waiting for the guide's next step"). Only
+-- the player's own change (Quest Route, a search, the route cleared, its stop removed by hand) turns it off; a route set
+-- by code is waited behind (item 206, Nav's N.GuideNoStop). Read only: nothing in RestedXP is changed or called.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
 
@@ -22,14 +23,12 @@ end
 local function CDB() return ns.CharDB and ns.db and ns.CharDB() end
 
 -- Following RestedXP's steps (per character, kept over a /reload).
--- On by itself where RestedXP Guides is loaded, until it's turned off (asked 2026-11-10: "RestedXP and Zygor routing,
--- have these on by default"): nothing saved is the default, on with the guide addon there, unless Zygor Route was
--- turned on by hand (one guide at a time).
+-- Off unless the player turns it on (since 1.4.5; one guide at a time: turning one on turns the others off).
 function X.On()
+  -- (only when the player picked it: its button, or the setup's guide page. On by itself where its addon was loaded
+  -- before 1.4.5; a player's report, 2026-12-02: "Zygor will get set to 'On'")
   local cdb = CDB()
-  if not cdb then return false end
-  if cdb.rxpFollow ~= nil then return cdb.rxpFollow == true end
-  return X.Available() and cdb.zygorFollow ~= true and cdb.polestarFollow ~= true and cdb.questifyFollow ~= true and cdb.aprFollow ~= true and cdb.openxpFollow ~= true and cdb.flowupFollow ~= true
+  return (cdb and cdb.rxpFollow == true) and true or false
 end
 
 -- The waypoint RestedXP's arrow points at, if it's a step's place to go: the element, else nil.
@@ -146,6 +145,27 @@ function X.Key(e)
   return string.format("%s:%.1f,%.1f@%s", tostring(e.step.index or e.step.title or "?"), e.wx, e.wy, tostring(X.Cont(e)))
 end
 
+-- The step itself, without its place (its waypoint moved round a quest's area is the same step: Nav's
+-- N.GuideStepMoved).
+function X.StepId(e)
+  return tostring(e.step.index or e.step.title or "?")
+end
+
+-- The quests the step is to do where it points (its kill or collect, `.complete`, `.mob`, ...: its elements' quest ids,
+-- not those it picks up or turns in): { id, ... }, or false. Nav's N.GuideQuestHold holds the arrow in their areas.
+X.NOT_DONE_THERE = { accept = true, turnin = true, abandon = true, pickup = true }
+function X.Quests(e)
+  local out, seen = {}, {}
+  for _, f in ipairs(type(e.step.elements) == "table" and e.step.elements or {}) do
+    local q = type(f) == "table" and tonumber(f.questId)
+    if q and not X.NOT_DONE_THERE[f.tag or ""] and not seen[q] then
+      seen[q] = true
+      out[#out + 1] = q
+    end
+  end
+  return out[1] and out or false -- (false: not a quest step, never held)
+end
+
 -- The step's text as RestedXP shows it: the waypoint's title, the step's arrow text ("Talk to|nKanati": its
 -- lines joined), its title, else its first line in RestedXP's window (the step's elements' text, `>>Talk to Kanati`, or the
 -- text RestedXP made of them); and whether it's the arrow text (its lines joined). Nil when there's none.
@@ -180,6 +200,42 @@ function X.Stop()
   end
 end
 
+-- The guide's next steps with a place after the one `e` is on, for Guide steps ahead (GuideAhead.lua, item 169): up to
+-- `n` of them, in the guide's order: { { x, y, cont, z, name, guide, npcText, key }, ... }. Not a step RestedXP has done,
+-- marks optional, or doesn't show this character (its own IsStepShown, read only); a step's first place to go.
+function X.Ahead(e, n)
+  local out = {}
+  local rxp = rawget(_G, "RXP")
+  local guide = type(rxp) == "table" and rxp.currentGuide
+  local s = e and e.step
+  local i = type(s) == "table" and tonumber(s.index)
+  if not (i and n and n > 0 and type(guide) == "table" and type(guide.steps) == "table") then return out end
+  local shown = type(rxp.IsStepShown) == "function" and rxp.IsStepShown
+  for j = i + 1, #guide.steps do
+    if #out >= n then break end
+    local t = guide.steps[j]
+    local ok = type(t) == "table" and not t.completed and not t.optional and t.active ~= false
+      and type(t.elements) == "table"
+    if ok and shown then
+      local fine, v = pcall(shown, t, guide)
+      ok = not fine or v ~= false
+    end
+    if ok then
+      for _, f in ipairs(t.elements) do
+        if type(f) == "table" and not f.skip and tonumber(f.wx) and tonumber(f.wy) and tonumber(f.instance) then
+          local p = { wx = f.wx, wy = f.wy, instance = f.instance, zone = f.zone, title = f.title, step = t }
+          local cont = X.Cont(p)
+          local name, label, full = X.Name(p)
+          out[#out + 1] = { x = p.wy, y = p.wx, cont = cont, z = X.Height(p, cont), name = name, guide = label,
+            npcText = full, key = X.Key(p) }
+          break
+        end
+      end
+    end
+  end
+  return out
+end
+
 -- One look at RestedXP's arrow (every X.TICK while on).
 function X.Tick()
   if not X.On() or not ns.Nav then return end
@@ -188,9 +244,15 @@ function X.Tick()
   local key = e and X.Key(e)
   local i, d = X.Stop()
   if d and d.rxp ~= key then
-    -- (RestedXP moved past it: the step is done, so is the stop)
-    N.RemoveStop(i)
-    d = nil
+    -- (its waypoint moved round its quest's area, the player in it: the stop moved there quietly, no new route;
+    -- N.GuideStepMoved)
+    local cont = e and X.Cont(e)
+    if not (e and N.GuideStepMoved and N.GuideStepMoved(d, "rxp", key, X.StepId(e), e.wy, e.wx, cont, X.Height(e, cont),
+      X.Quests(e))) then
+      -- (RestedXP moved past it: the step is done, so is the stop)
+      N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
+      d = nil
+    end
   end
   if d then N.RenameStop(d, X.Name(e)) end -- (its text filled in since: a quest's name; no new route)
   if d and d.z == nil then
@@ -201,26 +263,32 @@ function X.Tick()
       if N.Invalidate then N.Invalidate() end
     end
   end
-  if key and not d then
-    if X.lastKey == key then
-      -- (RestedXP still on the same step and its stop gone: another route was picked, or it was removed by hand)
-      X.SetOn(false)
-      ns.Print(L["RestedXP Route: off (the route was changed). Click RestedXP Route to follow the guide again."])
-      return
-    end
+  local what = not d and N.GuideNoStop(X, key, "RestedXP")
+  if what == "off" then
+    -- (its stop gone with the player's own change, the guide still on the same place: another route set, the route
+    -- cleared, its stop removed by hand. Nothing else turns it off, item 206: a stop AzerothGPS took out is put back,
+    -- a route set by code (a dungeon's boss route, another addon's) waited behind; Nav's N.GuideNoStop)
+    X.SetOn(false)
+    ns.Print(L["RestedXP Route: off (the route was changed). Click RestedXP Route to follow the guide again."])
+    return
+  end
+  if what == "put" then
     local cont = X.Cont(e)
     local name, guide, full = X.Name(e)
     N.InsertStop({ x = e.wy, y = e.wx, z = X.Height(e, cont), cont = cont, name = name, guide = guide, npcText = full,
-      rxp = key }, 1, true)
+      rxp = key, guideStep = X.StepId(e), guideQuests = X.Quests(e) }, 1, true)
   end
   X.lastKey = key
+  local GA = ns.GuideAhead
+  if GA then GA.Sync("rxp", e and X.Ahead(e, GA.Count() - 1)) end
+  N.GuideSeen(X, X.Stop() ~= nil) -- (its stop in the route now: N.GuideNoStop)
 end
 
 function X.SetOn(on)
   local cdb = CDB()
   if not cdb then return end
-  cdb.rxpFollow = on and true or false -- (off is kept too: the default is on)
-  X.lastKey = nil
+  cdb.rxpFollow = on and true or false -- (off is kept too)
+  if ns.Nav and ns.Nav.GuideReset then ns.Nav.GuideReset(X) else X.lastKey = nil end
 end
 
 -- The button: on replaces the route with RestedXP's current step (and each one after it); off leaves the route.

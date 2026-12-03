@@ -116,7 +116,9 @@ def test_mulgore_s_plain_from_skywatcher_plateau_the_whole_addon_walks_it_on_the
     assert min(p[i] for i in range(1, len(p) + 1, 2)) > -900  # (never by Thunder Bluff's mesas, south of the stop)
 
 
-@pytest.mark.parametrize("name", ["Archmage Tervosh", "Ian Strom", "Jadenvis Seawatcher"])
+# (Ian Strom, Booty Bay: in its walled fine patch since 1.4.5, item 158, the world grid alone never walks in there;
+# test_bootybay_patch.py routes to him through the patch)
+@pytest.mark.parametrize("name", ["Archmage Tervosh", "Jadenvis Seawatcher"])
 def test_a_stop_up_a_building_is_walked_to_on_its_floor_not_its_foot(game, name):
     # (bake9's sweep: the walk by road ground longer than WG.ROAD_DETOUR_MAX times the line was searched again with no
     # road preference, and that plain walk ended at another of the goals, the building's foot (Tervosh up Jaina's tower

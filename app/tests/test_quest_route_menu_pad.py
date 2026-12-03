@@ -130,7 +130,7 @@ def _sel(ns):
 def test_x_pops_out_the_icons_and_the_d_pad_moves_over_them_from_the_first(padmenu):
     lua, ns = padmenu
     G, P, st = ns.GPS, ns.Pad, ns.settings.gps
-    st.questLevelOrder = "gray"  # (whatever is on: the focus starts on the first)
+    st.questLevelOrder = "low"  # (whatever is on: the focus starts on the first)
     qr = _focus_qr(lua, ns)
     _press(lua, "PAD3")
     assert G.QuestWaysOpen() and len(ns.Nav.stops) == 0

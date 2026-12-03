@@ -22,7 +22,7 @@ def _game(zygor=True, off=True):
             title = "|cffffee00Razor Hill|r\\n(in Durotar)",
             goal = { num = 2, status = "incomplete", parentStep = AGPS_ZSTEP7 } } } }
         """)
-    if off:  # (a character who turned the guide routes off: on is the default, test_*_on_by_itself below)
+    if off:  # (a character who turned the guide routes off: off is the default since 1.4.5, test_*_off_until_the_player_turns_it_on)
         cdb = ns.CharDB()
         cdb.rxpFollow, cdb.zygorFollow = False, False
     return lua, ns
@@ -117,19 +117,21 @@ def test_a_zygor_step_down_in_the_cleft_of_shadow_is_on_the_cleft_s_floor():
     assert ns.Nav.StopZ(d) == pytest.approx(d.z, abs=0.5)
 
 
-def test_zygor_route_is_on_by_itself_with_zygor_and_restedxps_first_where_both_are():
-    # (asked 2026-11-10: "RestedXP and Zygor routing, have these on by default"; one guide at a time)
+def test_zygor_route_is_off_until_the_player_turns_it_on():
+    # (on by itself with its addon loaded until 1.4.5; a player's report on 1.4.4.2, 2026-12-02: "Zygor will get set
+    # to 'On' and I cant interact with any of the map options". Now only the player's pick turns a guide on)
     lua, ns = _game(off=False)
-    Z, X = ns.Zygor, ns.RestedXP
-    assert Z.On() and not X.On() and ns.CharDB().zygorFollow is None
+    Z = ns.Zygor
+    assert not Z.On() and ns.CharDB().zygorFollow is None
     Z.Tick()
-    assert len(_stops(ns)) == 1 and _stops(ns)[0][4]
-    Z.Toggle()
-    assert not Z.On() and ns.CharDB().zygorFollow is False and _stops(ns) == []
-    # (both guide addons loaded, neither set: RestedXP's; Zygor's once RestedXP's is turned off)
+    assert _stops(ns) == []  # (nothing routed by itself)
+    Z.Toggle()  # (the player's pick: its button)
+    assert Z.On() and ns.CharDB().zygorFollow is True
+    # (another guide addon loaded too: neither on by itself; the one picked, only)
     lua, ns = _game(off=False)
-    Z, X = ns.Zygor, ns.RestedXP
     lua.execute("RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = { index = 3, active = true } } }")
-    assert X.On() and not Z.On()
-    X.Toggle()
-    assert not X.On() and Z.On()
+    assert not any(ns[k].On() for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp"))
+    ns.Zygor.Toggle()
+    assert ns.Zygor.On() and [k for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp") if ns[k].On()] == ["Zygor"]
+
+

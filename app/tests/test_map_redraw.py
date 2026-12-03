@@ -3414,6 +3414,50 @@ def test_the_route_stays_shown_while_a_finished_search_works_it_out_again(game):
         N.Clear()
 
 
+def test_each_map_tells_the_layers_where_its_quest_icons_go(game):
+    # (asked 2026-12-02: "just like on the GPS map, hide our '?' when questie is installed to prevent duplicates", a
+    # screenshot of the game's world map) the map in the game's world map asks Layers.Marks for "worldmap", our icons
+    # on the game's minimap for "minimap", the GPS map's own window for neither (Layers.QuestieTurnIns: Questie loaded
+    # hides our turn-ins on the first two); Questie loading after us has the icons gathered again
+    lua, ns = game
+    G, Lay = ns.GPS, ns.Layers
+    lua.execute("""
+      AGPS_WHERE = {}
+      AGPS_MARKS = AGPS_NS.Layers.Marks
+      AGPS_NS.Layers.Marks = function(...)
+        AGPS_WHERE[#AGPS_WHERE + 1] = select(9, ...) or "window"
+        return AGPS_MARKS(...)
+      end
+    """)
+    was = G.wmState.on
+    try:
+        def drawn():
+            lua.execute("AGPS_WHERE = {}")
+            G.drawVersion = G.drawVersion + 1
+            G.laidIcons = None
+            _redraw(lua, ns)
+            return set(lua.eval("AGPS_WHERE").values())
+
+        G.wmState.on = False
+        assert drawn() == {"window"}
+        G.wmState.on = True  # (laid over the game's world map)
+        assert drawn() == {"worldmap"}
+        G.wmState.on = was
+        lua.execute("AGPS_WHERE = {}")
+        G.MinimapIconList(2254, 293, 0, 2000)
+        assert set(lua.eval("AGPS_WHERE").values()) == {"minimap"}
+        # Questie loaded after us: Layers.version bumped, so every map's icons are gathered again
+        v = Lay.version
+        lua.eval("AGPS_FIRE")("ADDON_LOADED", "Questie")
+        assert Lay.version == v + 1
+        lua.eval("AGPS_FIRE")("ADDON_LOADED", "SomeOtherAddon")
+        assert Lay.version == v + 1
+    finally:
+        G.wmState.on = was
+        lua.execute("AGPS_NS.Layers.Marks = AGPS_MARKS AGPS_MARKS = nil AGPS_WHERE = nil")
+        G.drawVersion = G.drawVersion + 1
+
+
 def test_resizing_from_the_corner_turns_on_once_for_1_1_0_saves(game):
     # (asked 2026-10-03) 1.1.0 saved "Lock map size" on for everyone (its default): logging in with 1.1.1 turns
     # resizing from the corner on once; a later choice to turn it off is kept
@@ -7001,8 +7045,9 @@ def test_the_players_floor_down_in_undercity_is_followed_along_its_roads(game):
     try:
         N.ResetCityTrack()
         lua.execute("AGPS_T = (AGPS_T or 0) + 10")
-        # off a lift (Undercity's lifts' bottoms, -41.5): that's the floor
-        assert at(1594.9, 290.8) == pytest.approx(-41.5)
+        # off a lift (Undercity's lifts' bottoms, -41.5): that's the floor (the city grid's own height of it since 1.4.5's
+        # lift exit, item 166: -41)
+        assert at(1594.9, 290.8) == pytest.approx(-41.5, abs=1)
         # started where floors lie over each other (Jeremiah Payson's spot on the ring, a walkway near): not guessed
         N.ResetCityTrack()
         assert at(1595.3, 224.7) is None

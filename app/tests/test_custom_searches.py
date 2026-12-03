@@ -308,14 +308,16 @@ def test_the_icon_picker_is_its_own_popup_with_a_search(sx):
     pk.search._scripts.OnTextChanged(pk.search)
     got = [pk.list[i] for i in range(1, len(pk.list) + 1)]
     names = [str(S.IconLabel(v)).lower() for v in got]
-    assert names and all("bag" in n for n in names[1:]) and "inv_misc_bag_08" in names
-    assert not any(isinstance(v, (int, float)) for v in got[1:])
+    # (the named ones: "bag" in their names; file ids too since item 174, by a spell's, item's or file's name with it)
+    named = [n for n, v in zip(names, got) if not isinstance(v, (int, float))]
+    assert named and all("bag" in n for n in named[1:]) and "inv_misc_bag_08" in names
     # (the word typed itself as an icon: only a file the game has)
     lua.globals().AGPS_PK = pk
     lua.execute("AGPS_PK.probe.GetTextureFileID = function() return nil end")
     pk.search._scripts.OnTextChanged(pk.search)
-    names = [str(S.IconLabel(pk.list[i])).lower() for i in range(1, len(pk.list) + 1)]
-    assert "bag" not in names and all("bag" in n for n in names)
+    got = [pk.list[i] for i in range(1, len(pk.list) + 1)]
+    names = [str(S.IconLabel(v)).lower() for v in got]
+    assert "bag" not in names and all("bag" in n for n, v in zip(names, got) if not isinstance(v, (int, float)))
     pk.search.SetText(pk.search, "zzqqxx")
     pk.search._scripts.OnTextChanged(pk.search)
     assert len(pk.list) == 0 and str(pk.count._text) == "No icons match." and not pk.cells[1]._shown
@@ -349,7 +351,7 @@ def test_the_icon_picker_is_its_own_popup_with_a_search(sx):
     S.ScrollPicker(-100)
     assert pk.top0 == 0
     S.PickIcon(136003)
-    assert f.iconValue == 136003 and str(f.iconName._text) == "File id 136003"
+    assert f.iconValue == 136003 and str(f.iconName._text) == str(S.IconLabel(136003))  # (its name: item 174)
     f.iconBtn._scripts.OnClick(f.iconBtn)
     f.Hide(f)
     if f._scripts.OnHide:

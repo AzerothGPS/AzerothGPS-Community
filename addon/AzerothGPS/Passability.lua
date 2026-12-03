@@ -1617,16 +1617,31 @@ end
 -- closed as a wall is, in the walks' searches, the blocks' (those it's in worked out here, and their neighbors) and the
 -- straight checks. Whether it changed (the walks then start over: Router.WallsChanged).
 local banKey = ""
+-- (item 181, Kooki3z 2026-12-01: a swim removed in Stormwind's canal stayed: the coarse grid has no canal water there,
+-- so its rows banned nothing, and the capitals' own grid never looked at bans. Each ban also keeps its swim's own line,
+-- `pts`: water within LINE_BAN_YD of it is banned too, for every grid: the world's, the capitals', the fine patches')
+P.LINE_BAN_YD = 10
+local lineBans = {} -- [cont] = { flat point list, ... }
 function P.SetSwimBans(bans)
   local parts = {}
   for _, b in ipairs(bans or {}) do
-    local rows = b.rows
+    local rows = b.rows or {}
+    local pts = b.pts or {}
     parts[#parts + 1] = b.cont .. ":" .. #rows .. ":" .. (rows[1] or 0) .. ":" .. (rows[2] or 0) .. ":" .. (rows[#rows] or 0)
+      .. ":" .. #pts .. ":" .. (pts[1] or 0) .. ":" .. (pts[2] or 0)
   end
   local key = table.concat(parts, "/")
   if key == banKey then return false end
   banKey = key
   EnsureWalls()
+  lineBans = {}
+  for _, b in ipairs(bans or {}) do
+    if type(b.pts) == "table" and #b.pts >= 2 then
+      local l = lineBans[b.cont] or {}
+      lineBans[b.cont] = l
+      l[#l + 1] = b.pts
+    end
+  end
   banRows, banDirty = {}, {}
   for _, b in ipairs(bans or {}) do
     local g = ns.Terrain and ns.Terrain[b.cont]
@@ -1636,7 +1651,7 @@ function P.SetSwimBans(bans)
       local H = ns.TerrainHPA and ns.TerrainHPA[b.cont]
       if H and not (H.w == g.w and H.h == g.h) then H = nil end
       local d = H and (banDirty[b.cont] or {})
-      local rows = b.rows
+      local rows = b.rows or {}
       for i = 1, #rows - 2, 3 do
         local r, a, cnt = rows[i], rows[i + 1], rows[i + 2]
         local l = br[r] or {}
@@ -1654,8 +1669,27 @@ function P.SetSwimBans(bans)
   if P.ClearSegMemo then P.ClearSegMemo() end
   return true
 end
+-- Whether (x, y) is within LINE_BAN_YD of the flat point list `pts` (a removed swim's own line).
+function P.NearLine(pts, x, y, reach)
+  reach = reach or P.LINE_BAN_YD
+  local r2 = reach * reach
+  local n = #pts
+  if n == 2 then return (pts[1] - x) ^ 2 + (pts[2] - y) ^ 2 <= r2 end
+  for i = 1, n - 3, 2 do
+    local ax, ay, bx, by = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+    local dx, dy = bx - ax, by - ay
+    local l2 = dx * dx + dy * dy
+    local t = l2 > 0 and math.max(0, math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) or 0
+    local px, py = ax + dx * t, ay + dy * t
+    if (px - x) ^ 2 + (py - y) ^ 2 <= r2 then return true end
+  end
+  return false
+end
 -- Whether world (x, y) on `cont` is in water banned now (P.SetSwimBans; the world grid's swims there are closed).
 function P.SwimBanned(cont, x, y)
+  for _, pts in ipairs(lineBans[cont] or {}) do
+    if P.NearLine(pts, x, y) then return true end
+  end
   local g = ns.Terrain and ns.Terrain[cont]
   local br = g and banRows[g]
   if not br then return false end
@@ -1667,6 +1701,7 @@ function P.SwimBanned(cont, x, y)
   return false
 end
 function P.AnySwimBans(cont)
+  if lineBans[cont] and lineBans[cont][1] then return true end
   local g = ns.Terrain and ns.Terrain[cont]
   return g ~= nil and banRows[g] ~= nil and next(banRows[g]) ~= nil
 end
@@ -1674,6 +1709,9 @@ end
 -- not on the ban itself, which is saved.)
 local banIndex = setmetatable({}, { __mode = "k" })
 function P.InSwimSection(ban, cont, x, y)
+  if ban and ban.cont == cont and type(ban.pts) == "table" and #ban.pts >= 2 and P.NearLine(ban.pts, x, y) then
+    return true -- (its swim's own line, item 181)
+  end
   local g = ns.Terrain and ns.Terrain[cont]
   if not (g and ban and ban.cont == cont and ban.rows) then return false end
   local ix = banIndex[ban.rows]

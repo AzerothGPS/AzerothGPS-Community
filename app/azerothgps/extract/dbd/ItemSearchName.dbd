@@ -1,0 +1,32 @@
+COLUMNS
+int ID
+int AllowableClass
+locstring Display_lang
+int ExpansionID
+int Flags
+int ItemLevel
+int<Faction::ID> MinFactionID
+int MinReputation
+int OverallQualityID
+int RequiredAbility
+int RequiredLevel
+int<SkillLine::ID> RequiredSkill
+int RequiredSkillRank
+int AllowableRaces?
+
+LAYOUT 4516C8B0
+COMMENT this client's layout only (WoW Forever 1.60.1): the Choose Icon names, iconnames.py (item 174)
+$noninline,id$ID<32>
+Display_lang
+OverallQualityID<u8>
+ExpansionID<32>
+MinFactionID<u16>
+MinReputation<32>
+AllowableClass<32>
+RequiredLevel<8>
+RequiredSkill<u16>
+RequiredSkillRank<u16>
+RequiredAbility<u32>
+ItemLevel<u16>
+Flags<32>[5]
+AllowableRaces<32>[2]

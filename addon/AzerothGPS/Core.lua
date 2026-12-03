@@ -18,6 +18,7 @@ ns.DEFAULTS = {
     minimapIcons = false, -- the map's icons shown on the game's minimap too (issue #10; off by default since 1.1.8, #31)
     minimapShape = "auto", -- the game's minimap: "auto" (GPS.MinimapSquare), "round", "square"
     replaceMinimap = false, -- the GPS map as the game's minimap (1.2.0, asked 2026-11-08; GPSFrame's G.MinimapMode)
+    showCrosshair = true, -- the look-around crosshair and its Confirm Route button (item 192; off: the button with stops only)
     useWorldMap = false, -- the GPS map in the game's world map window, not one of its own (1.2.0, asked 2026-11-10)
     escClosesMap = true, -- Escape closes the world map with the GPS map in it, as the game's own does (off: asked 2026-11-20)
     -- an extra GPS map window, left open, Escape never closing it (Kooki3z 2026-11-20; GPSFrame's G.extra); its own
@@ -108,6 +109,7 @@ ns.DEFAULTS = {
     layerQuests = true, -- your quests' objectives and turn-ins
     layerQuestAreas = true, -- ... and their objective areas, outlined (on the map)
     layerQuestAreasMinimap = true, -- ... and on the GPS map as the minimap (asked 2026-11-15: "2 choices")
+    questAreaShiftClick = true, -- Shift-click a quest's objective icon: its area hidden or shown (item 202)
     layerHerbs = true, -- herbs you've gathered, hovered on the minimap, right-clicked or imported
     layerOre = true, -- ... and ore
     nodeFilter = {}, -- the herbs and veins picked in Find Herbs and Ore, { [name] = true }: only those shown (none: all)
@@ -150,8 +152,9 @@ ns.DEFAULTS = {
     -- questTrackedOnly on, G.SetQuestToggle)
     questTurninsOnly = false, -- the quest route: only the finished quests' turn-ins
     questObjectivesOnly = false, -- the quest route: only the objectives, no turn-ins
-    questLevelOrder = "off", -- the quest route by level: "off" (fastest), "low" (lowest first), "gray" (about to turn gray first); Nav.QuestBands
+    questLevelOrder = "off", -- the quest route by level: "off" (fastest), "low" (lowest first); Nav.QuestBands
     questAutoReroute = false, -- the quest route made again by itself on a quest picked up or finished (Nav.MarkQuestRouteStale)
+    guideStepsAhead = 1, -- the leveling guides' steps routed to at a time, 1-3 (1: the step you're on; GuideAhead.lua, item 169)
     questPickRoute = false, -- the route to the quest picked in the quest log or tracker (C_SuperTrack; G.PickedQuestRoute)
     avoidHighZones = true, -- routes keep out of zones too high for the character (red on the map), if there's a way round
     dungeonRoute = true, -- entering a dungeon or raid starts its boss route (other routes held off while on)
@@ -507,6 +510,7 @@ function ns.SetIcon(tex, icon, fallback)
   local atlas = type(icon) == "string" and icon:match("^atlas:(.+)$")
   -- (what it shows, for GPSFrame's G.ScaledIcon: the same drawn at its size on the screen; asked 2026-11-16)
   tex.agpsSrc, tex.scaledFile = icon, nil
+  tex.agpsOnce, tex.agpsOnceFb, tex.roundK = nil, nil, nil -- (ns.SetIconOnce's, GPSFrame's G.RoundIcon's: set again)
   if atlas then
     if tex.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
       tex:SetAtlas(atlas)
@@ -517,6 +521,16 @@ function ns.SetIcon(tex, icon, fallback)
   end
   tex:SetTexCoord(0, 1, 0, 1) -- undo a previous atlas's coordinates
   tex:SetTexture(icon)
+end
+
+-- ns.SetIcon, done only when `tex` shows something else: the map's icons set again on every redraw put each game icon
+-- back over its sharp copy at its size (GPSFrame's G.ScaledIcon), which then loaded that again, two texture changes
+-- per icon per redraw (Kooki3z 2026-12-01: the map's opening still stuttered on the live client, its hundred herbs and
+-- ore near Orgrimmar; the client's own time, not the addon's Lua). Any ns.SetIcon on it after: set again next time.
+function ns.SetIconOnce(tex, icon, fallback)
+  if tex.agpsOnce ~= nil and tex.agpsOnce == icon and tex.agpsOnceFb == fallback then return end
+  ns.SetIcon(tex, icon, fallback)
+  tex.agpsOnce, tex.agpsOnceFb = icon, fallback
 end
 
 -- The character's name, or nil while the game hasn't given it yet: right after logging in (a new
@@ -1002,6 +1016,17 @@ local function InitDB()
     ns.QuestsToLayers(gps)
     for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
       if type(t) == "table" then ns.QuestsToLayers(t.gps) end
+    end
+  end
+  -- (item 197, Kooki3z 2026-12-01: About to turn gray first removed: a player who had it gets Off (the fastest order),
+  -- once, in every profile)
+  if not db.noGrayOrder145 then
+    db.noGrayOrder145 = true
+    if gps and gps.questLevelOrder == "gray" then gps.questLevelOrder = "off" end
+    for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
+      if type(t) == "table" and type(t.gps) == "table" and t.gps.questLevelOrder == "gray" then
+        t.gps.questLevelOrder = "off"
+      end
     end
   end
   Merge(db.settings, ns.DEFAULTS)
@@ -1625,6 +1650,108 @@ function ns.RegisterPopup(f, strata)
     end)
   end
 end
+-- A dropdown's list `list` opened from `from` (a control in a window): over that window always, all of it (item 173,
+-- Kooki3z 2026-12-01: the Search Button popup's Where list opened behind it, only its last two choices peeking out
+-- under it; 2026-12-02: again, and a row's Where list in Options under the window's own border). Over the front of
+-- the window's frames (ns.FrontIn: its border too, the game's NineSlice at level 500, not only its top frame's level),
+-- at FULLSCREEN_DIALOG or the window's strata when that's over it; never lower than it already is (the game puts its
+-- menu 500 over the dropdown: lowered to the window's level + 100 it went under the window's border and contents);
+-- and again a frame later (a window clicked is raised after the click opened the list).
+ns.LIST_STRATA, ns.LIST_LEVEL, ns.LIST_OVER, ns.LIST_MAX_LEVEL = "FULLSCREEN_DIALOG", 40, 20, 9800
+function ns.TopFrame(f)
+  local top = f
+  while top and top.GetParent do
+    local p = top:GetParent()
+    if not p or p == UIParent then break end
+    top = p
+  end
+  return top
+end
+-- The front of `f` and every frame shown in it (not `skip`'s): the highest strata among them and the highest frame
+-- level at that strata.
+function ns.FrontIn(f, skip, strata, level, depth)
+  level, depth = level or 0, depth or 0
+  if not f or f == skip or depth > 40 then return strata, level end
+  if f.IsShown and not f:IsShown() then return strata, level end
+  local s = f.GetFrameStrata and f:GetFrameStrata()
+  local l = f.GetFrameLevel and tonumber(f:GetFrameLevel()) or 0
+  local o, cur = ns.STRATA_ORDER[s] or 0, ns.STRATA_ORDER[strata] or 0
+  if o > cur then strata, level = s, l elseif o == cur and l > level then level = l end
+  if f.GetChildren then
+    for _, c in ipairs({ f:GetChildren() }) do strata, level = ns.FrontIn(c, skip, strata, level, depth + 1) end
+  end
+  return strata, level
+end
+function ns.ListOver(list, from, later)
+  if not (list and list.SetFrameStrata) then return false end
+  local strata, level = ns.LIST_STRATA, ns.LIST_LEVEL
+  if from then
+    local fs, fl = ns.FrontOf(from) -- (its parents' too: a window inside another)
+    local ts, tl = ns.FrontIn(ns.TopFrame(from), list)
+    if (ns.STRATA_ORDER[ts] or 0) > (ns.STRATA_ORDER[fs] or 0) then fs, fl = ts, tl
+    elseif ts == fs and tl > fl then fl = tl end
+    if (ns.STRATA_ORDER[fs] or 0) > (ns.STRATA_ORDER[strata] or 0) then strata = fs end
+    if fs == strata then level = math.max(level, fl + ns.LIST_OVER) end
+  end
+  local cs = list.GetFrameStrata and list:GetFrameStrata()
+  local cl = list.GetFrameLevel and tonumber(list:GetFrameLevel()) or 0
+  if (ns.STRATA_ORDER[cs] or 0) > (ns.STRATA_ORDER[strata] or 0) then strata = cs end -- (already over it)
+  if cs == strata then level = math.max(level, cl) end
+  list:SetFrameStrata(strata)
+  if list.SetFrameLevel then list:SetFrameLevel(math.min(level, ns.LIST_MAX_LEVEL)) end
+  if list.Raise then list:Raise() end
+  if from and not later and C_Timer and C_Timer.After then
+    C_Timer.After(0, function()
+      if list.IsShown and list:IsShown() then ns.ListOver(list, from, true) end
+    end)
+  end
+  return true
+end
+-- The front of `f`'s frames: the highest strata among it and its parents up to UIParent, and the highest frame level
+-- among those at that strata (item 176: our map's search panel under its map when the map, or a frame another addon
+-- put it in, is at a higher strata than the panel's own).
+function ns.FrontOf(f)
+  local strata, level = nil, 0
+  local n = 0
+  while f and f ~= UIParent and n < 30 do
+    n = n + 1
+    local s = f.GetFrameStrata and f:GetFrameStrata()
+    local l = f.GetFrameLevel and tonumber(f:GetFrameLevel()) or 0
+    local o, cur = ns.STRATA_ORDER[s] or 0, ns.STRATA_ORDER[strata] or 0
+    if o > cur then strata, level = s, l elseif o == cur and l > level then level = l end
+    f = f.GetParent and f:GetParent() or nil
+  end
+  return strata, level
+end
+-- `frame` (a panel opened from `owner`) over everything it opens from: at least strata `min`, over `owner`'s front.
+function ns.RaiseOver(frame, owner, min)
+  local strata, level = ns.FrontOf(owner)
+  min = min or "DIALOG"
+  if (ns.STRATA_ORDER[strata] or 0) < (ns.STRATA_ORDER[min] or 0) then strata, level = min, 0 end
+  frame:SetFrameStrata(strata)
+  if frame.SetFrameLevel then frame:SetFrameLevel(math.min(9000, level + 20)) end
+  return strata
+end
+-- The game's dropdown (a DropdownButton) `dd`: its menu over `dd`'s window each time it opens (ns.ListOver), by the
+-- button's OnMenuOpen event, else the menu description's acquired callback (`root`, from its SetupMenu generator).
+function ns.MenuOver(dd, root)
+  if root then
+    if root.AddMenuAcquiredCallback then
+      pcall(root.AddMenuAcquiredCallback, root, function(menu) ns.ListOver(menu, dd) end)
+    end
+    return
+  end
+  if dd.agpsMenuOver or not dd.RegisterCallback then return end
+  local mixin = rawget(_G, "DropdownButtonMixin")
+  local ev = type(mixin) == "table" and type(mixin.Event) == "table" and mixin.Event.OnMenuOpen
+  if not ev then return end
+  dd.agpsMenuOver = true
+  pcall(dd.RegisterCallback, dd, ev, function(_, button)
+    local b = button or dd
+    local menu = b.menu or (b.GetMenu and b:GetMenu())
+    if menu then ns.ListOver(menu, dd) end
+  end, dd)
+end
 -- The map opened out (`on`): the popups showing lifted over it; back: every lifted one at its own strata again.
 function ns.SetPopupsOver(on)
   ns.popupsOver = on and true or nil
@@ -2008,6 +2135,9 @@ end
 ev:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" and arg1 == addonName then
     InitDB()
+  elseif event == "ADDON_LOADED" and arg1 == "Questie" then
+    -- (Questie loaded after us: the maps' icons gathered again, our turn-ins left out now, Layers.QuestieTurnIns)
+    if ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
   elseif event == "PLAYER_ENTERING_WORLD" then
     ns.OnEnteringWorld(arg1, arg2) -- (isInitialLogin, isReloadingUi)
     -- (a walk being recorded ends at a loading screen; after a /reload, recording goes on)

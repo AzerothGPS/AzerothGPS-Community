@@ -174,24 +174,23 @@ def test_one_guide_at_a_time():
     assert O.On() and not A.On() and len(_stops(ns)) == 1 and _stops(ns)[0][4]
 
 
-def test_openxp_route_is_on_by_itself_and_the_other_guides_first():
+def test_openxp_route_is_off_until_the_player_turns_it_on():
+    # (on by itself with its addon loaded until 1.4.5; a player's report on 1.4.4.2, 2026-12-02: "Zygor will get set
+    # to 'On' and I cant interact with any of the map options". Now only the player's pick turns a guide on)
     lua, ns = _game(off=False)
     lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = -8950.0, 0.0, 0")
     O = ns.OpenXP
-    assert O.On() and ns.CharDB().openxpFollow is None
+    assert not O.On() and ns.CharDB().openxpFollow is None
     O.Tick()
-    assert len(_stops(ns)) == 1
-    # Azeroth Pilot loaded too: its route first (and asking each other doesn't loop)
+    assert _stops(ns) == []  # (nothing routed by itself)
+    O.Toggle()  # (the player's pick: its button)
+    assert O.On() and ns.CharDB().openxpFollow is True
+    # (another guide addon loaded too: neither on by itself; the one picked, only)
     lua, ns = _game(off=False)
+    lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = -8950.0, 0.0, 0")
     lua.execute("APR = { Arrow = { Active = false, x = 0, y = 0 } }")
-    O, A = ns.OpenXP, ns.AzerothPilot
-    assert A.On() and not O.On()
-    A.Toggle()
-    assert not A.On() and O.On()
-    # with OpenXP Route on by hand, the others stay off by themselves
-    for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot"):
-        ns.CharDB()[{"RestedXP": "rxpFollow", "Zygor": "zygorFollow", "Polestar": "polestarFollow",
-                     "Questify": "questifyFollow", "AzerothPilot": "aprFollow"}[k]] = None
-    ns.CharDB().openxpFollow = True
-    lua.execute("RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = { index = 3, active = true } } }")
-    assert O.On() and not ns.RestedXP.On() and not A.On()
+    assert not any(ns[k].On() for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp"))
+    ns.OpenXP.Toggle()
+    assert ns.OpenXP.On() and [k for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp") if ns[k].On()] == ["OpenXP"]
+
+

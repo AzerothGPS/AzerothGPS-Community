@@ -42,6 +42,26 @@ local LONGER_SHARE, LONGER_YD = 1.1, 30 -- "clearly longer": more than 10% and 3
 local KEEP_SECONDS = 20
 
 N.stops = {} -- { { x, y, cont, name, icon }, ... } in visiting order
+-- Who changed the route (item 206, Kooki3z 2026-12-02: a leveling guide's route "gets dropped and switched to off ... if
+-- player didn't set another route or turn it off themselves it should stay enabled"): N.playerEdits counts the routes
+-- set, cleared or with a stop removed (N.SetStops, N.Clear, N.RemoveStop, N.SetLoop), but for those made by AzerothGPS
+-- itself, inside N.ByCode (a stop reached, a dungeon's boss route, another addon's route through the API, a guide's own
+-- step done). A guide turns off only when its stop went with the player's own change (N.GuideNoStop).
+N.playerEdits = 0
+N.byCode = 0
+function N.PlayerEdit() -- (no more file locals: Lua 5.1 allows 200)
+  if N.byCode == 0 then N.playerEdits = N.playerEdits + 1 end
+end
+-- fn(...) as AzerothGPS's own change, not the player's: its results (an error passed on, the count put back first).
+function N.ByCodeDone(ok, ...)
+  N.byCode = N.byCode - 1
+  if not ok then error((...), 0) end
+  return ...
+end
+function N.ByCode(fn, ...)
+  N.byCode = N.byCode + 1
+  return N.ByCodeDone(pcall(fn, ...))
+end
 N.dest = nil -- the next stop (N.stops[1])
 N.route = nil -- Router result from the player's position at routeX/routeY
 N.arrivedAt = nil
@@ -109,6 +129,11 @@ local function Copy(d)
   if z == nil and not d.corpse and N.EntrancePortalAt then
     local t = N.EntrancePortalAt(d.cont, d.x, d.y)
     if t and t.z1 then z, zSource = t.z1, "own" end
+    -- (a raid's way in through another instance: its own spot's height, Blackwing Lair's orb; item 185)
+    if z == nil and N.EntranceGhostZ then
+      local gz = N.EntranceGhostZ(d.cont, d.x, d.y)
+      if gz then z, zSource = gz, "own" end
+    end
   end
   if z ~= nil then
     zSource = zSource or "own"
@@ -118,7 +143,7 @@ local function Copy(d)
     local t = N.EntrancePortalAt(d.cont, d.x, d.y)
     if t and t.z1 then z, zSource = t.z1, "portal" end
   end
-  if z == nil and zSource == nil and not (d.corpse or d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup)
+  if z == nil and zSource == nil and not (d.corpse or d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup or d.guideAhead)
       and N.GuessStopZ then
     z, zSource = N.GuessStopZ(d)
   end
@@ -142,13 +167,19 @@ local function Copy(d)
     apr = d.apr, -- (an Azeroth Pilot Reloaded step's: its key, AzerothPilot.lua)
     openxp = d.openxp, -- (an OpenXP step's: its key, OpenXP.lua)
     flowup = d.flowup, -- (a FlowUp step's: its key, FlowUp.lua)
+    guideAhead = d.guideAhead, aheadKey = d.aheadKey, -- (a guide's step ahead: its guide and key, GuideAhead.lua)
     guide = d.guide, -- (a guide step's guide and step, "RestedXP, step 89": its map pin's tooltip, N.GuideStopName)
+    guideStep = d.guideStep, -- (a guide step's own step, without its place: N.GuideStepMoved)
+    guideQuests = d.guideQuests, -- (the quests the guide's step is to do there, its kill or collect: N.GuideQuestHold)
+    guideMoved = d.guideMoved, -- (the quests whose area its place moved in, its guide's step the same: N.GuideStepMoved)
+    areaFallback = d.areaFallback, -- (its own place, moved to its quest's area's edge: N.CheckQuestAreaFallback)
     questie = d.questie, -- (Questie's "Set TomTom Target", Import.QuestieTarget)
     npcId = d.npcId, npcName = d.npcName, -- (an NPC's from the search or its pin: its creature id and name, the Target button's)
     listed = d.listed, -- (a trip in its listed order's, N.keepOrder)
     avoidJumps = d.avoidJumps, -- (its leg's jumps avoided: "spell" or "all", N.AvoidLegJumps)
     avoidSwim = d.avoidSwim, -- (its leg's swimming avoided, N.AvoidLegSwim)
-    snapped = d.snapped, snapFrom = d.snapFrom } -- (on walkable ground, and where it was made when moved: StopSnap.lua)
+    snapped = d.snapped, snapFrom = d.snapFrom, -- (on walkable ground, and where it was made when moved: StopSnap.lua)
+    byCode = d.byCode } -- (set by AzerothGPS or another addon, not the player: N.ByCode; a guide waits behind it)
 end
 
 -- The stops are saved per character, so /reload and relogging keep the route.
@@ -248,6 +279,25 @@ function N.StandIn()
   if r == nil or not r.pending then return false end
   local WG = ns.WorldGrid
   return N.Landing() or (WG and WG.On and WG.On()) or false
+end
+-- A stand-in for good (1.4.5, Kooki3z at Highperch in Thousand Needles: "this area seems confused on routing, never
+-- resolves"): the trip's route a stand-in (N.StandIn) for STAND_IN_MAX_SECONDS on end for the same stops, rerouted or
+-- not, its searches still going (one to ground the grid can't reach from where the player is grinds its whole budget,
+-- then the way through the guards', a minute and more at a frame's 1 ms, and again once WG.UNREACHED_SECONDS is up).
+-- Then the faded line isn't drawn (GPSFrame) and the directions say "No way found yet" (N.Status); the searches go on,
+-- and a route that lands is shown as ever.
+N.STAND_IN_MAX_SECONDS = 120
+N.standInWait = {} -- (since when the route has been a stand-in, `since`; the stops' version then, `v`. A field, not a
+-- local: the file is at Lua 5.1's 200 locals)
+function N.StandInGivenUp()
+  local w = N.standInWait
+  if not N.StandIn() then
+    w.since, w.v = nil, nil
+    return false
+  end
+  local now = GetTime()
+  if w.v ~= version or not w.since or now < w.since then w.since, w.v = now, version end
+  return now - w.since >= N.STAND_IN_MAX_SECONDS
 end
 
 -- A route through `stops` ({ x, y, cont, name?, icon? } each) in the given order, or in
@@ -473,6 +523,11 @@ function N.SwimSpans(part, i)
     v = { 0, 1 }
   elseif x2 and k == R.KIND_OFFROAD then
     local wet = N.GridWaterSpans(part, i) -- (a grid piece: its grid's own water; else the terrain's cells)
+    -- (its world grid tiles not decoded yet, in the frame: none for now, nothing kept; asked again once they're in)
+    if wet == N.SWIM_WAIT then
+      N.swimWaits = N.swimWaits + 1
+      return false
+    end
     if wet == nil then wet = P.WaterSpans(part.cont, x1, y1, x2, y2) end
     -- (from a capital's water, its own cells (CityGrid.InWater: a canal the terrain's 8-yd cells don't see): the swim
     -- out of it, CityGrid.WayOut, 1.4.3. Only the way out's own pieces, N.WayOutPieces: a bridge over the canal is over
@@ -546,6 +601,71 @@ end
 -- 0.3 yd under the water the grid walks: "Swim 328 yd" drawn down the Southfury from its bridge (item 78c, Kooki3z).
 N.GRID_SWIM_STEP = 2
 N.GRID_SWIM_NEAR_Z = 3
+-- (1.4.5) In the frame (no background job running) its world grid tiles are read only once decoded: a tile decoded
+-- there (WorldGrid's Tile) was tens of ms on the slow client's clock, and with the decoded tiles' cache at
+-- WG.TILE_CACHE_MB a long route's first tiles are often dropped by the time it's put together in the frame (SetSwim)
+-- or first drawn. Not decoded: N.SWIM_WAIT, the tiles decoded by a background job each (N.WantSwimTiles); SwimSpans
+-- answers no swim and keeps nothing, nor do the swims' sums built on it while any waited (N.swimWaits), and once a tile
+-- is in, the route's swims are summed again, its directions worked out again and the map redrawn (N.SwimTilesIn).
+N.SWIM_WAIT = "wait"
+N.swimWaits = 0
+-- Whether this runs in a background job (a coroutine of the Router's), not in the frame. (Lua 5.1: nil on the main
+-- thread; 5.2 and later: the main thread and true)
+function N.InJob()
+  local co, main = coroutine.running()
+  return co ~= nil and not main
+end
+-- The world grid's tiles round the piece (x1, y1)-(x2, y2) (out to SurfacesAt's NEAR_CELLS) not decoded yet: each asked
+-- of a background job (keyed by the tile: one asked once). True when none is missing (with the tests' SYNC_WALKS the
+-- jobs run at once).
+function N.WantSwimTiles(c, x1, y1, x2, y2)
+  local WG, R = ns.WorldGrid, ns.Router
+  if not (WG and WG.CellKey and WG.Tile) then return true end
+  local cell, per = c.cell, c.per
+  local r = (WG.NEAR_CELLS or 3) * cell
+  local gx0, gx1 = math.floor((math.min(x1, x2) - r) / cell), math.floor((math.max(x1, x2) + r) / cell)
+  local gy0, gy1 = math.floor((math.min(y1, y2) - r) / cell), math.floor((math.max(y1, y2) + r) / cell)
+  local missing = false
+  local gx = gx0
+  while true do
+    local gy = gy0
+    while true do
+      local key = WG.CellKey(c, gx, gy)
+      if key and not c.tiles[key] and not c.none[key] then
+        if not (R and R.Background) then return true end -- (no jobs: read as before)
+        -- (with SYNC_WALKS decoded at once, here: nothing waited, nothing to refresh)
+        R.Background("swimtiles:" .. tostring(c.cont) .. ":" .. key, function()
+          WG.Tile(c, key)
+          return true
+        end, not R.SYNC_WALKS and N.SwimTilesIn or nil)
+        if not c.tiles[key] and not c.none[key] then missing = true end
+      end
+      if gy >= gy1 then break end
+      gy = math.min(gy + per, gy1)
+    end
+    if gx >= gx1 then break end
+    gx = math.min(gx + per, gx1)
+  end
+  return not missing
+end
+-- A tile asked for by the swims is in: the route's swims summed again (its stretches' sums kept only when none waited),
+-- its directions worked out again, the map redrawn.
+N.swimTilesIn = 0
+function N.SwimTilesIn()
+  N.swimTilesIn = N.swimTilesIn + 1
+  local routes = { N.route }
+  if N.KeptRoute and N.KeptRoute() ~= N.route then routes[#routes + 1] = N.KeptRoute() end
+  for _, r in ipairs(routes) do
+    if r and r.stretches then
+      N.SetSwim(r)
+      if r.base then r.base.swimYards, r.base.totalSwim = r.swimYards, r.totalSwim end
+    end
+  end
+  local T = ns.Turns
+  if T and T.Forget then T.Forget() end
+  local G = ns.GPS
+  if G and G.Redraw then G.Redraw() end
+end
 function N.GridWaterSpans(part, i)
   local WG = ns.WorldGrid
   local fz = part.fz
@@ -554,6 +674,7 @@ function N.GridWaterSpans(part, i)
   if not c then return nil end
   local pts = part.pts
   local x1, y1, x2, y2 = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+  if not N.InJob() and not N.WantSwimTiles(c, x1, y1, x2, y2) then return N.SWIM_WAIT end
   local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
   local n = math.max(1, math.floor(len / N.GRID_SWIM_STEP + 0.5))
   local out, from
@@ -616,6 +737,7 @@ local function SwimCum(part)
   cum = { 0 }
   local pts = part.pts or {}
   local R = ns.Router
+  local waits = N.swimWaits
   for i = 1, #pts / 2 - 1 do
     if R and R.Breathe then R.Breathe(i, 50) end -- (in a background job: a pause along a long walk)
     local w, yd = N.SwimSpans(part, i), 0
@@ -625,7 +747,7 @@ local function SwimCum(part)
     end
     cum[i + 1] = cum[i] + yd
   end
-  swimAlong[part] = cum
+  if N.swimWaits == waits then swimAlong[part] = cum end -- (a piece's tiles still being decoded: summed again later)
   return cum
 end
 function N.SwimYards(part, i, t)
@@ -647,9 +769,9 @@ end
 function N.StretchSwim(st)
   if not st then return 0 end
   if st.swimYd then return st.swimYd end
-  local yd = 0
+  local yd, waits = 0, N.swimWaits
   for _, p in ipairs(st.parts or {}) do yd = yd + N.SwimYards(p) end
-  st.swimYd = yd
+  if N.swimWaits == waits then st.swimYd = yd end
   return yd
 end
 -- The route's swims: r.swimYards to the next stop, r.totalSwim to the last one planned (from its stretches).
@@ -677,6 +799,7 @@ function N.SwimRuns(part)
   local v = swimRuns[part]
   if v then return v[1], v[2] end
   local runs, acc, pts = {}, 0, part and part.pts or {}
+  local waits = N.swimWaits
   for i = 1, #pts / 2 - 1 do
     local len = math.sqrt((pts[2 * i + 1] - pts[2 * i - 1]) ^ 2 + (pts[2 * i + 2] - pts[2 * i]) ^ 2)
     local w = N.SwimSpans(part, i)
@@ -686,7 +809,7 @@ function N.SwimRuns(part)
     end
     acc = acc + len
   end
-  swimRuns[part] = { runs, acc }
+  if N.swimWaits == waits then swimRuns[part] = { runs, acc } end
   return runs, acc
 end
 -- The stretch from `a` to `b` yards along a walk with swims `runs` (N.SwimRuns) as pieces, in order:
@@ -790,8 +913,28 @@ local function ItemCountOf(id)
   if not ok or type(n) ~= "number" or (ns.IsSecret and ns.IsSecret(n)) then return 0 end
   return n
 end
+-- A ghost on its corpse run (Router.GhostRun) walks on water (1.4.5): the client's Ghost aura (spell 8326, build
+-- 1.60.1.71139's SpellEffect) holds no water walking aura (only the ghost's, +25% run speed and +25% swim speed), so the
+-- walk on water is the server's, set with the ghost at release as the game's servers do; the client shows it through
+-- IsSwimming: false on the water's top. Seen swimming as a ghost (N.DeathCheck: IsSwimming true), ghosts here swim:
+-- for the rest of the session water is swum on corpse runs as before (N.ghostSwims).
+N.GHOST_SPELL = 8326
+N.ghostSwims = false
+N.GHOST_WATER = { spell = N.GHOST_SPELL, ghost = true }
+function N.GhostWalksOnWater()
+  local R = ns.Router
+  return R ~= nil and R.GhostRun ~= nil and R.GhostRun() and not N.ghostSwims
+end
 local waterHave, waterHaveAt, waterNow, waterNowAt
 function N.WaterFast()
+  -- (a ghost's corpse run: on the water's top, whatever the option says; N.GhostWalksOnWater)
+  if N.GhostWalksOnWater() then
+    local w = N.GHOST_WATER
+    w.active = true
+    w.name = (ns.SpellName and ns.SpellName(w.spell)) or L["Water walking"]
+    w.icon = (ns.SpellIcon and ns.SpellIcon(w.spell)) or w.icon
+    return w
+  end
   -- (option `useWaterWalking`, Options > Routing, on; item 109: off, water is swum as without it)
   local st = ns.settings and ns.settings.gps
   if st and st.useWaterWalking == false then return nil end
@@ -874,7 +1017,8 @@ end
 function N.SyncSwim()
   local P = ns.Passability
   if not (P and P.SetAvoidSwim) then return false end
-  local changed = P.SetAvoidSwim(not N.SwimAllowed())
+  -- (a ghost walking on water swims none: "Allow swimming" off leaves its water as land, N.GhostWalksOnWater)
+  local changed = P.SetAvoidSwim(not N.SwimAllowed() and not N.GhostWalksOnWater())
   -- (water as fast as land, N.WaterFast: priced as land, a hair over; swimming left out still goes round)
   if waterDirty and GetTime() - waterCheckedAt >= N.WATER_RECHECK then
     waterCheckedAt, waterDirty = GetTime(), false
@@ -933,8 +1077,13 @@ function N.SkipSwim(cont, pts)
     local mx, my = (swim[1] + swim[#swim - 1]) / 2, (swim[2] + swim[#swim]) / 2
     -- (a swim in water banned already, lifted or the same bay's: nothing more)
     if not N.InSwimBan(c, swim[1], swim[2]) and not N.InSwimBan(c, mx, my) then
-      local sec = P and P.SwimSection and P.SwimSection(c, swim)
-      if sec then N.swimBans[#N.swimBans + 1] = sec end
+      -- (its water by the coarse grid's cells, and the swim's own line with it: a capital's canal the coarse grid
+      -- hasn't as water is banned by the line alone, item 181)
+      local sec = P and P.SwimSection and P.SwimSection(c, swim) or { cont = c, rows = {}, n = 0 }
+      local line = {}
+      for k = 1, #swim do line[k] = math.floor(swim[k] * 10 + 0.5) / 10 end
+      sec.pts = line
+      N.swimBans[#N.swimBans + 1] = sec
     end
   end
   N.SaveStops()
@@ -1764,7 +1913,11 @@ function N.SetStops(stops, fastest, force, keep)
     N.ClearSkippedRides()
   end -- (a new route: its zones asked about again, its detours and rides back)
   -- ("red": asked and confirmed; true: the dungeon route, its own)
-  if not force and AskRed(stops, function() N.SetStops(stops, fastest, "red", keep) end) then return false, true end
+  local code = N.byCode > 0 -- (asked first, the answer later: still by code, N.ByCode)
+  if not force and AskRed(stops, function()
+    if code then return N.ByCode(N.SetStops, stops, fastest, "red", keep) end
+    N.SetStops(stops, fastest, "red", keep)
+  end) then return false, true end
   -- (a new route, "red" too (asked and confirmed): routed again, not paused; the same stops set again keep it)
   if N.paused then
     local same = #(stops or {}) == #N.stops
@@ -1778,10 +1931,14 @@ function N.SetStops(stops, fastest, force, keep)
     end
   end
   N.pauseWatch = nil
+  local was = {} -- (the stops already in the route: not marked as by code when set again)
+  for _, d in ipairs(N.stops) do was[d] = true end
+  N.PlayerEdit()
   N.stops, N.loop, N.keepOrder = {}, false, keep and true or false
   for i, d in ipairs(stops) do
     if i > N.MAX_STOPS then break end
     local c = Copy(d)
+    if N.byCode > 0 and not was[d] then c.byCode = true end
     c.icon = c.icon or N.MarkerFor(i)
     c.listed = N.keepOrder or nil
     N.stops[#N.stops + 1] = c
@@ -1867,14 +2024,26 @@ function N.RenameStop(d, name, guide)
 end
 
 -- Put a stop in at place `at` (1: the next one; RestedXP.lua's step). Not asked about zones too high (a guide's step).
+N.GUIDE_NPC_Z = 5 -- (a guide step's NPC: within this of the step's own height, when it has one)
 function N.InsertStop(d, at, force)
   if Locked(force) then return false end
   if #N.stops >= N.MAX_STOPS then return false end
   local c = Copy(d)
   local npcText = d.npcText -- (a guide step's whole text, not cut: to find its NPC by; not kept on the stop)
-  -- (a guide's step at an NPC, named in its text: that NPC's, for the Target button; Layers.AttachNpc)
-  if (c.rxp or c.zygor or c.polestar or c.questify or c.apr or c.openxp or c.flowup) and ns.Layers and ns.Layers.AttachNpc then
-    ns.Layers.AttachNpc(c, npcText or c.name, true)
+  -- (a guide's step at an NPC: the stop is that NPC's spot and height, Layers.GuideNpc (the one its text names, else the
+  -- nearest, within GUIDE_NPC_YD), its name kept the step's. Kooki3z 2026-11-30: "if the step is to go to a NPC and its
+  -- X, Y matches our data then route to the NPC instead so we know height". Else one named in its text nearer still:
+  -- that NPC's, for the Target button; Layers.AttachNpc)
+  if (c.rxp or c.zygor or c.polestar or c.questify or c.apr or c.openxp or c.flowup or c.guideAhead) and ns.Layers and ns.Layers.AttachNpc then
+    local Lay = ns.Layers
+    local n = Lay.GuideNpc and c.x and c.cont and Lay.GuideNpc(c.cont, c.x, c.y, npcText or c.name)
+    -- (not one on another floor than the step's own known height: a guard on the walk over Undercity's Royal Quarter)
+    if n and n.z and not (c.z and math.abs(n.z - c.z) > N.GUIDE_NPC_Z) then
+      c.x, c.y, c.z, c.npcId, c.npcName = n.x, n.y, n.z, n.id, n.name
+      if Geo.Base(n.cont) == Geo.Base(c.cont) then c.cont = n.cont end -- (down in Undercity: its level)
+    else
+      Lay.AttachNpc(c, npcText or c.name, true)
+    end
   end
   c.icon = c.icon or N.NextMarker(N.stops)
   table.insert(N.stops, math.max(1, math.min(at or 1, #N.stops + 1)), c)
@@ -1950,6 +2119,7 @@ function N.SetLoop(nodes, px, py)
     for i = 1, N.MAX_LOOP_STOPS do nodes[i] = near[i] end
   end
   local order = N.LoopOrder(nodes, px, py)
+  N.PlayerEdit()
   N.stops = {}
   for k, i in ipairs(order) do
     local c = Copy(nodes[i])
@@ -2123,6 +2293,7 @@ function N.RemoveStop(i)
     end
   end
   table.remove(N.stops, i)
+  N.PlayerEdit()
   N.reorderDue = true -- (a quest route: the rest in order again, N.MaybeReorder)
   Changed()
 end
@@ -2135,6 +2306,7 @@ end
 function N.Version() return version end
 
 function N.Clear()
+  if #N.stops > 0 then N.PlayerEdit() end
   N.stops, N.loop, N.keepOrder = {}, false, false
   if ns.Lifts and ns.Lifts.ResetCosts then ns.Lifts.ResetCosts() end
   N.paused, N.pauseWatch = nil, nil
@@ -2192,7 +2364,11 @@ function N.Restore()
   for _, b in ipairs(N.noSwim and type(cdb.swimBans) == "table" and cdb.swimBans or {}) do
     local ok = type(b) == "table" and type(b.cont) == "number" and type(b.rows) == "table" and #b.rows % 3 == 0
     for _, v in ipairs(ok and b.rows or {}) do ok = ok and type(v) == "number" end
-    if ok then N.swimBans[#N.swimBans + 1] = { cont = b.cont, rows = b.rows, n = b.n, lifted = b.lifted == true or nil } end
+    local pts = ok and type(b.pts) == "table" and #b.pts % 2 == 0 and b.pts or nil
+    for _, v in ipairs(pts or {}) do if type(v) ~= "number" then pts = nil break end end
+    if ok then
+      N.swimBans[#N.swimBans + 1] = { cont = b.cont, rows = b.rows, n = b.n, pts = pts, lifted = b.lifted == true or nil }
+    end
   end
   N.RestoreJumps(#N.stops > 0 and cdb or nil)
   if next(N.skipRides) then N.FlightsChanged() end
@@ -4043,12 +4219,41 @@ N.GRID_SAMPLE_EVERY = 0.25 -- (the status updates' look: N.SampleGridFloor)
 N.GRID_CAVE_UNDER_Z = 3 -- (indoors from scratch: the surfaces this far under the ground's height)
 local gridTrack -- ({ level, x, y, at, cands = { { z, x, y, held } }, z, swam })
 function N.GridSwims(e) return e.f ~= nil and e.f % 2 == 1 end -- (WorldGrid's F_SWIM)
+-- The water's surfaces a swimming player at (px, py) on `level` is on (`ss`: the spot's surfaces): the cell's, else
+-- the cells' round it (WorldGrid.SwimSurfacesNear, 1.4.5: under Darkcloud Pinnacle's rope bridge the cells have only the
+-- bridge, 47 yd over the water, and the first route started up on it). Empty when there's none.
+function N.GridWater(level, px, py, ss)
+  local WG = ns.WorldGrid
+  local c = WG and WG.Cont and WG.Cont(level)
+  if c and WG.SwimSurfacesNear then
+    local ok, w = pcall(WG.SwimSurfacesNear, c, px, py, ss)
+    if ok and w then return w end
+  end
+  local water = {}
+  for _, e in ipairs(ss or {}) do if N.GridSwims(e) then water[#water + 1] = e end end
+  return water
+end
+-- The water's top a swimming player at (px, py) on `level` is at, by the world grid (N.GridWater: the nearest water
+-- surface), or nil (the grid off, no water there).
+function N.GridSwimZ(level, px, py)
+  local WG = ns.WorldGrid
+  if not (px and WG and WG.On and WG.On() and WG.SurfacesAt and WG.Cont and WG.Cont(level)) then return nil end
+  local ok, ss = pcall(WG.SurfacesAt, WG.Cont(level), px, py)
+  if not ok then return nil end
+  local w = N.GridWater(level, px, py, ss or {})
+  return w[1] and w[1].z or nil
+end
+-- A swimming player's floor: the water's top followed while swimming (N.GridTrackZ), else the one there now (1.4.5:
+-- not a floor followed before the swim, a rope bridge's the player fell off: the route along it overhead was followed
+-- from under it).
+function N.SwimmingZ(level, px, py)
+  return N.GridTrackZ(level, true) or N.GridSwimZ(level, px, py)
+end
 -- (N.TrackGridZ's candidates from scratch)
 function N.GridStart(level, px, py, ss, swimming, indoors)
   local list = ss
   if swimming then
-    local water = {}
-    for _, e in ipairs(ss) do if N.GridSwims(e) then water[#water + 1] = e end end
+    local water = N.GridWater(level, px, py, ss)
     if water[1] then list = water end
   elseif indoors and #ss > 1 then
     local GS = ns.Ground and ns.Ground.Sample
@@ -4109,8 +4314,7 @@ function N.TrackGridZ(level, px, py, decodedOnly)
   local cands
   if fresh then
     local fell = N.FellSince(t.at)
-    local water = {}
-    if swimming then for _, e in ipairs(ss) do if N.GridSwims(e) then water[#water + 1] = e end end end
+    local water = swimming and N.GridWater(level, px, py, ss) or {}
     if water[1] then
       cands = {}
       for _, e in ipairs(water) do cands[#cands + 1] = { z = e.z, x = px, y = py } end
@@ -4231,10 +4435,12 @@ end
 function N.GridFollowedZ(level)
   return gridTrack and gridTrack.indoors and N.GridTrackZ(level) or nil
 end
-function N.GridTrackZ(level)
+function N.GridTrackZ(level, swam) -- (`swam`: only one followed while swimming, the water's)
   local t = gridTrack
   local now = GetTime()
-  if t and t.z and t.level == level and now >= t.at and now - t.at < N.TRACK_STALE then return t.z end
+  if t and t.z and t.level == level and now >= t.at and now - t.at < N.TRACK_STALE and (t.swam or not swam) then
+    return t.z
+  end
   return nil
 end
 -- The player's floor on `level` for the map's route (G.FloorFade): the game's height, else the floor followed (a
@@ -4347,12 +4553,19 @@ local ridePending = {} -- ["ride:" .. key] = a ride check queued and not done (N
 -- recalculation, each check of a square still searched its walks from a new spot, came out provisional, and was made
 -- again at the next; walking by Dun Algaz, up to five checks a square, each planning the trip six times over)
 local rideSpot = {}
+-- [key] = the trip worked out again while the square's check was queued or running (a walk it waited on landed): a
+-- provisional answer from it is asked for again once it's done. (1.4.5: as a Horde player from Thelsamar to Kharanos,
+-- the check's walk from Grom'gol's dock (a walled town's patch since item 195) landed while the check still ran; its
+-- recalculation found the check queued and asked nothing, the check came out provisional ("the safe way, asking") with
+-- nothing left to work it out again, and the route stayed on a 28k yd walk by Undercity's lifts for good)
+N.rideAgain = {} -- (a field, not a local: the file's main chunk is at Lua's 200 locals)
 function N.RideChecking() return next(ridePending) ~= nil end
 -- The ride checks queued dropped unanswered (N.GiveUpRefused): none waited on.
 function N.DropRideChecks()
   local R = ns.Router
   if R and R.DropBackground then R.DropBackground(nil, function(key) return tostring(key):find("^ride:") ~= nil end) end
   for k in pairs(ridePending) do ridePending[k] = nil end
+  for k in pairs(N.rideAgain) do N.rideAgain[k] = nil end
 end
 -- (for /agps debug route: what the ride checks remember, each answer and its plan's legs in short)
 function N.RideDebug()
@@ -4912,10 +5125,12 @@ local function RideInstead(cont, sx, sy, d, walk, tps, opts, sz, planRides)
     ridePending["ride:" .. key] = true
     local spot = rideSpot[key] or { sx, sy }
     rideSpot[key] = spot
-    ns.Router.Background("ride:" .. key, function()
+    local queued = ns.Router.Background("ride:" .. key, function()
       return CompareRide(cont, spot[1], spot[2], d, walk, tps, opts, sz)
     end, function(res)
       ridePending["ride:" .. key] = nil
+      local again = N.rideAgain[key]
+      N.rideAgain[key] = nil
       if not res then return end
       -- (the safe way round the other faction's guards much slower: asked, N.CheckRedRoute)
       if res.risk and res.final and N.RiskAnswer(d) == nil then
@@ -4933,10 +5148,15 @@ local function RideInstead(cont, sx, sy, d, walk, tps, opts, sz, planRides)
       if res.final then rideCheck[key], ridePlan[key], N.rideScale[key] = res.won, Kept(res), res.rescale end
       if res.final and res.won and ridePlan[key] then ridePlanLast[stopKey] = ridePlan[key] end
       -- (the other way, or the ride that won isn't the one the route has: the route worked out again)
-      if res.won ~= before or (ridePlan[key] and PlanKey(ridePlan[key].legs) ~= PlanKey(legs)) then N.Invalidate(false) end
+      if res.won ~= before or (ridePlan[key] and PlanKey(ridePlan[key].legs) ~= PlanKey(legs)) then
+        N.Invalidate(false)
+      elseif again and not res.final then
+        N.Invalidate(false) -- (asked again meanwhile, N.rideAgain: provisional, so checked again with what landed)
+      end
     end, nil, true) -- (`low`: it and its walks after the route's own searches, Router.Pump; 2026-11-23, the sand south
     -- of Gadgetzan to Uldum: the check's 90 walks between docks and flight masters queued ahead of the straight walk there,
     -- which was dropped half searched, and the route settled on walking round by Steamwheedle Port)
+    if queued == false then N.rideAgain[key] = true end -- (already queued or running: asked again once it's done)
     won = rideCheck[key]
     if won == nil then won = rideLast[stopKey] end
     -- (nothing said for this stop yet, the plan itself rides and is ahead of the walk on paper, RideAhead: the ride
@@ -5179,6 +5399,19 @@ function N.EntrancePortalAt(cont, x, y)
   return nil
 end
 
+-- The height of a raid's way in through another instance at (x, y) on `cont` (Data/Instances.lua's `ghost`, with its
+-- height: Blackwing Lair's Orb of Command over the lava; item 185), or nil.
+function N.EntranceGhostZ(cont, x, y)
+  if not (cont and x and y) then return nil end
+  local base = Geo.Base(cont)
+  for _, info in pairs(ns.Instances or {}) do
+    local g = info.ghost
+    if g and g[4] and Geo.Base(g[1]) == base and (g[2] - x) ^ 2 + (g[3] - y) ^ 2 <= N.ENTRANCE_SPOT_YD ^ 2 then
+      return g[4]
+    end
+  end
+  return nil
+end
 -- A stop at a dungeon's or raid's way in deep under the ground there (UNDER_GROUND_Z or more under the map's ground:
 -- Blackrock Depths' door at 166 in the mountain, its side at 274): not reached by x and y from up top. The game gives
 -- no height (UnitPosition's z is 0 here), so the player's IsIndoors tells: outdoors, they're over it (CheckArrival).
@@ -5572,7 +5805,7 @@ function N.OffRouteAt(r, px, py)
   local pts = full.pts
   local floors = full.fz or full.zs
   local tz = floors and N.FollowedZ(full.cont)
-  if floors and not tz and N.Swimming() then tz = N.GridTrackZ(full.cont) end
+  if floors and not tz and N.Swimming() then tz = N.SwimmingZ(full.cont, px, py) end
   local best, bi, bt
   for i = r.followIdx or 1, #pts / 2 - 1 do
     local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
@@ -5972,7 +6205,7 @@ function Follow(r, px, py, ahead)
   local tz = floors and N.FollowedZ(full.cont)
   -- (swimming: the water's top, the world grid's floor followed; a deck over the water isn't where the player is, and
   -- the route along it overhead was followed from under it, "Make a U-turn onto the road": item 123, Booty Bay)
-  if floors and not tz and N.Swimming() then tz = N.GridTrackZ(full.cont) end
+  if floors and not tz and N.Swimming() then tz = N.SwimmingZ(full.cont, px, py) end
   -- (committed to this way where floors stack, N.HoldWay: measured against its floor, not the floor followed, the next
   -- FLOOR_COMMIT_AHEAD_YD of it and a little behind; the evidence the player left it drops the commit)
   local followedZ = tz
@@ -6275,9 +6508,13 @@ function N.FlyingRoute(px, py, cont, walk, offroad, f)
   -- along the flight's path at flight speed (N.FlightLeft: through its stops on the way; a
   -- straight line to the landing held a flight with stops up, reported 2026-10-01)
   local secs, path = N.FlightSecsLeft(px, py, land, f)
-  local row = { cont, px, py, land[1], land[2], land[3], secs, "flight", f.from or "?", f.to, "flight master", flying = true }
+  -- (the way on from where it lands, from the flight master's floor, N.FlightMasterZ: Thunder Bluff's Tal is up on the
+  -- bluff, and searched from no height the walk on began on the ground under him; Kooki3z 2026-11-30, landing there)
+  local landZ = N.FlightMasterZ(land)
+  local row = { cont, px, py, land[1], land[2], land[3], secs, "flight", f.from or "?", f.to, "flight master", flying = true,
+    z2 = landZ }
   return RideOn(px, py, cont, walk, offroad, land, version .. ":" .. f.to .. ":" .. tostring(offroad), path, secs, row,
-    { to = f.to, kind = "flight" })
+    { to = f.to, kind = "flight" }, landZ)
 end
 
 -- Request Stop on a flight (Taxi.RequestStop, 1.4.4): the flight master it lands at instead, the next one on its way
@@ -6804,7 +7041,9 @@ function N.StartFloor(cont, px, py)
   local gridZ = N.Indoors and N.Indoors() and N.TrackGridZ(cont, px, py) or nil
   -- (swimming: the water's top the world grid followed, before the route's own heights by the player: under a deck the
   -- route ran along, the walk began up on it, item 123)
-  local swimZ = N.Swimming() and N.GridTrackZ(cont) or nil
+  -- (1.4.5: nothing followed yet, the water's surface there or by it, from the first route: under Darkcloud
+  -- Pinnacle's rope bridge it started up on the bridge till the floor followed caught up)
+  local swimZ = N.Swimming() and N.SwimmingZ(cont, px, py) or nil
   local z = N.PlayerZ() or N.TrackCityZ(cont, px, py) or swimZ or N.TrackRouteZ(cont, px, py)
     or N.TrackRaisedZ(cont, px, py) or gridZ or N.GridStartZ(cont, px, py)
   -- (item 106: no floor known, the world grid's candidates followed (N.TrackGridZ): the walk starts from each of them
@@ -7255,7 +7494,7 @@ function Rejoin(old, px, py, cont, offroad, startZ, onCheck)
   -- (on the player's floor, as Follow: not a stretch of the walk over or under them)
   local floors = full.fz or full.zs
   local tz = floors and (startZ or N.FollowedZ(full.cont))
-  if floors and not tz and N.Swimming() then tz = N.GridTrackZ(full.cont) end
+  if floors and not tz and N.Swimming() then tz = N.SwimmingZ(full.cont, px, py) end
   -- The nearest point to (x, y) on the walk ahead of the player's progress (its pieces from followIdx, those starting
   -- before `upTo` along): its distance, how far along, its piece.
   local function Near(x, y, upTo, onFloor)
@@ -7516,6 +7755,9 @@ function N.Route(px, py, cont)
       end
     end
     if r then return r end -- flying somewhere we can't tell (e.g. after a reload): keep the route
+    -- (and none to keep: none worked out from up in the air, its spot over the land under the flight; on landing the
+    -- route's worked out from the flight master)
+    return nil
   end
   -- in the Deeprun Tram (its own map): the ride to its other end, as a flight (N.TramRoute); nothing worked out again
   -- until out of it
@@ -8103,17 +8345,15 @@ N.PART_GAIN_SECONDS = 5 -- ... another part only when it saves at least this muc
 -- Route): each quest route stop gets a band, and N.OrderStops visits the bands in turn, the stops of each in the fastest
 -- order (from where the band before ended). Bands, not a strict sort by level: a strict sort zigzags across the map for
 -- a level's difference, while within a band the route is as fast as ever. "low": bands of LEVEL_BAND levels from the
--- lowest quest's up. "gray": the quests that turn gray within GRAY_SOON_LEVELS more levels of the player's
--- (Layers.QuestGrayLevel, the game's gray rule) first, then the rest; a quest gray already has little left to lose.
+-- lowest quest's up. (About to turn gray first, "gray": removed, item 197, Kooki3z 2026-12-01.)
 -- A turn-in counts at its quest's level (its reward shrinks the same way). Stops with no level known (not a quest's,
 -- or the log doesn't say) have no band and go wherever is fastest. Nil when the option is off or no stop has a band.
 N.LEVEL_BAND = 3
-N.GRAY_SOON_LEVELS = 2
--- (also the Quest Route button's right-click toggles: Lowest level first, About to turn gray first; QuestWays.lua)
+-- (also the Quest Route button's right-click toggle: Lowest level first; QuestWays.lua)
 function N.QuestLevelOrder()
   local st = ns.settings and ns.settings.gps
   local v = st and st.questLevelOrder
-  return (v == "low" or v == "gray") and v or nil
+  return v == "low" and v or nil
 end
 function N.QuestBands(stops)
   local mode = N.QuestLevelOrder()
@@ -8128,22 +8368,15 @@ function N.QuestBands(stops)
     end
   end
   if not low then return nil end
-  local gray = mode == "gray" and Lay.QuestGrayLevel and Lay.QuestGrayLevel()
-  if mode == "gray" and not gray then return nil end
   local bands = {}
   for i, lvl in pairs(levels) do
-    if mode == "low" then
-      bands[i] = math.floor((lvl - low) / N.LEVEL_BAND)
-    else
-      local left = lvl - gray -- (levels the player can still gain before it's gray)
-      bands[i] = (left >= 1 and left <= N.GRAY_SOON_LEVELS) and 0 or 1
-    end
+    bands[i] = math.floor((lvl - low) / N.LEVEL_BAND)
   end
   return bands
 end
 
--- A level gained (Kooki3z 2026-11-21: a level-up should re-sort the quest route by level too): the bands move with
--- the player's level ("gray": which quests turn gray soon), so a quest route ordered by level is put in order again
+-- A level gained (Kooki3z 2026-11-21: a level-up should re-sort the quest route by level too): quests picked up or
+-- finished at the new level change the bands, so a quest route ordered by level is put in order again
 -- from here, the same way as after a turn-in (N.reorderDue, N.MaybeReorder). True when a reorder is due.
 function N.OnLevelUp()
   if not N.QuestLevelOrder() or #N.stops < 2 or not N.OnQuestRoute() then return false end
@@ -9181,12 +9414,46 @@ do -- (the player died: their floor noted, N.NoteDeath)
   end
 end
 
+-- The corpse run's state (Router.GhostRun): a ghost with its body the first stop. Flipped (released, alive again), every
+-- route and walk is worked out afresh with the other costs, the ones being worked out dropped and started again once
+-- (Router.WallsChanged, as walls drawn), and water's speed looked at again (N.WaterFast, N.SyncSwim).
+N.ghostRun = false
+function N.GhostChanged()
+  N.ForgetWaterFast()
+  local P, R = ns.Passability, ns.Router
+  if P and P.ClearSegMemo then P.ClearSegMemo() end
+  if R and R.WallsChanged then R.WallsChanged() end
+  if R and R.ClearSketches then R.ClearSketches() end
+  N.SyncSwim()
+  N.Invalidate(true, true)
+end
+-- (fields, not locals: Nav.lua's main chunk is at Lua's 200 locals)
+function N.SetGhostRun(on)
+  on = on and true or false
+  if N.ghostRun == on then return false end
+  N.ghostRun = on
+  N.GhostChanged()
+  return true
+end
+-- Swimming seen as a ghost (IsSwimming true on a corpse run): ghosts swim here, water swum again (N.GhostWalksOnWater).
+function N.GhostSwimCheck()
+  if N.ghostSwims or not N.ghostRun or not IsSwimming then return end
+  local ok, sw = pcall(IsSwimming)
+  if not ok or (ns.IsSecret and ns.IsSecret(sw)) or not sw then return end
+  N.ghostSwims = true
+  N.ForgetWaterFast()
+  local P = ns.Passability
+  if P and P.ClearSegMemo then P.ClearSegMemo() end
+  N.SyncSwim()
+  N.Invalidate(true, true)
+end
 function N.DeathCheck()
   local now = GetTime()
   if now - corpseCheckAt < N.CORPSE_CHECK then return end
   corpseCheckAt = now
   local ghost = UnitIsGhost and UnitIsGhost("player")
   if ns.IsSecret and ns.IsSecret(ghost) then return end
+  N.GhostSwimCheck()
   local body
   if ghost then
     local cont, x, y = CorpseSpot()
@@ -9197,6 +9464,7 @@ function N.DeathCheck()
   local d = N.stops[1]
   if body and d and d.corpse and d.cont == body.cont and math.abs(d.x - body.x) < 1 and math.abs(d.y - body.y) < 1 then
     N.corpse = true
+    N.SetGhostRun(true)
     return -- already first
   end
   -- take off any body stop (alive again, or it moved), then put it first
@@ -9217,6 +9485,7 @@ function N.DeathCheck()
   end
   N.corpse = body ~= nil or nil
   if changed then Changed() end
+  N.SetGhostRun(body ~= nil)
 end
 
 -- Corpse run against the Spirit Healer (item 135e, 1.4.2; the idea from Polestar, GPL-3, our own code): as a ghost on
@@ -9785,7 +10054,10 @@ local function CheckArrival(px, py, cont)
       d.spotReached = true -- at the spot, its quests still open: stay (see QuestCheck)
       at = false
     end
-    if d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup then at = false end -- a guide's step: done when its guide checks it off, not by getting there
+    -- a guide's step: done when its guide checks it off, not by getting there, nor by its place's quest done (QuestCheck's
+    -- `questDone`) or a service's window opened by it (N.OnService's `served`) before the guide moves on (item 206: taken
+    -- out, the guide turned itself off)
+    if N.IsGuideStop(d) then break end
     if d.boss then -- a boss: done when it dies (wherever you are), not by getting there
       at = false
       if not d.bossDone and N.BossDead(d) then d.bossDone = true end
@@ -9804,7 +10076,7 @@ local function CheckArrival(px, py, cont)
     if #N.stops <= 1 then
       -- (the last one: the route goes at once; "Arrived" stays up a few seconds, N.Tick. Kept
       -- as the stop until then, running on out of its circle brought the route to it back.)
-      N.Clear()
+      N.ByCode(N.Clear) -- (reached: not the player's change, item 206)
       N.arrivedAt = GetTime()
       return true
     end
@@ -9816,11 +10088,59 @@ local function CheckArrival(px, py, cont)
   return false
 end
 
+-- A leveling guide's stop: the step it's on (its guide's field, N.GUIDE_FIELDS, its key), or one ahead (GuideAhead.lua).
+N.GUIDE_FIELDS = { "rxp", "zygor", "polestar", "questify", "apr", "openxp", "flowup" }
+function N.IsGuideStop(d)
+  if type(d) ~= "table" then return false end
+  if d.guideAhead then return true end
+  for _, f in ipairs(N.GUIDE_FIELDS) do
+    if d[f] then return true end
+  end
+  return false
+end
+
+-- A guide's route stays on until the player changes the route (item 206, Kooki3z 2026-12-02: "if player didn't set
+-- another route or turn it off themselves it should stay enabled"). Its look (RestedXP.lua's X.Tick and the others), its
+-- stop not in the route, its step's place now `key` (nil: none to go to): what to do, for guide module `g` (its
+-- `lastKey`, the place it last gave; its `edits`, N.playerEdits when its stop was last in the route) named `label`:
+-- * "off": the player's own change since (another route set, the route cleared, its stop removed: N.playerEdits),
+--   wherever the guide points now;
+-- * "wait": no place to go now, or a route not the player's on (a dungeon's boss route, another addon's: N.ByCode's
+--   stops); on, "Waiting for the guide's next step" with no route (N.Status, Arrow.lua), its stop back after;
+-- * "put": put its stop in (again: AzerothGPS took it out, or it wasn't put in, the route full).
+N.guideWaiting = nil -- (the guide waiting, its label: "RestedXP")
+function N.GuideNoStop(g, key, label)
+  -- (any of the player's own route changes since: off, whatever the guide points at now. Before, only while it still
+  -- pointed at the same place: a player's Quest Route, RestedXP Route or map click with the guide moved on (or its arrow
+  -- off) meanwhile had the guide's stop put back first over it, the guide on for good; a player's report on 1.4.4.2,
+  -- Kooki3z 2026-12-02: "Zygor will get set to 'On' and I cant interact with any of the map options")
+  if g.edits == nil then g.edits = N.playerEdits end -- (on since a /reload: from now)
+  if g.edits ~= N.playerEdits then return "off" end
+  N.guideWaiting = label
+  if not key then return "wait" end
+  for _, d in ipairs(N.stops) do
+    if d.byCode or d.boss then return "wait" end
+  end
+  N.guideWaiting = nil
+  return "put"
+end
+-- The end of a guide's look: whether its stop is in the route now (N.GuideNoStop's `edits`; not waiting).
+function N.GuideSeen(g, has)
+  if not has then return end
+  g.edits = N.playerEdits
+  N.guideWaiting = nil
+end
+-- A guide turned on or off: nothing seen yet, nor waited for.
+function N.GuideReset(g)
+  g.lastKey, g.edits = nil, N.playerEdits -- (the player's changes counted from here: N.GuideNoStop)
+  N.guideWaiting = nil
+end
+
 -- A stop that stays when it's reached (CheckArrival keeps it): a leveling guide's step (done when its guide checks it
 -- off), a boss not dead yet, a quest stop waiting on its quests. Your body (corpse run) has its own words.
 function N.StaysOnArrival(d)
   if not d or d.corpse then return false end
-  if d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup then return true end
+  if N.IsGuideStop(d) then return true end
   if d.boss and not d.bossDone then return true end
   if QuestingOn() and not d.questDone and (d.quest or (d.quests and StopQuests(d)[1])) then return true end
   return false
@@ -9842,8 +10162,195 @@ function N.ArrivedHold(px, py, cont)
   cont = N.PlayerLevel(cont)
   local r = N.heldAt == d and N.HOLD_LEAVE_YD or N.HOLD_YD
   local held = cont == d.cont and (d.x - px) ^ 2 + (d.y - py) ^ 2 <= r * r and not N.OffStopFloor(d)
+  if not held and N.GuideQuestHold(px, py, cont) then held = true end -- (in its step's quest area: N.GuideQuestHold)
   N.heldAt = held and d or nil
   return held and true or false
+end
+
+-- A guide's quest step in its quest's area (1.4.5, Kooki3z: "in like restedXP, often times the location keeps updating
+-- but in the quest area, if following restedXP and the step is the quest maybe arrow gets blue arrived look with quest
+-- "!" indicator instead of rerouting in the same quest area over and over"). A kill or collect step's waypoint is moved
+-- round its quest's area by the guide as the player goes; each move was a new stop, so a new route. Now:
+-- * N.GuideStepMoved (the guide's Tick, its waypoint moved): the same step, the player in the area of one of its quests
+--   (the quests the guide says the step is to do, `quests`, else the open ones whose area holds the stop) and the new
+--   place in that area too: the stop is moved there quietly (no new route) and held (below).
+-- * N.GuideQuestHold (every frame, by N.ArrivedHold, and by Status): the route's first stop a guide's step with quests
+--   to do there (its `guideQuests`, or `guideMoved` once moved in their area), the player in one of their areas: held,
+--   as standing on a stop that stays (the arrow blue, held, "!" by it; Arrow.lua's QuestHeldText), no route worked out.
+--   Left only past QUEST_HOLD_LEAVE_YD out of the area (no flicker at its edge); then routed at once to where the
+--   step's waypoint is now. Its quests done (or gone), routed again too. Another step: another stop, not held.
+N.QUEST_HOLD_LEAVE_YD = 8
+N.QUEST_HOLD_EVERY = 0.1 -- s between looks at the areas (the arrow looks every frame)
+N.guideHeld = nil -- (the stop held in its quest's area)
+N.questHoldLook = { at = -math.huge } -- (the last look: its stop, level and time)
+-- Whether (x, y) is in quest `q`'s area, or (`reach`) within that many yards of it (its edge's eight ways round).
+function N.InQuestAreaNear(q, cont, x, y, reach)
+  local Lay = ns.Layers
+  if not (Lay and Lay.AreaContains) then return false end
+  if Lay.AreaContains(q, cont, x, y) then return true end
+  if not reach then return false end
+  for k = 0, 7 do
+    local a = k * math.pi / 4
+    if Lay.AreaContains(q, cont, x + reach * math.cos(a), y + reach * math.sin(a)) then return true end
+  end
+  return false
+end
+-- (the quests of a guide stop to be held for: those still open)
+function N.GuideHoldQuests(d)
+  local out = {}
+  for _, q in ipairs(d.guideQuests or d.guideMoved or {}) do
+    if QuestActive(q) then out[#out + 1] = q end
+  end
+  return out
+end
+function N.GuideQuestHold(px, py, cont)
+  local d = N.dest
+  if not (d and d.guideStep and px and d.x) or N.paused or not QuestingOn() or not (d.guideQuests or d.guideMoved) then
+    if N.guideHeld then
+      N.guideHeld = nil
+      N.Invalidate()
+    end
+    return false
+  end
+  cont = N.PlayerLevel(cont)
+  local now = GetTime()
+  if N.questHoldLook.d == d and N.questHoldLook.cont == cont and now - N.questHoldLook.at < N.QUEST_HOLD_EVERY then
+    return N.guideHeld == d
+  end
+  N.questHoldLook.d, N.questHoldLook.cont, N.questHoldLook.at = d, cont, now
+  local was = N.guideHeld == d
+  local held = false
+  if cont == d.cont then
+    for _, q in ipairs(N.GuideHoldQuests(d)) do
+      if N.InQuestAreaNear(q, cont, px, py, was and N.QUEST_HOLD_LEAVE_YD or nil) then
+        held = true
+        break
+      end
+    end
+  end
+  if held then
+    N.guideHeld = d
+  elseif N.guideHeld then
+    -- (left the area, or its quests done: routed at once to where the step's waypoint is now)
+    N.guideHeld = nil
+    N.Invalidate()
+  end
+  return held
+end
+-- Held in a guide step's quest area now (as last looked at): the stop, else nil.
+function N.GuideQuestHeld()
+  local d = N.dest
+  return d ~= nil and N.guideHeld == d and d or nil
+end
+-- What to do there, for the directions: the step's name with the quest's "!", then its quests' objectives
+-- ({ { text, r, g, b }, ... }; `plain`: the lines as text, colored).
+N.QUEST_BANG = "Interface\\GossipFrame\\AvailableQuestIcon" --(the game's available quest "!")
+function N.GuideQuestLines(plain)
+  local d = N.dest
+  local lines = { { L["|cffffd100In the quest area|r"], 1, 1, 1 } }
+  if d and d.name then lines[#lines + 1] = { string.format("|T%s:14|t %s", N.QUEST_BANG, d.name), 1, 0.82, 0 } end
+  for _, l in ipairs(d and N.QuestLines(N.GuideHoldQuests(d)) or {}) do lines[#lines + 1] = l end
+  if not plain then return lines end
+  local out = {}
+  for _, l in ipairs(lines) do
+    out[#out + 1] = string.format("|cff%02x%02x%02x%s|r", math.floor(l[2] * 255), math.floor(l[3] * 255),
+      math.floor(l[4] * 255), l[1])
+  end
+  return out
+end
+-- A guide's step from its stop's key, its place taken off (the key's last "x,y" and what's after it): "60:" of
+-- "60:330.0,2270.0@0". The guides whose key has the step before the place (Questify, Azeroth Pilot, OpenXP, FlowUp).
+function N.GuideKeyStep(key)
+  if type(key) ~= "string" then return nil end
+  return (key:gsub("[%-%d%.]+,[%-%d%.]+[^,]*$", ""))
+end
+-- The guide's step `step` now at (x, y) on `cont` (height `z`), its key `key` (the stop's field `field`, "rxp"), the
+-- quests it's to do there `quests` (nil: the guide doesn't say, the open quests whose area holds the stop; false: not
+-- a quest step): moved quietly when it's the stop's step and in the area it's held in (or the player and both places
+-- in an open quest's area). True when moved; false: a new stop, as before.
+function N.GuideStepMoved(d, field, key, step, x, y, cont, z, quests)
+  if not (d and step ~= nil and d.guideStep == step and N.dest == d and d.cont == cont and x and y) then return false end
+  if quests == false or d.guideQuests == false then return false end -- (not a quest step: as before)
+  if N.paused or not QuestingOn() then return false end
+  local Lay = ns.Layers
+  local px, py, pc = ns.Geo.PlayerWorld()
+  if not (px and Lay and Lay.AreaContains) then return false end
+  pc = N.PlayerLevel(pc)
+  if pc ~= cont then return false end
+  local ids = {}
+  for _, q in ipairs(quests or d.guideQuests or {}) do
+    if QuestActive(q) then ids[#ids + 1] = q end
+  end
+  if not ids[1] then ids = Lay.QuestsAt(d.cont, d.x, d.y) end -- (the open quests whose area holds it)
+  local was = N.guideHeld == d
+  local hit = {}
+  for _, q in ipairs(ids) do
+    if N.InQuestAreaNear(q, cont, px, py, was and N.QUEST_HOLD_LEAVE_YD or nil)
+      and N.InQuestAreaNear(q, cont, x, y, N.QUEST_HOLD_LEAVE_YD) then
+      hit[#hit + 1] = q
+    end
+  end
+  if not hit[1] then return false end
+  d.x, d.y, d[field] = x, y, key
+  if z ~= nil then d.z = z end
+  if quests and quests[1] then d.guideQuests = quests end
+  if not d.guideQuests then d.guideMoved = hit end
+  N.guideHeld = d
+  N.questHoldLook.d, N.questHoldLook.cont, N.questHoldLook.at = d, pc, GetTime()
+  Save()
+  return true
+end
+
+-- A guide's step in its quest's area that can't be reached (1.4.5, item 162, Kooki3z 2026-12-01: a RestedXP step inside
+-- Hillsbrad's town hall "stuck routing": "if the destination is quest location and destination is in the quest area maybe
+-- fall back to the quest location when can't find a path"): the route a stand-in for QUEST_FALLBACK_SECONDS, or no way
+-- at all, the stop inside an open quest's area and the player outside it: the stop moved to that area's edge on the
+-- player's side (the line from the stop to the player, its last yards inside), its own place kept (`areaFallback`).
+-- Inside the area the quest's hold takes over (N.GuideQuestHold); the directions say so (N.Status). Once a stop.
+N.QUEST_FALLBACK_SECONDS = 20
+N.QUEST_FALLBACK_STEP = 2 -- yards: the walk out to the area's edge
+N.questFallbackWait = {} -- (the stop and since when it's had no way: N.CheckQuestAreaFallback)
+function N.CheckQuestAreaFallback()
+  local d = N.dest
+  if not (d and d.guideStep and d.x and d.cont) or d.areaFallback or N.paused then return false end
+  -- (a stand-in, or no route and none being worked out, for QUEST_FALLBACK_SECONDS on end for this stop: not the moment
+  -- a route's worked out again)
+  local bad = N.StandIn() or (not N.route and not N.warming and N.routeX ~= nil)
+  local w, now = N.questFallbackWait, GetTime()
+  if not bad then
+    w.d, w.since = nil, nil
+    return false
+  end
+  if w.d ~= d or not w.since or now < w.since then w.d, w.since = d, now end
+  if now - w.since < N.QUEST_FALLBACK_SECONDS then return false end
+  local Lay = ns.Layers
+  if not (Lay and Lay.AreaContains and Lay.QuestsAt) then return false end
+  local px, py, pc = ns.Geo.PlayerWorld()
+  if not px or N.PlayerLevel(pc) ~= d.cont then return false end
+  local list = d.guideQuests or Lay.QuestsAt(d.cont, d.x, d.y) or {}
+  local q
+  for _, id in ipairs(list) do
+    if QuestActive(id) and Lay.AreaContains(id, d.cont, d.x, d.y) and not Lay.AreaContains(id, d.cont, px, py) then
+      q = id
+      break
+    end
+  end
+  if not q then return false end
+  local dx, dy = px - d.x, py - d.y
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < N.QUEST_FALLBACK_STEP then return false end
+  local ex, ey = d.x, d.y
+  for t = N.QUEST_FALLBACK_STEP, len, N.QUEST_FALLBACK_STEP do
+    local x, y = d.x + dx * t / len, d.y + dy * t / len
+    if not Lay.AreaContains(q, d.cont, x, y) then break end
+    ex, ey = x, y
+  end
+  d.areaFallback = { x = d.x, y = d.y, z = d.z, quest = q }
+  d.x, d.y, d.z = ex, ey, nil
+  if not d.guideQuests then d.guideMoved = { q } end
+  Save()
+  N.Invalidate()
+  return true
 end
 
 -- "Working out the route...", and now and then said another way (asked, 2026-10-01): in Murloc one time
@@ -10207,13 +10714,20 @@ function N.Status(px, py, cont)
   if not N.dest then
     N.QuestCheck(px, py, cont) -- (no route: the quest areas you're in, for the arrow window)
     if N.arrivedAt then return L["|cff40ff40Arrived|r"] end -- (the last stop just reached)
-    return N.FlightHead(px, py, cont) -- (on a flight: where it lands and when, until landing; else nil)
+    local head = N.FlightHead(px, py, cont) -- (on a flight: where it lands and when, until landing)
+    if head then return head end
+    if N.guideWaiting then return L["|cff9d9d9dWaiting for the guide's next step|r"] end -- (a guide on: N.GuideNoStop)
+    return nil
   end
   N.QuestCheck(px, py, cont)
   if CheckArrival(px, py, cont) then return L["|cff40ff40Arrived|r"] end
   if N.paused then
     local head = N.FlightHead(px, py, cont)
     return head and head .. "\n" .. N.PausedText() or N.PausedText()
+  end
+  if N.GuideQuestHold(px, py, cont) then
+    -- (in a guide's quest step's area, N.GuideQuestHold: what to do there; no route worked out as its waypoint moves)
+    return table.concat(N.GuideQuestLines(true), "\n")
   end
   if N.questing then
     -- in the stop's quest area: the objectives instead of directions (and the way to the
@@ -10244,7 +10758,11 @@ function N.Status(px, py, cont)
     return N.warming and N.WorkingText() or L["No way there found"]
   end
   if N.RedAsking() then return N.RED_ASK_TEXT end -- (not shown until kept)
+  if d and d.areaFallback and not N.StandIn() then -- (N.CheckQuestAreaFallback: the quest's area, not its spot)
+    return L["Route to the quest area (the exact spot can't be reached)"] .. " - " .. N.FormatDistance(r.length)
+  end
   -- (a stand-in while world routing's searches land, N.StandIn: no distances or turns from it, it's not the way)
+  if N.StandInGivenUp() then return L["No way found yet"] end -- (not the faded line for good: STAND_IN_MAX_SECONDS)
   if N.StandIn() then return N.WorkingText() end
   working, workingAt, workingSince = nil, nil, nil -- (the next time: picked again)
   local cur, walk, mount, mounted, ability = N.Speeds()
@@ -10458,6 +10976,7 @@ end
 N.ARRIVED_SHOWN = 5
 function N.Tick()
   if N.arrivedAt and GetTime() - N.arrivedAt > N.ARRIVED_SHOWN then N.arrivedAt = nil end
+  N.CheckQuestAreaFallback()
   -- (the zones too high and the risk question, once a ride check that held them back is done)
   if N.route and N.routeX and (N.riskQuestion or not N.RideChecking()) then
     N.CheckRedRoute(N.routeX, N.routeY, N.routeCont, GetTime())

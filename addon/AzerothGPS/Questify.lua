@@ -4,7 +4,7 @@
 -- (`Questify.Nav:Status()`: { target = { mapId, x, y (0-100), title }, manual }; Questify's global is its addon table):
 -- never a point the player picked by hand on its map (`manual`). For a kill step Questify's target follows the nearest
 -- spawn point, so the stop moves with it, as its arrow does. When Questify moves on, that stop is done and the next
--- place is the stop; getting there doesn't finish it. Another route picked turns it off, and so do the other guide
+-- place is the stop; getting there doesn't finish it. The player's own route turns it off, and so do the other guide
 -- routes (one guide at a time). Read only: nothing in Questify is changed, only Status is called.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
@@ -29,17 +29,13 @@ end
 
 local function CDB() return ns.CharDB and ns.db and ns.CharDB() end
 
--- Following Questify's steps (per character, kept over a /reload). On by itself where Questify is loaded, until it's
--- turned off, unless another guide route is on (one guide at a time: RestedXP's, Zygor's, Polestar's first).
+-- Following Questify's steps (per character, kept over a /reload).
+-- Off unless the player turns it on (since 1.4.5; one guide at a time: turning one on turns the others off).
 function Q.On()
+  -- (only when the player picked it: its button, or the setup's guide page. On by itself where its addon was loaded
+  -- before 1.4.5; a player's report, 2026-12-02: "Zygor will get set to 'On'")
   local cdb = CDB()
-  if not cdb then return false end
-  if cdb.questifyFollow ~= nil then return cdb.questifyFollow == true end
-  for _, k in ipairs({ "RestedXP", "Zygor", "Polestar" }) do
-    local g = ns[k]
-    if g and g.On and g.On() then return false end
-  end
-  return Q.Available() and cdb.aprFollow ~= true and cdb.openxpFollow ~= true and cdb.flowupFollow ~= true
+  return (cdb and cdb.questifyFollow == true) and true or false
 end
 
 -- The place Questify is guiding to, if it's its guide's: { mapId, x, y, title }, else nil (none, or picked by hand).
@@ -90,9 +86,13 @@ function Q.Tick()
   local key = x and Q.Key(w)
   local i, d = Q.Stop()
   if d and d.questify ~= key then
-    -- (Questify moved past it: the goal or step is done, so is the stop)
-    N.RemoveStop(i)
-    d = nil
+    -- (its waypoint moved round a quest's area, the player in it: the stop moved there quietly, no new route;
+    -- N.GuideStepMoved)
+    if not (key and N.GuideStepMoved and N.GuideStepMoved(d, "questify", key, N.GuideKeyStep(key), x, y, cont, nil)) then
+      -- (Questify moved past it: the goal or step is done, so is the stop)
+      N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
+      d = nil
+    end
   end
   -- (where floors stack: as RestedXP Route's: the guides' shipped heights, an NPC's spot's, an NPC talked to
   -- there, the followed floor)
@@ -106,25 +106,29 @@ function Q.Tick()
       if N.Invalidate then N.Invalidate() end
     end
   end
-  if key and not d then
-    if Q.lastKey == key then
-      -- (Questify still on the same place and its stop gone: another route was picked, or it was removed by hand)
-      Q.SetOn(false)
-      ns.Print(L["Questify Route: off (the route was changed). Click Questify Route to follow the guide again."])
-      return
-    end
+  local what = not d and N.GuideNoStop(Q, key, "Questify")
+  if what == "off" then
+    -- (its stop gone with the player's own change, the guide still on the same place: another route set, the route
+    -- cleared, its stop removed by hand. Nothing else turns it off, item 206: a stop AzerothGPS took out is put back,
+    -- a route set by code (a dungeon's boss route, another addon's) waited behind; Nav's N.GuideNoStop)
+    Q.SetOn(false)
+    ns.Print(L["Questify Route: off (the route was changed). Click Questify Route to follow the guide again."])
+    return
+  end
+  if what == "put" then
     local name, guide, full = Q.Name(w)
     N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = name, guide = guide, npcText = full,
-      questify = key }, 1, true)
+      questify = key, guideStep = N.GuideKeyStep(key) }, 1, true)
   end
   Q.lastKey = key
+  N.GuideSeen(Q, Q.Stop() ~= nil) -- (its stop in the route now: N.GuideNoStop)
 end
 
 function Q.SetOn(on)
   local cdb = CDB()
   if not cdb then return end
-  cdb.questifyFollow = on and true or false -- (off is kept too: the default is on)
-  Q.lastKey = nil
+  cdb.questifyFollow = on and true or false -- (off is kept too)
+  if ns.Nav and ns.Nav.GuideReset then ns.Nav.GuideReset(Q) else Q.lastKey = nil end
 end
 
 -- The button: on replaces the route with Questify's current step (and each one after it); off leaves the route.

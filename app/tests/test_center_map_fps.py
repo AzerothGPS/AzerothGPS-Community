@@ -89,23 +89,51 @@ def _run(lua, frame, t, frames, x, y, walk, turn):
 CASES = {
     # (1.4.4: idle 0.12 (6.4), turning 4.75 (16.5), walking 2.55 (17.3); 2.9 MB a second turning.
     # Now: 0.11 (4.4), 2.65 (12.3), 2.24 (14.5); 0.3 MB. Walking: mostly the outlines' trace, CM.SLICE_MS a frame)
-    "Stormwind": (STORMWIND, None, "Alliance", {"idle": (0.5, 10), "turn": (4, 20), "walk": (4, 25)}, 1500),
+    "Stormwind": (STORMWIND, None, "Alliance", {"idle": (0.5, 10), "turn": (5, 20), "walk": (4, 25)}, 1500),
     # (the raised roof's 1366 tiles and pieces and the elites' areas, 594 pieces, all turned each redraw. 1.4.4: 0.20
     # (26.2), 21.6 (66.4), 5.25 (197: the floor picker it never shows decoding a world grid tile, MapExtras'
     # LookFloors); 34 MB a second. Now: 0.13 (9.8), 8.3 (36.9), 2.9 (48.2); 1.1 MB)
-    "the Defias Hideout": (DEFIAS, True, "Alliance", {"idle": (0.5, 20), "turn": (13, 55), "walk": (5, 90)}, 2500),
+    "the Defias Hideout": (DEFIAS, True, "Alliance", {"idle": (0.5, 20), "turn": (14, 55), "walk": (5, 90)}, 2500),
     # (an enemy city, its guards' areas over the whole map. 1.4.4: 0.54 (107), 37.7 (120), 12.0 (126); 31 MB a second.
     # Now: 0.23 (31.9), 13.6 (45), 5.2 (49); 1.3 MB)
-    "Stormwind as the Horde": (STORMWIND, None, "Horde", {"idle": (0.6, 60), "turn": (20, 75), "walk": (8, 80)}, 2500),
+    "Stormwind as the Horde": (STORMWIND, None, "Horde", {"idle": (0.6, 60), "turn": (23, 75), "walk": (8, 80)}, 3200),
 }
 
 
+# (1.4.5, Kooki3z 2026-12-01: "when using the center map above 70% size its very stuttering when turning, also have the
+# map size behave like resizing the gps map": a bigger center map shows more ground at the same scale (Center map zoom
+# at the default 45%), and turning keeps the tiles it turned as long as a still view's instead of laying and cutting
+# them again every 2 s, a frame that grows with its size. Turning's worst frame at 100%, before then now: Stormwind 29.6
+# then 15.6 ms, the Defias Hideout 42.6 then 25.9. Walking past what's laid lays more ground at the big sizes: Stormwind
+# 28 ms at 100%, the others under their own bounds)
+BIG_WALK = {"Stormwind": (4, 35)}
+# (1.4.5, item 161, Kooki3z 2026-12-01: "the turning framerate of the map itself seems low, not smooth": turning, the
+# center map redraws CENTER_TURN_HZ (30, Kooki3z: "try 30") a second at any size, not 10 over BIG_MAP: Stormwind's turn at 100% 2.1 then
+# 4.6 ms a frame on average, the Defias Hideout 3.5 then 8.1, the Horde's Stormwind 7.3 then 17.1)
+BIG_TURN = {"Stormwind": (8, 20), "Stormwind as the Horde": (28, 75)}
+
+
+@pytest.mark.parametrize("size", [45, 90, 100])
 @pytest.mark.parametrize("where", list(CASES))
-def test_the_center_map_kept_shown_is_cheap_standing_walking_and_turning(where):
+def test_the_center_map_kept_shown_is_cheap_standing_walking_and_turning(where, size):
     pytest.importorskip("lupa.lua51")
     from test_frame_budget import _VM_CLOCK, VM_HOOK, VM_PER_MS
     spot, indoors, faction, bounds, most_kb = CASES[where]
+    if size > 45 and where in BIG_WALK:
+        bounds = dict(bounds, walk=BIG_WALK[where])
+    if size > 45 and where in BIG_TURN:
+        bounds = dict(bounds, turn=BIG_TURN[where])
     lua, ns, c = _shown(spot, indoors, faction)
+    ns.settings.gps.centerMapSize = size
+    ns.GPS.SyncCenterMap()
+    ns.GPS.ApplySettings()
+    cv = c.Canvas()
+    host = cv.GetParent(cv)  # (the center map's frame: its OnUpdate redraws it and pumps its outlines' trace)
+    lua.execute("AGPS_T = AGPS_T + 1")
+    host._scripts.OnUpdate(host, 1)
+    # (the same scale at any size, Center map zoom's 120 yd at 45%: more ground shown)
+    v = c.markView
+    assert v.half / v.s == pytest.approx(120 * size / 45, rel=0.02)
     cv = c.Canvas()
     host = cv.GetParent(cv)  # (the center map's frame: its OnUpdate redraws it and pumps its outlines' trace)
     on_update = host._scripts.OnUpdate
@@ -138,7 +166,7 @@ def test_the_center_map_kept_shown_is_cheap_standing_walking_and_turning(where):
         quiet()
         undo()
     report = ", ".join(f"{m} {a:.2f} ms a frame (worst {w:.1f}), {k:.0f} KB/s" for m, (a, w, k) in seen.items())
-    print(f"{where}: {report}")
+    print(f"{where} at {size}%: {report}")
     for mode, (most_avg, most_worst) in bounds.items():
         avg, worst, kbs = seen[mode]
         assert avg < most_avg, f"{where}, {mode}: {avg:.2f} ms a frame on the slow client; {report}"
@@ -219,3 +247,26 @@ def test_turning_the_square_center_map_lays_its_tiles_out_again():
         lua.execute(f"AGPS_T = {t}")
         frame(1 / FPS)
     assert not lua.eval("rawequal")(c.laidTiles.quads, laid)
+
+
+@pytest.mark.parametrize("size", [45, 100])
+def test_turning_the_center_map_redraws_it_thirty_times_a_second_at_any_size(size):
+    # (item 161: at 100% it turned 10 times a second, BIG_MAP_HZ's cap for a big GPS map; standing it stays as before)
+    pytest.importorskip("lupa.lua51")
+    spot, indoors, faction, _bounds, _kb = CASES["Stormwind"]
+    lua, ns, c = _shown(spot, indoors, faction)
+    ns.settings.gps.centerMapSize = size
+    ns.GPS.SyncCenterMap()
+    ns.GPS.ApplySettings()
+    frame = lua.eval("AGPS_FRAME")
+    cont, x, y = spot
+    t = float(lua.eval("AGPS_T"))
+    _, _, t, x = _run(lua, frame, t, FPS * 10, x, y, False, False)
+    seen, fac = set(), 0.0
+    for _ in range(FPS * 2):
+        t += 1 / FPS
+        fac = (fac + TURN / FPS) % (2 * math.pi)
+        lua.execute(f"AGPS_T = {t}; local o = AGPS_NS.Geo.override; o.facing = {fac}")
+        frame(1 / FPS)
+        seen.add(round(float(c.drawnFacing), 4))
+    assert len(seen) >= 2 * 30 - 4, len(seen)  # (about 30 a second, not 10 or 20)

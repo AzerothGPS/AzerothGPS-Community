@@ -941,3 +941,109 @@ def test_neither_shows_on_the_map_sent_back_to_the_minimap_square(mx):
     lua.execute("AGPS_T = (AGPS_T or 5000) + 5")
     MX.OnRedraw(G, _route(lua, p, 0), UC, *UC_STACK, 200)
     assert G.mx.strip._shown and G.mx.bar._shown
+
+
+DEFIAS = (-11098.7, 1528.2)  # (the Defias Hideout's mine, test_center_map's)
+DM_PORTAL = (-11208.7, 1675.9)  # (the Deadmines' way in, down in it: test_instances')
+
+
+def test_the_floor_picker_never_decodes_a_world_grid_tile_in_the_frame():
+    """1.4.5: walking in the Defias Hideout on a route, the GPS map's floor picker (MX.LookFloors -> FloorsAt ->
+    GridHeights) read the world grid with WG.SurfacesAt, whose WG.Tile decoded a tile loaded (its region's folder in,
+    `c.raw`) but not decoded yet: the spot's own, or a neighbor's across a tile's edge (FloorsAt looks a cell to each
+    side, SurfacesAt's rings NEAR_CELLS out), inside the map's redraw. On the center map that was a 180 ms frame on the
+    slow client's instruction clock. The game's way here (Router.WARM, not SYNC_WALKS), walking from the mine to the
+    Deadmines' portal across two tiles' edges (y 1600, x -11200: 533 1/3 yd tiles): no tile decoded outside a
+    background job, the picker's looks short by the slow client's clock (each under 4 ms), and its floors still found
+    (the tiles it reads decoded by MX.WantFloorTiles' low job). Nor by the route's swims (Nav.GridWaterSpans), put
+    together and drawn in the frame from tiles its search decoded and the cache dropped since: decoded in the background
+    too. Before the walk the road data is built and the route
+    asked for by the CPU's clock (the slow client's takes minutes of frames for them), the regions round the walk
+    loaded, then every decoded tile dropped as the tile cache does past TILE_CACHE_MB (their regions kept: `c.raw`)."""
+    pytest.importorskip("lupa.lua51")
+    from azerothgps.gameharness import start
+    from test_frame_budget import _VM_CLOCK, VM_HOOK, VM_PER_MS
+    lua, ns = start()
+    lua.execute("for _, n in ipairs({ 'WorldMapFrame', 'TaxiFrame', 'FlightMapFrame' }) do "
+                "if _G[n] then _G[n]:Hide() end end")
+    R, MX, WG = ns.Router, ns.MapExtras, ns.WorldGrid
+    R.WARM, R.SYNC_WALKS = True, False
+    ns.settings.gps.worldGrid = True
+    assert ns.settings.gps.floorPicker is not False  # (on by default)
+    x, y = DEFIAS
+    tx, ty = DM_PORTAL
+    c = WG.Cont(0)
+    tile = c.cell * c.per
+    assert math.floor(y / tile) != math.floor(ty / tile) and math.floor(x / tile) != math.floor(tx / tile)
+    lua.execute(f"AGPS_NS.Geo.override = {{ x = {x}, y = {y}, cont = 0, facing = 0, indoors = true }}")
+    lua.execute("""
+      AGPS_FRAME = function(dt)
+        for _, w in ipairs(AGPS_WIDGETS) do
+          local f = w._scripts.OnUpdate
+          if f and w._shown then f(w, dt) end
+        end
+      end""")
+    frame = lua.eval("AGPS_FRAME")
+    fps, walk = 30, 7.0
+    t = float(lua.eval("AGPS_T"))
+
+    def step():
+        nonlocal t
+        t += 1 / fps
+        lua.execute(f"AGPS_T = {t}; local o = AGPS_NS.Geo.override; o.x, o.y = {x}, {y}")
+        frame(1 / fps)
+    try:
+        ns.Nav.SetStops(lua.eval(f"{{ {{ x = {tx}, y = {ty}, cont = 0, name = 'portal' }} }}"), False, "red")
+        for _ in range(fps * 300):  # (the road data built, the route's searches done: by the CPU's clock)
+            step()
+            if not R.HasWork():
+                break
+        assert not R.HasWork()
+        for px, py in ((x, y), (tx, ty), (x, ty), (tx, y)):  # (the walk's tiles' regions loaded, as the route has them)
+            WG.SurfacesAt(c, px, py)
+        lua.eval("""function(conts)
+          for _, c in pairs(conts) do c.tiles, c.bytes = {}, 0 end
+        end""")(WG.conts)
+        assert MX.GridTileLoaded(c, x, y) and not MX.GridTileDecoded(c, x, y)
+        lua.execute("""
+          AGPS_DECODED, AGPS_LOOK = {}, { worst = 0, floors = 0 }
+          local WG, MX = AGPS_NS.WorldGrid, AGPS_NS.MapExtras
+          local tile, look = WG.Tile, MX.LookFloors
+          WG.Tile = function(c, key)
+            local fresh = c.tiles[key] == nil
+            local t = tile(c, key)
+            -- (Lua 5.1: no coroutine running is the frame itself)
+            if fresh and t and not coroutine.running() then
+              AGPS_DECODED[#AGPS_DECODED + 1] = key .. debug.traceback("", 2)
+            end
+            return t
+          end
+          MX.LookFloors = function(...)
+            local a = debugprofilestop()
+            local sp = look(...)
+            AGPS_LOOK.worst = math.max(AGPS_LOOK.worst, debugprofilestop() - a)
+            if sp and sp.floors[2] then AGPS_LOOK.floors = AGPS_LOOK.floors + 1 end
+            return sp
+          end""")
+        d0 = math.hypot(tx - x, ty - y)
+        undo = lua.eval(_VM_CLOCK)(VM_PER_MS, VM_HOOK)
+        try:
+            for i in range(fps * 40):  # (two seconds still, then the walk)
+                if i >= fps * 2 and math.hypot(tx - x, ty - y) > walk / fps:
+                    x += (DM_PORTAL[0] - DEFIAS[0]) / d0 * walk / fps
+                    y += (DM_PORTAL[1] - DEFIAS[1]) / d0 * walk / fps
+                step()
+        finally:
+            undo()
+    finally:
+        R.WARM, R.SYNC_WALKS = False, True
+        ns.settings.gps.worldGrid = False
+    assert math.hypot(tx - x, ty - y) < 2 * walk  # (walked there)
+    # (the picker's, MapExtras', and the route's swims put together or drawn in the frame, Nav.GridWaterSpans)
+    decoded = list(lua.eval("AGPS_DECODED").values())
+    look = lua.eval("AGPS_LOOK")
+    print(f"tiles decoded in the frame {len(decoded)}, the picker's worst look {look.worst:.1f} ms, "
+          f"{look.floors} looks with floors")
+    assert not decoded, f"{len(decoded)} world grid tile(s) decoded in the frame; the first: {decoded[0]}"
+    assert look.floors > 0  # (the hideout's floors over each other still found on the way)
+    assert look.worst < 4, f"a floor picker's look ran {look.worst:.1f} ms on the slow client"

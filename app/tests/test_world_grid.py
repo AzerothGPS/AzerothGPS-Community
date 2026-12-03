@@ -1069,12 +1069,15 @@ def test_the_town_stopgap_is_gone_where_the_grid_has_no_way_the_router_s_walk_th
     WG.Search = lua.eval("function() return nil end")
     try:
         WG.routes, WG.order = lua.table(), lua.table()
-        # (the world grid's own: Booty Bay's walkways are a building's grid since 1.4.2, BuildingGrid.lua)
+        # (the world grid's own: Booty Bay's walkways are a building's grid since 1.4.2, BuildingGrid.lua, and the
+        # town's fine patch since 1.4.5, FinePatch.lua: both off)
         ns.settings.gps.buildingGrid = False
+        ns.settings.gps.finePatches = False
         try:
             r = _route(lua, ns, (0, -14444.0, 434.0, 4.0), (0, -14459.0, 503.0, 26.0))  # (Booty Bay's walkways)
         finally:
             ns.settings.gps.buildingGrid = True
+            ns.settings.gps.finePatches = None
         assert r.noWay and r.gridGap
     finally:
         WG.Search = was

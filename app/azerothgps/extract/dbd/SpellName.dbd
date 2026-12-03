@@ -1,0 +1,8 @@
+COLUMNS
+int ID
+locstring Name_lang
+
+LAYOUT 782EE721
+COMMENT this client's layout only (WoW Forever 1.60.1): the Choose Icon names, iconnames.py (item 174)
+$noninline,id$ID<32>
+Name_lang

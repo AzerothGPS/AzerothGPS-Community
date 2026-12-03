@@ -208,6 +208,8 @@ knows, map coordinates within 0 to 1, `quest` a whole number above 0, `turnin` a
 
 Replaces the route with `stops`, a list of 1 to 100 stops (`Nav.MAX_STOPS`). `opts` is optional: `opts.fastest`
 (true unless false) puts them in the fastest order, as the Quest Route button does; false keeps the order given.
+A leveling guide's route the player has on (RestedXP Route and the others) stays on: it waits while this route (or
+`RouteTo`'s) is set, and its step is the stop again once that route is done.
 
 Returns `true` and how many stops the route has, or `false` and a reason code:
 

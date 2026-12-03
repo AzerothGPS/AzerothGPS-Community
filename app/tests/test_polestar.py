@@ -27,7 +27,7 @@ def _game(polestar=True, off=True):
             IsHeld = function() return AGPS_PS.held end,
             IsOverride = function() return AGPS_PS.override end } }
         """)
-    if off:  # (a character who turned the guide routes off: on is the default, test_*_on_by_itself below)
+    if off:  # (a character who turned the guide routes off: off is the default since 1.4.5, test_*_off_until_the_player_turns_it_on)
         cdb = ns.CharDB()
         cdb.rxpFollow, cdb.zygorFollow, cdb.polestarFollow = False, False, False
     return lua, ns
@@ -111,18 +111,21 @@ def test_another_route_turns_it_off_and_one_guide_at_a_time():
     assert P.On() and not Z.On() and len(_stops(ns)) == 1 and _stops(ns)[0][4]
 
 
-def test_polestar_route_is_on_by_itself_and_the_other_guides_first_where_several_are():
+def test_polestar_route_is_off_until_the_player_turns_it_on():
+    # (on by itself with its addon loaded until 1.4.5; a player's report on 1.4.4.2, 2026-12-02: "Zygor will get set
+    # to 'On' and I cant interact with any of the map options". Now only the player's pick turns a guide on)
     lua, ns = _game(off=False)
     P = ns.Polestar
-    assert P.On() and ns.CharDB().polestarFollow is None
+    assert not P.On() and ns.CharDB().polestarFollow is None
     P.Tick()
-    assert len(_stops(ns)) == 1 and _stops(ns)[0][4]
-    P.Toggle()
-    assert not P.On() and ns.CharDB().polestarFollow is False and _stops(ns) == []
-    # (RestedXP's loaded too, neither set: RestedXP's; Polestar's once RestedXP's is turned off)
+    assert _stops(ns) == []  # (nothing routed by itself)
+    P.Toggle()  # (the player's pick: its button)
+    assert P.On() and ns.CharDB().polestarFollow is True
+    # (another guide addon loaded too: neither on by itself; the one picked, only)
     lua, ns = _game(off=False)
-    P, X = ns.Polestar, ns.RestedXP
     lua.execute("RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = { index = 3, active = true } } }")
-    assert X.On() and not P.On()
-    X.Toggle()
-    assert not X.On() and P.On()
+    assert not any(ns[k].On() for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp"))
+    ns.Polestar.Toggle()
+    assert ns.Polestar.On() and [k for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp") if ns[k].On()] == ["Polestar"]
+
+

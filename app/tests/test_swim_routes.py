@@ -793,3 +793,46 @@ def test_the_swim_weight_comes_from_one_reading_on_foot(game):  # noqa: F811
         lua.globals().GetUnitSpeed = old
         lua.execute("IsMounted = AGPS_IM")
         N.ResetSpeeds()
+
+
+LOCH_MODAN_WATER = (-5100.0, -3440.0, -5100.0, -3360.0)  # (the loch: the world grid's water, its surface at 297.5)
+
+
+def test_a_grid_swim_waits_for_its_tiles_in_the_frame_and_is_said_once_they_are_in():
+    """1.4.5: a world grid piece's swims (Nav.GridWaterSpans) worked out in the frame (the route put together there,
+    SetSwim, or drawn) read its tiles; dropped from the decoded tiles' cache (WG.TILE_CACHE_MB) since the route's
+    search, they were decoded there, tens of ms on the slow client. Now, the game's way (Router.WARM, not SYNC_WALKS),
+    no swim for now, nothing kept (the piece's spans nor the part's swim sums), and the tiles decoded by background jobs;
+    once in, the same swims as the tests' at-once answer, and the map redrawn."""
+    pytest.importorskip("lupa.lua51")
+    from azerothgps.gameharness import start
+    lua, ns = start()
+    N, R, WG = ns.Nav, ns.Router, ns.WorldGrid
+    ns.settings.gps.worldGrid = True
+    x1, y1, x2, y2 = LOCH_MODAN_WATER
+    piece = (f"{{ cont = 0, pts = {{ {x1}, {y1}, {x2}, {y2} }}, kinds = {{ {R.KIND_OFFROAD} }}, "
+             "fz = { 297.5, 297.5 } }")
+    try:
+        first = lua.eval(piece)
+        want = N.SwimSpans(first, 1)  # (the tests' way: decoded at once)
+        assert want and want[2] - want[1] > 0.3  # (the loch: from 0.4 of the way along)
+        want_yd = N.SwimYards(first)
+        lua.eval("function(conts) for _, c in pairs(conts) do c.tiles, c.bytes = {}, 0 end end")(WG.conts)
+        R.WARM, R.SYNC_WALKS = True, False
+        lua.execute("AGPS_REDRAWS = 0; local G = AGPS_NS.GPS; local r = G.Redraw; "
+                    "G.Redraw = function(...) AGPS_REDRAWS = AGPS_REDRAWS + 1 return r(...) end")
+        part = lua.eval(piece)
+        tiles = WG.stats.tiles
+        assert N.SwimSpans(part, 1) is False  # (in the frame: not yet)
+        assert N.SwimYards(part) == 0
+        assert WG.stats.tiles == tiles and R.HasWork()  # (nothing decoded here; asked of the background)
+        clock = lua.eval("function() return debugprofilestop() end")
+        while R.HasWork():
+            R.Pump(clock() + 1, clock)
+        assert WG.stats.tiles > tiles and N.swimTilesIn > 0 and lua.eval("AGPS_REDRAWS") > 0
+        got = N.SwimSpans(part, 1)  # (the same part: nothing was kept while it waited)
+        assert got and [got[i] for i in range(1, len(got) + 1)] == [want[i] for i in range(1, len(want) + 1)]
+        assert want_yd > 20 and abs(N.SwimYards(part) - want_yd) < 0.01
+    finally:
+        R.WARM, R.SYNC_WALKS = False, True
+        ns.settings.gps.worldGrid = False

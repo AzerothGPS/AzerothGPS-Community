@@ -30,6 +30,11 @@
 --   item 10684 (a consumable): the same Slow Fall 12438, 10 s, from the bags.
 --   items 21171 and 274616 (class 15, from the bags, a 5 s cooldown): Lightheaded 25851 (30 s) and 1307411 (45 s).
 --   item 275729 (a two-handed weapon, worn): Propellerstorm 1297762, 15 s, a 15 min cooldown.
+--   item 260825, the Ultralight Goblin Glider (1.4.5, Kooki3z 2026-12-01: "make sure this item the Ultralight Goblin
+--     Glider is in the consideration for items for spell jumping"; read 2026-12-01): used from the bags (inventory type
+--     0, binds when used), its on-use spell Gliding on Air 1271049 (the Skyborne racial's, 10 s, ends on landing), a
+--     5 min cooldown of its own (ItemEffect 227912: 300000 ms, no category); ItemSparse asks Engineering (skill line
+--     202) 250, so only with that (FS.RowAllowed, `skill`). Its schematic (264235) teaches 1266938.
 --   (Equipped passives with Safe Fall, aura 144, only lessen the damage: not a slower fall, not taken.)
 --
 -- Reach (Kooki3z 2026-11-23: "distance of the fall should be allowed up to the spell. Like the spell for skybourne
@@ -128,6 +133,8 @@ FS.SPELLS = {
   { item = 274616, name = "Lightheaded", duration = 45, auras = { 1307411 }, use = true, cd = 60 },
   { item = 275729, worn = true, name = "Propellerstorm", duration = 15, auras = { 1297762 }, use = true, cd = 900,
     cat = 68002, catCd = 900, endsOnLanding = true },
+  { item = 260825, name = "Ultralight Goblin Glider", duration = 10, auras = { 1271020, 1271019, 1271049 }, use = true,
+    cd = 300, endsOnLanding = true, skill = { 202, 250 } },
   -- (immunities, the header's: Expert jumper only (FS.RowAllowed), each with its option `option`; `immune` (the fall at
   -- the game's speed, the buff up at the landing), the highest rank first, `durations` by rank (FS.KnownId sets
   -- `duration` to the known one's), `blockedBy` debuffs that stop the cast, `lock`/`lockCd` a lock using it starts for
@@ -148,12 +155,35 @@ FS.FORBEARANCE = 25771
 FS.IMMUNE_CUE_S = 3 -- seconds before the landing an immunity's cue comes (or less, as its duration allows)
 -- Whether row may be used now: an immunity only for an Expert jumper with its own option on (FS.Expert); the option
 -- off by default, nil off too (item 125b).
+-- A row with `skill` ({ skill line, rank }: an item the client lets only that profession use) only with that rank.
 function FS.RowAllowed(row)
+  if row.skill and not FS.demo and FS.SkillRank(row.skill[1]) < row.skill[2] then return false end
   if not row.immune then return true end
   if not FS.Expert() then return false end
   local st = ns.settings and ns.settings.gps
   return st ~= nil and st[row.option] == true
 end
+-- The character's rank in profession skill line `line` (Engineering 202), 0 without it: retail's GetProfessions /
+-- GetProfessionInfo (WoW Forever's; its 7th value the line), kept SKILL_CACHE_S.
+FS.SKILL_CACHE_S = 10
+local skillRanks, skillAt = nil, -100
+function FS.SkillRank(line)
+  local now = GetTime and GetTime() or 0
+  if not skillRanks or now - skillAt >= FS.SKILL_CACHE_S then
+    skillRanks, skillAt = {}, now
+    pcall(function()
+      local list = GetProfessions and GetProfessionInfo and { n = select("#", GetProfessions()), GetProfessions() }
+      for i = 1, list and list.n or 0 do
+        if list[i] then
+          local _, _, rank, _, _, _, l = GetProfessionInfo(list[i])
+          if l then skillRanks[l] = math.max(skillRanks[l] or 0, tonumber(rank) or 0) end
+        end
+      end
+    end)
+  end
+  return skillRanks[line] or 0
+end
+function FS.SkillsChanged() skillRanks = nil end
 -- A row's key (Nav.PickFallSpell's): its English name, an item's "item:<id>".
 function FS.RowKey(row)
   return row.item and ("item:" .. row.item) or row.name
@@ -811,11 +841,14 @@ function FS.Init()
   FS.frame = f
   for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_LEVEL_UP",
     "SPELL_UPDATE_COOLDOWN", "UPDATE_SHAPESHIFT_FORM", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-    "PLAYER_ENTERING_WORLD" }) do
+    "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED" }) do
     pcall(f.RegisterEvent, f, e)
   end
   pcall(f.RegisterUnitEvent, f, "UNIT_AURA", "player")
-  f:SetScript("OnEvent", function() FS.Refresh() end)
+  f:SetScript("OnEvent", function(_, e)
+    if e == "SKILL_LINES_CHANGED" then FS.SkillsChanged() end -- (Engineering learned or up: the glider's row, `skill`)
+    FS.Refresh()
+  end)
   -- (a fall at an expert drop: its cue timed every frame, only while one is armed or under way)
   f:SetScript("OnUpdate", function()
     if FS.fallArm or FS.fall then FS.WatchFall() end

@@ -189,7 +189,8 @@ FP.WALL_CELL = 533.3333333 / 64 -- (the world grid's cell: finepatch.COARSE_PER 
 FP.FENCE_NEAR_YD = 300 -- yards round a leg's straight line (and half its length) a fence counts for its search
 FP.FENCE_SNAP_CELLS = 3 -- fine cells round an end with no patch floor of its own its floor is looked for in
 FP.fences = {}
--- A continent's fences: { set = { [gx * 65536 + gy] = id }, boxes = { { id, x0, y0, x1, y1 } } } or false.
+-- A continent's fences: { set = { [gx * 65536 + gy] = id }, boxes = { { id, x0, y0, x1, y1 } }, ground = { [id] =
+-- true } } or false (`ground`: a town on the ground whose buildings are fenced, finepatch.WALLED_ROOFED: Brill's).
 function FP.Fences(cont)
   local got = FP.fences[cont]
   if got ~= nil then return got end
@@ -199,7 +200,7 @@ function FP.Fences(cont)
     return false
   end
   local K = FP.WALL_CELL
-  local set, boxes = {}, {}
+  local set, boxes, ground = {}, {}, {}
   for _, f in ipairs(list) do
     local gx0, gy0, w, h, body = tostring(f.cells or ""):match("^(-?%d+),(-?%d+),(%d+),(%d+)|(.*)$")
     if gx0 then
@@ -212,9 +213,10 @@ function FP.Fences(cont)
         i = i + 1
       end
       boxes[#boxes + 1] = { f.id, gx0 * K, gy0 * K, (gx0 + w) * K, (gy0 + h) * K, name = f.name }
+      if f.ground then ground[f.id] = true end
     end
   end
-  got = boxes[1] and { set = set, boxes = boxes } or false
+  got = boxes[1] and { set = set, boxes = boxes, ground = ground } or false
   FP.fences[cont] = got
   return got
 end
@@ -228,6 +230,13 @@ function FP.FenceAt(cont, x, y)
   return F.set[floor(x / K) * 65536 + floor(y / K)]
 end
 
+-- Whether (x, y) is in the fence of a town on the ground (its fence's `ground`: Brill's buildings, item 205).
+function FP.GroundFenceAt(cont, x, y)
+  local fid = FP.FenceAt(cont, x, y)
+  local F = fid and FP.Fences(cont)
+  return F and F.ground and F.ground[fid] and true or false
+end
+
 -- The fence set the world grid's search keeps out of on a leg from (sx, sy) to (tx, ty) (WorldGrid.lua's WG.Costs:
 -- `x.fence`), or nil: none near the leg, or an end in one (that leg is the patch's, FP.Walk; when the patch can't, the
 -- world grid's own walk as before).
@@ -235,14 +244,59 @@ function FP.FenceFor(cont, sx, sy, tx, ty)
   if not (cont and sx and tx and FP.On()) then return nil end
   local F = FP.Fences(cont)
   if not F then return nil end
-  if FP.FenceAt(cont, sx, sy) or FP.FenceAt(cont, tx, ty) then return nil end
+  local set = F.set
+  local fs, ft = FP.FenceAt(cont, sx, sy), FP.FenceAt(cont, tx, ty)
+  if fs or ft then
+    -- (an end in a building of a town on the ground, Brill's (item 205): the leg to its door keeps out of the town's
+    -- other buildings, its own building's cells open; else the leg is the patch's, no fence)
+    if (fs and not F.ground[fs]) or (ft and not F.ground[ft]) then return nil end
+    set = FP.FenceWithout(cont, F, fs and { sx, sy }, ft and { tx, ty })
+  end
   local pad = FP.FENCE_NEAR_YD + 0.5 * math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
   local x0, x1 = math.min(sx, tx) - pad, math.max(sx, tx) + pad
   local y0, y1 = math.min(sy, ty) - pad, math.max(sy, ty) + pad
   for _, b in ipairs(F.boxes) do
-    if b[2] <= x1 and b[4] >= x0 and b[3] <= y1 and b[5] >= y0 then return F.set end
+    if b[2] <= x1 and b[4] >= x0 and b[3] <= y1 and b[5] >= y0 then return set end
   end
   return nil
+end
+
+-- The continent's fence set without the buildings (fence cells joined side to side or corner to corner) holding the
+-- spots `a` and `b` ({ x, y } or nil), kept for the next leg to the same building.
+FP.fenceWithout = {}
+function FP.FenceWithout(cont, F, a, b)
+  local K = FP.WALL_CELL
+  local seeds, keys = {}, {}
+  for _, p in ipairs({ a or false, b or false }) do
+    if p then
+      local gx, gy = floor(p[1] / K), floor(p[2] / K)
+      seeds[#seeds + 1] = { gx, gy }
+      keys[#keys + 1] = gx .. "," .. gy
+    end
+  end
+  table.sort(keys)
+  local key = cont .. ":" .. table.concat(keys, ";")
+  local got = FP.fenceWithout[key]
+  if got then return got end
+  local out = {}
+  for k, v in pairs(F.set) do out[k] = v end
+  local front = {}
+  for _, c in ipairs(seeds) do
+    local k = c[1] * 65536 + c[2]
+    if out[k] then out[k] = nil; front[#front + 1] = c end
+  end
+  while front[1] do
+    local c = table.remove(front)
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        local gx, gy = c[1] + dx, c[2] + dy
+        local q = gx * 65536 + gy
+        if out[q] then out[q] = nil; front[#front + 1] = { gx, gy } end
+      end
+    end
+  end
+  FP.fenceWithout[key] = out
+  return out
 end
 
 -- Whether the straight line from (ax, ay) to (bx, by) passes a fence cell of `set` (sampled every 2 yd).
@@ -261,20 +315,57 @@ end
 -- Router.GroundZ: a map label's, Dalaran's shops 55 yd over it), the town's: the lowest floor there over the ground
 -- (FENCE_UNDER_Z or more over the lowest, that one is the ground under the platform), from the end's fine cell or the
 -- nearest with floors within FENCE_SNAP_CELLS (a label over a wall). The height, or nil (not in a fence, no patch floor).
+-- A town on the ground (its fence's `ground`, Brill's buildings: item 205) has no platform: the ground's height is its
+-- ground floor's (Brill's First Aid trainer, downstairs in the inn at the ground's height, was put upstairs), and with
+-- no height its lowest floor.
 FP.FENCE_UNDER_Z = 8 -- (finepatch.UNDER_Z)
+-- Whether the world grid has water (its F_SWIM surface, bit 1) within SPOT_Z of z at (x, y).
+function FP.SwimAt(cont, x, y, z)
+  local WG = ns.WorldGrid
+  local wc = WG and WG.Cont and WG.Cont(cont)
+  if not (wc and WG.SurfacesAt) then return false end
+  for _, f in ipairs(WG.SurfacesAt(wc, x, y, z) or {}) do
+    if f.f and f.f % 2 == 1 and abs(f.z - z) <= FP.SPOT_Z then return true end
+  end
+  return false
+end
+-- Whether fence `fid`'s own patch (in region `reg`) has a floor within SPOT_Z of z in (x, y)'s cell.
+function FP.FloorNear(fid, reg, x, y, z)
+  local CG, BG = ns.CityGrid, ns.BuildingGrid
+  for _, p in ipairs(reg.places) do
+    if (p.v == nil or p.v == fid) and x >= p.wx0 and y >= p.wy0 and x < p.wx1 and y < p.wy1 then
+      local c = FP.Grid(p)
+      local ci = c and CG.CellAt(c, BG.ToFrame(p, x, y))
+      if ci then
+        local f = CG.First(c, ci)
+        for k = 0, CG.Count(c, ci) - 1 do
+          if abs(CG.Z(c, f + k) + p.z - z) <= FP.SPOT_Z then return true end
+        end
+      end
+    end
+  end
+  return false
+end
 FP.GROUND_SAME_Z = 2 -- yards: a height this near the ground's (Router.GroundZ) is taken for none
 function FP.FenceZ(cont, x, y, z)
-  if not FP.FenceAt(cont, x, y) then return nil end
+  local fid = FP.FenceAt(cont, x, y)
+  if not fid then return nil end
   local reg = FP.Region(cont, x, y)
   if not reg then return nil end
   local CG, BG = ns.CityGrid, ns.BuildingGrid
   local Rt = ns.Router
-  if z and Rt and Rt.GroundZ then
+  local F = FP.Fences(cont)
+  local onGround = F and F.ground and F.ground[fid]
+  if z and not onGround and Rt and Rt.GroundZ then
     local gz = Rt.GroundZ(cont, x, y)
     if gz and abs(gz - z) <= FP.GROUND_SAME_Z then z = nil end
   end
+  -- (an end swimming there, no patch floor near its height: the world grid's water, not snapped to a floor over it.
+  -- Booty Bay's docks and houses stand over its bay; a swim in the bay was put on the docks over it and walked round)
+  if z and FP.SwimAt(cont, x, y, z) and not FP.FloorNear(fid, reg, x, y, z) then return nil end
+  -- (the fence's own patch only: a smaller 1.4.3 patch over the same spot has other floors, Booty Bay's inn's roof's)
   for _, p in ipairs(reg.places) do
-    if x >= p.wx0 and y >= p.wy0 and x < p.wx1 and y < p.wy1 then
+    if (p.v == nil or p.v == fid) and x >= p.wx0 and y >= p.wy0 and x < p.wx1 and y < p.wy1 then
       local c = FP.Grid(p)
       if c then
         local lx, ly = BG.ToFrame(p, x, y)
@@ -298,6 +389,7 @@ function FP.FenceZ(cont, x, y, z)
           if near then return near end
           if zs[1] then
             table.sort(zs)
+            if onGround then return zs[1] end
             for i = 2, #zs do
               if zs[i] - zs[1] >= FP.FENCE_UNDER_Z then return zs[i] end
             end

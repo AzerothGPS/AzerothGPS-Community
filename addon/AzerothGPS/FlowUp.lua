@@ -6,7 +6,7 @@
 -- FlowUp keeps that pin on the minimap (at its edge when far off) for the step it points at, on the player's
 -- continent outside instances. With FlowUp's own map pin off (its Options), it sets the game's map pin instead and
 -- keeps where in its saved FlowUpDB.gamePin: that's read then. When FlowUp moves on (the step checked off), that stop
--- is done and the next step's place is the stop; getting there doesn't finish it. Another route picked turns it off,
+-- is done and the next step's place is the stop; getting there doesn't finish it. The player's own route turns it off,
 -- and so do the other guide routes (one guide at a time). Read only: no function of FlowUp's is called, nothing is
 -- hooked or changed, and none of its route data is kept beyond the stop's place.
 local _, ns = ...
@@ -112,17 +112,13 @@ end
 
 local function CDB() return ns.CharDB and ns.db and ns.CharDB() end
 
--- Following FlowUp's steps (per character, kept over a /reload). On by itself where FlowUp is loaded, until it's
--- turned off, unless another guide route is on (one guide at a time: the others first).
+-- Following FlowUp's steps (per character, kept over a /reload).
+-- Off unless the player turns it on (since 1.4.5; one guide at a time: turning one on turns the others off).
 function F.On()
+  -- (only when the player picked it: its button, or the setup's guide page. On by itself where its addon was loaded
+  -- before 1.4.5; a player's report, 2026-12-02: "Zygor will get set to 'On'")
   local cdb = CDB()
-  if not cdb then return false end
-  if cdb.flowupFollow ~= nil then return cdb.flowupFollow == true end
-  for _, k in ipairs(F.OTHERS) do
-    local g = ns[k]
-    if g and g.On and g.On() then return false end
-  end
-  return F.Available()
+  return (cdb and cdb.flowupFollow == true) and true or false
 end
 
 -- One look at FlowUp's pin (every F.TICK while on).
@@ -133,9 +129,13 @@ function F.Tick()
   local key = w and F.Key(w)
   local i, d = F.Stop()
   if d and d.flowup ~= key then
-    -- (FlowUp moved past it: the step is done, so is the stop)
-    N.RemoveStop(i)
-    d = nil
+    -- (its waypoint moved round a quest's area, the player in it: the stop moved there quietly, no new route;
+    -- N.GuideStepMoved)
+    if not (key and N.GuideStepMoved and N.GuideStepMoved(d, "flowup", key, N.GuideKeyStep(key), w.x, w.y, w.cont, nil)) then
+      -- (FlowUp moved past it: the step is done, so is the stop)
+      N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
+      d = nil
+    end
   end
   -- (where floors stack: as RestedXP Route's, X.HeightXY)
   local X = ns.RestedXP
@@ -148,25 +148,29 @@ function F.Tick()
       if N.Invalidate then N.Invalidate() end
     end
   end
-  if key and not d then
-    if F.lastKey == key then
-      -- (FlowUp still on the same place and its stop gone: another route was picked, or it was removed by hand)
-      F.SetOn(false)
-      ns.Print(L["FlowUp Route: off (the route was changed). Click FlowUp Route to follow the guide again."])
-      return
-    end
+  local what = not d and N.GuideNoStop(F, key, "FlowUp")
+  if what == "off" then
+    -- (its stop gone with the player's own change, the guide still on the same place: another route set, the route
+    -- cleared, its stop removed by hand. Nothing else turns it off, item 206: a stop AzerothGPS took out is put back,
+    -- a route set by code (a dungeon's boss route, another addon's) waited behind; Nav's N.GuideNoStop)
+    F.SetOn(false)
+    ns.Print(L["FlowUp Route: off (the route was changed). Click FlowUp Route to follow the guide again."])
+    return
+  end
+  if what == "put" then
     local name, guide, full = F.Name(w)
     N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = name, guide = guide,
-      npcText = full, flowup = key }, 1, true)
+      npcText = full, flowup = key, guideStep = N.GuideKeyStep(key) }, 1, true)
   end
   F.lastKey = key
+  N.GuideSeen(F, F.Stop() ~= nil) -- (its stop in the route now: N.GuideNoStop)
 end
 
 function F.SetOn(on)
   local cdb = CDB()
   if not cdb then return end
-  cdb.flowupFollow = on and true or false -- (off is kept too: the default is on)
-  F.lastKey = nil
+  cdb.flowupFollow = on and true or false -- (off is kept too)
+  if ns.Nav and ns.Nav.GuideReset then ns.Nav.GuideReset(F) else F.lastKey = nil end
 end
 
 -- The button: on replaces the route with FlowUp's current step (and each one after it); off leaves the route.

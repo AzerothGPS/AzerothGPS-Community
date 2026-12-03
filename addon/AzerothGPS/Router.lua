@@ -54,6 +54,7 @@ function R.SetRoadTolerance(owner, v)
   return R.RoadTolerance()
 end
 function R.RoadFactor(f)
+  if R.GhostRun() then return 1 end -- (a ghost's corpse run: no road preference at all, R.GhostRun)
   local t = R.RoadTolerance() or (ns.DEFAULTS and ns.DEFAULTS.gps and ns.DEFAULTS.gps.roadTolerance) or 0
   if t == 0 then return f end
   t = math.max(R.ROAD_TOLERANCE_MIN, math.min(R.ROAD_TOLERANCE_MAX, t))
@@ -118,6 +119,23 @@ function R.Ghost()
   local ok, g = pcall(UnitIsGhost, "player")
   if not ok or (ns.IsSecret and ns.IsSecret(g)) then return false end
   return g and true or false
+end
+-- The corpse run (Kooki3z 2026-11-30, 1.4.5: "death runs shouldn't ever follow roads, should always be the shortest
+-- path, there is no danger to avoid"): released as a ghost, with the body the route's first stop (Nav.ghostRun, kept by
+-- Nav.DeathCheck with Nav.corpse). A ghost runs faster, no mob or guard attacks it and it takes no fall damage, so the
+-- whole trip is a plain shortest walk while it lasts: no road preference at any Road tolerance (R.RoadFactor 1, the
+-- capitals' and the world grid's road price too, WorldGrid.Costs), no other faction's guards or elite areas
+-- (HostileSide nil), no zones too high (R.RedZones nil), so no "Keep this route?" or "Take it?"; any drop (R.Ghost, as
+-- before); water as land where the ghost walks on it (Nav.GhostWalksOnWater). Walls, impassable ground and the
+-- string pulling as ever. Alive again (at the body or a Spirit Healer) it ends, and every cost is back.
+function R.GhostRun()
+  local N = ns.Nav
+  return N ~= nil and N.ghostRun == true
+end
+-- A capital's own road factor `f` (its streets kept at Road tolerance 0's): 1 on a corpse run.
+function R.CapitalFactor(f)
+  if R.GhostRun() then return 1 end
+  return f
 end
 -- A drop of `fall` yards' extra cost in the open world; `chained`: another past STEP_DOWN_YD
 -- up to the free fall just before it, down the same slope.
@@ -2656,8 +2674,20 @@ local mergedRoads = {} -- [cont] = the roads with the overlays merged in (BuildG
 -- not routing the player could stop by pausing it; issue #841, R.PumpBuilt)
 local building = setmetatable({}, { __mode = "k" })
 local function Graph(cont)
-  -- (built for the player's faction: its guards' towns cost more; rebuilt if that changes)
-  if graphs[cont] and graphs[cont].side ~= HostileSide() then graphs[cont] = nil end
+  -- (built for the player's faction: its guards' towns cost more; rebuilt if that changes. In the game, with the warm-up
+  -- in the background, the network as it was keeps routing meanwhile, R.RebuildGraph swaps the new one in when it's
+  -- built: a level up (the elite areas' level, R.EliteMin), a death and back held every route behind the rebuild, 10 s
+  -- of work on the live client, "Working out the route..." for long after; Kooki3z 2026-12-01, a guide's stop in
+  -- Hillsbrad's town hall "stuck routing")
+  local g0 = graphs[cont]
+  if g0 and g0.side ~= HostileSide() then
+    if R.WARM and not R.SYNC_WALKS and R.RebuildGraph and GetTime and ns.Roads and ns.Roads[cont]
+        and not building[coroutine.running() or false] then
+      R.RebuildGraph(cont, HostileSide())
+      return g0
+    end
+    graphs[cont] = nil
+  end
   if graphs[cont] ~= nil then return graphs[cont] or nil end
   local t0 = ns.PerfStart and ns.PerfStart()
   local co, main = coroutine.running()
@@ -2740,7 +2770,7 @@ function R.OneWayEdges(cont, edges)
   return out
 end
 
-function BuildGraph(cont)
+function BuildGraph(cont, replace)
   local roads = ns.Roads and ns.Roads[cont]
   if not roads then
     graphs[cont] = false
@@ -3236,8 +3266,9 @@ function BuildGraph(cont)
     P1("router: build roads: floors", pt)
   end
   ClearEdgeBoxes() -- (build-time only: see its note)
-  -- (built in the background by WarmUp, a route may have built it meanwhile: keep that one)
-  if graphs[cont] == nil then graphs[cont] = g end
+  -- (built in the background by WarmUp, a route may have built it meanwhile: keep that one. `replace`: R.RebuildGraph's,
+  -- the old side's network swapped for it)
+  if replace or graphs[cont] == nil then graphs[cont] = g end
   return graphs[cont] or nil
 end
 
@@ -3283,7 +3314,9 @@ function HostileSide()
   if seen then return seen[1] end
   local st = ns.settings and ns.settings.gps
   local f = ns.Nav and ns.Nav.Faction and ns.Nav.Faction() or nil
-  local side = R.EnemyKey(not (st and st.avoidHostile == false), f, f and R.EliteMin() or nil)
+  -- (a ghost's corpse run: no guard or elite attacks a ghost, none avoided; R.GhostRun)
+  if R.GhostRun() then f = nil end
+  local side = f and R.EnemyKey(not (st and st.avoidHostile == false), f, f and R.EliteMin() or nil)
   if co then sideOf[co] = { side } end
   return side
 end
@@ -3884,6 +3917,7 @@ local redZones = {}
 function R.RedZones()
   local st = ns.settings and ns.settings.gps
   if st and st.avoidHighZones == false then return nil end
+  if R.GhostRun() then return nil end -- (a ghost's corpse run: no mob attacks a ghost)
   local ok, lvl = pcall(UnitLevel or error, "player")
   if not ok or type(lvl) ~= "number" or lvl <= 0 then return nil end
   local set = redZones[lvl]
@@ -7748,7 +7782,7 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
     h = h + extra
     -- (Road tolerance is the open world's: in a capital a leg off its streets costs as at 0, so the way into a shop
     -- keeps to its own walk up to the NPC; Pithwick's in Ironforge was cut 13.6 yd across at +3, 2026-11-23)
-    local rf = (R.CapitalAt(cont, x1, y1) or R.CapitalAt(cont, x2, y2)) and R.OFFROAD_PENALTY or R.RoadFactor(R.OFFROAD_PENALTY)
+    local rf = (R.CapitalAt(cont, x1, y1) or R.CapitalAt(cont, x2, y2)) and R.CapitalFactor(R.OFFROAD_PENALTY) or R.RoadFactor(R.OFFROAD_PENALTY)
     if offroad then
       if c then return (c + h) * R.OFFROAD_TIE, pieces end
       if must then return (d * blockedPenalty(x1, y1, x2, y2) + h) * rf + hopCost, pieces end
@@ -7941,7 +7975,7 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
     local cost, leg = Leg(sx, sy, c.px, c.py, true, walk, sz, layered and R.EdgeZ(g, c.edge, c.along))
     if onRoad and c.dist and c.dist > R.ON_ROAD_YD then
       local hc = walkAll and IsHop(leg) and R.HOP_COST or 0 -- (a hop's HOP_COST as it is)
-      cost = (cost - hc) * (R.CapitalAt(cont, sx, sy) and R.LEAVE_ROAD_FACTOR or R.RoadFactor(R.LEAVE_ROAD_FACTOR)) + hc
+      cost = (cost - hc) * (R.CapitalAt(cont, sx, sy) and R.CapitalFactor(R.LEAVE_ROAD_FACTOR) or R.RoadFactor(R.LEAVE_ROAD_FACTOR)) + hc
     end
     starts[#starts + 1] = { edge = c.edge, along = c.along, cost = cost, leg = leg }
     relax(START, e[1], cost + part(c.edge, c.along), Join(leg, { { kind = ROAD, edge = c.edge, from = c.along, to = 0 } }))
@@ -8494,6 +8528,27 @@ function R.OnKindRoad(cont, x, y, kind, reach)
 end
 R.Breathe = Breathe -- (long loops elsewhere that may run inside the background work: GPSFrame's road index)
 
+-- The network of `cont` built again for side `side` in the background (Graph: the side changed), the old one routing
+-- till it's in; then the walks remembered on the old costs forgotten and the route worked out again.
+local rebuilding = {}
+function R.RebuildGraph(cont, side)
+  if rebuilding[cont] == side then return false end
+  rebuilding[cont] = side
+  return R.Background("rebuild:" .. cont .. ":" .. tostring(side), function()
+    building[coroutine.running()] = true
+    local g = BuildGraph(cont, true)
+    if g then
+      SegIndex(g)
+      NodeBuckets(g)
+    end
+    return g
+  end, function()
+    rebuilding[cont] = nil
+    walks, walkCount, failed, byTarget = {}, 0, {}, {}
+    R.ClearSegMemo()
+    if ns.Nav and ns.Nav.Invalidate then ns.Nav.Invalidate(true) end
+  end, true, nil, function() rebuilding[cont] = nil end)
+end
 function R.WarmUp(cont, x, y)
   if not R.WARM or R.SYNC_WALKS then return false end
   local started = warming[cont]

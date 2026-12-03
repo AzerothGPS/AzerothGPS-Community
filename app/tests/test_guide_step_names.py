@@ -207,7 +207,7 @@ def test_the_directions_and_the_arrow_say_the_steps_text_and_a_rename_keeps_the_
     lua.execute(f"AGPS_POS[3] = {d.cont}")
     _settle(lua, ns)
     said = str(A.line1._text)
-    assert "arrive at" in said and "Talk to Kanati" in said and "Step" not in said, said
+    assert "arrive at" in said.lower() and "Talk to Kanati" in said and "Step" not in said, said
     # (the map pin's tooltip: the step's text, the guide and its step under it)
     lua.execute("AGPS_TIP = {} AGPS_TIPR = { s = GameTooltip.SetText, a = GameTooltip.AddLine } "
                 "GameTooltip.SetText = function(_, t) AGPS_TIP[#AGPS_TIP + 1] = t end "

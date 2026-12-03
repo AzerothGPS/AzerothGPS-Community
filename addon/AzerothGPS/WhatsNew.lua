@@ -12,7 +12,7 @@
 -- the first-run setup (Setup.lua) instead, this as its last page (Kooki3z: "new installs get the welcome only, and the
 -- What's New content becomes the welcome's last page"); the setup opening sets the stamp too: nobody sees it twice.
 -- Any time again: Options > Help's What's New, or /agps whatsnew. Options > Help's What's new list (Options.lua's
--- O.WHATS_NEW) is the same release's, these its first lines.
+-- O.WHATS_NEW) is the latest release's (1.4.5 has no popup of its own: this stays 1.4.4's, its arrow action its own).
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 
@@ -51,13 +51,19 @@ local function Known(key)
   for _, k in ipairs(W.KEYS) do if k == key then return true end end
   return false
 end
--- Options > Help's action for the arrow's look, or nil (an older Options without it).
+-- The popup's own arrow action, kept with it (1.4.5: Options > Help's list is 1.4.5's and has no arrow entry, while
+-- the popup stays 1.4.4's till 1.4.6; Kooki3z 2026-12-02); O.NewsAction / O.NewsClick read it as Help's.
+W.ARROW_ACTION = { key = W.ARROW_KEY, value = "3d", back = "classic", useLabel = L["Use 3D Arrow"],
+  backLabel = L["Use Classic Arrow"], onText = L["3D arrow on."], waitText = L["Log out and back in to load the new art."],
+  ready = function() return ns.Arrow and ns.Arrow.Showing3D and ns.Arrow.Showing3D() end }
+-- The arrow's action: Options > Help's when its list has one, else the popup's own (nil without Options' buttons).
 function W.ArrowAction()
   local O = ns.Options
-  for _, e in ipairs(O and O.WHATS_NEW or {}) do
+  if not (O and O.NewsAction and O.NewsClick) then return nil end
+  for _, e in ipairs(O.WHATS_NEW or {}) do
     if type(e) == "table" and e.set and e.set.key == W.ARROW_KEY then return e.set end
   end
-  return nil
+  return W.ARROW_ACTION
 end
 local function ArrowChanged()
   local d = Default(W.ARROW_KEY)

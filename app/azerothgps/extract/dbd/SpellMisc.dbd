@@ -1,0 +1,40 @@
+COLUMNS
+int ID
+int<Spell::ID> SpellID
+int<Difficulty::ID> DifficultyID
+int Attributes
+int<SpellCastTimes::ID> CastingTimeIndex
+int<SpellDuration::ID> DurationIndex
+int<SpellRange::ID> RangeIndex
+float Speed
+int SchoolMask
+int<FileData::ID> ActiveIconFileDataID
+float LaunchDelay
+int<FileData::ID> SpellIconFileDataID
+float MinDuration
+int<ContentTuning::ID> ContentTuningID
+int<PlayerCondition::ID> ShowFutureSpellPlayerConditionID
+int SpellVisualScript? // for some reason shipped but if != 0, client errors.
+int ActiveSpellVisualScript?
+int<SpellDuration::ID> PvPDurationIndex?
+
+LAYOUT 434B3607
+COMMENT this client's layout only (WoW Forever 1.60.1): the Choose Icon names, iconnames.py (item 174)
+$noninline,id$ID<32>
+Attributes<32>[17]
+DifficultyID<16>
+CastingTimeIndex<u16>
+DurationIndex<u16>
+PvPDurationIndex<u16>
+RangeIndex<u16>
+SchoolMask<u8>
+Speed
+LaunchDelay
+MinDuration
+SpellIconFileDataID<32>
+ActiveIconFileDataID<32>
+ContentTuningID<32>
+ShowFutureSpellPlayerConditionID<32>
+SpellVisualScript<32>
+ActiveSpellVisualScript<32>
+$noninline,relation$SpellID<32>

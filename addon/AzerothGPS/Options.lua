@@ -24,11 +24,13 @@ local function Apply()
   if ns.Looks then ns.Looks.Apply() end
   if O.button then O.UpdateButton() end
   for _, refresh in ipairs(controls) do refresh() end
+  if O.EnforceFolds then O.EnforceFolds() end
 end
 O.Apply = Apply
 -- refresh the window's controls (a setting changed elsewhere, e.g. a quick button)
 function O.Refresh()
   for _, refresh in ipairs(controls) do refresh() end
+  if O.EnforceFolds then O.EnforceFolds() end
 end
 
 ---------------------------------------------------------------------------
@@ -370,6 +372,15 @@ O.NEW_TAGS = {
   -- 1.4.4
   arrowStyle = "1.4.4", -- (Directions: Arrow style: new in 1.4.3, the 3D arrow its default since 1.4.4, Kooki3z)
   centerMapToggle = "1.4.4", centerMapToggleCombat = "1.4.4", -- (Map, Center map: tap its key to toggle it)
+  -- 1.4.5 (item 196, Kooki3z 2026-12-01: every new or changed option gets its tag; test_new_tags.py checks the defaults,
+  -- ranges and choices against the last release's, tests/data/options_release.json)
+  showCrosshair = "1.4.5", -- (Map: Show the crosshair and Confirm Route button, item 192)
+  guideStepsAhead = "1.4.5", -- (Routing, Leveling guides: Route this many guide steps ahead, item 169)
+  centerMapSize = "1.4.5", -- (up to 100% now, and a bigger center map shows more ground at the same scale, item 177)
+  centerMapZoom = "1.4.5", -- (its scale at the default size now)
+  centerMapArt = "1.4.5", -- (No map art / Faint map art as pictures, item 168)
+  questLevelOrder = "1.4.5", -- (About to turn gray first removed, item 197)
+  questAreaShiftClick = "1.4.5", -- (Map: Shift-click a quest icon to hide its area, item 202)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -526,21 +537,21 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- (what the button sets), back (what its second click puts back), useLabel, backLabel (the button's text either way),
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
--- (its highlights the What's New popup's too, WhatsNew.lua: the arrow's button and the settings there)
-O.WHATS_NEW_VERSION = "1.4.4.2"
+-- (the What's New popup has its own arrow action since 1.4.5: WhatsNew.lua's W.ARROW_ACTION)
+O.WHATS_NEW_VERSION = "1.4.5"
 O.WHATS_NEW = {
-  -- (1.4.4: the 3D arrow everyone's arrow, Core.lua's arrowStyle144 moving 1.4.3's saved classic arrow to it once,
-  -- Kooki3z: "Yes switch everyone to 3D"; the button the way back)
-  { text = L["- The 3D direction arrow is now everyone's arrow; Use Classic Arrow switches back (Options > Directions: Arrow style)."],
-    set = { key = "arrowStyle", value = "3d", back = "classic", useLabel = L["Use 3D Arrow"], backLabel = L["Use Classic Arrow"],
-      onText = L["3D arrow on."], waitText = L["Log out and back in to load the new art."],
-      ready = function() return ns.Arrow and ns.Arrow.Showing3D and ns.Arrow.Showing3D() end } },
-  L["- Center map: tap its key to toggle it on and off, and hide it as combat starts (Options > Map)."],
-  L["- Better routes in Dalaran, the Plaguewood and Blackrock Mountain."],
-  L["- Swims across canals and lakes now weigh how fast you move on land."],
-  L["- Routes go down slopes too steep to climb when the drop is safe."],
-  L["- At a guide step that stays until done, the arrow turns blue and says Arrived."],
-  L["- On a flight, clearing or pausing the route keeps the landing time and arrow until you land."],
+  -- (1.4.5: no popup of its own, Kooki3z 2026-12-02; the What's New popup stays 1.4.4's, its arrow action in
+  -- WhatsNew.lua. Leveling guides' steps ahead, item 169: 1 by default, the button 3 and back)
+  { text = L["- Leveling guides: route up to 3 guide steps ahead (Options > Routing > Leveling guides)."],
+    set = { key = "guideStepsAhead", value = 3, back = 1, useLabel = L["Route 3 Steps Ahead"],
+      backLabel = L["Route 1 Step Ahead"], onText = L["Routing 3 guide steps ahead."] } },
+  L["- Leveling guide routes stay on until you set another route; in a quest's area the arrow turns blue."],
+  L["- The first-run setup is now a short guide through the main options (Run Setup Again, below)."],
+  L["- A bigger center map shows more around you; pick its look from two pictures (Options > Map)."],
+  L["- Shift-click a quest objective icon on the map to hide or show that quest's area."],
+  L["- Search finds anvils, forges, cooking fires and moonwells; Choose Icon searches by name."],
+  L["- Routes follow town fences and gates, Brill's buildings and Booty Bay's stairs."],
+  L["- Smoother map: no stutter opening it out of the minimap square, with many icons, or turning the center map."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
@@ -1040,8 +1051,10 @@ function O.PadDropdown(parent, width, list, get, set)
         return ""
       end)
     end
+    ns.MenuOver(dd) -- (its menu over the popup it's in: item 173)
     dd:SetupMenu(function(_, root)
       if root.SetScrollMode then root:SetScrollMode(12 * 20) end
+      ns.MenuOver(dd, root)
       for _, o in ipairs(list()) do
         local r = root:CreateRadio(o.text, function() return get() == o.value end, function() set(o.value) end)
         if o.off and r and r.SetEnabled then r:SetEnabled(false) end
@@ -1887,8 +1900,10 @@ local function BuildWindow()
     title:SetText(label)
     place(title, 18)
     dd:SetWidth(DROP_W)
+    ns.MenuOver(dd) -- (its menu over Options lifted over the map: item 173)
     dd:SetupMenu(function(_, root)
       if root.SetScrollMode then root:SetScrollMode(DROP_ROWS * 20) end
+      ns.MenuOver(dd, root)
       for _, o in ipairs(options) do
         local value, text, tip = o.value, o.text or tostring(o.value), o.tip
         local r = root:CreateRadio(text, function() return get() == value end, function()
@@ -2051,6 +2066,7 @@ local function BuildWindow()
       list.top = math.max(0, math.min(#options - #list.rows, at - math.ceil(#list.rows / 2)))
       Fill()
       list:Show()
+      if ns.ListOver then ns.ListOver(list, box) end -- (over all of Options, its border too: item 173)
     end
     box:SetScript("OnClick", function()
       if list and list:IsShown() then list:Hide() else Open() end
@@ -2217,6 +2233,11 @@ local function BuildWindow()
   -- map for its own protected calls on every open and close: "AzerothGPS has been blocked from an action", 1.2.2)
   worldMapBox.agpsOffTip = L["Not available with the game's controller UI on: the game blocks addons that change its world map then. The GPS map opens in its own window instead."]
   -- (asked 2026-11-20: "Esc by default closes the map, add an option for disabling this")
+  -- (item 192, a player's feedback #1036: "the crosshair and Confirm Route button are almost always showing" with the
+  -- map in the world map; GPSFrame's showCross)
+  Key("showCrosshair")
+  check(L["Show the crosshair and Confirm Route button"], L["When you drag or look around the map, a crosshair marks its middle and Confirm Route routes there. Off: no crosshair; Confirm Route shows only for stops you've set (double-click the map, or the controller's A)."],
+    function() return GPS().showCrosshair ~= false end, function(v) GPS().showCrosshair = v and true or false end)
   Key("escClosesMap")
   check(L["Escape closes the map"], L["In the game's world map, Escape closes it with the GPS map, as the game's own map does. Off: Escape leaves it open; close it with its key or button. In combat, Escape always closes it. The GPS map in its own window never closes on Escape."],
     function() return GPS().escClosesMap ~= false end, function(v) GPS().escClosesMap = v and true or false end,
@@ -2471,7 +2492,7 @@ local function BuildWindow()
     slider(L["Center map size"], G.CENTER_SIZE_RANGE[1], G.CENTER_SIZE_RANGE[2], 5, Pct,
       function() return G.CenterNum(GPS().centerMapSize, G.CENTER_SIZE_RANGE, 45) end,
       function(v) GPS().centerMapSize = v end, nil,
-      L["How big the center map is, as a share of your screen's height."])
+      L["How big the center map is, as a share of your screen's height. A bigger center map shows more of the map around you at the same scale."])
     Key("centerMapAlpha")
     slider(L["Center map opacity"], G.CENTER_ALPHA_RANGE[1], G.CENTER_ALPHA_RANGE[2], 5, Pct,
       function() return G.CenterNum(GPS().centerMapAlpha, G.CENTER_ALPHA_RANGE, 50) end,
@@ -2482,7 +2503,7 @@ local function BuildWindow()
       function(v) return ns.Nav.FormatDistance(v) end,
       function() return G.CenterNum(GPS().centerMapZoom, G.CENTER_ZOOM_RANGE, 120) end,
       function(v) GPS().centerMapZoom = v end, nil,
-      L["How far the center map reaches from you to its edge."])
+      L["The center map's scale: how far it reaches from you to its edge at the default size (45%). Bigger sizes show more around you at this scale."])
   end
   Key("centerMapRotate")
   check(L["Turn the center map with me"], L["On: where you face is up on the center map (heading-up), you in its middle. Off: north stays up and your arrow turns."],
@@ -2492,6 +2513,11 @@ local function BuildWindow()
     function() return GPS().centerMapOutlines ~= false end, function(v) GPS().centerMapOutlines = v and true or false end)
   Key("centerMapArt")
   check(L["Faint map art under the center map"], L["The terrain map's own art faintly under the center map's route and icons (on by default). Off: no map art, the game world shows through."],
+    function() return GPS().centerMapArt ~= false end, function(v) GPS().centerMapArt = v and true or false end)
+  -- (its two looks to pick from, as the map's own window and world map choice; Kooki3z 2026-12-01, "add images from the
+  -- whats new like we did for players to choose between gps map or in game map setting": What's New's center map shots,
+  -- shown cut to the setup's card shape: Setup.lua's "wn:" pictures)
+  O.centerMapPictures = pictures({ "wn:centerMap", L["No map art"] }, { "wn:centerMapArt", L["Faint map art"] },
     function() return GPS().centerMapArt ~= false end, function(v) GPS().centerMapArt = v and true or false end)
   -- (Kooki3z: "the rest at about a quarter of the opacity of the walkable area": GPSFrame's G.CenterWalkableQuads)
   Key("centerMapArtOutside")
@@ -2581,6 +2607,14 @@ local function BuildWindow()
   Key("layerQuestAreasMinimap")
   check(L["Quest areas on the minimap"], L["Our outlines of your quests' objective areas on the GPS map as your minimap. Off: the game's own quest areas there instead."],
     function() return GPS().layerQuestAreasMinimap ~= false end, function(v) GPS().layerQuestAreasMinimap = v end,
+    function() return GPS().layerQuests and true or false end, INDENT)
+  -- (item 202, Kooki3z 2026-12-01: one quest's area off or on by Shift-clicking its objective icon)
+  Key("questAreaShiftClick")
+  check(L["Shift-click a quest icon to hide its area"], L["Shift-click a quest's objective icon on the map to hide that quest's area, and again to show it. Other quests' areas stay as they are. Only the drawing: the quest still counts everywhere else."],
+    function() return GPS().questAreaShiftClick ~= false end, function(v)
+      GPS().questAreaShiftClick = v
+      if ns.Layers then ns.Layers.version = ns.Layers.version + 1 end
+    end,
     function() return GPS().layerQuests and true or false end, INDENT)
   Key("poiTaxi")
   check(L["Flight masters"], L["Green: known. Gray: not learned. Yellow: open a flight map once so the addon can tell."],
@@ -3183,6 +3217,16 @@ local function BuildWindow()
   Key("navCloseClears")
   check(L["X on the route panel cancels the route"], L["The X at the top right of the map's route panel (the steps) cancels the whole route. Off: it only closes the panel until the route changes, and the route goes on."],
     function() return GPS().navCloseClears end, function(v) GPS().navCloseClears = v end)
+  -- (1.4.5, item 169, Kooki3z 2026-12-01: "add option for leveling guides to create stops up to 3 total"; 1 by default,
+  -- item 170: the step you're on alone, as before. GuideAhead.lua)
+  header(L["Leveling guides"])
+  Key("guideStepsAhead")
+  Choice(L["Route this many guide steps ahead"], {
+    { value = 1, text = L["1 (the step you're on)"] },
+    { value = 2, text = "2" },
+    { value = 3, text = "3" },
+  }, function() return ns.GuideAhead and ns.GuideAhead.Count() or 1 end, function(v) GPS().guideStepsAhead = v end)
+  note(L["RestedXP and Zygor: the guide's next steps with a place become stops after the one you're on, in the guide's order. OpenXP: the next step only. Polestar, Questify, FlowUp and Azeroth Pilot share only the step you're on."])
   -- (2026-11-18: the Quest Route button's own options under its name, apart from the stops' order)
   header(L["Quest Route"])
   Key("questZoneOnly")
@@ -3218,8 +3262,7 @@ local function BuildWindow()
     { value = "off", text = L["Off (the fastest order)"] },
     { value = "low", text = L["Lowest level first"],
       tip = L["The lowest level quests first, a few levels at a time, each few in the fastest order."] },
-    { value = "gray", text = L["About to turn gray first"],
-      tip = L["The quests that turn gray within two more levels of yours first (their experience drops then), then the rest in the fastest order."] },
+    -- (About to turn gray first: removed, item 197, Kooki3z 2026-12-01; a saved "gray" is "off" once, Core's InitDB)
   }, function() return GPS().questLevelOrder or "off" end, function(v)
     GPS().questLevelOrder = v
     if ns.GPS.RefreshQuestWays then ns.GPS.RefreshQuestWays() end
@@ -3510,15 +3553,55 @@ local function BuildWindow()
   Head(L["Hidden"], 336 + 12, -14)
   Head(L["On"], ON_X + 12, -14)
   place(heads, 32)
-  -- one row per button or group, in their order (^ / v move one)
-  local rowsTop, rowsX, rowById = col.y, col.x, {}
+  -- one row per button or group, in their order (^ / v move one). (1.4.5, item 175, Kooki3z 2026-12-01: a search set
+  -- to "Menu, up" took a place in the order with no row, an empty gap, and the last row went over the Search buttons
+  -- title: the rows in one frame the page's layout knows, a row too for each search on the map, made as it gets there,
+  -- and the frame as tall as its rows, what's under it moved with it: its row's `grow`, O.ApplyFolds.)
+  local rowById = {}
+  local tbl = CreateFrame("Frame", nil, page)
+  tbl:SetSize(PAGE_W - 40, 24)
+  O.quickTable = tbl -- (the tests)
+  local tablePage, tableShown = pinfo, nil
+  local MakeRow
+  local function TableSlots()
+    local out = {}
+    for _, t in ipairs(ns.GPS.QuickSlots and ns.GPS.QuickSlots() or {}) do
+      if not t.companion then out[#out + 1] = t end -- (the companions' buttons: by the option above)
+    end
+    return out
+  end
   local function OrderRows()
-    for i, t in ipairs(ns.GPS.QuickSlots and ns.GPS.QuickSlots() or {}) do
-      local row = rowById[t.id]
+    local n = 0
+    local want = {}
+    for _, t in ipairs(TableSlots()) do
+      local row = rowById[t.id] or (t.custom and MakeRow(t)) or nil
       if row then
+        n = n + 1
+        want[t.id] = true
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", rowsX, rowsTop - (i - 1) * 24)
-        row.padY, row.padH = rowsTop - (i - 1) * 24, 24
+        row:SetPoint("TOPLEFT", tbl, "TOPLEFT", 0, -(n - 1) * 24)
+        row.padY, row.padH = (tbl.padY or 0) - (n - 1) * 24, 24
+        if row.label and t.label then row.label:SetText(t.label) end
+        if row.icon and t.custom and t.icon then ns.SetIcon(row.icon, t.icon, "Interface\\Icons\\INV_Misc_QuestionMark") end
+        if not row.agpsFoldHid and not tbl.agpsFoldHid then row:Show() end
+      end
+    end
+    for id, row in pairs(rowById) do
+      if not want[id] then row:Hide() end -- (a search no longer on the map)
+    end
+    tbl:SetHeight(math.max(24, n * 24))
+    tbl.rowsShown = n
+    -- (as many rows as when the page was laid out, or not: everything under the table moved to fit)
+    if tableShown ~= n then
+      tableShown = n
+      if tablePage and tablePage.whole then
+        O.ShiftRowsAfter(tablePage, tbl, math.max(0, n - (tbl.laidOut or n)) * 24)
+      elseif tablePage and O.ApplyFolds then
+        O.ApplyFolds(tablePage, search.on)
+      end
+      for _, row in pairs(rowById) do -- (the controller's places: the table's, moved)
+        local _, _, _, _, y = row:GetPoint(1)
+        if y then row.padY = (tbl.padY or 0) + y end
       end
     end
   end
@@ -3552,8 +3635,8 @@ local function BuildWindow()
     if not t.custom and not t.companion then slots[#slots + 1] = t end -- (the searches: their own section, below; the
     -- companions' buttons: by the option above)
   end
-  for _, t in ipairs(slots) do
-    local row = CreateFrame("Frame", nil, page)
+  function MakeRow(t)
+    local row = CreateFrame("Frame", nil, tbl)
     row:SetSize(PAGE_W - 40, 24)
     rowById[t.id] = row
     Arrow(row, "^", 0, t.id, -1, L["Earlier (nearer the map button)"])
@@ -3573,6 +3656,7 @@ local function BuildWindow()
     label:SetWidth(108)
     label:SetJustifyH("LEFT")
     label:SetText(t.label)
+    row.icon, row.label, row.id = icon, label, t.id
     if t.group then
       row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -3597,6 +3681,12 @@ local function BuildWindow()
         if not ns.GPS.QuickFits({ t.id, c[1] }) then
           Warn(Format(L["No room for %s there at this map size (it would need %s). Make the map bigger (Map window: %s), or move or hide another one."],
             t.label, ns.GPS.QuickNeedText({ t.id, c[1] }), ns.GPS.FreeSize() and L["Height and Width"] or L["Size"]))
+        elseif t.custom then
+          -- (a search's: where its own row in Search buttons says; Hidden is back in Quick Find, item 175)
+          Warn(nil)
+          local Sx = ns.Searches
+          local r = Sx and Sx.FromQuickId(t.id)
+          if r then Sx.SetPlace(r.id, c[1] == "hidden" and "quickFind" or c[1]) end
         else
           Warn(nil)
           q[t.id] = c[1]
@@ -3625,7 +3715,7 @@ local function BuildWindow()
       Key(t.key) -- (its own checkbox is on its page: this one a second, kept beside the button's place)
       Track(on, true)
     end
-    controls[#controls + 1] = function()
+    row.Refresh = function()
       local where = ns.GPS.QuickPlace(t.id)
       for id, cb in pairs(boxes) do cb:SetChecked(id == where) end
       if on then
@@ -3633,9 +3723,20 @@ local function BuildWindow()
         on:SetEnabled(not t.needs or GPS()[t.needs] and true or false)
       end
     end
+    row.boxes = boxes
+    return row
   end
-  col.y = col.y - #slots * 24
-  controls[#controls + 1] = OrderRows
+  for _, t in ipairs(slots) do MakeRow(t) end
+  tbl.laidOut = #slots -- (the rows the page was laid out with: the built-in buttons')
+  place(tbl, #slots * 24)
+  -- (the rows past the ones laid out now: the searches on the map, as many more as there are)
+  if lastRow and lastRow.w == tbl then
+    lastRow.grow = function() return math.max(0, ((tbl.rowsShown or #slots) - #slots) * 24) end
+  end
+  controls[#controls + 1] = function()
+    OrderRows()
+    for _, row in pairs(rowById) do if row.Refresh and row:IsShown() then row.Refresh() end end
+  end
   -- Searches (1.3.5, asked 2026-11-16): the account's, Quick Find's own among them (ns.Searches): a row each, its icon
   -- and name, where it goes (a dropdown) and small Edit and Remove buttons; Add Search and Restore Defaults above them.
   -- (asked 2026-11-16, "Buttons are cutoff, look terrible": every part of a row inside the page, O.SEARCH_ROW's)
@@ -4324,6 +4425,7 @@ local function BuildWindow()
         if row.foldButton then row.foldButton.sign:SetText(folded and "+" or "-") end
       end
       local hide = (folded and not row.header) or (row.when ~= nil and not row.when())
+      row.foldHid = hide or nil -- (O.EnforceFolds: kept hidden whatever its own refresh shows)
       local y = row.y + shift
       for k = 0, #(row.extras or {}) do
         local w = k == 0 and row.w or row.extras[k]
@@ -4331,6 +4433,8 @@ local function BuildWindow()
           if not w.agpsFoldHid and (not w.IsShown or w:IsShown()) then
             w.agpsFoldHid = true
             w:Hide()
+          elseif w.agpsFoldHid and w.IsShown and w:IsShown() then
+            w:Hide() -- (shown again by its own refresh: a dropdown's, a slider's)
           end
         else
           if w.agpsFoldHid then
@@ -4346,18 +4450,67 @@ local function BuildWindow()
       else
         row.w:SetPoint("TOPLEFT", row.x, y)
         if row.whenH then shift = shift - row.whenH end -- (a note `shown` lets in: no room was kept for it)
+        if row.grow then shift = shift - row.grow() end -- (a table grown past its laid-out rows: item 175)
       end
     end
     if p.child.agpsFullH then p.child:SetHeight(math.max(10, p.child.agpsFullH - shift)) end
   end
+  -- A page laid out by hand (`whole`, no folds): every row after the one of widget `w` moved down `delta` from where it
+  -- was laid out, the page as much taller (item 175: the quick buttons' table grown by the searches on the map).
+  function O.ShiftRowsAfter(p, w, delta)
+    if not (p and p.rows) then return false end
+    local after = false
+    for _, row in ipairs(p.rows) do
+      if after then
+        local y = row.y - delta
+        row.w:SetPoint("TOPLEFT", row.x, y)
+        for k = 0, #(row.extras or {}) do
+          local x = k == 0 and row.w or row.extras[k]
+          if x and x.padY then x.padY = y end
+        end
+      elseif row.w == w then
+        after = true
+      end
+    end
+    local child = p.child
+    if child and child.agpsFullH then
+      child.agpsBaseH = child.agpsBaseH or child.agpsFullH
+      child:SetHeight(math.max(10, child.agpsBaseH + delta))
+    end
+    return after
+  end
   function O.ApplyAllFolds(open)
     for n = 1, #pages do O.ApplyFolds(search.pages[n], open) end
+  end
+  -- A collapsed section's rows kept hidden after the controls' refreshes (O.Apply, O.Refresh): those show or hide
+  -- their own widgets by their settings (a dropdown by the controller UI, the width slider by Any shape), which put a
+  -- collapsed section's dropdowns back over the open section under it (Kooki3z 2026-11-30, Options > Map: the map
+  -- style's "OpenMap" over Center map opacity, a "Blue" color under Faint art). Not while searching: every row is open.
+  function O.EnforceFolds()
+    if search.on then return end
+    for n = 1, #pages do
+      local p = search.pages[n]
+      if p and p.rows and not p.whole then
+        for _, row in ipairs(p.rows) do
+          if row.foldHid then
+            for k = 0, #(row.extras or {}) do
+              local w = k == 0 and row.w or row.extras[k]
+              if w and w.IsShown and w:IsShown() then
+                w.agpsFoldHid = true -- (shown again when its section opens; its refresh then says if it stays)
+                w:Hide()
+              end
+            end
+          end
+        end
+      end
+    end
   end
   function O.ToggleFold(p, row)
     if search.on or not ns.db then return end
     ns.db.optFold = ns.db.optFold or {}
     ns.db.optFold[row.foldKey] = not O.Folded(row)
     O.ApplyFolds(p)
+    O.Refresh() -- (a section opened: its rows shown or hidden by their settings again)
     ShowPage(currentPage)
   end
   -- The built-in page `id` shown at its section titled `title` (opened if collapsed, scrolled to its title): the
@@ -4516,6 +4669,7 @@ local function BuildWindow()
     end
     for _, refresh in ipairs(controls) do refresh() end
     O.ApplyAllFolds()
+    O.EnforceFolds()
     ShowPage(currentPage)
     O.RefreshNewTags()
   end)

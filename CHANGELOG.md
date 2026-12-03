@@ -6,11 +6,54 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Changed
 
-- Roads: new roads in Burning Steppes.
+- Leveling guide routes (RestedXP, Zygor and the others) no longer turn on by themselves: click the guide's button on the map, or pick it in the setup.
+- Shift-click a quest objective icon on the map to hide that quest's area, and again to show it (Options > Map icons).
+- Options > Map: "Show the crosshair and Confirm Route button"; in the world map the crosshair now shows only after you drag the map.
+- Search finds anvils, forges, cooking fires (campfires too) and moonwells, nearest first; crafters get Anvil, Forge and Cooking Fire in Quick Find.
+- Choose Icon: search by a spell's or item's name ("water shield") or part of an icon's name, and see each icon's name.
+- Options > Routing > Leveling guides: route up to 3 guide steps ahead (RestedXP, Zygor; OpenXP one ahead). Off by default.
+- The first-run setup is now a short guide through the main options, set up live: the arrow and directions to place, the center map to set up while it shows, and Quest Route's settings. Its buttons have a new gold look.
+- Options > Map > Center map: pick its look from two pictures, no map art or faint map art.
+- Spell jumps can now use the Ultralight Goblin Glider from your bags (Engineering 250), like Gliding on Air.
+- A bigger center map now shows more of the map around you at the same scale, like resizing the GPS map, instead of zooming in; Center map zoom sets the scale, and the size goes up to 100%.
+- As a ghost, the run back to your body now always takes the shortest way, ignoring roads and enemy areas.
+- Following a leveling guide on a kill or collect step, inside the quest's area the arrow turns blue with the quest "!" and says "In the quest area" instead of rerouting each time the guide moves its waypoint; leaving the area routes again at once.
 
 ### Fixed
 
+- Picking Quest Route, another guide's route or a place on the map always takes over from a leveling guide's route, such as Zygor's.
+- Quest Route: "About to turn gray first" removed; Lowest level first stays.
+- Leveling guide routes (RestedXP, Zygor and the others) no longer turn themselves off: they stay on until you set another route or turn them off, and say "Waiting for the guide's next step" when a step has no place to go.
+- 31 more towns' fences and gates are followed (Northshire, Stonard, Auberdine, Aerie Peak, Grom'gol, Feathermoon and others): routes go round to their gates.
+- Brill: routes go round its town hall, inn and houses instead of through their walls, and in by their doors.
+- Blackwing Lair's stop is at the Orb of Command's height, not far below it.
+- Removing a swim from the route now works in cities too (Stormwind's canals, Darnassus's lake): the route goes round.
+- Search Places opens over the map and takes your typing, also with other addons (like Leatrix Plus) loaded.
+- Options > Keys and buttons: a search moved onto the map shows in Where each one goes, and the page below moves to fit.
+- Dropdown lists (like a search button's Where) open over their whole window, border included, also with the map opened out.
+- The map menu closes again after 20 seconds untouched when a controller is connected but you use the mouse.
+- With the GPS map in the game's world map, the game's and other addons' icons no longer stay shifted off the map after standing still.
+- With Questie installed, our quest turn-in "?" no longer shows twice beside Questie's on the world map and minimap.
+- Stepping off a lift down into Undercity, routes start on the floor you're on at once, not the lower ring.
+- Routes in Booty Bay now take its stairs and walkways, such as from the inn up to the flight master, instead of looping round the docks.
+- Routes into many towns and camps (such as Thelsamar, Southshore, Menethil Harbor, Camp Taurajo, Astranaar, Darkshire, Kharanos and Kargath) follow their buildings and paths more closely.
+- Routes to the Deadmines follow the way down from Moonbrook to its entrance more closely.
+- After a level up or a death, routes no longer wait on "Working out the route..." while the roads are worked out again.
+- A leveling guide's step inside its quest's area that no way can reach (such as a building's inside) now routes to the edge of the quest area instead of staying on "No way found yet".
+- Opening the GPS map out of the minimap square no longer stutters.
+- Opening and redrawing the GPS map no longer stutters when you've saved thousands of herb and ore spots.
+- The GPS map's herb, ore and other icons are no longer set up again on every redraw, so opening and moving the map stutters less with many icons in view.
+- Swimming under a bridge, such as the rope bridges at Darkcloud Pinnacle in Thousand Needles, routes now start in the water instead of up on the bridge.
+- Routes to and from Highperch in Thousand Needles now take the slope up from the canyon and settle, and a route that still can't be worked out says "No way found yet" instead of a faded line for good.
+- After landing on a high flight master, such as Thunder Bluff's, the route walks across from the tower instead of heading down off the bluff and around.
+- Leveling guide steps at an NPC now route to that NPC's spot and floor.
+- In Options, a collapsed section's dropdowns no longer show over the sections below it.
+- The center map no longer draws quest areas over the whole map; quest icons still show on it.
+- Turning with a big center map no longer stutters every couple of seconds.
+- The center map turns more smoothly, at any size.
+- The map no longer freezes for a moment while you walk with the floor picker, the height profile or a swim on your route, such as in the Defias Hideout.
 - A road you recorded that ends beside a building no longer sends the route to an NPC inside straight through its wall.
+- Roads: new roads in Burning Steppes.
 
 ## 1.4.4.2
 

@@ -4,7 +4,7 @@
 -- the guide goal's waypoint, its uiMap `m` and x, y from 0 to 1; with Zygor's travel on, its arrow points at the hops
 -- on the way, the destination stays this one) is the route's first stop; when Zygor moves on (the goal done, the step
 -- checked off or skipped), that stop is done and the next place is the stop. Getting there doesn't finish it (Zygor says
--- when: N.CheckArrival). A step with no place to go leaves no stop until one that has. Another route picked turns it
+-- when: N.CheckArrival). A step with no place to go leaves no stop until one that has. The player's own route turns it
 -- off, and so does RestedXP Route (one guide at a time). Read only: nothing in Zygor is changed;
 -- only its goals' GetText is called, for a step's text (Z.StepText).
 local _, ns = ...
@@ -27,14 +27,12 @@ end
 local function CDB() return ns.CharDB and ns.db and ns.CharDB() end
 
 -- Following Zygor's steps (per character, kept over a /reload).
--- On by itself where Zygor Guides is loaded, until it's turned off (asked 2026-11-10, as RestedXP Route: its
--- X.On), unless RestedXP Route is on (one guide at a time: RestedXP's first where both are loaded).
+-- Off unless the player turns it on (since 1.4.5; one guide at a time: turning one on turns the others off).
 function Z.On()
+  -- (only when the player picked it: its button, or the setup's guide page. On by itself where its addon was loaded
+  -- before 1.4.5; a player's report, 2026-12-02: "Zygor will get set to 'On'")
   local cdb = CDB()
-  if not cdb then return false end
-  if cdb.zygorFollow ~= nil then return cdb.zygorFollow == true end
-  local X = ns.RestedXP
-  return Z.Available() and not (X and X.On and X.On()) and cdb.polestarFollow ~= true and cdb.questifyFollow ~= true and cdb.aprFollow ~= true and cdb.openxpFollow ~= true and cdb.flowupFollow ~= true
+  return (cdb and cdb.zygorFollow == true) and true or false
 end
 
 -- The waypoint Zygor is taking the player to, if it's a guide step's place: the waypoint, else nil (a corpse's, a
@@ -103,6 +101,30 @@ function Z.Name(w)
   return name, label, N.StepText(t, false, true)
 end
 
+-- The step itself, without its place or goal (its waypoint moved round a quest's area is the same step: Nav's
+-- N.GuideStepMoved).
+function Z.StepId(w)
+  local s = w.goal.parentStep
+  local guide = type(s.parentGuide) == "table" and s.parentGuide.title or "?"
+  return string.format("%s#%s", tostring(guide), tostring(s.num or "?"))
+end
+
+-- The quests the step is to do where it points (its goals' quest ids, `|q 123/1`: kill, get, ...; not those it picks
+-- up or turns in): { id, ... }, or false. Nav's N.GuideQuestHold holds the arrow in their areas.
+Z.NOT_DONE_THERE = { accept = true, turnin = true, talk = true }
+function Z.Quests(w)
+  local s = w.goal.parentStep
+  local out, seen = {}, {}
+  for _, g in ipairs(type(s.goals) == "table" and s.goals or {}) do
+    local q = type(g) == "table" and tonumber(rawget(g, "questid"))
+    if q and not Z.NOT_DONE_THERE[g.action or ""] and not seen[q] then
+      seen[q] = true
+      out[#out + 1] = q
+    end
+  end
+  return out[1] and out or false -- (false: not a quest step, never held)
+end
+
 -- The route's Zygor stop: index, stop (or nil).
 function Z.Stop()
   for i, d in ipairs(ns.Nav and ns.Nav.stops or {}) do
@@ -111,6 +133,48 @@ function Z.Stop()
 end
 
 -- One look at Zygor's arrow (every Z.TICK while on).
+-- The guide's next steps with a place after the one `w` is on, for Guide steps ahead (GuideAhead.lua, item 169): up to
+-- `n`, in the guide's order: { { x, y, cont, z, name, guide, npcText, key }, ... }. Not a step Zygor counts done, nor
+-- an optional one (all its goals auxiliary), nor one not for this character (its own Step:IsComplete, IsAuxiliary and
+-- AreRequirementsMet, read only); a step's first goal with a place (goal.map, x, y: 0 to 1, as its waypoints).
+local function Ask(t, f)
+  if type(t[f]) ~= "function" then return nil end
+  local ok, v = pcall(t[f], t)
+  if ok then return v end
+  return nil
+end
+function Z.Ahead(w, n)
+  local out = {}
+  local z = ZGV()
+  local guide = z and z.CurrentGuide
+  local s = w and w.goal and w.goal.parentStep
+  local i = type(s) == "table" and tonumber(s.num)
+  if not (i and n and n > 0 and type(guide) == "table" and type(guide.steps) == "table") then return out end
+  local X = ns.RestedXP
+  local H = X and X.HeightXY
+  for j = i + 1, #guide.steps do
+    if #out >= n then break end
+    local t = guide.steps[j]
+    if type(t) == "table" and type(t.goals) == "table" and Ask(t, "IsComplete") ~= true
+      and Ask(t, "IsAuxiliary") ~= true and Ask(t, "AreRequirementsMet") ~= false then
+      for _, g in ipairs(t.goals) do
+        if type(g) == "table" and tonumber(g.map) and tonumber(g.x) and tonumber(g.y) then
+          local p = { m = g.map, x = g.x, y = g.y, goal = g, title = g.waytitle }
+          if g.parentStep == nil then p.goal = setmetatable({ parentStep = t }, { __index = g }) end
+          local x, y, cont = Z.Place(p)
+          if x then
+            local name, label, full = Z.Name(p)
+            out[#out + 1] = { x = x, y = y, cont = cont, z = H and H(cont, x, y), name = name, guide = label,
+              npcText = full, key = Z.Key(p) }
+          end
+          break
+        end
+      end
+    end
+  end
+  return out
+end
+
 function Z.Tick()
   if not Z.On() or not ns.Nav then return end
   local N = ns.Nav
@@ -119,12 +183,18 @@ function Z.Tick()
   if w then x, y, cont = Z.Place(w) end
   local key = x and Z.Key(w)
   local i, d = Z.Stop()
-  if d and d.zygor ~= key then
-    -- (Zygor moved past it: the goal or step is done, so is the stop)
-    N.RemoveStop(i)
-    d = nil
-  end
   local X = ns.RestedXP
+  if d and d.zygor ~= key then
+    -- (its waypoint moved round its quest's area, the player in it: the stop moved there quietly, no new route;
+    -- N.GuideStepMoved)
+    local H0 = X and X.HeightXY
+    if not (key and N.GuideStepMoved and N.GuideStepMoved(d, "zygor", key, Z.StepId(w), x, y, cont,
+      H0 and H0(cont, x, y), Z.Quests(w))) then
+      -- (Zygor moved past it: the goal or step is done, so is the stop)
+      N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
+      d = nil
+    end
+  end
   -- (where floors stack: the guides' shipped heights, Data/GuideFloors.lua, Zygor's waypoints in it too (the user,
   -- 2026-11-09: "use it for both"), else an NPC's spot's (Nav's N.SpawnZ), else an NPC talked to there, else the
   -- followed floor: as RestedXP Route's)
@@ -137,25 +207,31 @@ function Z.Tick()
       if N.Invalidate then N.Invalidate() end
     end
   end
-  if key and not d then
-    if Z.lastKey == key then
-      -- (Zygor still on the same place and its stop gone: another route was picked, or it was removed by hand)
-      Z.SetOn(false)
-      ns.Print(L["Zygor Route: off (the route was changed). Click Zygor Route to follow the guide again."])
-      return
-    end
+  local what = not d and N.GuideNoStop(Z, key, "Zygor")
+  if what == "off" then
+    -- (its stop gone with the player's own change, the guide still on the same place: another route set, the route
+    -- cleared, its stop removed by hand. Nothing else turns it off, item 206: a stop AzerothGPS took out is put back,
+    -- a route set by code (a dungeon's boss route, another addon's) waited behind; Nav's N.GuideNoStop)
+    Z.SetOn(false)
+    ns.Print(L["Zygor Route: off (the route was changed). Click Zygor Route to follow the guide again."])
+    return
+  end
+  if what == "put" then
     local name, guide, full = Z.Name(w)
     N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = name, guide = guide, npcText = full,
-      zygor = key }, 1, true)
+      zygor = key, guideStep = Z.StepId(w), guideQuests = Z.Quests(w) }, 1, true)
   end
   Z.lastKey = key
+  local GA = ns.GuideAhead
+  if GA then GA.Sync("zygor", w and key and Z.Ahead(w, GA.Count() - 1)) end
+  N.GuideSeen(Z, Z.Stop() ~= nil) -- (its stop in the route now: N.GuideNoStop)
 end
 
 function Z.SetOn(on)
   local cdb = CDB()
   if not cdb then return end
-  cdb.zygorFollow = on and true or false -- (off is kept too: the default is on)
-  Z.lastKey = nil
+  cdb.zygorFollow = on and true or false -- (off is kept too)
+  if ns.Nav and ns.Nav.GuideReset then ns.Nav.GuideReset(Z) else Z.lastKey = nil end
 end
 
 -- The button: on replaces the route with Zygor's current step (and each one after it); off leaves the route.

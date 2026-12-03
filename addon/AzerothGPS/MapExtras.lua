@@ -66,6 +66,54 @@ function MX.GridTileLoaded(c, x, y)
   local key = WG.CellKey(c, floor(x / c.cell), floor(y / c.cell))
   return key ~= nil and (c.tiles[key] or c.raw[key]) ~= nil
 end
+-- Whether it's decoded already (the floor picker reads only those: a tile loaded but not decoded is decoded when read).
+function MX.GridTileDecoded(c, x, y)
+  local WG = ns.WorldGrid
+  if not (c and WG and WG.CellKey) then return false end
+  local key = WG.CellKey(c, floor(x / c.cell), floor(y / c.cell))
+  return key ~= nil and c.tiles[key] ~= nil
+end
+-- (1.4.5) The strip's and the floor picker's lookups run in the frame (the map's redraw): they read only the world grid's
+-- tiles decoded already (WorldGrid's SurfacesAt with `decoded`), a tile decoded there being tens of ms on the slow
+-- client's clock (180 ms walking in the Defias Hideout). The loaded ones (their region's folder in) not decoded yet round
+-- (x, y), within `r` (the 3 by 3 spots at r apart), are decoded by a background job each, keyed by the tile (asked once
+-- while queued); once one is in, MX.tilesIn counts up (the picker looks again, a profile built without it is built
+-- again) and the map redraws. No region is loaded for them. MX.tilesMissed counts the lookups that had to do without.
+MX.tilesIn, MX.tilesMissed = 0, 0
+function MX.TileIn()
+  MX.tilesIn = MX.tilesIn + 1
+  local G = ns.GPS
+  if G and G.Redraw then G.Redraw() end
+end
+function MX.WantTilesAround(c, x, y, r)
+  local WG, Rt = ns.WorldGrid, R()
+  if not (WG and WG.CellKey and WG.Tile and Rt and Rt.Background) then return end
+  for dx = -1, 1 do
+    for dy = -1, 1 do
+      local key = WG.CellKey(c, floor((x + dx * r) / c.cell), floor((y + dy * r) / c.cell))
+      if key and not c.tiles[key] and c.raw[key] then
+        -- (with the tests' SYNC_WALKS decoded at once, here: nothing to refresh)
+        Rt.Background("maptiles:" .. tostring(c.cont) .. ":" .. key, function()
+          WG.Tile(c, key)
+          return true
+        end, not Rt.SYNC_WALKS and MX.TileIn or nil, nil, true)
+      end
+    end
+  end
+end
+-- The world grid's surfaces at (x, y) for the strip (nearest `z` first) read from decoded tiles only (its own tile's
+-- region loaded: else nil, as before); its tiles not decoded asked for, and counted in MX.tilesMissed.
+local function DecodedSurfaces(c, x, y, z)
+  local WG = ns.WorldGrid
+  if not MX.GridTileLoaded(c, x, y) then return nil end
+  MX.WantTilesAround(c, x, y, (WG.NEAR_CELLS or 3) * c.cell)
+  if not MX.GridTileDecoded(c, x, y) then
+    MX.tilesMissed = MX.tilesMissed + 1
+    return nil
+  end
+  local ok, ss = pcall(WG.SurfacesAt, c, x, y, z, true)
+  return ok and ss or nil
+end
 
 -- The ground's height at (x, y) on `level` for the profile: the world grid's surface nearest `near` (the height before
 -- along the route), else the map's ground; nil on a level of its own (Undercity's, a dungeon's: only the route's own).
@@ -75,10 +123,10 @@ function MX.GroundAt(level, x, y, near)
   MX.groundLooks = MX.groundLooks + 1
   local WG = ns.WorldGrid
   local c = WG and WG.On and WG.On() and WG.Cont and WG.Cont(level)
-  if c and WG.SurfacesAt and MX.GridTileLoaded(c, x, y) then
+  if c and WG.SurfacesAt then
     local ref = near or (R() and R().GroundZ and R().GroundZ(level, x, y))
-    local ok, ss = pcall(WG.SurfacesAt, c, x, y, ref)
-    if ok and ss and ss[1] then return ss[1].z end
+    local ss = DecodedSurfaces(c, x, y, ref)
+    if ss and ss[1] then return ss[1].z end
   end
   return R() and R().GroundZ and R().GroundZ(level, x, y) or nil
 end
@@ -91,9 +139,9 @@ function MX.Snap(level, x, y, z)
   if not (z and Geo and Geo.Base and Geo.Base(level) == level) then return z end
   local WG = ns.WorldGrid
   local c = WG and WG.On and WG.On() and WG.Cont and WG.Cont(level)
-  if not (c and WG.SurfacesAt and MX.GridTileLoaded(c, x, y)) then return z end
-  local ok, ss = pcall(WG.SurfacesAt, c, x, y, z)
-  if ok and ss and ss[1] then return ss[1].z end
+  if not (c and WG.SurfacesAt) then return z end
+  local ss = DecodedSurfaces(c, x, y, z)
+  if ss and ss[1] then return ss[1].z end
   return z
 end
 -- The route's own height at point i of `part` (its `zs`, else its `fz`), or nil.
@@ -108,13 +156,18 @@ end
 -- The profile of route part `part`: { len (yards), s = { d1, z1, d2, z2, ... } (heights along it), lo, hi, up, down
 -- (yards climbed and dropped, past NOISE_YD), jumps = { { d0, d1, z0, z1, dz, kind }, ... }, cols = { z at each of
 -- PROFILE_COLS + 1 even steps }, colKind = { "up" | "down" | "flat" | "jump" for each column } }, or nil (too short,
--- no heights, a ride). Kept per part.
+-- no heights, a ride). Kept per part; one built while a world grid tile it read wasn't decoded yet, only till one comes
+-- in (MX.tilesIn: then built again with it).
+MX.profilePartial = setmetatable({}, { __mode = "k" }) -- [part] = MX.tilesIn when built without some tiles
 function MX.Profile(part)
   if not (part and part.pts) then return nil end
   local hit = MX.profileCache[part]
-  if hit ~= nil then return hit or nil end
+  local partial = MX.profilePartial[part]
+  if hit ~= nil and (not partial or partial == MX.tilesIn) then return hit or nil end
+  local missed = MX.tilesMissed
   local p = MX.BuildProfile(part)
   MX.profileCache[part] = p or false
+  MX.profilePartial[part] = MX.tilesMissed ~= missed and MX.tilesIn or nil
   return p
 end
 function MX.BuildProfile(part)
@@ -418,9 +471,11 @@ function MX.GridHeights(level, x, y)
   local bh, bcell
   if BG and BG.HeightsAt then bh, bcell = BG.HeightsAt(level, x, y) end
   if bh and bh[1] then return bh, bcell, "building" end
+  -- (only the world grid's tiles decoded already, its own and the cells' round it alike: one decoded here was a 180 ms
+  -- frame on the slow client's clock walking in the Defias Hideout. MX.WantFloorTiles has them decoded in the background)
   local w = WG and WG.On and WG.On() and WG.Cont and WG.Cont(level)
-  if w and WG.SurfacesAt and MX.GridTileLoaded(w, x, y) then
-    local ok, ss = pcall(WG.SurfacesAt, w, x, y)
+  if w and WG.SurfacesAt and MX.GridTileDecoded(w, x, y) then
+    local ok, ss = pcall(WG.SurfacesAt, w, x, y, nil, true)
     for _, e in ipairs(ok and ss or {}) do
       if (e.f or 0) % 2 == 0 then out[#out + 1] = e.z end -- (WorldGrid's F_SWIM: the water's surface)
     end
@@ -480,6 +535,18 @@ function MX.FloorIndexOf(floors, z)
   return best
 end
 
+-- The world grid's tiles the floor picker reads at (x, y) on `level` (the spot's, its four neighbors' a cell away and
+-- SurfacesAt's rings round each, NEAR_CELLS) that are loaded (their region's folder in) but not decoded yet: decoded by a
+-- low background job of the Router's, in its slices, never in the frame (as the center map's, CenterMap's WantTiles). No
+-- region is loaded for the picker. Once they're in, MX.tilesIn counts up and the picker looks again.
+function MX.WantFloorTiles(level, x, y)
+  local WG, Geo = ns.WorldGrid, ns.Geo
+  if not (WG and WG.On and WG.On() and WG.Cont) then return end
+  if not (Geo and Geo.Base and Geo.Base(level) == level) then return end
+  local c = WG.Cont(level)
+  if c then MX.WantTilesAround(c, x, y, ((WG.NEAR_CELLS or 3) + 1) * c.cell) end
+end
+
 -- A map's own state (G.mx): its strip, landing ring and floor picker.
 function MX.New(G)
   return { G = G, spot = nil }
@@ -499,11 +566,12 @@ function MX.LookFloors(st, level, x, y, zoom, now)
   end
   local sp = st.spot
   local look = st.lookAt
-  if look and look.level == level and now - look.at < MX.FLOOR_EVERY
+  if look and look.level == level and now - look.at < MX.FLOOR_EVERY and look.tilesIn == MX.tilesIn
       and (now - look.at < MX.FLOOR_MIN_EVERY or (x - look.x) ^ 2 + (y - look.y) ^ 2 < MX.FLOOR_MOVE_YD ^ 2) then
     return sp
   end
-  st.lookAt = { level = level, x = x, y = y, at = now }
+  st.lookAt = { level = level, x = x, y = y, at = now, tilesIn = MX.tilesIn }
+  MX.WantFloorTiles(level, x, y)
   local floors, kind = MX.FloorsAt(level, x, y)
   -- (a pick holds near where it was made, with the same floors there)
   local pk = st.pick
