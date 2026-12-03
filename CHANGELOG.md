@@ -7,6 +7,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Fixed
 
 - Path Color's list can be clicked again.
+- A stop at an NPC upstairs in a town's building (Brill's and Goldshire's inns) stays upstairs instead of moving outside.
 
 ## 1.4.5
 
