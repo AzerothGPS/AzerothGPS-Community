@@ -153,7 +153,18 @@ def test_right_by_a_stop_a_floor_off_with_no_npc_arrives_by_an_npc_it_does_not(c
     x, y, z = DELLIS_XYZ
     N.SetStops(lua.eval(f"{{ {{ x = {x}, y = {y}, z = {z}, cont = 0, name = 'Upstairs' }} }}"), False, "red")
     assert ARRIVED not in _status(lua, ns, x + 7, y)
-    assert ARRIVED in _status(lua, ns, x + N.OFF_FLOOR_ARRIVE_YD - 1, y)  # (no NPC to talk to: 3 yd)
+    # (at the door under it, the route still to climb the stairs: not by 3 yd yet, Nav.ClimbAhead; #1064)
+    assert ARRIVED not in _status(lua, ns, x + N.OFF_FLOOR_ARRIVE_YD - 1, y)
+    # (in by the door and up the stairs along the route, then within 3 yd of it on its last piece: no NPC to talk to,
+    # 3 yd)
+    full = N.route.fullFirst
+    pts = [full.pts[i] for i in range(1, len(full.pts) + 1)]
+    for i in range(0, len(pts) - 2, 2):
+        assert ARRIVED not in _status(lua, ns, pts[i], pts[i + 1])
+    ax, ay, bx, by = pts[-4], pts[-3], pts[-2], pts[-1]
+    t = 1 - (N.OFF_FLOOR_ARRIVE_YD - 1) / ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
+    assert ARRIVED in _status(lua, ns, ax + (bx - ax) * t, ay + (by - ay) * t)
+    N.ResetTrack()  # (back down at the door: the floor followed up there forgotten)
     _stop(lua, ns, DELLIS, DELLIS_XYZ, "Acolyte Dellis")
     assert ARRIVED not in _status(lua, ns, x + N.OFF_FLOOR_ARRIVE_YD - 0.5, y)  # (2.5 yd: past NPC_BY_YD)
 

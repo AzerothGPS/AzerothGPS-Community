@@ -1717,6 +1717,14 @@ function T.InCityGrid(path, px, py)
   local CG = ns.CityGrid
   return CG and CG.On and CG.On() and CG.InGrid and CG.InGrid(path.cont, px, py) and true or false
 end
+-- Whether the player at (px, py) stands on a building grid's floor (BuildingGrid.lua), at the path's height there.
+function T.InBuildingGrid(path, px, py)
+  local BG = ns.BuildingGrid
+  local z = path.fz and path.fz[1]
+  if type(z) ~= "number" then z = path.zs and path.zs[1] end
+  if not (BG and BG.At) or type(z) ~= "number" then return false end
+  return BG.At(path.cont, px, py, z) ~= nil
+end
 function T.Indoors()
   local N = ns.Nav
   if N and N.Indoors then return N.Indoors() == true end
@@ -1774,7 +1782,11 @@ function T.Target(path, px, py)
   -- (the corners' aim only indoors or in a capital's city grid; out in the open world the look-ahead averaged below:
   -- on the world grid's paths through woods the corner seen came and went as the player walked a few yards beside it,
   -- and the arrow flicked between the route and ahead. Item 69, Kooki3z 2026-11-24 in Stranglethorn)
-  if px and py and T.OnFloors(path) and (T.Indoors() or (T.GridWalks() and T.InCityGrid(path, px, py))) then
+  -- (and on a building grid's floor whatever the game says of indoors: its stairs' two flights are one across their
+  -- landing, T.BuildingFlights, and the cap at their far end aimed the look-ahead back over the ground floor at the
+  -- flight above, through the floor. #1064, Brill's inn)
+  if px and py and T.OnFloors(path)
+      and (T.Indoors() or (T.GridWalks() and (T.InCityGrid(path, px, py) or T.InBuildingGrid(path, px, py)))) then
     return T.CornerTarget(path, px, py, cap)
   end
   -- (the look-ahead's yards counted in cells, T.AheadAlong: a capital's stretch a third as far)
