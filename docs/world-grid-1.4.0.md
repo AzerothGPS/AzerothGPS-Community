@@ -706,3 +706,41 @@ druids and a dryad). A wall's part within 2 yd of a stop is now left out, and mo
 places (where the older grid's way to each crossed a new wall). After: 72 unreached, none lost, one found (Tiala
 Whitemane, Winterspring). The common trips (test_common_trips_settle.py): the same yards, 0.6% fewer nodes, no more
 frames.
+
+## 13. The water from Data/Terrain.lua: no swims over the closed deep sea (#1044, 2026-12-03)
+
+`worldgrid.water_grid` read the bake's water from `data/pass_<cont>_clean.npy` when there was one: a September grid
+with values 0/1/2 only, which nothing writes any more. Every bake since #687/#692 (the deep sea closed, value 3 in
+Data/Terrain.lua) gave about 1.05 million cells of the Eastern Kingdoms' and 1.35 million of Kalimdor's closed deep
+sea swim surfaces, and the world grid swam the Wetlands-Southshore strait the Router's own walk never takes. It reads
+Data/Terrain.lua's grid for every continent now (as Zephras Isle's did), its stamp hashes that grid, and
+`need_bake_data` no longer asks for the .npy.
+
+**Piers and docks are shore** (the deep-sea rule overshot them): the terrain grid's dry ground was the terrain's alone,
+so the water right beside Menethil Harbor's docks (a model out on the sea) was deep and closed, and with the bake on
+Terrain.lua's water a fall off the deck had no water under it. `roads/docks.py` (`agps docks --write`) finds every
+terrain grid cell where a walkable surface of the world mesh stands 0.5-6 yd over the water's top
+(`app/azerothgps/data/dock_cells.json`, so gen-addon-data needs no meshes), and `terrain.dock_shore` counts those joined
+to dry ground as shore for `SEA_REACH_YD` and `DEEP_REACH_YD`: 7,080 cells of the Eastern Kingdoms' and 7,564 of
+Kalimdor's deep sea open again (3 to 1, nothing else changed; regenerated from client 71139, the shipped grid's cells
+reproduced exactly first). Then Coast.lua, TerrainDown.lua's stamp, TerrainHPA.lua, and both continents rebaked whole
+(grid, bake, hpa, alt, sketch).
+
+The rebake also showed a bake bug: `mark_recorded` linked a recorded walk both ways whatever its `"oneway": true`
+(Kooki3z's slide down the Tirisfal ridge, #1022), so the way back climbed the face; `recorded_walks` carries `oneway`
+and its links go its way only.
+
+- `test_world_grid_deep_sea_1044.py`: no shipped swim surface on a deep cell (main's bake: 180,825 on the Eastern
+  Kingdoms); from #692's Wetlands coast starts and Menethil Harbor to Southshore with the world grid on, no yards far
+  out at sea (main: 470-520 yd each; now 0); Menethil Harbor to Southshore (level 20 Horde, no flights), worked out
+  again after the yes to Arathi, walks by Thandol Span: 5.6k yd, no swim (#1046's pricing; before the yes the swim
+  down the coast and the road through Arathi cost alike, LEVEL_FACTOR a yard).
+- `test_dock_shore_1044.py`: the water off Menethil's deck is swum, the strait stays closed, a wreck isn't shore.
+- Kept as they were and passing: test_floor_evidence.py's pier cases, test_water_exits.py's menethil_flight. Booty Bay's
+  east side: the stale grid had the bay's west half closed (its steep seabed, swum since #271), so the beach was the
+  only way out to MacKinley; the plank is nearer now (155 yd against 187), so that test's stop is up the beach and a
+  second one takes either way out.
+- Route-quality with the world grid on, against main (c36a7c12; 200 trips, seed 21): 185 same, 1 better, 14 worse, none
+  found or lost. Mirage Raceway to Thunder Axe Fortress (2,822 to 2,936 s) walked 54 yd of closed deep water off
+  Feathermoon's island (the stale grid's) and takes the boat now. The other 13 are the same routes point for point,
+  timed slower (0.9-19%) where the rebaked grid has swim surfaces along them the stale bake lacked.

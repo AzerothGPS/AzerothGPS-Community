@@ -75,11 +75,24 @@ def test_the_way_back_never_climbs_the_face(game):
     assert r.length > ROUND_YD, r.length
 
 
-def test_the_way_down_is_within_the_drop_limit_only(game):
-    """Gated by its height (about 31-38 yd down the face): within a drop limit of 25 yd the route keeps to the road."""
+def test_within_a_small_drop_limit_the_way_down_is_his_recorded_walk_as_the_routers(game):
+    """The slope rule's way is gated by its height (about 31-38 yd down the face), but since #1044's rebake the grid has
+    Kooki3z's own walk down it (overrides/roads_0.geojson, `"oneway": true`: recorded links, his way only), walked, not
+    fallen: within a drop limit of 25 yd the route still goes down it, as the Router's own does on ns.RoadOneWay
+    (test_one_way_roads.py), and the way back never climbs it (above)."""
+    lua, ns = game
     r = _route(game, DOWN_FROM, DOWN_TO, safe=25)
-    assert not _near(_pts(r), SLIDE, 20), _pts(r)
-    assert r.length > ROUND_YD, r.length
+    assert _near(_pts(r), SLIDE, 20), _pts(r)
+    assert r.length < 400, r.length
+    st = ns.settings.gps
+    st.worldGrid = False
+    ns.WorldGrid.Set(False)
+    try:
+        own = _route(game, DOWN_FROM, DOWN_TO, safe=25)
+    finally:
+        st.worldGrid = True
+        ns.WorldGrid.Set(True)
+    assert _near(_pts(own), SLIDE, 20) and own.length < 400, own.length
 
 
 def test_one_way_ground_is_only_where_the_terrain_is_steep(game):
@@ -104,3 +117,13 @@ def test_one_way_ground_is_only_where_the_terrain_is_steep(game):
                     assert fall >= WG.FAR_DROP_MIN
                     assert yd * WG.FAR_DROP_DOWN_SLOPE <= fall < yd * WG.FAR_DROP_STEEP + 1e-9
     assert seen > 0
+
+
+def test_the_bake_reads_his_walk_as_one_way():
+    # (#1044: worldbake.mark_recorded linked a recorded walk both ways whatever its `oneway`; the rebake's grid then
+    # climbed the face on the way back)
+    from azerothgps.worldbake import recorded_walks
+
+    walks = [w for w in recorded_walks(0) if w[0] == 1795911075]
+    assert walks and all(w[4] for w in walks)
+    assert not any(w[4] for w in recorded_walks(0) if w[0] != 1795911075)

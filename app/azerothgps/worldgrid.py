@@ -329,19 +329,14 @@ def merge_cell(samples, mesh, middle):
 
 
 def water_grid(cont: int):
-    """The terrain grid (Data/Terrain.lua's, data/pass_<cont>_clean.npy): (array rows x cols, tx0, ty0), 8.33 yd cells,
-    row = south from tile ty0, col = east from tile tx0."""
-
-    import re
-    if not (data_dir() / f"pass_{cont}_clean.npy").exists():
-        # (none: Data/Terrain.lua's own grid, Zephras Isle's. Without it the isle's bake had no water at all: its rivers
-        # and lakes were holes in the grid, no swim, and the river by Shen'dar Highlands sent a 190 yd walk 960 yd
-        # round by the bridge, Kooki3z 2026-11-28. A continent of the two's missing is a bake's error before it starts,
-        # worldbake.need_bake_data: item 72's data/ without it baked no seas or lakes)
-        return terrain_lua_grid(cont)
-    txt = (ADDON_DIR / "Data" / "Terrain.lua").read_text(encoding="utf-8")
-    m = re.search(r"\[%d\] = \{ tx0 = (\d+), ty0 = (\d+)," % cont, txt)
-    return np.load(data_dir() / f"pass_{cont}_clean.npy"), int(m.group(1)), int(m.group(2))
+    """The terrain grid, Data/Terrain.lua's (`terrain_lua_grid`): (array rows x cols, tx0, ty0), 8.33 yd cells, row =
+    south from tile ty0, col = east from tile tx0; 1 water, its deep sea 3 (closed, never swum: terrain_water's `== 1`).
+    Always the shipped grid, so the world grid swims only where Passability does (#1044: data/pass_<cont>_clean.npy, a
+    September grid with no deep value nothing writes any more, gave every bake since #687/#692 the closed deep sea's
+    swims: Menethil Harbor to Southshore swam the strait). None for a continent with no grid there (Zephras Isle's had
+    none once: its bake had no water at all, its rivers holes in the grid, Kooki3z 2026-11-28); a bake of 0 or 1 without
+    one is an error before it starts (worldbake.need_bake_data)."""
+    return terrain_lua_grid(cont)
 
 
 def terrain_lua_grid(cont: int):
@@ -881,14 +876,8 @@ def tile_stamp(cont: int, tx: int, ty: int, per_tile: int = CELL_PER_TILE) -> st
             h.update(Path(mod).read_bytes())
         h.update(repr((HOPS, WALKED, DROP_MAX, DROP_FAR, DROP_SCAN_YD, DROP_SCAN_MIN, DROP_CLEAR_Z, DROP_CLEAR_MIN, DROP_MIN, WALK_END_Z, ROUND_Z, SHORE_Z, CGP.MERGE_Z, CGP.WALK_SLOPE,
                        CGP.CLIMB, CGP.MAX_IN_CELL)).encode())
-        tw = data_dir() / f"pass_{cont}_clean.npy"
-        h.update(tw.read_bytes() if tw.exists() else b"-")
-        m = re.search(r"\[%d\] = \{ tx0 = (\d+), ty0 = (\d+)," % cont,
-                      (ADDON_DIR / "Data" / "Terrain.lua").read_text(encoding="utf-8")) if tw.exists() else None
-        h.update(repr(m.groups() if m else None).encode())
-        if not tw.exists():  # (Data/Terrain.lua's own grid, water_grid's then)
-            own = terrain_lua_grid(cont)
-            h.update(b"terrain.lua" + (own[0].tobytes() + repr(own[1:]).encode() if own is not False else b"-"))
+        own = terrain_lua_grid(cont)  # (water_grid's: Data/Terrain.lua's own grid, its deep cells too)
+        h.update(b"terrain.lua" + (own[0].tobytes() + repr(own[1:]).encode() if own is not False else b"-"))
         base = _STAMP[cont] = h.hexdigest()
     h = hashlib.sha1(f"{base}|{per_tile}".encode())
     for p in (WM.tile_path(cont, tx, ty), WM.tile_path(cont, tx, ty).with_suffix(".water.npy"), WM.models_path(cont, tx, ty)):
