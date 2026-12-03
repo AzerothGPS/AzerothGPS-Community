@@ -7036,6 +7036,7 @@ def test_a_caves_map_opens_from_its_icon_like_a_dungeons_and_right_click_goes_ba
         icons = _shown(lua, lambda b: b.cave is not None)
         assert icons and "Click: show its map" in str(icons[0].note)
         icons[0]._scripts.OnClick(icons[0], "LeftButton")
+        G.IconClickNow()  # (its map once the click is clear of a double-click, issue #1047)
         free = G.BrowseState()[1]
         assert free.cave and G.CaveArt(0, free.cave).key == art.key  # (lupa's proxies: compare a field)
         lua.execute("AGPS_T = AGPS_T + 1")

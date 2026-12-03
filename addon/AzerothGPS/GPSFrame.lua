@@ -5575,6 +5575,12 @@ local function TaxiKnowledge()
   return known, seen
 end
 
+-- An entrance icon's click waiting out a double-click (G.iconClick, from its OnClick): its map now (the tests' too).
+function G.IconClickNow()
+  local c = G.iconClick
+  G.iconClick = nil
+  if c then c.open() end
+end
 local function PoiButton(i)
   local b = poiButtons[i]
   if b then return b end
@@ -5661,11 +5667,31 @@ local function PoiButton(i)
       return
     end
     if self.cityMap then G.ShowCity(self.cityMap) end -- (a capital on a continent's map)
-    if self.instance then G.ShowInstance(self.instance, self.wing) end -- (a dungeon's entrance: its map, a wing's)
-    if self.cave then G.ShowCave(self.caveCont, self.cave) end -- (a cave's way in: its map, G.CaveArt's)
+    if self.instance or self.cave then
+      -- (a dungeon's entrance: its map, a wing's; a cave's way in: its map, G.CaveArt's. Once the click is clear of
+      -- being a double-click's first, as G.CaveClick: opened at once, the view jumped away and the second click missed
+      -- the icon, so its OnDoubleClick's stop never came, issue #1047. The values kept: the pooled button may show
+      -- another icon by then. A controller's Select: no double-click to wait for)
+      local inst, wing, cont, cave = self.instance, self.wing, self.caveCont, self.cave
+      local open = function()
+        if inst then G.ShowInstance(inst, wing) end
+        if cave then G.ShowCave(cont, cave) end
+      end
+      if G.PadClickedJustNow() then
+        G.iconClick = nil
+        open()
+      else
+        local mine = { open = open }
+        G.iconClick = mine
+        C_Timer.After(DOUBLE_CLICK + 0.05, function()
+          if G.iconClick == mine then G.IconClickNow() end
+        end)
+      end
+    end
     if self.exit then G.ShowEntrance(self.exit) end -- (in a dungeon's map: back out at its entrance)
   end)
   b:SetScript("OnDoubleClick", function(self)
+    G.iconClick = nil -- (an entrance's map waiting on its first click: a stop instead, issue #1047)
     if self.cityMap or self.exit then return end
     -- (a controller's Select on it, the game's controller UI clicking it too: one click, no stop; asked 2026-11-16,
     -- "Select button still sets a route stop instead of clicking to open a dungeon view")

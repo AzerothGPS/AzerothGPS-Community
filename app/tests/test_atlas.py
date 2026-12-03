@@ -1886,6 +1886,7 @@ def _open_tomb(lua, ns):
     icons = [w for w in lua.eval("AGPS_WIDGETS").values() if w._shown and w.cave == TOMB]
     assert icons
     icons[0]._scripts.OnClick(icons[0], "LeftButton")
+    G.IconClickNow()  # (its map once the click is clear of a double-click, issue #1047)
     lua.execute("AGPS_T = (AGPS_T or 0) + 1")
     G.Update()
     assert _cave_shown(lua, ns) == {"cave": True, "name": "Shadowvale Tomb", "bar": True, "line": True, "kept": True}
