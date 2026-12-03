@@ -2,6 +2,8 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
+## 1.4.6 (in progress)
+
 ## 1.4.5
 
 ### Changed
