@@ -8720,6 +8720,40 @@ def test_a_dungeons_dotted_way_takes_the_color_picked_on_its_map(game):
     assert not box._shown
 
 
+def test_the_path_color_lists_rows_stay_over_the_list_when_the_hud_moves_up(game):
+    # (issue #1057) the picker is on the HUD layer, whose frames G.SetHudLevel keeps at their distance over it
+    # (G.HudRel, never under it): the list's levels were absolute (list 10, catch 1), so with the HUD at 2921 the list,
+    # its rows and the catch frame all came out at 2921 and the list took the rows' clicks. In the world map (hudOut)
+    # they read the HUD's strata, so they're in its walk. Made here on a HUD of its own whose frames give back the
+    # levels set on them (the stand-in's GetFrameLevel is always 5).
+    lua, ns = game
+    G = ns.GPS
+    lua.execute("""
+      AGPS_REAL_CREATE = CreateFrame
+      CreateFrame = function(...)
+        local f = AGPS_REAL_CREATE(...)
+        f.GetFrameLevel = function(s) return s._level or 5 end
+        f.GetFrameStrata = function() return "MEDIUM" end
+        return f
+      end
+    """)
+    was = (G.hudLayer, G.pathColorBox, G.pathColorList)
+    try:
+        hud = lua.eval("CreateFrame('Frame', nil, UIParent)")
+        hud.SetFrameLevel(hud, 20)
+        G.hudLayer = hud
+        G.MakePathColorPicker(hud)
+        box, lst = G.pathColorBox, G.pathColorList
+        catch = next(k for k in box._kids.values() if k._kind == "Button")  # (the list is a Frame)
+        rows = list(lst.rows.values())
+        G.SetHudLevel(2921)
+        assert box._level > 2921
+        assert catch._level < lst._level < min(r._level for r in rows),             (catch._level, lst._level, [r._level for r in rows])
+    finally:
+        lua.execute("CreateFrame = AGPS_REAL_CREATE")
+        G.hudLayer, G.pathColorBox, G.pathColorList = was
+
+
 def test_show_routes_off_hides_a_dungeons_dotted_way(game):
     # (asked 2026-11-16: "remove the boss route button ... replace it with Show Routes and with this on shows routes in
     # dungeons like we do now (default) with it off it hides all the dotted path lines in the dungeon") the map menu's
