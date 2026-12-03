@@ -295,9 +295,11 @@ def test_the_world_view_shows_the_other_continents_flight_masters_and_docks():
     assert ns.Geo.Base(other.level) == 0 and -16000 < other.wx < 7000
 
 
+@pytest.mark.timing
 def test_the_world_view_redraw_stays_cheap():
     """The frame budget at the world zoom: no tiles laid, the route's look at only its own segments, and a redraw
-    about what the continent stage's costs (lupa's CPU ms; the bound leaves room for a busy machine)."""
+    about what the continent stage's costs (wall-clock ms; the bound leaves room for a busy machine, and CI runs it
+    again when a busy runner still breaks it: 21 ms against 4.3 once, tests/conftest.py)."""
     lua, ns = _seamless()
     G = ns.GPS
     _route_across_the_sea(lua, ns)
