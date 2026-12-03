@@ -428,8 +428,7 @@ local function FillList()
   end
 end
 function PO.OpenList(d)
-  local w = Window()
-  if not w then return false end
+  -- (anywhere, not only in Options: the Search Button popup's, the setup's pages', item 173)
   if not list then
     -- (on the screen, not Options: Options lifted over the opened-out map, ns.LiftPopup, takes its children's strata
     -- with it, and the list went under a button's window again; asked 2026-11-16, "menu behind")
@@ -504,8 +503,20 @@ function PO.OpenList(d)
     row:SetWidth(w - 2)
   end
   list:SetHeight(n * PO.LIST_ROW + 2)
+  -- (over the window it opens from, item 173: a popup lifted over the opened-out map, raised)
+  if ns.ListOver then ns.ListOver(list, d) end
   list:ClearAllPoints()
-  list:SetPoint("TOPLEFT", d, "BOTTOMLEFT", 0, -2)
+  -- (under the dropdown; over it when it would run off the bottom of the screen, and kept on the screen)
+  local bottom = d.GetBottom and d:GetBottom()
+  local h = n * PO.LIST_ROW + 2
+  if bottom and bottom - h - 2 < 0 then
+    list:SetPoint("BOTTOMLEFT", d, "TOPLEFT", 0, 2)
+    list.up = true
+  else
+    list:SetPoint("TOPLEFT", d, "BOTTOMLEFT", 0, -2)
+    list.up = nil
+  end
+  if list.SetClampedToScreen then list:SetClampedToScreen(true) end
   -- (over whatever window the dropdown is on: a button's window over Options went over it, asked 2026-11-16
   -- "dropdown goes behind window")
   -- (a child of the window its dropdown is on, over that window's own: raised with it when it's clicked, asked

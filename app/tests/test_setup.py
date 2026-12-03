@@ -73,7 +73,7 @@ def test_the_setup_shows_on_a_first_install_once():
     # test_map_redraw's test_a_popup_window_has_the_map_windows_frame_and_a_small_logo), a popup lifted over the map
     assert lua.eval("AGPS_NS.popups[AzerothGPSSetup] ~= nil") and f.SetWindowTitle is not None
     assert [str(b.title._text) for b in _cards(ns)] == ["GPS minimap", "The game's minimap"]
-    assert str(f.step._text) == "Step 1 of 3" and str(f.heading._text) == "Your minimap"
+    assert str(f.step._text) == "Step 1 of 9" and str(f.heading._text) == "Your minimap"
     assert [str(b._text) for b in (f.skip, f.back, f.next)] == ["Skip", "Back", "Next"]
     lua.globals().AGPS_CLICK(f.skip)
     assert S.Shown() is False and ns.db.setup.shown == S.VERSION
@@ -111,8 +111,9 @@ def test_a_player_updating_never_gets_it_by_itself_and_run_by_hand_it_shows_thei
     click(_cards(ns)[0])
     if leave == "finish":
         click(f.next)
-        assert str(f.heading._text) == "What's new in v1.4.4"  # (item 34: What's New, the last page)
-        click(f.next)
+        while S.Shown():  # (1.4.5, item 167: the options guide's pages to its last; no What's New page)
+            assert "What's new" not in str(f.heading._text)
+            click(f.next)
         assert st.useWorldMap is False
     else:
         click(f.skip)
@@ -227,20 +228,22 @@ def test_finish_keeps_every_pick():
     assert [str(b.title._text) for b in _cards(ns)] == ["GPS map window", "In the world map"]
     click(_cards(ns)[1])
     # (two pages since 2026-11-19: the route directions and icon size pages taken out; What's New the third, item 34)
-    assert str(f.next._text) == "Next" and str(f.step._text) == "Step 2 of 3"
+    assert str(f.next._text) == "Next" and str(f.step._text) == "Step 2 of 9"
     click(f.back)
     assert str(f.heading._text) == "Your minimap" and _cards(ns)[0].lit._shown  # (Back shows what's picked)
     assert f.sizes[2].lit._shown
     click(f.next)
     assert _cards(ns)[1].lit._shown
-    click(f.next)
-    assert str(f.next._text) == "Done" and str(f.step._text) == "Step 3 of 3" and not _cards(ns)  # (item 64: Done)
-    assert f.whatsNew._shown
+    for _ in range(7):  # (1.4.5, items 167/172/180: the options guide's pages, the last "change all of this in Options")
+        click(f.next)
+    assert str(f.next._text) == "Done" and str(f.step._text) == "Step 9 of 9" and not _cards(ns)  # (item 64: Done)
+    assert f.finalText._shown and "Options" in str(f.finalText._text)
     click(f.next)  # Finish
     assert S.Shown() is False and ns.db.setup.shown == S.VERSION and ns.db.setup.done
     assert (st.replaceMinimap, st.replaceMinimapSize, st.useWorldMap) == (True, "medium", True)
     assert G.mmState.on is True
-    assert [str(p.id) for p in S.PAGES.values()] == ["minimap", "map", "whatsnew"]
+    assert [str(p.id) for p in S.PAGES.values()] == ["minimap", "map", "directions", "centerMap", "swimming", "jumping",
+                                                     "guides", "quests", "performance", "done"]
     assert "Setup done." in str(lua.eval("AGPS_PRINTS[#AGPS_PRINTS]"))
 
 
@@ -453,6 +456,8 @@ def test_every_setup_picture_file_is_a_cards_and_exactly_its_size():
     here = os.path.dirname(os.path.abspath(__file__))
     media = os.path.join(here, "..", "..", "addon", "AzerothGPS", "Media", "Setup")
     files = os.listdir(media) if os.path.isdir(media) else []
+    for k, v in S.PANEL_ART.items():  # (item 180: the Quest Route page's pictures)
+        sizes[str(k)] = tuple(v.values())
     for name in files:
         art, ext = os.path.splitext(name)
         assert art in sizes and ext.lower() in (".tga", ".blp"), name
@@ -469,7 +474,9 @@ def test_every_setup_picture_file_is_a_cards_and_exactly_its_size():
                 assert im.crop((pw, 0, w, h)).getchannel("A").getextrema()[1] == 0, name
                 assert im.crop((0, ph, w, h)).getchannel("A").getextrema()[1] == 0, name
                 assert im.getpixel((0, 0))[3] < 255 and im.getpixel((pw - 1, ph - 1))[3] < 255, name
-    assert sorted(os.path.splitext(n)[0] for n in files) == sorted(sizes)  # (a picture for every card)
+    # (the first two pages' cards have theirs; the options guide's, item 167, the plain box until Kooki3z's screenshots
+    # are in: worker-status.md's shot list)
+    assert {"gpsMinimap", "gameMinimap", "window", "worldMap"} <= {os.path.splitext(n)[0] for n in files}
 
 
 # ---------------------------------------------------------------- the controller
@@ -513,8 +520,8 @@ def test_the_cards_are_picked_with_a_controller():
     binds = {str(k): str(v.button) for k, v in lua.eval("AGPS_BINDS").items()}
     assert binds["PAD1"] == "AzerothGPSSetupPad_PAD1" and binds["PADDRIGHT"] == "AzerothGPSSetupPad_PADDRIGHT"
     assert ns.Pad.bound is False  # (the map's own off meanwhile)
-    # (no page of its own for the controller: 2026-11-19, "not necessary")
-    assert str(f.step._text) == "Step 1 of 3"
+    # (no controller page: item 172, "there is no harm in having controller support on")
+    assert str(f.step._text) == "Step 1 of 9"
     assert same(S.focus, _cards(ns)[1]) and f.focus._shown  # (the card picked: the game's minimap)
     press("PADDLEFT")
     assert same(S.focus, _cards(ns)[0])
@@ -525,6 +532,11 @@ def test_the_cards_are_picked_with_a_controller():
     press("PADDRIGHT")
     press("PAD1")
     assert st.replaceMinimapSize == "medium"
+    press("PADDDOWN")  # (the GPS minimap's follow-up row, item 167: the logo button)
+    assert same(S.focus, f.rows[1].buttons[1])
+    press("PADDRIGHT")
+    press("PAD1")
+    assert st.replaceMinimapLogo is False
     press("PADDDOWN")
     assert same(S.focus, f.next)
     press("PAD1")
@@ -532,12 +544,12 @@ def test_the_cards_are_picked_with_a_controller():
     press("PAD2")  # B: back a page
     assert str(f.heading._text) == "Your minimap"
     press("PADRSHOULDER")
-    assert str(f.heading._text) == "Where the map opens" and "Controller" not in [str(p.title) for p in S.PAGES.values()]
+    assert str(f.heading._text) == "Where the map opens"
     press("PADDRIGHT")  # (from the map window, lit as it opened)
     press("PAD1")
     assert st.useWorldMap is True and S.padBound is True
-    press("PADRSHOULDER")  # (What's New)
-    press("PADRSHOULDER")  # Finish
+    for _ in range(8):  # (the guide's other seven pages, then Finish)
+        press("PADRSHOULDER")
     assert S.Shown() is False and st.useWorldMap is True and st.replaceMinimap is True
     assert not any(str(v.button).startswith("AzerothGPSSetupPad_") for v in lua.eval("AGPS_BINDS").values())
 
@@ -554,3 +566,376 @@ def test_the_controller_is_let_go_before_combat_and_b_on_the_first_page_closes()
     assert S.padBound is True
     lua.eval("AGPS_PRESS")("PAD2")
     assert S.Shown() is False and S.padBound is False
+
+
+# ---------------------------------------------------------------- 1.4.5, item 167: the options guide
+
+def _page(lua, ns, pid):
+    S = ns.Setup
+    i = next(n for n, p in enumerate(S.pages.values(), 1) if str(p.id) == pid)
+    S.ShowPage(i)
+    return S.window
+
+
+def _rows(f):
+    return [r for r in f.rows.values() if r._shown]
+
+
+def _guide(lua):
+    # (a leveling guide loaded: RestedXP's, as its addon there)
+    lua.execute("AGPS_NS.RestedXP.Available = function() return true end")
+
+
+def test_the_minimap_s_follow_up_switches_with_the_pick():
+    # (Kooki3z 2026-12-01, item 171: "the minimap choice, and right below it the follow-up that fits the pick")
+    lua, ns = _start()
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    f = S.window
+    for pick, label, key in ((0, "Logo button", "replaceMinimapLogo"), (1, "Route on your minimap", "minimapRoute"),
+                             (0, "Logo button", "replaceMinimapLogo")):
+        click(_cards(ns)[pick])
+        rows = _rows(f)
+        assert [str(r.label._text) for r in rows] == [label], pick
+        on, off = rows[0].buttons[1], rows[0].buttons[2]
+        assert on.lit._shown and not off.lit._shown  # (on by default, both)
+        click(off)
+        assert st[key] is False and off.lit._shown and not on.lit._shown
+        click(on)
+        assert st[key] is True
+    # (the rows under the size row, the window grown for them, nothing over the buttons)
+    assert rows[0]._pt[5] < f.sizeLabel._pt[5]
+    S.Close(False)
+
+
+def test_every_page_s_choice_sets_its_option():
+    lua, ns = _start()
+    _guide(lua)
+    lua.execute(PAD)
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    ids = [str(p.id) for p in S.pages.values()]
+    assert ids == ["minimap", "map", "directions", "centerMap", "swimming", "jumping", "guides", "quests", "performance",
+                   "done"]
+    f = _page(lua, ns, "directions")
+    for i, want in enumerate(((True, True, True), (True, True, False), (True, False, True), (False, None, None))):
+        click(_cards(ns)[i])
+        got = (st.arrow, st.arrowShown, st.dirShown)
+        assert got[0] == want[0] and (want[1] is None or got[1:] == want[1:]), i
+        assert _cards(ns)[i].lit._shown
+        # (the arrow style row only with an arrow; the move-them line and the Lock buttons with either shown)
+        labels = [str(r.label._text) for r in _rows(f)]
+        assert ("Arrow style" in labels) == (i < 2) and (len(labels) > 0) == (i < 3), (i, labels)
+    click(_cards(ns)[1])
+    click(_rows(f)[0].buttons[2])
+    assert st.arrowStyle == "classic"
+    f = _page(lua, ns, "centerMap")
+    pn = f.panels.centerMap
+    assert not _cards(ns)
+    pn.tap._checked = True
+    click(pn.tap)
+    assert st.centerMapToggle is True
+    _page(lua, ns, "swimming")
+    click(_cards(ns)[1])
+    assert st.allowSwim is False
+    f = _page(lua, ns, "jumping")
+    expert = _rows(f)[0]
+    assert "just before you land" in str(_rows(f)[1].label._text)  # (item 190: what it does)
+    click(expert.buttons[2])
+    assert st.expertJumper is True
+    click(_cards(ns)[1])
+    assert st.useClassSpells is False and not _rows(f)  # (Expert jumper only with spell jumps on)
+    _page(lua, ns, "guides")
+    assert _cards(ns)[1].lit._shown and not _cards(ns)[0].lit._shown  # (a guide is never on by itself since 1.4.5)
+    assert ns.CharDB().rxpFollow is None and ns.RestedXP.On() is False
+    click(_cards(ns)[0])
+    assert ns.CharDB().rxpFollow is True and ns.RestedXP.On() is True
+    click(_cards(ns)[1])
+    assert ns.CharDB().rxpFollow is False and ns.RestedXP.On() is False
+    f = _page(lua, ns, "quests")
+    zone = next(t for t in f.panels.quests.tiles.values() if str(t.way.id) == "zone")
+    click(zone)
+    assert st.questZoneOnly is True
+    _page(lua, ns, "performance")
+    click(_cards(ns)[1])
+    assert st.hz == S.LOW_HZ and _cards(ns)[1].lit._shown
+    click(_cards(ns)[0])
+    assert st.hz == 20
+    S.Close(True)
+
+
+def test_skip_puts_back_every_page_s_settings():
+    lua, ns = _start()
+    _guide(lua)
+    lua.execute(PAD)
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    keys = [str(k) for k in S.KEYS.values()] + ["hz"]
+    S.Open()
+    was = {k: st[k] for k in keys}
+    char = {str(k): ns.CharDB()[k] for k in S.CHAR_KEYS.values()}
+    f = S.window
+    while str(S.pages[S.at].id) != "done":
+        for b in _cards(ns):
+            if b.agpsOn is not False and not b.lit._shown:
+                click(b)
+                break
+        for r in _rows(f):
+            for b in r.buttons.values():
+                if b._shown and not b.lit._shown:
+                    click(b)
+                    break
+        click(f.next)
+    assert any(st[k] != was[k] for k in keys) and ns.CharDB().rxpFollow is True
+    click(f.skip)
+    assert {k: st[k] for k in keys} == was
+    assert {str(k): ns.CharDB()[k] for k in S.CHAR_KEYS.values()} == char
+
+
+def test_no_what_s_new_page_no_controller_page_and_the_guide_page_only_with_one():
+    lua, ns = _start()
+    S = ns.Setup
+    S.Open()
+    ids = [str(p.id) for p in S.pages.values()]
+    assert ids == ["minimap", "map", "directions", "centerMap", "swimming", "jumping", "quests", "performance", "done"]
+    assert not any("What's new" in str(p.title) for p in S.PAGES.values())
+    assert not any(p.whatsNew for p in S.PAGES.values())
+    S.Close(False)
+
+
+# ---------------------------------------------------------------- 1.4.5, item 172: the live pages
+
+def _go(S, pid):
+    i = next(n for n, p in enumerate(S.pages.values(), 1) if str(p.id) == pid)
+    S.ShowPage(i)
+    return S.window
+
+
+def test_the_directions_page_is_live_with_an_example_route_and_unlocked_while_there():
+    lua, ns = _start()
+    S, N = ns.Setup, ns.Nav
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    lua.execute("""AGPS_NS.GPS.QuickFindNearest = function(kind)
+      if kind == "flight master" then return { x = -4000, y = -2000, cont = 1, name = "Example Flight Master" } end
+    end""")
+    S.Open()
+    assert len(N.stops) == 0
+    f = _go(S, "directions")
+    # (no route: one to the nearest flight master, the arrow and directions unlocked, shown with no route too)
+    assert len(N.stops) == 1 and str(N.stops[1].name) == "Example Flight Master"
+    assert st.arrowLocked is False and st.dirLocked is False and ns.Arrow.Placing()
+    # (a pick is applied at once: no Finish needed)
+    click(_cards(ns)[1])
+    assert st.arrowShown is True and st.dirShown is False
+    click(_cards(ns)[0])
+    rows = _rows(f)
+    assert "Move them now" in str(rows[-2].label._text)
+    lock_arrow, lock_dir = rows[-1].buttons[1], rows[-1].buttons[2]
+    assert str(lock_arrow._text) == "Lock Arrow" and str(lock_dir._text) == "Lock Directions"
+    click(lock_arrow)
+    assert st.arrowLocked is True and st.dirLocked is False
+    # (item 189: a toggle, "Unlock Arrow" once locked, the primary look; again: unlocked)
+    assert str(lock_arrow._text) == "Unlock Arrow" and str(lock_arrow.agpsGoldState) == "primary"
+    click(lock_arrow)
+    assert st.arrowLocked is False and str(lock_arrow._text) == "Lock Arrow"
+    click(lock_dir)
+    assert st.dirLocked is True and str(lock_dir._text) == "Unlock Directions"
+    click(lock_dir)
+    assert st.dirLocked is False and str(lock_dir._text) == "Lock Directions"
+    click(lock_arrow)
+    click(lock_dir)
+    assert "Locked" in str(_rows(f)[-2].label._text)
+    click(lock_dir)  # (the arrow locked, the directions not: as the next lines expect)
+    assert st.arrowLocked is True and st.dirLocked is False
+    # (the arrow alone: Lock Directions gray)
+    click(_cards(ns)[1])
+    assert _rows(f)[-1].buttons[2].agpsOn is False
+    # leaving the page: both locked, the example route gone
+    click(f.next)
+    assert st.arrowLocked is True and st.dirLocked is True and len(N.stops) == 0 and not ns.Arrow.Placing()
+    S.Close(False)
+
+
+def test_the_directions_page_keeps_a_route_the_player_had():
+    lua, ns = _start()
+    S, N = ns.Setup, ns.Nav
+    N.SetStops(lua.eval('{ { x = -4100, y = -2100, cont = 1, name = "Mine" } }'), False, True)
+    S.Open()
+    _go(S, "directions")
+    assert len(N.stops) == 1 and str(N.stops[1].name) == "Mine"
+    S.Close(True)
+    assert len(N.stops) == 1 and str(N.stops[1].name) == "Mine"
+    assert ns.settings.gps.arrowLocked is True  # (closed on the page: locked as leaving it)
+
+
+def test_the_center_map_page_sets_it_up_and_shows_it_while_there():
+    lua, ns = _start()
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    was_keep = st.centerMapKeep
+    f = _go(S, "centerMap")
+    pn = f.panels.centerMap
+    assert st.centerMapKeep is True  # (shown while on this page)
+    assert not _cards(ns) and pn._shown
+    # the tap box, its 2-second rule, Hide when combat starts gray until it's ticked
+    assert "2 seconds" in str(pn.rule._text)
+    assert pn.combat.agpsOn is False
+    pn.tap._checked = True
+    click(pn.tap)
+    assert st.centerMapToggle is True and pn.combat.agpsOn is True
+    # its key, as Options' Set Key
+    assert pn.key is not None and pn.key.button is not None
+    # its look: shape, size, opacity, zoom, edge fade, faint art
+    pn.shape.padSet("square") if pn.shape.padSet else None
+    for key, v in (("centerMapSize", 60), ("centerMapAlpha", 70), ("centerMapZoom", 200), ("centerMapFade", 30)):
+        sl = pn["slider_" + key]
+        sl.slider._scripts.OnValueChanged(sl.slider, v)
+        assert st[key] == v, key
+    pn.art._checked = False
+    click(pn.art)
+    assert st.centerMapArt is False
+    # unlocked to move it, Lock
+    pn.unlock._checked = True
+    click(pn.unlock)
+    assert st.centerMapUnlocked is True and pn.lock.agpsOn is True
+    click(pn.lock)
+    assert st.centerMapUnlocked is False and pn.lock.agpsOn is False
+    pn.unlock._checked = True
+    click(pn.unlock)
+    # leaving the page: shown as before, locked
+    S.Go(1)
+    assert st.centerMapKeep == was_keep and st.centerMapUnlocked is False
+    S.Close(True)
+    assert st.centerMapToggle is True and st.centerMapSize == 60
+
+
+def test_the_quest_route_page_matches_the_map_menu_and_grays_what_s_off():
+    # (item 180, Kooki3z 2026-12-01: "must match the Quest Route buttons in the map menu exactly (the same settings, same
+    # names, same order)"; his screenshot of each, gray while off, in color once on; About to turn gray first gone)
+    lua, ns = _start()
+    S, G = ns.Setup, ns.GPS
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    f = _go(S, "quests")
+    pn = f.panels.quests
+    assert str(f.heading._text) == "Quest Route" and not _cards(ns)
+    menu = [str(e.label) for e in G.QUEST_WAYS.values() if not e.noIcon]
+    tiles = list(pn.tiles.values())
+    assert [str(t.way.label) for t in tiles] == menu
+    assert "About to turn gray first" not in [str(t.way.label) for t in tiles]
+    zone = next(t for t in tiles if str(t.way.id) == "zone")
+    assert zone.on is False and zone.pic.image._desat is True
+    click(zone)
+    assert st.questZoneOnly is True and zone.on is True and zone.pic.image._desat is False
+    # (one of a group on turns the others off, as the menu does)
+    turnins = next(t for t in tiles if str(t.way.id) == "turnins")
+    objectives = next(t for t in tiles if str(t.way.id) == "objectives")
+    click(objectives)
+    click(turnins)
+    assert st.questTurninsOnly is True and not st.questObjectivesOnly
+    assert turnins.on and not objectives.on and objectives.pic.image._desat
+    low = next(t for t in tiles if str(t.way.id) == "low")
+    click(low)
+    assert str(st.questLevelOrder) == "low" and not next(t for t in tiles if str(t.way.id) == "fastest").on
+    click(f.skip)
+    assert not st.questZoneOnly and not st.questTurninsOnly and str(st.questLevelOrder or "off") != "low"
+
+
+def test_the_center_map_page_has_keep_and_turn_with_me():
+    lua, ns = _start()
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    f = _go(S, "centerMap")
+    pn = f.panels.centerMap
+    assert st.centerMapKeep is True and pn.keep._checked is False  # (shown on the page; the player's own choice off)
+    pn.keep._checked = True
+    click(pn.keep)
+    pn.rotate._checked = False
+    click(pn.rotate)
+    assert st.centerMapRotate is False
+    S.Go(1)
+    assert st.centerMapKeep is True  # (kept after the page: the player ticked it)
+    S.Close(True)
+
+
+def test_performance_has_no_pictures():
+    lua, ns = _start()
+    S = ns.Setup
+    S.Open()
+    _go(S, "performance")
+    for b in _cards(ns):
+        assert b.card.art is None and b.art.image is None
+    S.Close(False)
+
+def test_every_setup_button_is_gold_and_next_is_the_primary():
+    # (Kooki3z 2026-12-01, option 1 of 5 mockups: dark fill, 1 px gold edge, gold text; Next / Done stronger; a picked
+    # toggle the primary look; brighter under the mouse; gray when off; no game art)
+    lua, ns = _start()
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    f = S.window
+    for b in (f.skip, f.back, f.next):
+        assert b.agpsGold and b.agpsBg is not None and len(b.agpsEdge) == 4
+    assert f.next.agpsPrimary and str(f.next.agpsGoldState) == "primary"
+    assert str(f.skip.agpsGoldState) == "normal"
+    assert str(f.back.agpsGoldState) == "off"  # (step 1: Back disabled, gray)
+    # (the size row: the picked one primary)
+    click(_cards(ns)[0])
+    picked = [b for b in f.sizes.values() if b._shown and b.lit._shown]
+    assert picked and all(str(b.agpsGoldState) == "primary" for b in picked)
+    assert all(str(b.agpsGoldState) == "normal" for b in f.sizes.values() if b._shown and not b.lit._shown)
+    # (hover: brighter)
+    f.skip._scripts.OnEnter(f.skip)
+    assert str(f.skip.agpsGoldState) == "hover"
+    f.skip._scripts.OnLeave(f.skip)
+    # every page's buttons: the rows', the center map's Lock and Set Key
+    for i in range(1, len(S.pages) + 1):
+        S.ShowPage(i)
+        for r in f.rows.values():
+            if r._shown:
+                for b in r.buttons.values():
+                    if b._shown:
+                        assert b.agpsGold, (i, str(r.label._text))
+        page = S.pages[i]
+        pn = f.panels and f.panels[page.id]
+        if pn and str(page.id) == "centerMap":
+            assert pn.lock.agpsGold and (pn.key is None or pn.key.button.agpsGold)
+    # (the arrow style pair: the chosen one primary)
+    i = next(n for n, p in enumerate(S.pages.values(), 1) if str(p.id) == "directions")
+    S.ShowPage(i)
+    row = next(r for r in f.rows.values() if r._shown and str(r.label._text) == "Arrow style")
+    on = [b for b in row.buttons.values() if b._shown and str(b.agpsGoldState) == "primary"]
+    assert len(on) == 1
+    S.Close(False)
+
+
+def test_the_quest_route_pictures_are_big_enough_to_read():
+    # (item 191, Kooki3z 2026-12-01: "too small to read the tooltips": 2 columns, each picture one screen pixel a
+    # picture pixel at a 1440-high screen and UI scale 1, the window as tall as the page)
+    lua, ns = _start()
+    S = ns.Setup
+    lua.execute("GetPhysicalScreenSize = function() return 2560, 1440 end")
+    S.Open()
+    f = _go(S, "quests")
+    pn = f.panels.quests
+    tiles = list(pn.tiles.values())
+    xs = sorted({round(float(t._pt[2])) for t in tiles})
+    assert len(xs) == 2
+    for t in tiles:
+        px = S.PANEL_ART[S.QR_ART[t.way.id]]
+        w = float(t.pic._w)
+        assert w >= px[1] / S.REF_PPU - 0.5 or w >= float(t._w) - 8.5, (str(t.way.id), w)
+    S.Close(False)

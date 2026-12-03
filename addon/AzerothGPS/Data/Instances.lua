@@ -22894,7 +22894,7 @@ ns.Transports[#ns.Transports + 1] = { 0, -7508.3, -1039.7, 20409, 1091.9, -467.0
 ns.CityLevels[20469] = { base = 469, name = "Blackwing Lair", instance = true, raid = true }
 ns.Instances[20469] = { name = "Blackwing Lair", map = 469, raid = true,
   entrances = { { 20229, 178.7, -474.4, -7672.3, -1107.0, 396.7 } },
-  ghost = { 0, -7663.4, -1218.7 },
+  ghost = { 0, -7663.4, -1218.7, 287.8 },
   bosses = {
     { "Razorgore the Untamed", 12435, -7571.7, -1088.2, 413.5, enc = { 610 }, order = 1 },
     { "Vaelastrasz the Corrupt", 13020, -7483.8, -1016.0, 408.7, enc = { 611 }, order = 2 },

@@ -18,7 +18,7 @@ def _game(rxp=True, off=True):
           AGPS_STEP4 = { index = 4, active = true }
           RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = AGPS_STEP3 } }
         """)
-    if off:  # (a character who turned the guide routes off: on is the default, test_*_on_by_itself below)
+    if off:  # (a character who turned the guide routes off: off is the default since 1.4.5, test_*_off_until_the_player_turns_it_on)
         cdb = ns.CharDB()
         cdb.rxpFollow, cdb.zygorFollow = False, False
     return lua, ns
@@ -81,7 +81,7 @@ def test_each_restedxp_step_is_the_next_stop_and_done_when_restedxp_checks_it_of
     assert X.On()
     # the route is RestedXP's step, where its arrow points (AzerothGPS's x, y = HereBeDragons' wy, wx)
     s = _stops(ns)
-    assert len(s) == 1 and s[0][:3] == (2270, 330, 0) and s[0][3] == "Go to Executor Zygand"
+    assert len(s) == 1 and s[0][:3] == (2270, 330, 0) and s[0][3] == "Go to Executor Zygand"  # (its own point: Zygand is 35 yd off, Lay.GuideNpc)
     # getting there doesn't finish it: RestedXP says when the step is done
     assert N.Status(2270.0, 330.0, 0) != "|cff40ff40Arrived|r"
     X.Tick()
@@ -132,18 +132,18 @@ def test_a_step_down_in_undercity_is_on_undercitys_level():
                 "step = { index = 12, title = 'Enter the Royal Quarter', active = true } }")
     X.Toggle()
     s = _stops(ns)
-    assert len(s) == 1 and s[0][:3] == (1290, 320, 10001)
+    assert len(s) == 1 and s[0][:3] == (1290, 316, 10001)  # (the NPC 4 yd off it: N.InsertStop)
     # (the same place saved on the surface by the first version: replaced by the one on Undercity's level)
     N.stops[1].cont = 0
     N.stops[1].rxp = "12:320.0,1290.0"
     X.lastKey = None
     X.Tick()
-    assert [s[:3] for s in _stops(ns)] == [(1290, 320, 10001)]
+    assert [s[:3] for s in _stops(ns)] == [(1290, 316, 10001)]
     # a place in a zone on the surface stays on its continent
     lua.execute("RXPG_ARROW.element = { wx = 330.0, wy = 2270.0, instance = 0, zone = 1420, x = 60.0, y = 50.0, "
                 "step = { index = 13, active = true } }")
     X.Tick()
-    assert [s[:3] for s in _stops(ns)] == [(2270, 330, 0)]
+    assert [s[:3] for s in _stops(ns)] == [(2267, 332, 0)]
 
 def test_a_step_down_in_the_cleft_of_shadow_is_on_the_cleft_s_floor():
     # (2026-11-08: "Talk to Neeru Fireblade", 55 yd ahead down in Orgrimmar's Cleft of Shadow, was routed 600 yd round
@@ -166,6 +166,7 @@ def test_a_step_down_in_the_cleft_of_shadow_is_on_the_cleft_s_floor():
     X.Toggle()
     # and without that either, nothing to tell the floor by: no height
     ns.NpcFloors = lua.table()
+    lua.execute("AGPS_NS.Layers.GuideNpc = function() return nil end")  # (nor her shipped spawn's, N.InsertStop)
     X.Toggle()
     assert N.stops[1].z is None
     # the player followed down in the Cleft: the stop on its floor, and the route there short
@@ -211,24 +212,16 @@ def test_the_restedxp_floors_ship_heights_only():
     assert sorted(readers) == ["GuideFloors.lua", "RestedXP.lua", "Zygor.lua"]
 
 
-def test_restedxp_route_is_on_by_itself_with_restedxp_until_turned_off():
-    # (asked 2026-11-10: "RestedXP and Zygor routing, have these on by default")
+def test_restedxp_route_is_off_until_the_player_turns_it_on():
+    # (on by itself with its addon loaded until 1.4.5; a player's report on 1.4.4.2, 2026-12-02: "Zygor will get set
+    # to 'On' and I cant interact with any of the map options". Now only the player's pick turns a guide on)
     lua, ns = _game(off=False)
-    N, X = ns.Nav, ns.RestedXP
-    assert X.On() and ns.CharDB().rxpFollow is None
+    X = ns.RestedXP
+    assert not X.On() and ns.CharDB().rxpFollow is None
     X.Tick()
-    s = _stops(ns)
-    assert len(s) == 1 and s[0][:3] == (2270, 330, 0)  # (the guide's step is the stop, nothing clicked)
-    X.Toggle()  # (the button: off, and kept off)
-    assert not X.On() and ns.CharDB().rxpFollow is False and _stops(ns) == []
-    X.Tick()
-    assert _stops(ns) == []
-    X.Toggle()
-    assert X.On() and len(_stops(ns)) == 1
-    # (another route picked turns it off, as ever, and it stays off)
-    N.SetDestination(-9000.0, 400.0, 0, "Somewhere else")
-    X.Tick()
-    assert not X.On() and ns.CharDB().rxpFollow is False
+    assert _stops(ns) == []  # (nothing routed by itself)
+    X.Toggle()  # (the player's pick: its button)
+    assert X.On() and ns.CharDB().rxpFollow is True
 
 
 def test_restedxp_route_is_not_on_without_restedxp():
@@ -263,7 +256,7 @@ def test_a_travel_step_already_done_by_the_player_goes_to_the_place_it_leads_to(
         N.playerX, N.playerY = -998.0, 281.0
         X.Toggle()
         d = N.stops[1]
-        assert (d.x, d.y) == pytest.approx(zamah) and d.z == pytest.approx(112.0)
+        assert (d.x, d.y) == pytest.approx(zamah, abs=0.2) and d.z == pytest.approx(112.0)
         # and RestedXP moving on from it (Zamah done, the arrow past the travel step) ends that stop
         X.Tick()
         assert N.stops[1].rxp == d.rxp
@@ -273,3 +266,23 @@ def test_a_travel_step_already_done_by_the_player_goes_to_the_place_it_leads_to(
     finally:
         lua.execute("RXP = nil")
 
+
+
+def test_a_step_naming_an_npc_not_near_its_point_keeps_its_own_point():
+    # (Kooki3z 2026-11-30: a step whose text names an NPC who is not within 10 yd of its point is not put on any other
+    # NPC: "fall back to whatever the guide's point is, don't try to resolve it". "Go to Executor Zygand" at (2270, 330)
+    # was put on Faruza, 3.6 yd off, with Zygand 35 yd away.)
+    lua, ns = _game()
+    L, N = ns.Layers, ns.Nav
+    assert L.GuideNpc(0, 2270.0, 330.0, "Go to Executor Zygand") is None
+    # (the NPC it names, within 10 yd: his spot; a text naming no NPC: the nearest within 10 yd)
+    assert L.GuideNpc(0, 2278.0, 300.0, "Go to Executor Zygand").name == "Executor Zygand"
+    assert L.GuideNpc(0, 2270.0, 330.0, "Kill 8 boars").name == "Faruza"
+    assert L.GuideNpc(0, 2270.0, 330.0, None).name == "Faruza"
+    # (a name only as part of a longer word doesn't count)
+    assert not L.TextNamesNpc(0, "Go to Executor Zygandson")
+    X = ns.RestedXP
+    lua.execute("AGPS_STEP3.title = 'Go to |cFFFFFF00RXP_FRIENDLY_Executor Zygand|r'")
+    X.Toggle()
+    d = N.stops[1]
+    assert (round(d.x), round(d.y), d.cont) == (2270, 330, 0) and d.z is None and d.npcId is None

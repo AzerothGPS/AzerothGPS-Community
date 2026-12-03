@@ -62,6 +62,8 @@ def clean(game):  # noqa: F811
     ns.Lifts.ResetCosts()
     ns.db.lifts = None
     ns.Nav.Clear()
+    ns.Nav.corpse = None
+    ns.Nav.SetGhostRun(False)  # (alive again: the corpse run's costs off, Router.GhostRun)
     ns.settings.gps.expertJumper = False
 
 

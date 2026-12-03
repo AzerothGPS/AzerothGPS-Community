@@ -5,7 +5,7 @@
 -- round from ours, as UnitPosition's second and first: APR's Arrow.lua compares them with UnitPosition's swapped; on
 -- the player's own continent, as APR shows its arrow only there). Its `x` set to 0 is a step reached (in its range),
 -- and 0, 0 a step with no place (an action only). When APR's arrow moves on, that stop is done and the next place is
--- the stop; getting there doesn't finish it. Another route picked turns it off, and so do the other guide routes (one
+-- the stop; getting there doesn't finish it. The player's own route turns it off, and so do the other guide routes (one
 -- guide at a time). Read only: nothing in APR is changed, only GetCurrentStep and GetStepString are called.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
@@ -30,18 +30,13 @@ end
 
 local function CDB() return ns.CharDB and ns.db and ns.CharDB() end
 
--- Following APR's steps (per character, kept over a /reload). On by itself where APR is loaded, until it's turned
--- off, unless another guide route is on (one guide at a time: RestedXP's, Zygor's, Polestar's, Questify's first).
+-- Following APR's steps (per character, kept over a /reload).
+-- Off unless the player turns it on (since 1.4.5; one guide at a time: turning one on turns the others off).
 function A.On()
+  -- (only when the player picked it: its button, or the setup's guide page. On by itself where its addon was loaded
+  -- before 1.4.5; a player's report, 2026-12-02: "Zygor will get set to 'On'")
   local cdb = CDB()
-  if not cdb then return false end
-  if cdb.aprFollow ~= nil then return cdb.aprFollow == true end
-  for _, k in ipairs(A.OTHERS) do
-    local g = ns[k]
-    -- (OpenXP Route and FlowUp Route, added after, ask this one first: only their saved choices here, or each would ask the other)
-    if k ~= "OpenXP" and k ~= "FlowUp" and g and g.On and g.On() then return false end
-  end
-  return A.Available() and cdb.openxpFollow ~= true and cdb.flowupFollow ~= true
+  return (cdb and cdb.aprFollow == true) and true or false
 end
 
 -- The current step: the step table and its index (APR:GetCurrentStep()), or nil.
@@ -116,9 +111,13 @@ function A.Tick()
   local key = w and A.Key(w)
   local i, d = A.Stop()
   if d and d.apr ~= key then
-    -- (APR moved past it: the step is done, so is the stop)
-    N.RemoveStop(i)
-    d = nil
+    -- (its waypoint moved round a quest's area, the player in it: the stop moved there quietly, no new route;
+    -- N.GuideStepMoved)
+    if not (key and N.GuideStepMoved and N.GuideStepMoved(d, "apr", key, N.GuideKeyStep(key), w.x, w.y, w.cont, nil)) then
+      -- (APR moved past it: the step is done, so is the stop)
+      N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
+      d = nil
+    end
   end
   -- (where floors stack: as RestedXP Route's: the guides' shipped heights, an NPC's spot's, an NPC talked to
   -- there, the followed floor)
@@ -132,25 +131,29 @@ function A.Tick()
       if N.Invalidate then N.Invalidate() end
     end
   end
-  if key and not d then
-    if A.lastKey == key then
-      -- (APR still on the same place and its stop gone: another route was picked, or it was removed by hand)
-      A.SetOn(false)
-      ns.Print(L["Azeroth Pilot Route: off (the route was changed). Click Azeroth Pilot Route to follow the guide again."])
-      return
-    end
+  local what = not d and N.GuideNoStop(A, key, "Azeroth Pilot")
+  if what == "off" then
+    -- (its stop gone with the player's own change, the guide still on the same place: another route set, the route
+    -- cleared, its stop removed by hand. Nothing else turns it off, item 206: a stop AzerothGPS took out is put back,
+    -- a route set by code (a dungeon's boss route, another addon's) waited behind; Nav's N.GuideNoStop)
+    A.SetOn(false)
+    ns.Print(L["Azeroth Pilot Route: off (the route was changed). Click Azeroth Pilot Route to follow the guide again."])
+    return
+  end
+  if what == "put" then
     local name, guide, full = A.Name(w)
     N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = name, guide = guide,
-      npcText = full, apr = key }, 1, true)
+      npcText = full, apr = key, guideStep = N.GuideKeyStep(key) }, 1, true)
   end
   A.lastKey = key
+  N.GuideSeen(A, A.Stop() ~= nil) -- (its stop in the route now: N.GuideNoStop)
 end
 
 function A.SetOn(on)
   local cdb = CDB()
   if not cdb then return end
-  cdb.aprFollow = on and true or false -- (off is kept too: the default is on)
-  A.lastKey = nil
+  cdb.aprFollow = on and true or false -- (off is kept too)
+  if ns.Nav and ns.Nav.GuideReset then ns.Nav.GuideReset(A) else A.lastKey = nil end
 end
 
 -- The button: on replaces the route with APR's current step (and each one after it); off leaves the route.

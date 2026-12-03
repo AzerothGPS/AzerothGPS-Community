@@ -252,6 +252,50 @@ function Lay.AddNodes(list, state)
   return added, had
 end
 
+-- The saved nodes of `list` (a level's, DB()[cont]) within `reach` of (cx, cy) on each axis, in the list's own order:
+-- looked up in a grid of NEAR_CELL_YD cells, built again when the list is another table or its length changed (a node
+-- gathered, an import). Each redraw of the map's marks walked every saved node of the continent, checking the skill
+-- for each before its place (Kooki3z 2026-11-30: the map opening out of the square hitched on the live client only;
+-- its 7,291 Kalimdor nodes with Find Herbs and Ore's Available on cost the opening's frame ~80 ms on the slow client).
+Lay.NEAR_CELL_YD = 400
+local nearGrids = setmetatable({}, { __mode = "k" }) -- { [list] = { n = #list, cells = { [key] = { index, ... } } } }
+function Lay.NodesNear(list, cx, cy, reach)
+  local out = {}
+  if type(list) ~= "table" or #list == 0 then return out end
+  local C = Lay.NEAR_CELL_YD
+  local g = nearGrids[list]
+  if not g or g.n ~= #list then
+    g = { n = #list, cells = {} }
+    for i, n in ipairs(list) do
+      local k = math.floor(n[1] / C) * 65536 + math.floor(n[2] / C)
+      local c = g.cells[k]
+      if not c then c = {} g.cells[k] = c end
+      c[#c + 1] = i
+    end
+    nearGrids[list] = g
+  end
+  local x0, x1 = math.floor((cx - reach) / C), math.floor((cx + reach) / C)
+  local y0, y1 = math.floor((cy - reach) / C), math.floor((cy + reach) / C)
+  if (x1 - x0 + 1) * (y1 - y0 + 1) > #list then -- (the whole continent in reach: every node, as it was)
+    for i, n in ipairs(list) do
+      if math.abs(n[1] - cx) <= reach and math.abs(n[2] - cy) <= reach then out[#out + 1] = n end
+    end
+    return out
+  end
+  local idx = {}
+  for gx = x0, x1 do
+    for gy = y0, y1 do
+      for _, i in ipairs(g.cells[gx * 65536 + gy] or {}) do
+        local n = list[i]
+        if math.abs(n[1] - cx) <= reach and math.abs(n[2] - cy) <= reach then idx[#idx + 1] = i end
+      end
+    end
+  end
+  table.sort(idx)
+  for j, i in ipairs(idx) do out[j] = list[i] end
+  return out
+end
+
 -- Import nodes from text: lines like TomTom's "/way Elwynn Forest 43.2 65.1 Copper Vein"
 -- (see Import.lua). The name says what it is ("Copper Vein", "Peacebloom": KNOWN_NODES).
 -- Returns added, skipped (already known), errors.
@@ -349,6 +393,47 @@ local function ReadGatherSkills()
   return ranks, have
 end
 Lay.ReadGatherSkills = ReadGatherSkills
+
+-- Whether the character has a profession of skill line `ids` ({ 164, 202 }: Blacksmithing, Engineering), by the game's
+-- GetProfessions (WoW Forever's), else the classic skill lines by the profession's spell name (item 178: the Quick Find
+-- stations a crafter's). Checked again at most every 10 s.
+Lay.SKILL_SPELLS = { [164] = 2018, [202] = 4036, [186] = 2575, [185] = 2550, [197] = 3908, [165] = 2108 }
+local skillCache, skillAt = nil, -100
+function Lay.SkillLines()
+  if skillCache and GetTime() - skillAt < 10 then return skillCache end
+  local have = {}
+  pcall(function()
+    local list = GetProfessions and GetProfessionInfo and { n = select("#", GetProfessions()), GetProfessions() }
+    for i = 1, list and list.n or 0 do
+      local book = list[i]
+      if book then
+        local _, _, _, _, _, _, line = GetProfessionInfo(book)
+        if line then have[line] = true end
+      end
+    end
+  end)
+  pcall(function()
+    if not (GetNumSkillLines and GetSkillLineInfo) then return end
+    local byName = {}
+    for line, spell in pairs(Lay.SKILL_SPELLS) do
+      local n = SpellName(spell)
+      if n then byName[n] = line end
+    end
+    for i = 1, GetNumSkillLines() do
+      local name, isHeader = GetSkillLineInfo(i)
+      if not isHeader and name and byName[name] then have[byName[name]] = true end
+    end
+  end)
+  skillCache, skillAt = have, GetTime()
+  return have
+end
+function Lay.HasProfession(ids)
+  local have = Lay.SkillLines()
+  for _, id in ipairs(ids or {}) do
+    if have[id] then return true end
+  end
+  return false
+end
 
 -- Profession skill lines the character has (by kind).
 local profCache, profAt = nil, -100
@@ -601,26 +686,6 @@ function Lay.QuestRed(id)
   if not (lvl and me) then return nil end
   return lvl - me >= Lay.QUEST_RED_LEVELS and lvl or nil
 end
--- The highest quest level that's gray (trivial) for the player, as the quest log colors it: the game's green range
--- (GetQuestGreenRange in Classic, UnitQuestTrivialLevelRange in later clients; a quest is gray when the player is more
--- than that many levels over it), else Classic's gray level by the player's level. Nil when the level isn't known.
--- (For the quest route's "About to turn gray first", Nav.QuestBands.)
-function Lay.QuestGrayLevel()
-  local me = PlayerLevel()
-  if not me then return nil end
-  for _, name in ipairs({ "GetQuestGreenRange", "UnitQuestTrivialLevelRange" }) do
-    local fn = rawget(_G, name)
-    if type(fn) == "function" then
-      local ok, r = pcall(fn, "player")
-      if ok and KnownNumber(r) and r > 0 then return me - r - 1 end
-    end
-  end
-  if me <= 5 then return 0 end
-  if me <= 39 then return me - 5 - math.floor(me / 10) end
-  if me <= 59 then return me - 1 - math.floor(me / 5) end
-  return me - 9
-end
-
 -- Quest marks on uiMap `mapID`: { { x, y, cont, kind, name }, ... }
 local function QuestMarks(mapID, st)
   local c = questCache[mapID]
@@ -943,6 +1008,41 @@ local function WithPOIMap(mapID, fn, ...)
   RestorePOIMap()
   if not ok then error(a, 0) end
   return a, b
+end
+
+-- One quest's area hidden or shown by the player (item 202, Kooki3z 2026-12-01: "allow shift-left click to
+-- disable/enable the quest area just for that one quest"): Shift-click its objective icon on the map. Only what's drawn:
+-- the outline and its shading go, the quest and its area count as before everywhere else (the quest-area hold, Arrived,
+-- the routes). Saved per character by quest (ns.CharDB().hiddenQuestAreas), let go once the quest leaves the log.
+local function HiddenAreas(make)
+  local cdb = ns.CharDB and ns.CharDB()
+  if not cdb then return nil end
+  if make and type(cdb.hiddenQuestAreas) ~= "table" then cdb.hiddenQuestAreas = {} end
+  return type(cdb.hiddenQuestAreas) == "table" and cdb.hiddenQuestAreas or nil
+end
+function Lay.QuestAreaHidden(questID)
+  local t = questID and HiddenAreas(false)
+  return t and t[questID] and true or false
+end
+-- Turned the other way; true when it's hidden now.
+function Lay.ToggleQuestArea(questID)
+  if not questID then return false end
+  local t = HiddenAreas(true)
+  if not t then return false end
+  t[questID] = (not t[questID]) or nil
+  Lay.version = Lay.version + 1
+  return t[questID] and true or false
+end
+-- (the quests no longer in the log let go: their areas would show again if picked up again)
+function Lay.PruneHiddenAreas()
+  local t = HiddenAreas(false)
+  if not t or next(t) == nil then return end
+  local inLog = {}
+  for _, id in ipairs(Lay.LogQuests()) do inLog[id] = true end
+  if not next(inLog) then return end -- (the log not read yet: nothing let go)
+  for id in pairs(t) do
+    if not inLog[id] then t[id] = nil end
+  end
 end
 
 -- The quests in the log (not headers): { questID, ... }.
@@ -1439,6 +1539,7 @@ function Lay.EachArea(cont, cx, cy, reach, mapIDs, fn, fillFn)
       local c = areaLists[mapID]
       if not c or GetTime() - c.t > Lay.AREA_LIST_TTL then
         c = { t = GetTime(), quests = {} }
+        Lay.PruneHiddenAreas()
         local listed = {}
         for _, q in ipairs(Q.GetQuestsOnMap(mapID) or {}) do
           listed[q.questID] = true
@@ -1487,7 +1588,9 @@ function Lay.EachArea(cont, cx, cy, reach, mapIDs, fn, fillFn)
           end
           a = areas[key]
           local segs, bb = a and a.segs, a and a.bbox
-          local fill = fillFn and a and a.fill
+          -- (drawn: fillFn is the map's drawing only; an area the player hid isn't drawn, item 202)
+          if fillFn and Lay.QuestAreaHidden(q.questID) then segs, bb = nil, nil end
+          local fill = fillFn and segs and a and a.fill
           if fill and a.cont then
             for k = 1, #fill - 3, 4 do
               local x1, y1, x2, y2 = fill[k], fill[k + 1], fill[k + 2], fill[k + 3]
@@ -1590,33 +1693,47 @@ function Lay.OnGatherLoot(name, slots)
   return nil
 end
 
--- Marks near (cx, cy) on continent `cont`, within `reach` yards: { { x, y, icon, name, note,
--- size, r, g, b }, ... } in `cont` coordinates. mapIDs: uiMaps to ask for quests.
--- `level`: the player's level when the view is theirs (a city's own places, down in it,
--- show only while on that city's level). `questsOnly`: the quests' marks alone (the seamless map's world stage).
--- `shown` (optional): { quests, city, herbs, ore = false } leaves that kind out (GPSFrame's G.IconKinds: past the zoom it
--- shows out to, asked 2026-11-14)
+-- Whether Questie is loaded: its global table, else the game's own word (C_AddOns.IsAddOnLoaded, or the older
+-- IsAddOnLoaded). Asked each time, never kept: Questie loaded after us is seen on the next draw (and Core.lua bumps
+-- Lay.version at its ADDON_LOADED so the drawn icons are gathered again).
+function Lay.QuestieLoaded()
+  if type(rawget(_G, "Questie")) == "table" then return true end
+  local AO = rawget(_G, "C_AddOns")
+  local asks = { type(AO) == "table" and AO.IsAddOnLoaded or false, rawget(_G, "IsAddOnLoaded") or false }
+  for i = 1, 2 do
+    local f = asks[i]
+    if type(f) == "function" then
+      local ok, on = pcall(f, "Questie")
+      if ok and on then return true end
+    end
+  end
+  return false
+end
+
 -- Questie shows the turn-ins itself (its "?" over the quest giver), and its icons are on the GPS map (OtherPins, option
 -- otherAddonPins) or on the game's minimap under the GPS map's square: ours left out, or each showed twice (reported
 -- 2026-11-21 by players with Questie). Its objectives stay ours: those are areas and spots, Questie's are its NPCs and
--- items.
-function Lay.QuestieTurnIns()
-  local loaded = type(rawget(_G, "Questie")) == "table"
-  if not loaded then
-    local AO = rawget(_G, "C_AddOns")
-    local f = AO and AO.IsAddOnLoaded or rawget(_G, "IsAddOnLoaded")
-    if type(f) == "function" then
-      local ok, on = pcall(f, "Questie")
-      loaded = ok and on and true or false
-    end
-  end
-  if not loaded then return false end
+-- items. The one rule for every map (asked 2026-12-02 with a screenshot of Brill on the world map, ours beside
+-- Questie's: "just like on the GPS map, hide our '?' when questie is installed to prevent duplicates"). `where`:
+-- "worldmap" (the GPS map laid over the game's world map window: Questie's pins are on that window's own canvas, over
+-- ours) and "minimap" (our icons on the game's minimap, where Questie puts its own): Questie loaded is enough. Else
+-- (the GPS map's window, the minimap square, the extra window, the center map): only where Questie's icons show on it
+-- too, copied there (OtherPins) or on the game's minimap under the square. Quest areas, routes and stops never change.
+function Lay.QuestieTurnIns(where)
+  if not Lay.QuestieLoaded() then return false end
+  if where == "worldmap" or where == "minimap" then return true end
   local OP, G = ns.OtherPins, ns.GPS
   if OP and OP.On and OP.On() then return true end
   return G and G.MinimapMode and G.MinimapMode() and true or false
 end
 
-function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown)
+-- Marks near (cx, cy) on continent `cont`, within `reach` yards: { { x, y, icon, name, note,
+-- size, r, g, b }, ... } in `cont` coordinates. mapIDs: uiMaps to ask for quests.
+-- `level`: the player's level when the view is theirs (a city's own places, down in it,
+-- show only while on that city's level). `questsOnly`: the quests' marks alone (the seamless map's world stage).
+-- `shown` (optional): { quests, city, herbs, ore = false } leaves that kind out (GPSFrame's G.IconKinds: past the zoom it
+-- shows out to, asked 2026-11-14). `where` (optional): the map they're for, "worldmap" or "minimap" (Lay.QuestieTurnIns)
+function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   local st = ns.settings.gps
   shown = shown or {}
   local out = {}
@@ -1632,6 +1749,7 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown)
   end
   if st.layerQuests and shown.quests ~= false then
     local seen = {}
+    local questie = Lay.QuestieTurnIns(where) -- (asked once a gather, not once a mark)
     for _, id in ipairs(mapIDs) do
       if id and not seen[id] then
         seen[id] = true
@@ -1641,7 +1759,7 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown)
           if x then
             if kind == "objective" and st.layerQuests then
               put(x, y, Lay.ICON.objective, m[5] or L["Quest objective"], L["Quest objective"], 16, nil, nil, nil, m[6])
-            elseif kind == "turnin" and st.layerQuests and not Lay.QuestieTurnIns() then
+            elseif kind == "turnin" and st.layerQuests and not questie then
               put(x, y, Lay.ICON.turnin, m[5] or L["Quest"], L["Ready to turn in"], 16, nil, nil, nil, m[6])
             end
           end
@@ -1685,8 +1803,8 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown)
   if kinds.herb or kinds.ore then
     local db = DB()
     local filter = Lay.NodeFilter(st) -- (Find Herbs and Ore: only those picked)
-    for _, n in ipairs(db and db[cont] or {}) do
-      if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n) and near(n[1], n[2]) then
+    for _, n in ipairs(Lay.NodesNear(db and db[cont], cx, cy, reach)) do -- (only those near: Lay.NodesNear)
+      if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n) then
         -- (the item gathering it gives, else the gathering spell's: game icons, drawn at their exact size)
         local icon = Lay.NodeIcon(n[4], n[3])
         local ore = n[4] == "ore"
@@ -2139,7 +2257,60 @@ end
 -- Gelman Stonehand"); a text naming none of them: none. Several left: the nearest when it alone is that near, else
 -- none (WAY_NPC_AMBIGUOUS_YD). { id, name, cont (the spawn's level), x, y, z } or nil.
 Lay.WAY_NPC_YD, Lay.WAY_NPC_AMBIGUOUS_YD = 5, 1
-function Lay.NpcNear(level, x, y, r, name)
+-- A guide step's point at an NPC (Kooki3z 2026-11-30: "if the step is to go to a NPC and its X, Y matches our data then
+-- route to the NPC instead so we know height"): the NPCs within GUIDE_NPC_YD of it (2D, its continent), the one its text
+-- names, else the nearest. { id, name, cont, x, y, z } or nil.
+-- A text naming an NPC who is NOT within GUIDE_NPC_YD (Lay.TextNamesNpc, anywhere on the continent): none, the step
+-- keeps its own point and height (Kooki3z 2026-11-30: "fall back to whatever the guide's point is, don't try to
+-- resolve it"; "Go to Executor Zygand" 35 yd from him was put on Faruza, 3.6 yd off the step's point).
+Lay.GUIDE_NPC_YD = 10
+function Lay.GuideNpc(level, x, y, text)
+  local hasText = type(text) == "string" and text ~= ""
+  local n = hasText and Lay.NpcNear(level, x, y, Lay.GUIDE_NPC_YD, text, true) or nil
+  if n then return n end
+  if hasText and Lay.TextNamesNpc(level, text) then return nil end
+  return Lay.NpcNear(level, x, y, Lay.GUIDE_NPC_YD, nil, true)
+end
+-- True when `text` names an NPC on `level`'s continent (a shipped one's or one talked to's name, as a whole word or
+-- words in it: "Go to Executor Zygand"; names under TEXT_NPC_MIN_LEN letters never count, "Al" in "Alliance").
+Lay.TEXT_NPC_MIN_LEN = 3
+function Lay.TextNamesNpc(level, text)
+  if not (level and type(text) == "string" and text ~= "") then return false end
+  local key = text:lower()
+  local base = Geo.Base(level)
+  local function word(c) return c ~= "" and c:find("^[%w]") ~= nil end -- (ASCII letters and digits only)
+  local function names(nm)
+    if type(nm) ~= "string" or #nm < Lay.TEXT_NPC_MIN_LEN then return false end
+    nm = nm:lower()
+    local init = 1
+    while true do
+      local a, b = key:find(nm, init, true)
+      if not a then return false end
+      if not word(key:sub(a - 1, a - 1)) and not word(key:sub(b + 1, b + 1)) then return true end
+      init = a + 1
+    end
+  end
+  local _, byId = Lay.ShippedNpcs()
+  for _, n in ipairs((Lay.ShippedNpcs())) do
+    local sp = n.spawns
+    local here = false
+    for i = 1, #sp - 3, 4 do
+      if Geo.Base(sp[i]) == base then here = true break end
+    end
+    if here and names(ns.NpcName and ns.NpcName(n.id, n.name) or n.name) then return true end
+  end
+  for id, n in pairs(NpcDB() or {}) do
+    if type(id) == "number" and type(n) == "table" and not byId[id] and not n.imported and names(n.name) then
+      if n.cont and Geo.Base(n.cont) == base then return true end
+      for _, s in ipairs(n.spots or {}) do
+        if s.cont and Geo.Base(s.cont) == base then return true end
+      end
+    end
+  end
+  return false
+end
+-- (`nearest`: the nearest of several left, never none for being near each other: Lay.GuideNpc's)
+function Lay.NpcNear(level, x, y, r, name, nearest)
   if not (level and x and y and r) then return nil end
   local base = Geo.Base(level)
   local key = type(name) == "string" and name ~= "" and name:lower() or nil
@@ -2176,8 +2347,8 @@ function Lay.NpcNear(level, x, y, r, name)
   end
   if #found == 0 then return nil end
   table.sort(found, function(a, b) return a.d2 < b.d2 end)
-  if found[2] and math.sqrt(found[2].d2) - math.sqrt(found[1].d2) < Lay.WAY_NPC_AMBIGUOUS_YD then return nil end
-  if found[2] and not key then return nil end -- (no text to tell them apart)
+  if found[2] and not nearest and math.sqrt(found[2].d2) - math.sqrt(found[1].d2) < Lay.WAY_NPC_AMBIGUOUS_YD then return nil end
+  if found[2] and not key and not nearest then return nil end -- (no text to tell them apart)
   local f = found[1]
   return { id = f.id, name = f.name, cont = f.cont, x = f.x, y = f.y, z = f.z }
 end

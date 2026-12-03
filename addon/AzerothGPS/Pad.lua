@@ -1655,7 +1655,9 @@ function Pad.Tick(dt)
   local searching = PK and (PK.Wants() or (g.SearchOpen and g.SearchOpen())) or false
   if searching and Pad.focus then Pad.SetFocus(nil) end -- (the map menu's ring: the search's turn)
   if Pad.MenuOpen() and not searching then
-    if g.mapMenu then g.mapMenu.idle = 0 end
+    -- (held open while the controller's in use only: with one connected and the mouse in use, the menu keeps its own
+    -- MENU_IDLE timer; Kooki3z 2026-12-02, "map menu is suppose to close after 20s untouched and it doesn't now")
+    if g.mapMenu and Pad.used then g.mapMenu.idle = 0 end
     if Pad.focus and not Pad.focus:IsShown() then Pad.SetFocus(nil) end
     -- (just opened: the focus on the first of the drawer's as it slides out, not on the row's always-shown buttons
     -- that were there first (Import and Share's since 1.4.2), till a control is pressed or a moment's gone)

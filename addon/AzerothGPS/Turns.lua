@@ -1130,6 +1130,11 @@ end
 T.AHEAD_REDO_YD = 600
 T.AHEAD_THIN_YD = 150
 local fullKept -- { route, full part, consumed when worked out, path, maneuvers, label, horizon }
+-- The maneuvers kept dropped: worked out again on the next ask (Nav.SwimTilesIn: a swim's world grid tiles decoded since
+-- they were, its swim said now).
+function T.Forget()
+  aheadKept, fullKept = nil, nil
+end
 local function FullOf(route, first)
   local full, c, cum = route.fullFirst, route.consumed, route.cum
   if not (full and c and cum and first and first.pts and full.pts and #first.pts >= 4) then return nil end

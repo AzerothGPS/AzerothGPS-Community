@@ -11,12 +11,15 @@ excluded via the popup, it comes up again every time the route regenerates."
   leaves the log. Put back from the directions (Put Back) or Options > Routing > Quest Route (Put Back All).
 - "Only tracked quests" (questTrackedOnly, there since 1.3.10) holds on a reroute too, and a finished untracked quest
   doesn't ask for one.
-- questLevelOrder: "low" (lowest level first) and "gray" (about to turn gray first) put the stops in level bands, each
-  in the fastest order (Nav.QuestBands); a quest's turn-in always after its objectives.
+- questLevelOrder: "low" (lowest level first) puts the stops in level bands, each in the fastest order
+  (Nav.QuestBands); a quest's turn-in always after its objectives. "About to turn gray first" was removed (item 197,
+  Kooki3z 2026-12-01): the choices are Off and Lowest level first, and a saved "gray" turns "off" once.
 
 The quest log here is a stub (C_QuestLog), its quests around Brill on Tirisfal Glades' map (1420), where the harness
 player stands; Layers.QuestStops reads it as in game.
 """
+
+import re
 
 import pytest
 
@@ -286,24 +289,32 @@ def test_lowest_level_first_puts_the_low_quests_first_in_bands(game, quests):
     assert ns.Nav.QuestBands(N.stops) is not None
 
 
-def test_about_to_turn_gray_first(game, quests):
+def test_order_by_level_has_only_off_and_lowest_first(game, quests):
+    """Item 197 (Kooki3z 2026-12-01): "About to turn gray first" is gone from Options, the menu and the code."""
     lua, ns = game
-    N, st, L = ns.Nav, ns.settings.gps, ns.Layers
-    lua.execute("AGPS_LEVEL = 14")  # (gray at 8 and below: Classic's green range at 14 is 5)
+    N, st = ns.Nav, ns.settings.gps
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Options.lua").read_text(encoding="utf-8")
+    block = src[src.index('Choice(L["Quest route: order by level"]'):]
+    block = block[:block.index("}, function()")]
+    assert re.findall(r'value = "(\w+)"', block) == ["off", "low"]
+    assert [e.value for e in ns.GPS.QUEST_WAYS.values() if e.key == "questLevelOrder"] == ["low"]
+    st.questLevelOrder = "gray"  # (an old value, if one got past InitDB: the fastest order, no bands)
     try:
-        assert L.QuestGrayLevel() == 8
-        lua.execute("GetQuestGreenRange = function() return 4 end")
-        assert L.QuestGrayLevel() == 9
-        lua.execute("GetQuestGreenRange = nil")
-        quests({"id": 551, "title": "Gray", "level": 8}, {"id": 552, "title": "Yellow", "level": 14},
-               {"id": 553, "title": "Soon", "level": 10}, {"id": 554, "title": "Sooner", "level": 9})
-        st.questLevelOrder = "gray"
-        N.SetStops(_stops(lua, ("Gray", 551, 60, False), ("Yellow", 552, 120, False), ("Soon", 553, 240, False),
-                          ("Sooner", 554, 300, False)), True)
-        # the two turning gray within two levels first; the gray one and the yellow one after, fastest
-        assert sorted(_order(ns)[:2]) == ["Soon", "Sooner"]
+        assert N.QuestLevelOrder() is None
+        assert ns.GPS.QuestToggleOn("fastest")
     finally:
-        lua.execute("AGPS_LEVEL = nil GetQuestGreenRange = nil")
+        st.questLevelOrder = "off"
+
+
+def test_a_saved_gray_order_becomes_off_once():
+    pytest.importorskip("lupa.lua51")
+    from azerothgps.gameharness import start
+    lua, ns = start(saved='AzerothGPSDB = { settings = { gps = { questLevelOrder = "gray" } }, '
+                          'profiles = { Alt = { gps = { questLevelOrder = "gray" } }, Low = { gps = { questLevelOrder = "low" } } } }')
+    assert ns.settings.gps.questLevelOrder == "off"
+    assert ns.db.profiles.Alt.gps.questLevelOrder == "off" and ns.db.profiles.Low.gps.questLevelOrder == "low"
+    assert ns.db.noGrayOrder145 is True
 
 
 def test_a_level_up_sorts_a_quest_route_by_level_again(game, quests):
@@ -322,15 +333,13 @@ def test_a_level_up_sorts_a_quest_route_by_level_again(game, quests):
         N.SetStops(stops(), True)
         N.reorderDue = None
         assert not N.OnLevelUp() and not N.reorderDue
-        st.questLevelOrder = "gray"
+        st.questLevelOrder = "low"
         N.SetStops(stops(), True)
-        assert sorted(_order(ns)[:2]) == ["Soon", "Sooner"]
-        # level 18: gray at 12 and below, so the level 14 quest turns gray within two levels now and goes first
         lua.execute("AGPS_LEVEL = 18")
         N.reorderDue = None
         assert N.OnLevelUp() and N.reorderDue
         N.MaybeReorder(BRILL[0], BRILL[1], 0)
-        assert _order(ns)[0] == "Yellow"
+        assert _order(ns)[-1] == "Yellow"  # (the lowest bands first: 8/9/10, then 14)
     finally:
         st.fastestOrder = was_fastest
         lua.execute("AGPS_LEVEL = nil")

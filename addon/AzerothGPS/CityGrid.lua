@@ -448,7 +448,8 @@ CG.TRACK_STEP, CG.TRACK_CHUNK, CG.TRACK_FACTOR, CG.TRACK_ON_Z, CG.TRACK_DROP_DZ 
 local function TrackKey()
   local tracks = ns.db and ns.db.tracks
   local tol = ns.Router and ns.Router.RoadTolerance and ns.Router.RoadTolerance()
-  return (tracks and #tracks or 0) .. ":" .. tostring(tol or 0)
+  local ghost = ns.Router and ns.Router.GhostRun and ns.Router.GhostRun() -- (a corpse run: the tracks at no bonus)
+  return (tracks and #tracks or 0) .. ":" .. tostring(tol or 0) .. (ghost and ":g" or "")
 end
 function CG.TrackLinks(c)
   local key = TrackKey()
@@ -573,11 +574,29 @@ function CG.Costs(c, sx, sy, tx, ty, opts)
   local P = ns.Passability
   if not (P and P.avoidSwim) and WG.SwimWeight then
     x.swimW = WG.SwimWeight({ swim = 1.5 })
+    -- (the leg's swimming avoided: its swims as dear as the world grid's then, taken only with no way round; item 183)
+    if opts and opts.noSwim then x.swimW = math.max(x.swimW, P.AVOID_SWIM_COST or 10) end
+    -- (a swim removed on the map: its water closed here too, Passability's bans; item 181)
+    x.swimBans = P.AnySwimBans and P.AnySwimBans(c.cont) or false
     -- (off a mount: each swim its remount more, Nav.SwimEnterYd)
     local N = ns.Nav
     x.swimEnter = N and N.SwimEnterYd and N.SwimEnterYd() or 0
   end
   return x
+end
+-- Whether swim link `L` (its points) goes through water banned now (a swim removed: Passability.SwimBanned).
+function CG.SwimLinkBanned(c, L)
+  local P = ns.Passability
+  if not (P and P.SwimBanned) then return false end
+  local pts = L.pts
+  for i = 1, #pts do
+    if P.SwimBanned(c.cont, pts[i][1], pts[i][2]) then return true end
+  end
+  if #pts >= 2 then
+    local a, b = pts[1], pts[#pts]
+    if P.SwimBanned(c.cont, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2) then return true end
+  end
+  return false
 end
 CG.ROAD_PREF = 0.85 -- a yard along a street costs this many (the capitals' streets; the open world's is worldgrid.ROAD_PREF), the Road tolerance's scaling on it
 
@@ -1036,7 +1055,7 @@ function CG.Search(c, starts, goals, tx, ty, x)
       if so then
         for _, li in ipairs(so) do
           local L = water.links[li]
-          if not closed[L.b] then
+          if not closed[L.b] and not (x.swimBans and CG.SwimLinkBanned(c, L)) then
             local cost = gs + L.dry + L.wet * swimW + CG.SWIM_EXTRA + (x.swimEnter or 0)
             if not g[L.b] or cost < g[L.b] then
               g[L.b], prev[L.b], via[L.b], cellOf[L.b] = cost, s, -li, L.bci
@@ -1435,13 +1454,14 @@ local function Splice(r, pre, post)
   return out
 end
 
-function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs)
+-- (`noSwim`: the leg's swimming avoided, a swim removed on the map with world routing on: Nav.AvoidLegSwim; item 183)
+function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
   local WG = ns.WorldGrid
   -- (the drops taken: within the player's safe drop, Nav.SafeDrop; another limit, another walk)
   maxDrop = maxDrop or CG.MaxDrop()
   local tkey = string.format("%s:%.0f:%.0f:%s:%s|%s%s", c.name, tx, ty, ZKey(tz),
     maxDrop and string.format("%.0f", math.min(maxDrop, 9999)) or "-", WG and WG.CostKey and WG.CostKey() or "",
-    (R().ExpertJumper and R().ExpertJumper()) and "|x" or "")
+    (R().ExpertJumper and R().ExpertJumper()) and "|x" or "") .. (noSwim and "|ns" or "")
   if sz then zs = nil end
   -- (`zs`: the floors the player may be on, no height: item 106, another start)
   local key = string.format("%.0f:%.0f:%s%s>%s|%s", sx, sy, ZKey(sz), zs and ("~" .. table.concat(zs, ",")) or "",
@@ -1462,7 +1482,7 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs)
     for _, e in ipairs(Ends(c, bx, by, bz)) do goals[e.s] = e.cost end
     local route = false
     if starts[1] and next(goals) then
-      local x = CG.Costs(c, ax, ay, bx, by) or {}
+      local x = CG.Costs(c, ax, ay, bx, by, noSwim and { noSwim = true } or nil) or {}
       if maxDrop then x.maxDrop = maxDrop end
       -- (Kooki3z 2026-11-23: in a city, no hops from one level of a structure to another, Darnassus's spiral, Thunder
       -- Bluff's mesa paths, Undercity's ramps, a tower's stairs: the walkway walked, a drop only where there's no
@@ -1796,7 +1816,7 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
     local x, y, z, head = CG.WayOut(c, cont, sx, sy, sz, tx, ty, opts)
     if x == "pending" then return "pending" end
     if x then
-      local inside = CG.Walk(c, x, y, z, tx, ty, tz, md)
+      local inside = CG.Walk(c, x, y, z, tx, ty, tz, md, nil, opts.noSwim)
       if inside == "pending" then return "pending" end
       if inside then
         CG.stats.grid = CG.stats.grid + 1
@@ -1807,7 +1827,7 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
     end
   end
   if a and b then
-    local r = CG.Walk(c, sx, sy, sz, tx, ty, tz, md, zs)
+    local r = CG.Walk(c, sx, sy, sz, tx, ty, tz, md, zs, opts.noSwim)
     if r == "pending" then return "pending" end
     if not r then
       CG.stats.own = CG.stats.own + 1
@@ -1822,7 +1842,7 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
   if a then
     local x, y, z, i = Crossing(own, cont, name, c, true)
     if not x then return own end
-    local inside = CG.Walk(c, sx, sy, sz, x, y, z, md, zs)
+    local inside = CG.Walk(c, sx, sy, sz, x, y, z, md, zs, opts.noSwim)
     if inside == "pending" then
       own.pending = true
       return own
@@ -1845,7 +1865,7 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
   end
   local x, y, z, i = Crossing(own, cont, name, c, false)
   if not x then return own end
-  local inside = CG.Walk(c, x, y, z, tx, ty, tz, md)
+  local inside = CG.Walk(c, x, y, z, tx, ty, tz, md, nil, opts.noSwim)
   if inside == "pending" then
     own.pending = true
     return own
@@ -1927,6 +1947,7 @@ function CG.LiftNear(level, px, py, r)
   end
   return false
 end
+CG.LIFT_ARRIVE_Z = 6 -- yards: a floor this near a lift car's arrival height is the one stepped onto
 function CG.TrackFloor(level, px, py, navZ)
   local name = CG.GridCityAt(level, px, py)
   local t = CG.track
@@ -2085,6 +2106,25 @@ function CG.TrackFloor(level, px, py, navZ)
       if not nd or d < nd then near, nd = h.z, d end
     end
     if hi - lo <= CG.FLOOR_Z then z = near end
+  end
+  -- (off a lift car: the floor it arrives at, its bottom down in Undercity, its top up in the ruins; not the floor
+  -- followed before the ride, nor the ring under the lift's exit. Kooki3z 2026-12-01: "when getting off the lift at UC,
+  -- the route to an npc is on the wrong floor until walking out to the upper floor's ring")
+  -- (and arrived on this level by it: no floor followed here yet, at a lift's shaft)
+  local LTm = ns.Lifts
+  local car = (lift or not follow) and not z and next(set) and LTm and LTm.CarAt
+    and LTm.CarAt(level, px, py, (N and N.LIFT_EVIDENCE_YD) or 10) or nil
+  if car then
+    -- (a city's lift only, Undercity's: the level says which end. Thunder Bluff's ends are one level, and walking past a
+    -- shaft up top isn't a ride down)
+    if car.lo and car.hi and car.city ~= nil then
+      local az = (car.city ~= nil and level == car.city) and car.lo or car.hi
+      local best
+      for s2 in pairs(set) do
+        local dz = abs(Z(c, s2) - az)
+        if dz <= CG.LIFT_ARRIVE_Z and (not best or dz < best) then best, z = dz, Z(c, s2) end
+      end
+    end
   end
   if z and cut then HB.NotePick(z, "city grid") end
   local pick = z

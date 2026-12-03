@@ -227,6 +227,51 @@ def test_a_provisional_ride_check_doesnt_undo_the_safe_way_while_asking(game, tr
         R.Background = real
 
 
+def test_a_provisional_ride_check_asked_for_again_while_it_ran_is_checked_again(game, trip):
+    # (1.4.5, test_route_speed_140's Thelsamar to Kharanos as a Horde player: a walk the check waited on (from Grom'gol's
+    # dock, a walled town's patch since item 195) landed while the check still ran; the trip worked out again found the
+    # check queued (Router.Background: false) and asked nothing, the check came out provisional ("the safe way, asking")
+    # with nothing left to work it out again, and the route stayed on a 28k yd walk by Undercity's lifts for good.
+    # Asked for again meanwhile, a provisional answer is checked again once it's done (Nav's N.rideAgain)
+    lua, ns = game
+    N, R = ns.Nav, ns.Router
+    trip(WETLANDS, LOCH_MODAN, "Horde", 30)
+    assert len(_asks(lua)) == 1 and _rides(N.route)  # (asking: the safe way meanwhile, the answer "rides")
+    real = R.Background
+    lua.execute("""AGPS_HELD = AGPS_NS.Router.Background
+      AGPS_RIDEJOBS, AGPS_RIDEASKS = {}, 0
+      AGPS_NS.Router.Background = function(key, fn, done, ...)
+        if string.sub(key, 1, 5) == "ride:" then -- (held, as a check queued or running: the Router's false while it is)
+          AGPS_RIDEASKS = AGPS_RIDEASKS + 1
+          if AGPS_RIDEJOBS[key] then return false end
+          AGPS_RIDEJOBS[key] = done
+          return true
+        end
+        return AGPS_HELD(key, fn, done, ...)
+      end""")
+    try:
+        lua.execute("AGPS_POS[1] = AGPS_POS[1] + 250")  # (on: another square (RIDE_CHECK_YD), its own check)
+        N.Invalidate(False)
+        trip.settle()
+        asked = lua.eval("AGPS_RIDEASKS")
+        assert asked >= 1 and N.RideChecking() and _rides(N.route)
+        N.Invalidate(False)  # (a walk the check waits on landed: the trip worked out again, the check still running)
+        trip.settle()
+        assert lua.eval("AGPS_RIDEASKS") > asked and N.route is not None
+        # (the check done: provisional, its answer the one shown)
+        lua.execute("""for key, done in pairs(AGPS_RIDEJOBS) do
+            AGPS_RIDEJOBS[key] = nil
+            done({ won = true, final = false, legs = {} })
+          end""")
+        assert N.route is None  # (the trip worked out again: the check asked for again)
+        asked = lua.eval("AGPS_RIDEASKS")
+        trip.settle()
+        assert lua.eval("AGPS_RIDEASKS") > asked and N.RideChecking()
+    finally:
+        R.Background = real
+        N.DropRideChecks()  # (the check held here never runs: not waited on by the next trip)
+
+
 def test_the_risk_question_is_asked_once_a_route(game, trip):
     # (asked 2026-11-16: "On a single route this should only be asked once and remembered while that route is active")
     # answered, not asked again: the same stop set again (a quest route's update, a reorder), and after a /reload (saved

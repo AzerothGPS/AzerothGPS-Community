@@ -1,0 +1,920 @@
+{
+ "next": "1.4.5",
+ "options": {
+  "acceptMapPins": {
+   "control": true,
+   "default": true
+  },
+  "acceptShared": {
+   "control": true,
+   "default": true
+  },
+  "acceptWay": {
+   "control": true,
+   "default": true
+  },
+  "allowSwim": {
+   "control": true,
+   "default": true
+  },
+  "alpha": {
+   "control": true,
+   "default": 1,
+   "max": 100,
+   "min": 5
+  },
+  "approachZoom": {
+   "control": true,
+   "default": true
+  },
+  "arrivalEffect": {
+   "choices": "confetti|fireworks|none",
+   "control": true,
+   "default": "confetti"
+  },
+  "arrow": {
+   "default": true
+  },
+  "arrowBg": {
+   "control": true,
+   "default": 0,
+   "max": 100,
+   "min": 0
+  },
+  "arrowCombatAlpha": {
+   "control": true,
+   "default": 1,
+   "max": 100,
+   "min": 0
+  },
+  "arrowEase": {
+   "control": true,
+   "default": true
+  },
+  "arrowHz": {
+   "control": true,
+   "default": 0
+  },
+  "arrowLocked": {
+   "control": true,
+   "default": false
+  },
+  "arrowPoint": {
+   "default": "{1=CENTER,2=UIParent,3=CENTER,4=15,5=267}"
+  },
+  "arrowPx": {
+   "control": true,
+   "default": 58,
+   "max": 128,
+   "min": 32
+  },
+  "arrowShown": {
+   "control": true,
+   "default": true
+  },
+  "arrowSide": {
+   "choices": "left|right|top|bottom",
+   "control": true,
+   "default": "left"
+  },
+  "arrowSize": {
+   "default": "{1=370,2=97}"
+  },
+  "arrowSnap": {
+   "control": true,
+   "default": true
+  },
+  "arrowStyle": {
+   "choices": "classic|3d",
+   "control": true,
+   "default": "3d"
+  },
+  "autoPauseRouting": {
+   "control": true,
+   "default": false
+  },
+  "autoPauseSeconds": {
+   "control": true,
+   "default": 120,
+   "max": 900,
+   "min": 30
+  },
+  "avoidElites": {
+   "control": true,
+   "default": true
+  },
+  "avoidHighZones": {
+   "control": true,
+   "default": true
+  },
+  "avoidHostile": {
+   "control": true,
+   "default": true
+  },
+  "buildingGrid": {
+   "control": true,
+   "default": true
+  },
+  "centerMapAlpha": {
+   "control": true,
+   "default": 50,
+   "max": 100,
+   "min": 10
+  },
+  "centerMapArt": {
+   "control": true,
+   "default": true
+  },
+  "centerMapArtOutside": {
+   "control": true,
+   "default": 25,
+   "max": 100,
+   "min": 0
+  },
+  "centerMapFade": {
+   "control": true,
+   "default": 40,
+   "max": 40,
+   "min": 5
+  },
+  "centerMapKeep": {
+   "control": true,
+   "default": false
+  },
+  "centerMapOutlines": {
+   "control": true,
+   "default": true
+  },
+  "centerMapRotate": {
+   "control": true,
+   "default": true
+  },
+  "centerMapShape": {
+   "choices": "circle|square|tl|tr|bl|br",
+   "control": true,
+   "default": "circle"
+  },
+  "centerMapShapeAuto": {
+   "control": true,
+   "default": true
+  },
+  "centerMapSize": {
+   "control": true,
+   "default": 45,
+   "max": 90,
+   "min": 20
+  },
+  "centerMapToggle": {
+   "control": true,
+   "default": false
+  },
+  "centerMapToggleCombat": {
+   "control": true,
+   "default": true
+  },
+  "centerMapUnlocked": {
+   "control": true,
+   "default": false
+  },
+  "centerMapX": {
+   "default": 0
+  },
+  "centerMapY": {
+   "default": 0
+  },
+  "centerMapZoom": {
+   "control": true,
+   "default": 120,
+   "max": 300,
+   "min": 60
+  },
+  "charm": {
+   "choices": "none|ashbringer|frostmourne|warglaive|thoridal|gorehowl|corruptedash|quelserrar|queldelar",
+   "control": true,
+   "default": "none"
+  },
+  "charmSwing": {
+   "control": true,
+   "default": true
+  },
+  "cityGrid": {
+   "default": true
+  },
+  "cityKeepOrder": {
+   "control": true,
+   "default": true
+  },
+  "clickThroughCombat": {
+   "control": true,
+   "default": false
+  },
+  "clickThroughMoving": {
+   "control": true,
+   "default": false
+  },
+  "combatAlpha": {
+   "control": true,
+   "default": 1,
+   "max": 100,
+   "min": 0
+  },
+  "combatHideArrow": {
+   "control": true,
+   "default": false
+  },
+  "combatHideMap": {
+   "control": true,
+   "default": false
+  },
+  "companionsInMenu": {
+   "control": true,
+   "default": false
+  },
+  "copyPins": {
+   "control": true,
+   "default": true
+  },
+  "copyRoads": {
+   "control": true,
+   "default": true
+  },
+  "copyRoutes": {
+   "control": true,
+   "default": true
+  },
+  "copyWalls": {
+   "control": true,
+   "default": true
+  },
+  "dirBg": {
+   "control": true,
+   "max": 100,
+   "min": 0
+  },
+  "dirLocked": {
+   "control": true,
+   "default": false
+  },
+  "dirShown": {
+   "control": true,
+   "default": true
+  },
+  "dirStopsOnly": {
+   "control": true,
+   "default": false
+  },
+  "dirTextScale": {
+   "control": true,
+   "default": 1,
+   "max": 160,
+   "min": 70
+  },
+  "dirTextStyle": {
+   "choices": "ui|agps",
+   "control": true,
+   "default": "ui"
+  },
+  "distanceUnits": {
+   "choices": "yards|metric|imperial",
+   "control": true,
+   "default": "yards"
+  },
+  "dungeonPathColor": {
+   "default": "gold"
+  },
+  "dungeonRoute": {
+   "default": true
+  },
+  "eliteOffset": {
+   "control": true,
+   "default": -10,
+   "max": 5,
+   "min": -20
+  },
+  "escClosesMap": {
+   "control": true,
+   "default": true
+  },
+  "expertJumper": {
+   "control": true,
+   "default": false
+  },
+  "extraWindow": {
+   "control": true,
+   "default": false
+  },
+  "fadeMoving": {
+   "control": true,
+   "default": true
+  },
+  "fastestOrder": {
+   "control": true,
+   "default": true
+  },
+  "flightMapRing": {
+   "control": true,
+   "default": true
+  },
+  "floorPicker": {
+   "control": true,
+   "default": true
+  },
+  "followOnMove": {
+   "control": true,
+   "default": false
+  },
+  "freeSize": {
+   "control": true,
+   "default": true
+  },
+  "gentleBackground": {
+   "control": true,
+   "default": false
+  },
+  "heightProfile": {
+   "control": true,
+   "default": true
+  },
+  "hz": {
+   "choices": "5|10|15|20|30",
+   "control": true,
+   "default": 20
+  },
+  "iconSize": {
+   "choices": "small|medium|large|xlarge",
+   "control": true,
+   "default": "medium"
+  },
+  "iconYdCaves": {
+   "control": true,
+   "default": "stage",
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdCity": {
+   "control": true,
+   "default": "stage",
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdHerbs": {
+   "control": true,
+   "default": "stage",
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdInstances": {
+   "control": true,
+   "default": 6100,
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdOre": {
+   "control": true,
+   "default": "stage",
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdPins": {
+   "control": true,
+   "default": 6100,
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdPoi": {
+   "control": true,
+   "default": "stage",
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdQuests": {
+   "control": true,
+   "default": 6000,
+   "max": 6100,
+   "min": 100
+  },
+  "iconYdTaxi": {
+   "control": true,
+   "default": 6100,
+   "max": 6100,
+   "min": 100
+  },
+  "importKeepOrder": {
+   "control": true,
+   "default": true
+  },
+  "interiorHoldSec": {
+   "control": true,
+   "default": 30,
+   "max": 120,
+   "min": 0
+  },
+  "interiorZoomYd": {
+   "control": true,
+   "default": 150,
+   "max": 500,
+   "min": 0
+  },
+  "interiors": {
+   "control": true,
+   "default": true
+  },
+  "jumpBlessingOfProtection": {
+   "default": false
+  },
+  "jumpDivineProtection": {
+   "default": false
+  },
+  "jumpDivineShield": {
+   "default": false
+  },
+  "jumpIceBlock": {
+   "control": true,
+   "default": false
+  },
+  "keyBlockedInCombat": {
+   "control": true,
+   "default": true
+  },
+  "language": {
+   "choices": "auto|enUS|deDE|esES|esMX|frFR|itIT|koKR|ptBR|ruRU|zhCN|zhTW",
+   "control": true
+  },
+  "layerCaves": {
+   "control": true,
+   "default": true
+  },
+  "layerCity": {
+   "control": true,
+   "default": true
+  },
+  "layerDocks": {
+   "control": true,
+   "default": true
+  },
+  "layerHerbs": {
+   "control": true,
+   "default": true
+  },
+  "layerInstances": {
+   "control": true,
+   "default": true
+  },
+  "layerNpcs": {
+   "control": true,
+   "default": true
+  },
+  "layerOre": {
+   "control": true,
+   "default": true
+  },
+  "layerQuestAreas": {
+   "control": true,
+   "default": true
+  },
+  "layerQuestAreasMinimap": {
+   "control": true,
+   "default": true
+  },
+  "layerQuests": {
+   "control": true,
+   "default": true
+  },
+  "layerRoute": {
+   "control": true,
+   "default": true
+  },
+  "layerStops": {
+   "control": true,
+   "default": true
+  },
+  "lockSize": {
+   "control": true,
+   "default": false
+  },
+  "locked": {
+   "control": true,
+   "default": false
+  },
+  "minimap.hide": {
+   "control": true
+  },
+  "minimapIcons": {
+   "control": true,
+   "default": false
+  },
+  "minimapRoute": {
+   "control": true,
+   "default": true
+  },
+  "minimapShape": {
+   "choices": "auto|round|square",
+   "control": true,
+   "default": "auto"
+  },
+  "movingAlpha": {
+   "control": true,
+   "default": 1,
+   "max": 100,
+   "min": 0
+  },
+  "navCloseClears": {
+   "control": true,
+   "default": true
+  },
+  "navPanelAlign": {
+   "choices": "left|center|right",
+   "control": true,
+   "default": "left"
+  },
+  "navPanelAlpha": {
+   "control": true,
+   "default": 70,
+   "max": 100,
+   "min": 0
+  },
+  "navPanelDetached": {
+   "control": true,
+   "default": false
+  },
+  "navPanelHideButtons": {
+   "control": true,
+   "default": false
+  },
+  "navPanelLocked": {
+   "control": true,
+   "default": false
+  },
+  "navPanelWidth": {
+   "control": true,
+   "default": 100,
+   "max": 100,
+   "min": 30
+  },
+  "navPanelWrap": {
+   "control": true,
+   "default": false
+  },
+  "nodeAvailable": {
+   "default": false
+  },
+  "nodeFilter": {
+   "default": "{}"
+  },
+  "otherAddonPins": {
+   "control": true,
+   "default": true
+  },
+  "padControl": {
+   "control": true,
+   "default": true
+  },
+  "padLegend": {
+   "control": true,
+   "default": true
+  },
+  "pinning": {
+   "control": true,
+   "default": true
+  },
+  "poiLabels": {
+   "control": true,
+   "default": true
+  },
+  "poiPoi": {
+   "control": true,
+   "default": true
+  },
+  "poiTaxi": {
+   "control": true,
+   "default": true
+  },
+  "point": {
+   "default": "{1=BOTTOM,2=UIParent,3=BOTTOM,4=495,5=191}"
+  },
+  "questAutoReroute": {
+   "control": true,
+   "default": false
+  },
+  "questLevelOrder": {
+   "choices": "off|low|gray",
+   "control": true,
+   "default": "off"
+  },
+  "questObjectivesOnly": {
+   "control": true,
+   "default": false
+  },
+  "questPickRoute": {
+   "control": true,
+   "default": false
+  },
+  "questTrackedOnly": {
+   "control": true,
+   "default": false
+  },
+  "questTurninsOnly": {
+   "control": true,
+   "default": false
+  },
+  "questZoneOnly": {
+   "control": true,
+   "default": false
+  },
+  "questing": {
+   "control": true,
+   "default": true
+  },
+  "quietChat": {
+   "control": true,
+   "default": false
+  },
+  "reopenFollow": {
+   "control": true,
+   "default": false
+  },
+  "replaceMinimap": {
+   "control": true,
+   "default": false
+  },
+  "replaceMinimapCollapseOnCombat": {
+   "control": true,
+   "default": false
+  },
+  "replaceMinimapCollapseOnMove": {
+   "control": true,
+   "default": false
+  },
+  "replaceMinimapHide": {
+   "default": "ground"
+  },
+  "replaceMinimapIdle": {
+   "control": true,
+   "default": 5,
+   "max": 60,
+   "min": 0
+  },
+  "replaceMinimapKeepSquare": {
+   "control": true,
+   "default": true
+  },
+  "replaceMinimapLogo": {
+   "control": true,
+   "default": true
+  },
+  "replaceMinimapLogoKeep": {
+   "control": true,
+   "default": true
+  },
+  "replaceMinimapLogoUnlocked": {
+   "control": true,
+   "default": false
+  },
+  "replaceMinimapNoBorder": {
+   "control": true,
+   "default": false
+  },
+  "replaceMinimapResume": {
+   "control": true,
+   "default": true
+  },
+  "replaceMinimapRoute": {
+   "control": true,
+   "default": true
+  },
+  "replaceMinimapSize": {
+   "choices": "small|medium|large",
+   "control": true,
+   "default": "small"
+  },
+  "rerouteSeconds": {
+   "choices": "2|4|6|10",
+   "control": true,
+   "default": 2
+  },
+  "roadTolerance": {
+   "control": true,
+   "default": 3,
+   "max": 10,
+   "min": -10
+  },
+  "rotate": {
+   "control": true,
+   "default": false
+  },
+  "roundIcons": {
+   "control": true,
+   "default": true
+  },
+  "routeColor": {
+   "choices": "blue|rainbow",
+   "control": true,
+   "default": "blue"
+  },
+  "routeSlopeShade": {
+   "control": true,
+   "default": true
+  },
+  "safeDropYd": {
+   "control": true,
+   "default": 39,
+   "max": 60,
+   "min": 14
+  },
+  "seamContinentAt": {
+   "control": true,
+   "default": 0,
+   "max": 6,
+   "min": -4
+  },
+  "seamContinentBlend": {
+   "control": true,
+   "default": 1,
+   "max": 3,
+   "min": 0
+  },
+  "seamExploredOnly": {
+   "control": true,
+   "default": false
+  },
+  "seamTerrainBlend": {
+   "control": true,
+   "default": 1,
+   "max": 3,
+   "min": 0
+  },
+  "seamTerrainYd": {
+   "control": true,
+   "max": 4,
+   "min": -20
+  },
+  "seamWorldAt": {
+   "control": true,
+   "default": 0,
+   "max": 3,
+   "min": -6
+  },
+  "seamWorldBlend": {
+   "control": true,
+   "default": 1,
+   "max": 3,
+   "min": 0
+  },
+  "searchCommonNpcs": {
+   "control": true,
+   "default": false
+  },
+  "searchEnemies": {
+   "control": true,
+   "default": true
+  },
+  "shareRouteSpf": {
+   "control": true,
+   "default": true
+  },
+  "showAvoided": {
+   "control": true,
+   "default": true
+  },
+  "showCoords": {
+   "control": true,
+   "default": true
+  },
+  "showCustomPins": {
+   "control": true,
+   "default": true
+  },
+  "showDungeonPaths": {
+   "default": true
+  },
+  "showParty": {
+   "control": true,
+   "default": true
+  },
+  "showRoads": {
+   "control": true,
+   "default": false
+  },
+  "showWalls": {
+   "control": true,
+   "default": false
+  },
+  "shown": {
+   "control": true,
+   "default": true
+  },
+  "size": {
+   "control": true,
+   "default": 450,
+   "max": 800,
+   "min": 120
+  },
+  "stepsAll": {
+   "default": false
+  },
+  "stepsCollapsed": {
+   "default": true
+  },
+  "stopsAhead": {
+   "choices": "1|2|3|5|8",
+   "control": true,
+   "default": 3
+  },
+  "stutterPause": {
+   "control": true,
+   "default": true
+  },
+  "style": {
+   "choices": "seamless|minimap|zone|nospoiler",
+   "control": true,
+   "default": "seamless"
+  },
+  "targetNpcButton": {
+   "control": true,
+   "default": true
+  },
+  "targetNpcMarkGroup": {
+   "control": true,
+   "default": false
+  },
+  "targetNpcMarkSolo": {
+   "control": true,
+   "default": true
+  },
+  "terrainZoomOut": {
+   "control": true,
+   "default": true
+  },
+  "texturedInteriors": {
+   "control": true,
+   "default": true
+  },
+  "useClassSpells": {
+   "control": true,
+   "default": true
+  },
+  "useFlights": {
+   "control": true,
+   "default": true
+  },
+  "useHearthstone": {
+   "control": true,
+   "default": true
+  },
+  "usePartyPortals": {
+   "control": true,
+   "default": false
+  },
+  "useTeleports": {
+   "control": true,
+   "default": true
+  },
+  "useWaterWalking": {
+   "control": true,
+   "default": true
+  },
+  "useWorldMap": {
+   "control": true,
+   "default": false
+  },
+  "waypointUI": {
+   "control": true,
+   "default": true
+  },
+  "waypointUIPins": {
+   "control": true,
+   "default": true
+  },
+  "width": {
+   "control": true,
+   "max": 800,
+   "min": 120
+  },
+  "windowButtons": {
+   "choices": "default|frame|faction|gold|bronze|darkiron|horde|alliance|moonsilver|fel",
+   "control": true,
+   "default": "default"
+  },
+  "windowClose": {
+   "choices": "buttons|default|frame|faction|gold|bronze|darkiron|horde|alliance|moonsilver|fel",
+   "control": true,
+   "default": "buttons"
+  },
+  "windowFrame": {
+   "control": true,
+   "default": true
+  },
+  "windowTint": {
+   "choices": "default|faction|gold|bronze|darkiron|horde|alliance|moonsilver|fel",
+   "control": true,
+   "default": "default"
+  },
+  "worldGrid": {
+   "default": true
+  },
+  "zoom": {
+   "default": 524.288
+  }
+ },
+ "release": "1.4.4.2"
+}

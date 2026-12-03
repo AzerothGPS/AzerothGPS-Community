@@ -15,6 +15,7 @@ inside the picture, `MARGIN` px in (Lanczos, premultiplied alpha), with a soft g
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -32,6 +33,7 @@ TEXT_MIN = 150  # the coordinates' text: a pixel this bright (0-255) is text, wi
 #   ("rect", x0, y0, x1, y1, corner radius), ("circle", cx, cy, r), ("poly", [(x, y), ...]),
 #   ("text", x0, y0, x1, y1): the bright text in the box and its outline, ("logo", px, x, y): CornerLogo<px>.tga's
 #   alpha with its top left at x, y (the logo the addon drew there, pixel for pixel).
+SHOTS_145 = "AGPS_SETUP_SHOTS"  # (the options guide's: Kooki3z's screenshots of 2026-12-01, the folder this names)
 SHOTS = {
     # the GPS square in the screen's corner: the frame, the zone bar, its buttons, the coordinates, the logo button
     "gpsMinimap": {"file": "Screenshot 2026-11-19 201527.png", "size": (391, 437), "crop": None, "keep": [
@@ -68,7 +70,50 @@ SHOTS = {
         ("rect", 6, 5, 1155, 600, 3),
         ("circle", 35, 35, 34),
     ]},
+    # (1.4.5, items 167/172: the options guide's pages, Kooki3z's own screenshots of 2026-12-01 (their folder named by AGPS_SETUP_SHOTS),
+    # cut by him already: each kept whole, its corners rounded, at its page's card size (`wh`: Setup.lua's S.IMAGE_PX
+    # for the cards on its page, 4 on Directions and arrow))
+    "dirBoth": {"file": "Screenshot 2026-12-01 172622.png", "size": (556, 322), "crop": None, "dir": SHOTS_145,
+                "wh": (216, 130), "keep": [("rect", 0, 0, 556, 322, 8)]},
+    "dirArrow": {"file": "Screenshot 2026-12-01 172735.png", "size": (380, 196), "crop": None, "dir": SHOTS_145,
+                 "wh": (216, 130), "keep": [("rect", 0, 0, 380, 196, 8)]},
+    "dirText": {"file": "Screenshot 2026-12-01 172800.png", "size": (678, 332), "crop": None, "dir": SHOTS_145,
+                "wh": (216, 130), "keep": [("rect", 0, 0, 678, 332, 8)]},
+    "swimOn": {"file": "Screenshot 2026-12-01 173759.png", "size": (709, 578), "crop": None, "dir": SHOTS_145,
+               "wh": (300, 180), "keep": [("rect", 0, 0, 709, 578, 8)]},
+    # (item 188: "Stay on land", his shot of the same trip with the swim removed: over the bridge)
+    "swimOff": {"file": "Screenshot 2026-12-01 195229.png", "size": (751, 539), "crop": None, "dir": SHOTS_145,
+                "wh": (300, 180), "keep": [("rect", 0, 0, 751, 539, 8)]},
+    # (item 180: "Neither" his arrow-and-directions shot with our own red X over both; the spell jumps the 1.4.0 What's
+    # New picture, made from his own screenshot then, saved beside his as spellJump-1.4.0.png; "No spell jumps" it
+    # with a red X over the jump)
+    "dirNone": {"file": "Screenshot 2026-12-01 172622.png", "size": (556, 322), "crop": None, "dir": SHOTS_145,
+                "wh": (216, 130), "keep": [("rect", 0, 0, 556, 322, 8)],
+                "xs": [(84, 140, 146, 196), (158, 112, 470, 196)]},
+    "spellOn": {"file": "spellJump-1.4.0.png", "size": (512, 299), "crop": None, "dir": SHOTS_145,
+                "wh": (300, 180), "keep": [("rect", 0, 0, 512, 299, 8)]},
+    "spellOff": {"file": "spellJump-1.4.0.png", "size": (512, 299), "crop": None, "dir": SHOTS_145,
+                 "wh": (300, 180), "keep": [("rect", 0, 0, 512, 299, 8)], "xs": [(250, 120, 470, 270)]},
+    # (the Quest Route page, item 180; item 191: each at its own pixels, cut to its tooltip, so the text can be read:
+    # `wh` the cut plus the glow's margin)
+    # (the Quest Route page, item 180: the button's tooltip and each of its menu's toggles with theirs; Setup.lua shows
+    # a toggle's gray while it's off)
+    "qrButton": {"file": "Screenshot 2026-12-01 174853.png", "size": (357, 207), "crop": None, "dir": SHOTS_145,
+                 "wh": (369, 219), "keep": [("rect", 0, 0, 357, 207, 6)]},
+    "qrFastest": {"file": "Screenshot 2026-12-01 174444.png", "size": (275, 126), "crop": (30, 0, 273, 96), "dir": SHOTS_145,
+                  "wh": (255, 108), "keep": [("rect", 0, 0, 275, 126, 6)]},
+    "qrLow": {"file": "Screenshot 2026-12-01 174506.png", "size": (296, 131), "crop": (30, 0, 293, 76), "dir": SHOTS_145,
+              "wh": (275, 88), "keep": [("rect", 0, 0, 296, 131, 6)]},
+    "qrTurnins": {"file": "Screenshot 2026-12-01 174533.png", "size": (312, 173), "crop": (30, 0, 309, 88), "dir": SHOTS_145,
+                  "wh": (291, 100), "keep": [("rect", 0, 0, 312, 173, 6)]},
+    "qrObjectives": {"file": "Screenshot 2026-12-01 174559.png", "size": (289, 143), "crop": (30, 0, 286, 88), "dir": SHOTS_145,
+                     "wh": (268, 100), "keep": [("rect", 0, 0, 289, 143, 6)]},
+    "qrTracked": {"file": "Screenshot 2026-12-01 174621.png", "size": (264, 118), "crop": (30, 0, 262, 86), "dir": SHOTS_145,
+                  "wh": (244, 98), "keep": [("rect", 0, 0, 264, 118, 6)]},
+    "qrZone": {"file": "Screenshot 2026-12-01 174718.png", "size": (281, 116), "crop": (38, 0, 278, 90), "dir": SHOTS_145,
+               "wh": (252, 102), "keep": [("rect", 0, 0, 281, 116, 6)]},
 }
+X_COLOR = (220, 30, 30, 255)  # (the red X over what a card leaves out, item 180)
 
 
 def _logo_alpha(media: Path, px: int) -> Image.Image:
@@ -107,8 +152,15 @@ def _shrink(im: Image.Image, size: tuple[int, int]) -> Image.Image:
 
 
 def picture(src: Path, shot: dict, media: Path) -> Image.Image:
-    """The card picture (W x H): the cut-out fitted whole MARGIN px in, a gold glow round it, the rest clear."""
+    """The card picture (W x H, or the shot's own `wh`): the cut-out fitted whole MARGIN px in, a gold glow round it,
+    the rest clear."""
+    W, H = shot.get("wh", (globals()["W"], globals()["H"]))
     im = Image.open(src).convert("RGBA")
+    for x0, y0, x1, y1 in shot.get("xs", ()):
+        d = ImageDraw.Draw(im)
+        w = max(5, round(min(x1 - x0, y1 - y0) / 9))
+        d.line([(x0, y0), (x1, y1)], fill=X_COLOR, width=w)
+        d.line([(x0, y1), (x1, y0)], fill=X_COLOR, width=w)
     im.putalpha(mask(im, shot["keep"], media))
     if shot["crop"]:
         im = im.crop(shot["crop"])
@@ -155,7 +207,7 @@ def make(media: Path, src_dir: Path, preview: Path | None = None) -> list[Path]:
     setup = media / "Setup"
     setup.mkdir(parents=True, exist_ok=True)
     for art, shot in SHOTS.items():
-        src = src_dir / shot["file"]
+        src = Path((shot.get("dir") and os.environ.get(shot["dir"])) or src_dir) / shot["file"]
         with Image.open(src) as probe:
             if probe.size != shot["size"]:
                 raise SystemExit(f"{src}: {probe.size}, expected {shot['size']} (another screenshot? check the shapes)")
@@ -168,5 +220,5 @@ def make(media: Path, src_dir: Path, preview: Path | None = None) -> list[Path]:
             preview.mkdir(parents=True, exist_ok=True)
             pic.save(preview / f"{art}.png")
     if preview:
-        sheet(pics).save(preview / "all.png")
+        sheet([p for p in pics if p.size == (W, H)][:4]).save(preview / "all.png")
     return out

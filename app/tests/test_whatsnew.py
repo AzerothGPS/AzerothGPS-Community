@@ -57,7 +57,9 @@ def test_a_player_who_saw_an_older_release_s_sees_1_4_4_s_once(older):
     assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False
 
 
-def test_a_first_install_gets_the_setup_with_what_s_new_as_its_last_page_never_both():
+def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
+    # (1.4.5, item 167, Kooki3z 2026-12-01: "no longer have the whats new at the end but make it a complete options
+    # guide")
     lua, ns = _start()
     W, S = ns.WhatsNew, ns.Setup
     assert S.Due() is True and W.Due() is False
@@ -66,10 +68,9 @@ def test_a_first_install_gets_the_setup_with_what_s_new_as_its_last_page_never_b
     assert ns.db.whatsNewSeen == "1.4.4"  # (set as the setup opens)
     click = lua.globals().AGPS_CLICK
     f = S.window
-    click(f.next)
-    click(f.next)
-    assert str(f.heading._text) == "What's new in v1.4.4" and f.whatsNew._shown
-    click(f.next)  # Finish
+    while S.Shown():
+        assert "What's new" not in str(f.heading._text) and not f.whatsNew
+        click(f.next)
     lua, ns = _relog(lua)
     _login(lua, ns)
     assert not ns.WhatsNew.Shown() and not ns.Setup.Shown()
@@ -195,11 +196,8 @@ def test_use_3d_arrow_is_help_s_own_one_click_switch_with_its_relog_note():
     assert st.arrowStyle == "classic" and ns.Arrow.Style() == "classic"
     assert str(b._text) == "Use 3D Arrow" and str(arrow.status._text) == ""
     assert c.reset._enabled is True
-    # (Help's own button says the same: one setting)
-    O.Show()
-    help_b = O.newsButtons[1]
-    help_b._scripts.OnClick(help_b)
-    assert st.arrowStyle == "3d"
+    # (set in Options > Directions: the popup's button says the same, one setting)
+    st.arrowStyle = "3d"
     W.Refresh()
     assert str(b._text) == "Use Classic Arrow"
     click(b)
@@ -284,46 +282,40 @@ def test_the_center_map_s_key_is_set_and_cleared_here_as_in_options():
     assert lua.eval("AGPS_SETBIND.V") == "AZEROTHGPS_CENTERMAP"
 
 
-def test_options_help_s_what_s_new_is_this_popup_s_release():
-    # (Options > Help's What's new list: the same release, its lines the popup's highlights; release.yml wants it to be
-    # the tag's, so both are 1.4.4 for 1.4.4's release; the toc says 1.4.3 until the release bumps it, and test_options'
-    # check only wants What's New never older than the toc)
+def test_options_help_s_what_s_new_is_1_4_5_s_and_the_popup_stays_1_4_4_s():
+    # (1.4.5: Help's What's new list is 1.4.5's, release.yml wants the tag's; Kooki3z 2026-12-02: no What's New popup
+    # for 1.4.5 (it comes in 1.4.6), so the popup stays 1.4.4's, players updating from 1.4.3 or older still get it,
+    # with its own 3D arrow button: not a "What's new in v1.4.4" title over 1.4.5's lines)
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
-    # (a hotfix, 1.4.4.1, keeps the popup at its release's 1.4.4 so players who saw it aren't shown it again; Help's
-    # list carries the hotfix's own number for release.yml. Kooki3z 2026-11-30)
     assert str(W.VERSION) == "1.4.4"
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.4", "1.4.4.1", "1.4.4.2")
-    text = getattr(O, "NewsText", None) or (lambda e: e)
-    lines = [str(text(x)) for x in O.WHATS_NEW.values()]
+    assert str(O.WHATS_NEW_VERSION) == "1.4.5"
+    lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    # (1.4.4's biggest: the 3D arrow everyone's, the center map toggle, routes in Dalaran, Plaguewood and Blackrock
-    # Mountain, canal swims that know your speed, downhill slopes, Arrived at guide steps, flights after Clear/Pause)
-    assert "3D direction arrow is now everyone's" in lines[0] and O.WHATS_NEW[1].set.key == "arrowStyle"
-    assert "Use Classic Arrow" in lines[0]
-    for want in ("Center map: tap its key", "combat", "Dalaran", "Plaguewood", "Blackrock Mountain", "canals",
-                 "how fast you move on land", "down slopes", "Arrived", "On a flight", "pausing"):
+    for want in ("3 guide steps ahead", "stay on until you set another route", "first-run setup", "center map",
+                 "Shift-click a quest objective", "anvils", "Choose Icon", "town fences and gates", "Brill",
+                 "Booty Bay", "stutter"):
         assert want in news, want
-    assert len(lines) == 7 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.3's lines gone)
-    assert "Textured interior maps" not in news and "faded rough path" not in news and "New tag" not in news
-    assert "Shortest Path" not in news  # (kept off What's New, Kooki3z 2026-11-29)
-
-
-def test_the_setup_s_skip_puts_back_what_its_what_s_new_page_changed():
-    lua, ns = _start()
-    S, W = ns.Setup, ns.WhatsNew
+    assert len(lines) == 8 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
+    assert "Hammerfall" not in news  # (moved to 1.4.6, Kooki3z 2026-12-02)
+    # (1.4.4's lines gone from Help)
+    assert "3D direction arrow" not in news and "Dalaran" not in news and "On a flight" not in news
+    # (the leveling guides' line: its button routes 3 steps ahead, and back to 1)
+    a = O.WHATS_NEW[1].set
+    assert a.key == "guideStepsAhead" and a.value == 3 and a.back == 1
     st = ns.settings.gps
-    S.Open()
-    click = lua.globals().AGPS_CLICK
-    click(S.window.next)
-    click(S.window.next)
-    cb = _controls(S.window.whatsNew)["centerMapToggle"]
-    cb._checked = True
-    click(cb)
-    assert st.centerMapToggle is True
-    click(S.window.skip)
-    assert st.centerMapToggle is not True
+    O.NewsClick(a)
+    assert st.guideStepsAhead == 3 and O.NewsAction(a)[1] == "Route 1 Step Ahead"
+    O.NewsClick(a)
+    assert st.guideStepsAhead == 1 and O.NewsAction(a)[1] == "Route 3 Steps Ahead"
+    # (the popup: 1.4.4's title and its own arrow button, Help's list without one)
+    assert not any(type(e) is not str and e.set and e.set.key == "arrowStyle" for e in O.WHATS_NEW.values())
+    assert lua.eval("AGPS_NS.WhatsNew.ArrowAction() == AGPS_NS.WhatsNew.ARROW_ACTION")  # (its own)
+    assert W.ArrowAction().key == "arrowStyle"
+    W.Open()
+    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
+    assert "What's new in v1.4.4" in texts and "Use Classic Arrow" in texts
+    assert not any(t in texts for t in lines[1:])  # (no 1.4.5 lines in the popup)
 
 
 def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mode():
@@ -384,42 +376,6 @@ def test_the_layout_picture_centered_settings_under_it_and_the_window_fits(local
     # (the content ends above the buttons: the window's height holds the top, the content and the bottom row)
     assert f._h >= -f.top + 8 + c.height + 16 + 22 + 14 - 0.5
     assert str(f.close._pt[1]) == "BOTTOMRIGHT" and str(c.reset._pt[1]) == "RIGHT"
-    # (the setup's last page: its window grown for it, Reset Defaults under the settings)
-    S = ns.Setup
-    S.Open()
-    S.ShowPage(3)
-    sw = S.window
-    assert sw.whatsNew._shown and sw._h >= -sw.top + 50 + sw.whatsNew.height + 30 + 16 + 22 + 14 - 0.5
-    S.ShowPage(1)
-    assert sw._h == S.H
-
-
-def test_the_setup_s_last_page_shows_only_its_own_widgets_gold_and_done():
-    """Item 64 (Kooki3z on 1173b42f): step 3 of 3 had step 2's cards and the focus box over it, the line cut off, a pink
-    picture edge, Reset Defaults in the middle and "Next". Now: only its own widgets, the line given its lines, the gold
-    edge, Reset Defaults at the bottom right over Back and Next, "Done"; the same after going Back and on again."""
-    lua, ns = _start()
-    S, W = ns.Setup, ns.WhatsNew
-    S.Open()
-    click = lua.globals().AGPS_CLICK
-    f = S.window
-    click(f.next)
-    click(f.next)
-    for again in (False, True):
-        assert S.at == 3 and str(f.next._text) == "Done"
-        assert not any(f.cards[i]._shown for i in range(1, len(f.cards) + 1))
-        c = f.whatsNew
-        assert c._shown and not f.focus._shown or f.focus._parent != f.cards[1]
-        edge = W.GLOW[1]
-        assert (edge[2], edge[3], edge[4]) == (1, 0.82, 0.25)  # (gold: r, g, b)
-        assert c.imageAt["y"] <= -(28 + 10)  # (the line's lines kept clear of the picture)
-        p = c.reset._pts.BOTTOMRIGHT
-        assert p[3] == "BOTTOMRIGHT" and p[4] < 0 and p[5] > 22  # (bottom right, over Back and Next)
-        if not again:
-            click(f.back)
-            assert S.at == 2 and not c._shown
-            click(f.next)
-    S.Close(False)
 
 
 def test_the_picture_is_our_own_render_power_of_two_and_shown_at_its_own_pixels():
@@ -447,7 +403,3 @@ def test_the_picture_is_our_own_render_power_of_two_and_shown_at_its_own_pixels(
                 assert im.getpixel((0, W.IMAGE_PX[2]))[3] == 0  # (and nothing under it)
     W.Open()
     assert W.window.content.imageAt.w == W.IMAGE_PX[1] and W.window.content.imageAt.h == W.IMAGE_PX[2]
-    S = ns.Setup
-    S.Open()
-    S.ShowPage(3)
-    assert S.window.whatsNew.imageAt.w == W.IMAGE_PX[1]

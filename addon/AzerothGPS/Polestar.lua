@@ -6,7 +6,7 @@
 -- and west as AzerothGPS's own, and the NPC's or object's height when Polestar has one). Only a guide step's target:
 -- never while Polestar's death helper holds its arrow (`IsHeld`) or on a point the player picked by hand there
 -- (`IsOverride`). When Polestar moves on (the goal done, the step checked off or skipped), that stop is done and the
--- next place is the stop; getting there doesn't finish it (Polestar says when: N.CheckArrival). Another route picked
+-- next place is the stop; getting there doesn't finish it (Polestar says when: N.CheckArrival). The player's own route
 -- turns it off, and so do RestedXP Route and Zygor Route (one guide at a time). Read only: nothing in Polestar is
 -- changed, and only those four functions are called.
 local _, ns = ...
@@ -32,14 +32,13 @@ end
 
 local function CDB() return ns.CharDB and ns.db and ns.CharDB() end
 
--- Following Polestar's steps (per character, kept over a /reload). On by itself where Polestar is loaded, until it's
--- turned off, unless RestedXP Route or Zygor Route is on (one guide at a time: theirs first where several are loaded).
+-- Following Polestar's steps (per character, kept over a /reload).
+-- Off unless the player turns it on (since 1.4.5; one guide at a time: turning one on turns the others off).
 function P.On()
+  -- (only when the player picked it: its button, or the setup's guide page. On by itself where its addon was loaded
+  -- before 1.4.5; a player's report, 2026-12-02: "Zygor will get set to 'On'")
   local cdb = CDB()
-  if not cdb then return false end
-  if cdb.polestarFollow ~= nil then return cdb.polestarFollow == true end
-  local X, Z = ns.RestedXP, ns.Zygor
-  return P.Available() and not (X and X.On and X.On()) and not (Z and Z.On and Z.On()) and cdb.questifyFollow ~= true and cdb.aprFollow ~= true and cdb.openxpFollow ~= true and cdb.flowupFollow ~= true
+  return (cdb and cdb.polestarFollow == true) and true or false
 end
 
 local function Call(f, ...)
@@ -108,9 +107,13 @@ function P.Tick()
   local key = x and P.Key(w)
   local i, d = P.Stop()
   if d and d.polestar ~= key then
-    -- (Polestar moved past it: the goal or step is done, so is the stop)
-    N.RemoveStop(i)
-    d = nil
+    -- (its waypoint moved round a quest's area, the player in it: the stop moved there quietly, no new route;
+    -- N.GuideStepMoved)
+    if not (key and N.GuideStepMoved and N.GuideStepMoved(d, "polestar", key, tostring(w.stepIndex), x, y, cont, z)) then
+      -- (Polestar moved past it: the goal or step is done, so is the stop)
+      N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
+      d = nil
+    end
   end
   -- (where floors stack: Polestar's own height for the NPC or object, else as RestedXP Route's: the guides' shipped
   -- heights, an NPC's spot's, an NPC talked to there, the followed floor)
@@ -124,25 +127,29 @@ function P.Tick()
       if N.Invalidate then N.Invalidate() end
     end
   end
-  if key and not d then
-    if P.lastKey == key then
-      -- (Polestar still on the same place and its stop gone: another route was picked, or it was removed by hand)
-      P.SetOn(false)
-      ns.Print(L["Polestar Route: off (the route was changed). Click Polestar Route to follow the guide again."])
-      return
-    end
+  local what = not d and N.GuideNoStop(P, key, "Polestar")
+  if what == "off" then
+    -- (its stop gone with the player's own change, the guide still on the same place: another route set, the route
+    -- cleared, its stop removed by hand. Nothing else turns it off, item 206: a stop AzerothGPS took out is put back,
+    -- a route set by code (a dungeon's boss route, another addon's) waited behind; Nav's N.GuideNoStop)
+    P.SetOn(false)
+    ns.Print(L["Polestar Route: off (the route was changed). Click Polestar Route to follow the guide again."])
+    return
+  end
+  if what == "put" then
     local name, guide, full = P.Name(w)
     N.InsertStop({ x = x, y = y, z = z or (H and H(cont, x, y)), cont = cont, name = name, guide = guide,
-      npcText = full, polestar = key }, 1, true)
+      npcText = full, polestar = key, guideStep = tostring(w.stepIndex) }, 1, true)
   end
   P.lastKey = key
+  N.GuideSeen(P, P.Stop() ~= nil) -- (its stop in the route now: N.GuideNoStop)
 end
 
 function P.SetOn(on)
   local cdb = CDB()
   if not cdb then return end
-  cdb.polestarFollow = on and true or false -- (off is kept too: the default is on)
-  P.lastKey = nil
+  cdb.polestarFollow = on and true or false -- (off is kept too)
+  if ns.Nav and ns.Nav.GuideReset then ns.Nav.GuideReset(P) else P.lastKey = nil end
 end
 
 -- The button: on replaces the route with Polestar's current step (and each one after it); off leaves the route.

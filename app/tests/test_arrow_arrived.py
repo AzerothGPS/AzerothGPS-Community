@@ -22,6 +22,8 @@ def game():
     ns.Nav.FUN = False
     cdb = ns.CharDB()
     cdb.rxpFollow, cdb.zygorFollow = False, False
+    # (the step's own spot, not the NPC 3.6 yd off it: the hold's yards are from it, N.InsertStop's snap aside)
+    lua.execute("AGPS_NS.Layers.GuideNpc = function() return nil end")
     lua.execute("""
       AGPS_STEP = { index = 60, active = true }
       RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = AGPS_STEP } }

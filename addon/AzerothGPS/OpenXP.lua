@@ -7,7 +7,7 @@
 -- the other way round from ours) on its continent. OpenXP's pins are the ones it registered under a table whose icon
 -- paths are in OpenXP's own folder. The step's number and guide come from its per-character saved table, OpenXPCharDB
 -- (`currentGuide`, `guides[key].step`), read only. When OpenXP moves on (the step checked off or skipped), that stop is
--- done and the next step's place is the stop; getting there doesn't finish it. Another route picked turns it off, and
+-- done and the next step's place is the stop; getting there doesn't finish it. The player's own route turns it off, and
 -- so do the other guide routes (one guide at a time). Read only: no function of OpenXP's or of the library is called,
 -- nothing is hooked and nothing is changed. (The step pin is at the step's first place: a step with several places
 -- along its way gets the first one; asked of OpenXP as a public hook, docs in the item 111 report.)
@@ -151,21 +151,59 @@ end
 
 local function CDB() return ns.CharDB and ns.db and ns.CharDB() end
 
--- Following OpenXP's steps (per character, kept over a /reload). On by itself where OpenXP 2.0 is loaded, until it's
--- turned off, unless another guide route is on (one guide at a time: the others first).
+-- Following OpenXP's steps (per character, kept over a /reload).
+-- Off unless the player turns it on (since 1.4.5; one guide at a time: turning one on turns the others off).
 function O.On()
+  -- (only when the player picked it: its button, or the setup's guide page. On by itself where its addon was loaded
+  -- before 1.4.5; a player's report, 2026-12-02: "Zygor will get set to 'On'")
   local cdb = CDB()
-  if not cdb then return false end
-  if cdb.openxpFollow ~= nil then return cdb.openxpFollow == true end
-  for _, k in ipairs(O.OTHERS) do
-    local g = ns[k]
-    -- (FlowUp Route, added after, asks this one first: only its saved choice here, or each would ask the other)
-    if k ~= "FlowUp" and g and g.On and g.On() then return false end
-  end
-  return O.Available() and cdb.flowupFollow ~= true
+  return (cdb and cdb.openxpFollow == true) and true or false
 end
 
 -- One look at OpenXP's step pin (every O.TICK while on).
+-- The next step's place, for Guide steps ahead (GuideAhead.lua, item 169): OpenXP's map shows the step after the one
+-- you're on as a pin too (Settings > Maps > Next step, on by default; not pulsing), never further: so one at most.
+-- { { x, y, cont, z, name, guide, npcText, key } } or {}.
+local function LookNext(registry, data, after, best)
+  if type(registry) ~= "table" or type(data) ~= "table" then return best end
+  for ref, icons in pairs(registry) do
+    if type(icons) == "table" and IsOpenXP(ref) then
+      for icon in pairs(icons) do
+        local p = type(icon) == "table" and (rawget(icon, "owner") or icon)
+        local t = rawget(data, icon)
+        if type(p) == "table" and type(t) == "table" and rawget(p, "kind") == "step" and rawget(p, "glowOn") ~= true then
+          local x, y, inst = tonumber(rawget(t, "x")), tonumber(rawget(t, "y")), tonumber(rawget(t, "instanceID"))
+          local entry = rawget(p, "entry")
+          local pos = type(entry) == "table" and tonumber(rawget(entry, "pos"))
+          if x and y and inst and pos and pos > after and (not best or pos < best.pos) then
+            best = { pos = pos, x = x, y = y, inst = inst, entry = entry }
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+function O.Ahead(w, n)
+  local out = {}
+  local lib = Pins()
+  local after = w and tonumber(w.pos)
+  if not (lib and after and n and n > 0) then return out end
+  local best = LookNext(rawget(lib, "worldmapPinRegistry"), rawget(lib, "worldmapPins"), after, nil)
+  best = LookNext(rawget(lib, "minimapPinRegistry"), rawget(lib, "minimapPins"), after, best)
+  if not best then return out end
+  local N = ns.Nav
+  local lines = rawget(best.entry, "lines")
+  local t = type(lines) == "table" and Clean(rawget(lines, 1)) or Clean(rawget(best.entry, "giver"))
+  local name, label = N.GuideStopName("OpenXP", t, best.pos)
+  local nw = { x = best.y, y = best.x, cont = best.inst, pos = best.pos, guide = w.guide }
+  local X = ns.RestedXP
+  local H = X and X.HeightXY
+  out[1] = { x = nw.x, y = nw.y, cont = nw.cont, z = H and H(nw.cont, nw.x, nw.y), name = name, guide = label,
+    npcText = N.StepText(t, false, true), key = O.Key(nw) }
+  return out
+end
+
 function O.Tick()
   if not O.On() or not ns.Nav then return end
   local N = ns.Nav
@@ -173,9 +211,13 @@ function O.Tick()
   local key = w and O.Key(w)
   local i, d = O.Stop()
   if d and d.openxp ~= key then
-    -- (OpenXP moved past it: the step is done, so is the stop)
-    N.RemoveStop(i)
-    d = nil
+    -- (its waypoint moved round a quest's area, the player in it: the stop moved there quietly, no new route;
+    -- N.GuideStepMoved)
+    if not (key and N.GuideStepMoved and N.GuideStepMoved(d, "openxp", key, N.GuideKeyStep(key), w.x, w.y, w.cont, nil)) then
+      -- (OpenXP moved past it: the step is done, so is the stop)
+      N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
+      d = nil
+    end
   end
   -- (where floors stack: as RestedXP Route's, X.HeightXY)
   local X = ns.RestedXP
@@ -188,25 +230,31 @@ function O.Tick()
       if N.Invalidate then N.Invalidate() end
     end
   end
-  if key and not d then
-    if O.lastKey == key then
-      -- (OpenXP still on the same place and its stop gone: another route was picked, or it was removed by hand)
-      O.SetOn(false)
-      ns.Print(L["OpenXP Route: off (the route was changed). Click OpenXP Route to follow the guide again."])
-      return
-    end
+  local what = not d and N.GuideNoStop(O, key, "OpenXP")
+  if what == "off" then
+    -- (its stop gone with the player's own change, the guide still on the same place: another route set, the route
+    -- cleared, its stop removed by hand. Nothing else turns it off, item 206: a stop AzerothGPS took out is put back,
+    -- a route set by code (a dungeon's boss route, another addon's) waited behind; Nav's N.GuideNoStop)
+    O.SetOn(false)
+    ns.Print(L["OpenXP Route: off (the route was changed). Click OpenXP Route to follow the guide again."])
+    return
+  end
+  if what == "put" then
     local name, guide, full = O.Name(w)
     N.InsertStop({ x = w.x, y = w.y, z = H and H(w.cont, w.x, w.y), cont = w.cont, name = name, guide = guide,
-      npcText = full, openxp = key }, 1, true)
+      npcText = full, openxp = key, guideStep = N.GuideKeyStep(key) }, 1, true)
   end
   O.lastKey = key
+  local GA = ns.GuideAhead
+  if GA then GA.Sync("openxp", w and O.Ahead(w, GA.Count() - 1)) end
+  N.GuideSeen(O, O.Stop() ~= nil) -- (its stop in the route now: N.GuideNoStop)
 end
 
 function O.SetOn(on)
   local cdb = CDB()
   if not cdb then return end
-  cdb.openxpFollow = on and true or false -- (off is kept too: the default is on)
-  O.lastKey = nil
+  cdb.openxpFollow = on and true or false -- (off is kept too)
+  if ns.Nav and ns.Nav.GuideReset then ns.Nav.GuideReset(O) else O.lastKey = nil end
 end
 
 -- The button: on replaces the route with OpenXP's current step (and each one after it); off leaves the route.

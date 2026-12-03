@@ -274,7 +274,9 @@ end
 function API.RouteTo(level, x, y, z, name)
   level, x, y = tonumber(level), tonumber(x), tonumber(y)
   if not (level and x and y and ns.Nav and ns.Nav.SetStops) then return false end
-  local ok, asking = ns.Nav.SetStops({ { x = x, y = y, cont = level, z = tonumber(z), name = name, icon = 1 } })
+  -- (another addon's route, not the player's own: a leveling guide's route waits behind it, Nav's N.ByCode, item 206)
+  local ok, asking = ns.Nav.ByCode(ns.Nav.SetStops,
+    { { x = x, y = y, cont = level, z = tonumber(z), name = name, icon = 1 } })
   if ok and GPS() then GPS().Redraw() end
   return ok and true or false, asking and true or nil
 end
@@ -468,7 +470,7 @@ local function RouteToStops(stops, opts)
     end
     if quests and N.SaveQuestChoices then N.SaveQuestChoices() end
     if #kept == 0 then return false, "left_out" end
-    local ok, asking = N.SetStops(kept, fastest, nil, (not fastest) or nil)
+    local ok, asking = N.ByCode(N.SetStops, kept, fastest, nil, (not fastest) or nil) -- (another addon's: item 206)
     if not ok then return false, asking and "asking" or "refused" end
     if quests then
       N.questRouteStale = nil

@@ -100,16 +100,23 @@ def test_one_guide_at_a_time():
     assert A.On() and not Q.On() and len(_stops(ns)) == 1 and _stops(ns)[0][4]
 
 
-def test_azeroth_pilot_route_is_on_by_itself_and_the_other_guides_first():
+def test_azerothpilot_route_is_off_until_the_player_turns_it_on():
+    # (on by itself with its addon loaded until 1.4.5; a player's report on 1.4.4.2, 2026-12-02: "Zygor will get set
+    # to 'On' and I cant interact with any of the map options". Now only the player's pick turns a guide on)
     lua, ns = _game(off=False)
     lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = 300.0, 2200.0, 1")
     A = ns.AzerothPilot
-    assert A.On() and ns.CharDB().aprFollow is None
+    assert not A.On() and ns.CharDB().aprFollow is None
     A.Tick()
-    assert len(_stops(ns)) == 1
+    assert _stops(ns) == []  # (nothing routed by itself)
+    A.Toggle()  # (the player's pick: its button)
+    assert A.On() and ns.CharDB().aprFollow is True
+    # (another guide addon loaded too: neither on by itself; the one picked, only)
     lua, ns = _game(off=False)
+    lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = 300.0, 2200.0, 1")
     lua.execute("RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = { index = 3, active = true } } }")
-    A, X = ns.AzerothPilot, ns.RestedXP
-    assert X.On() and not A.On()
-    X.Toggle()
-    assert not X.On() and A.On()
+    assert not any(ns[k].On() for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp"))
+    ns.AzerothPilot.Toggle()
+    assert ns.AzerothPilot.On() and [k for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp") if ns[k].On()] == ["AzerothPilot"]
+
+

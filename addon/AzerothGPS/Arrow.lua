@@ -314,11 +314,42 @@ local function ShowArrived()
   lastSet.rot, lastSet.color, lastSet.jump = nil, nil, nil -- (off the ring: set again at once)
 end
 
+-- In a guide's quest step's area (Nav's N.GuideQuestHold; 1.4.5, Kooki3z: "arrow gets blue arrived look with quest "!"
+-- indicator instead of rerouting in the same quest area over and over"): the Arrived look (ShowArrived: the flight's
+-- blue, smaller, held where it last pointed) with the game's available quest "!" at its top right, "In the quest area"
+-- in the same blue under it; the directions the step's name and its quests' objectives (N.GuideQuestLines). The guide
+-- moving its waypoint round the area changes nothing here; walked out of the area, the next look routes again.
+A.QUEST_HELD_TEXT = L["|cffffd100In the quest area|r"]:gsub("|cffffd100", "|cff99ccff")
+local function QuestHeldText()
+  local N = ns.Nav
+  path, maneuvers = nil, nil
+  arrow:SetAlpha(1)
+  arrow:Show()
+  ShowArrived()
+  dist:SetText(A.QUEST_HELD_TEXT)
+  bang:ClearAllPoints()
+  bang:SetSize(K(22), K(22))
+  bang:SetPoint("CENTER", arrow, "TOPRIGHT", -K(2), -K(2))
+  bang:SetAlpha(1)
+  bang:Show()
+  A.questHeldShown = true
+  local lines = N.GuideQuestLines()
+  table.remove(lines, 1) -- (its "In the quest area": under the arrow already)
+  return RenderLines(lines)
+end
+
 local function UpdateText(px, py, cont)
   local N = ns.Nav
   A.heldShown = nil
   A.shore = nil -- (swimming with no route: the shore to get out at, set below)
   ns.Nav.Status(px, py, cont) -- keeps the route current and advances stops, even with the GPS hidden
+  A.questHeldShown = nil
+  if A.held and N.GuideQuestHeld and N.GuideQuestHeld() then -- (in a guide's quest step's area: QuestHeldText)
+    SetUse(nil)
+    useIcon:Hide()
+    useGlow:Hide()
+    return QuestHeldText()
+  end
   -- the route starting with a hearthstone or teleport from here (its step 1): said as that, with its
   -- button where the arrow is (asked, 2026-10-01: the turns of the walk after it were shown instead,
   -- out of step with the steps), the walk after it next
@@ -387,6 +418,18 @@ local function UpdateText(px, py, cont)
     local dd = d.cont == cont and math.sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) or nil
     line3:SetText(dd and string.format("%s  |cffffffff%s|r", StopLabel(d, #N.stops), N.FormatDistance(dd))
       or StopLabel(d, #N.stops))
+    line4:SetText("")
+    for _, row in ipairs(rows) do row:Hide() end
+    return true
+  end
+  if not d and N.guideWaiting then
+    -- (a leveling guide's route on, its step with no place to go now: waiting for its next one, Nav's N.GuideNoStop;
+    -- item 206: the guide's route stays on, said so instead of no route)
+    path, maneuvers = nil, nil
+    arrow:Hide()
+    line1:SetText(L["|cff9d9d9dWaiting for the guide's next step|r"])
+    line2:SetText(N.guideWaiting)
+    line3:SetText("")
     line4:SetText("")
     for _, row in ipairs(rows) do row:Hide() end
     return true
@@ -965,6 +1008,7 @@ end
 -- With no route, the placeholder shows (unlocked) only while there's a reason to place them: Options open, the tutorial.
 function A.Placing()
   if ns.Tutorial and ns.Tutorial.run then return true end
+  if ns.Setup and ns.Setup.OnDirections and ns.Setup.OnDirections() then return true end -- (the setup's directions page, item 172)
   return (ns.Options and ns.Options.IsShown and ns.Options.IsShown()) and true or false
 end
 function A.Locked(f)
@@ -1190,6 +1234,7 @@ function A.Init()
   line1:SetJustifyH("LEFT")
   A.line1 = line1 -- (the tests)
   A.distText = dist -- (the tests: "Arrived" under the arrow)
+  A.bangTex = bang -- (the tests: the quest "!" by the arrow)
   line2 = dir:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   line2:SetPoint("TOPLEFT", line1, "BOTTOMLEFT", 0, -2)
   line2:SetPoint("RIGHT", -8, 0)

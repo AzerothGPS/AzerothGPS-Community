@@ -96,10 +96,184 @@ NAMED_WALKS = [(0, 1795410740, "Blackrock Mountain's switchback to Blackrock Dep
 # (cont, name, x0, y0, x1, y1): the box over the town and its approaches (its outer doors on the land round it).
 WALLED = [
     (0, "Dalaran", -175.0, 0.0, 580.0, 650.0),
+    # (Booty Bay, 1.4.5, Kooki3z 2026-12-01: "are we using 2yd cells for booty bay? this routing is very confused here,
+    # should be going up the steps": its buildings, stairs, walkways and docks stacked round the bay, the inn's floors
+    # over each other, Gringer's tower; the box over the town, its docks and the tunnel road in from the north)
+    (0, "Booty Bay", -14750.0, 150.0, -14050.0, 700.0),
+    # (1.4.5, item 164 batch 1: the most complex towns outside the city grids, their NPCs' boxes and 30 yd round; kept
+    # only where routes to its NPCs change for the better, the rest in WALLED_HELD)
+    (0, "Thelsamar", -5722.0, -4326.0, -5592.0, -4218.0),
+    # (item 164 batch 2: kept where its NPCs' routes changed for the better)
+    (1, "Ashenvale hub 2086", 2031.0, -1262.5, 2141.0, -1123.5),
+    # (item 164 batch 3: kept where its NPCs' routes changed for the better, its buildings' tests passing)
+    (1, "Dolanaar", 9653.0, 845.5, 9935.0, 1062.5),
+    (0, "Darkshire", -10647.0, -1351.5, -10469.0, -1078.5),
+    (1, "Astranaar", 2639.5, -472.0, 2858.5, -254.0),
+    (1, "Nijel's Point", 68.0, 1202.5, 286.0, 1313.5),
+    # (item 164 batch 4: kept where its NPCs' routes changed for the better, its buildings' tests passing)
+    (0, "Menethil Harbor", -3889.0, -918.5, -3615.0, -669.5),
+    (1, "Stonetalon Peak", 2313.5, 1734.0, 2598.5, 2036.0),
+    (2991, "Zephras Isle 3295", 3205.5, 1676.0, 3384.5, 1870.0),
+    (0, "Lakeshire", -9381.5, -2328.0, -9140.5, -1998.0),
+    # (item 164 batch 5: kept where its NPCs' routes changed for the better, its buildings' tests passing)
+    (0, "Loch Modan -5841,-2614", -5923.0, -2676.5, -5759.0, -2551.5),
+    (0, "Hillsbrad Foothills -823,-542", -961.0, -640.5, -685.0, -443.5),
+    (1, "Desolace -1682,3160", -1801.0, 3027.5, -1563.0, 3292.5),
+    (1, "The Barrens -2376,-1938", -2434.5, -2025.5, -2317.5, -1850.5),
+    # (item 164 batch 6: kept where its NPCs' routes changed for the better, the existing tests passing)
+    (0, "Badlands -6661,-2190", -6720.0, -2270.5, -6602.0, -2109.5),
+    (0, "Dun Morogh -5620,-484", -5700.5, -576.0, -5539.5, -392.0),
+    (1, "Un'Goro Crater -6181,-1104", -6282.0, -1182.0, -6080.0, -1026.0),
+    (0, "Stranglethorn Vale -11819,1291", -11885.0, 1212.5, -11753.0, 1369.5),
+    # (item 164 batch 7: kept where its NPCs' routes changed for the better, the existing tests passing)
+    (1, "Durotar -805,-4935", -888.5, -5018.0, -721.5, -4852.0),
+    (0, "Silverpine Forest 524,1574", 423.0, 1465.5, 625.0, 1682.5),
+    (1, "Thousand Needles -6205,-3903", -6281.5, -4001.0, -6128.5, -3805.0),
+    # (item 164 batch 8: kept where its NPCs' routes changed for the better, the existing tests passing)
+    # (item 164/165 batch 9: kept where its NPCs' routes changed for the better, the existing tests passing)
+    (0, "Deadmines entrance", -11320.0, 1450.0, -10950.0, 1760.0),
+    # (item 193, Kooki3z 2026-12-01: "seems we missed some walls": the palisade and the iron fence; held in 164 batch 3
+    # for its longer routes, which are the walks round to its gates)
+    (0, "Hammerfall", -1049.0, -3590.5, -881.0, -3447.5),
+    # (item 195, Kooki3z 2026-12-01: "consider all held back 35 towns accepted because it's likely routes were going
+    # through walls making them shorter": every town 164 held, the caves and the unchanged left as they were)
+    (1, "Dustwallow Marsh -3139,-2878", -3221.5, -2966.5, -3056.5, -2789.5),
+    (0, "Arathi Highlands -1249,-2518", -1309.5, -2576.5, -1188.5, -2459.5),
+    (1, "Ashenvale 3355,1035", 3301.0, 964.5, 3409.0, 1105.5),
+    (1, "Mount Hyjal 5091,-1423", 5010.0, -1501.5, 5172.0, -1344.5),
+    (0, "Dun Morogh -5696,-1583", -5756.0, -1642.0, -5636.0, -1524.0),
+    (0, "Tirisfal Glades 1722,-703", 1629.0, -764.0, 1815.0, -642.0),
+    (0, "Western Plaguelands 950,-1438", 898.5, -1488.5, 1001.5, -1387.5),
+    (1, "Stonetalon Mountains 919,880", 864.0, 788.5, 974.0, 971.5),
+    (0, "Dun Morogh -5491,-650", -5561.0, -712.5, -5421.0, -587.5),
+    (0, "Riverglades -8177,-5670", -8275.0, -5792.0, -8079.0, -5548.0),
+    (1, "Stonetalon Mountains 971,989", 889.5, 879.5, 1052.5, 1098.5),
+    (0, "Riverglades -7951,-4760", -8042.5, -4855.5, -7859.5, -4664.5),
+    (0, "Loch Modan -4832,-2668", -4890.5, -2730.5, -4773.5, -2605.5),
+    (1, "Camp Mojache", -4515.0, 84.5, -4271.0, 339.5),
+    (1, "Auberdine", 6295.0, 319.5, 6611.0, 630.5),
+    (0, "Aerie Peak west", 212.0, -2235.0, 430.0, -2057.0),
+    (0, "Grom'gol", -12471.0, 104.0, -12305.0, 266.0),
+    (1, "Feathermoon", -4539.5, 3197.0, -4286.5, 3381.0),
+    (0, "Northshire", -8963.5, -272.0, -8820.5, -64.0),
+    (2991, "Zephras Isle 2145", 2100.0, 886.0, 2190.0, 1046.0),
+    (0, "Ravenholdt Manor", -34.5, -1658.5, 60.5, -1551.5),
+    (0, "Zone 2548 keep", -9245.0, -5055.0, -9039.0, -4937.0),
+    (1, "Razor Hill center", 238.0, -4801.0, 412.0, -4621.0),
+    (0, "Thorium Point", -6796.0, -1350.5, -6376.0, -1057.5),
+    (0, "Searing Gorge cauldron", -6948.5, -1371.5, -6835.5, -1120.5),
+    (0, "Stonard", -10536.5, -3369.0, -10361.5, -3209.0),
+    (0, "Anvilmar", -6151.0, 335.0, -6019.0, 435.0),
+    (1, "Shadowglen", 10359.5, 683.5, 10556.5, 900.5),
+    (1, "Zone 2482 hub", 5082.5, -3418.5, 5255.5, -3271.5),
+    (2991, "Zephras Isle hub", 3993.5, 1765.0, 4120.5, 1951.0),
+    (0, "Aerie Peak", 173.5, -2073.0, 326.5, -1969.0),
+    (0, "Brill", 2199.5, 202.5, 2360.5, 377.5),
+]
+# (item 164's places baked and checked whose routes changed for the worse somewhere: held for Kooki3z's look, not baked
+# or shipped; their ids as they were in WALLED then, the batch's report in worker-status.md)
+WALLED_HELD = [
+    # (item 195: still held, more)
+    (0, "Loch Modan -5340,-2972", -5464.0, -3098.5, -5216.0, -2845.5),  # (item 195: held, Thelsamar: a route ending in it searched its whole grid from every door, ~12 s on a slow client (test_frame_budget))
+    # (item 195: still held, more)
+    (1, "Cenarion Hold", -6910.0, 679.0, -6710.0, 923.0),  # (item 195: held, the coverage sample: Baristolth of the Shifting Sands not reached)
+    # (item 195: still held, more)
+    (0, "Tower of Azora", -9607.0, -764.5, -9493.0, -655.5),  # (item 195: held, the coverage sample: Servant of Azora not reached)
+    # (item 195: still held)
+    (0, "Elwynn Forest -9476,50", -9526.0, -39.0, -9426.0, 139.0),  # (item 195: held, its upstairs room's building tests (Goldshire))
+    (1, "Theramore", -3926.5, -4586.5, -3583.5, -4337.5),  # (item 195: held, Jaina's tower and Janene's stairs (the building tests))
+    (1, "Splintertree Post", 2221.0, -2603.5, 2423.0, -2472.5),  # (item 195: held, Astranaar to Splintertree over its settle budget)
+    (1, "The Barrens -446,-2631", -581.0, -2739.5, -311.0, -2522.5),  # (item 195: held, the reroute test (test_rejoin_143))
+    (0, "Burning Steppes -8377,-2757", -8429.0, -2810.0, -8325.0, -2704.0),  # (item 195: held, no door outside its fence: no patch)
+    # (batch 9)
+    (0, "Blackrock Mountain", -7750.0, -1250.0, -7100.0, -750.0),
+    (1, "Wailing Caverns mouth", -900.0, -2320.0, -600.0, -2000.0),
+    (1, "Woodpaw Den", -4950.0, 720.0, -4720.0, 960.0),
+    (1, "Darkmist Cavern", -2900.0, -2700.0, -2600.0, -2450.0),
+    (0, "Plaguewood tunnel", 2900.0, -2900.0, 3160.0, -2640.0),
+    (1, "Darkcloud Pinnacle", -5100.0, -2130.0, -4800.0, -1830.0),
+    (1, "Highperch", -5200.0, -1180.0, -4780.0, -850.0),
+    # (batch 8)
+
+
+
+
+
+
+
+    # (batch 7)
+    (1, "Mulgore -2278,-390", -2427.0, -525.5, -2129.0, -254.5),
+
+    (1, "Thousand Needles -5443,-2432", -5514.0, -2496.5, -5372.0, -2367.5),
+
+
+    (0, "Eastern Plaguelands 2290,-5318", 2221.5, -5382.0, 2358.5, -5254.0),
+    (1, "The Barrens 1044,-2129", 996.0, -2195.5, 1092.0, -2062.5),
+    # (batch 6)
+    (1, "Tanaris -7161,-3773", -7269.5, -3893.0, -7052.5, -3653.0),
+
+
+
+    (0, "Hillsbrad Foothills -22,-927", -77.0, -1026.0, 33.0, -828.0),
+    (1, "Winterspring 6740,-4673", 6649.5, -4772.0, 6830.5, -4574.0),
+    # (batch 5)
+
+
+    (1, "Felwood 5123,-346", 5034.5, -396.5, 5211.5, -295.5),
+
+
+    (1, "Mulgore -2903,-246", -2970.5, -309.0, -2835.5, -183.0),
+    # (batch 4; Brill: its patch put the First Aid trainer's way through a wall, overhead)
+    (0, "Deathknell", 1804.0, 1526.5, 1912.0, 1671.5),
+    (1, "Ratchet", -1080.0, -3803.0, -738.0, -3605.0),
+
+    (0, "Flame Crest", -7534.5, -2231.5, -7429.5, -2114.5),
+
+
+    # (batch 3)
+    (1, "Valley of Trials", -675.5, -4352.0, -530.5, -4072.0),
+
+
+
+
+    # (batch 2)
+
+
+
+
+
+
+
+    (0, "Caer Darrow", 1026.5, -2619.5, 1181.5, -2482.5),
+
+
+
+
+
+
+
+    (1, "Razor Hill", 265.5, -4885.0, 386.5, -4797.0),
+
+
 ]
 WALLED_ID0 = 1000  # (the walled towns' cluster ids: WALLED_ID0 + their place in WALLED, 1-based)
+# (the towns whose fence isn't filled: closed over its gaps but what the town rings round left out: Booty Bay's bay)
+WALLED_OPEN = {"Booty Bay", "Thelsamar", "Ashenvale hub 2086", "Dolanaar", "Darkshire", "Astranaar", "Nijel's Point", "Menethil Harbor", "Stonetalon Peak", "Zephras Isle 3295", "Lakeshire", "Loch Modan -5841,-2614", "Hillsbrad Foothills -823,-542", "Desolace -1682,3160", "The Barrens -2376,-1938", "Badlands -6661,-2190", "Dun Morogh -5620,-484", "Un'Goro Crater -6181,-1104", "Stranglethorn Vale -11819,1291", "Durotar -805,-4935", "Silverpine Forest 524,1574", "Thousand Needles -6205,-3903", "Deadmines entrance", "Dustwallow Marsh -3139,-2878", "Arathi Highlands -1249,-2518", "Ashenvale 3355,1035", "Mount Hyjal 5091,-1423", "Dun Morogh -5696,-1583", "Tirisfal Glades 1722,-703", "Western Plaguelands 950,-1438", "Stonetalon Mountains 919,880", "Dun Morogh -5491,-650", "Riverglades -8177,-5670", "Stonetalon Mountains 971,989", "Riverglades -7951,-4760", "Loch Modan -4832,-2668", "Camp Mojache", "Auberdine", "Aerie Peak west", "Grom'gol", "Feathermoon", "Northshire", "Zephras Isle 2145", "Ravenholdt Manor", "Zone 2548 keep", "Razor Hill center", "Thorium Point", "Searing Gorge cauldron", "Stonard", "Anvilmar", "Shadowglen", "Zone 2482 hub", "Zephras Isle hub", "Aerie Peak", "Brill"}
 UNDER_Z = 8.0  # yards a coarse floor lies under the patch's floors in its cell to be ground under the town
 CLOSE_CELLS = 2  # coarse cells: the fence closed over gaps this wide on each side (grown, filled, shrunk back)
+# Towns on the ground whose buildings are fenced too (1.4.5, item 205, Kooki3z 2026-12-02 in Brill: "here routing tries
+# to go through the building, might be resolved by 2yd grid for brill though"). An open town's fence (UNDER_Z) holds
+# only the cells with a walked floor over another (Brill's inn and its upstairs); the world grid's 8.33 yd cells walked
+# through the town hall's and the houses' walls, straddling them. Here every coarse cell ROOF_MIN or more of whose fine
+# cells have a roof over their floor (a model's face ROOF_Z or more over it: the town hall's pitched roof is no floor
+# of the grid's) is the fence's too, and the cells those shut in (not grown: the streets between the buildings stay the
+# world grid's); and a floor under a roof is never a door nor the coarse grid's, whatever its cell. A walk past the
+# buildings goes round them; a leg ending in one walks the patch, in by its door. Their fences are marked `ground`
+# (FinePatch.lua's FP.FenceZ: the ground's height there is the ground floor's, not "no height" as on Dalaran's platform).
+WALLED_ROOFED = {"Brill"}
+ROOF_Z = 4.0  # yards: a model's face this far over a floor is a roof (or a ceiling) over it (a cart or a fence is less)
+CRAWL_Z = 4.5  # yards: a floor under a roof with another this near over it is under that one (no one stands there)
+ROOF_MIN = 4  # fine cells of a coarse cell's 16 with a roof: the cell is a building's (its edge too: 8 left the walls' cells out)
 
 
 def work_dir() -> Path:
@@ -988,12 +1162,79 @@ def bake_cluster(k: dict, game: Game, log=print) -> dict:
     return {"id": k["id"], "ok": False, "why": why}
 
 
-def fence_cells(g: FineGrid, reached: set, coarse_cells) -> set:
+def roof_tops(g: FineGrid, models) -> dict:
+    """{(i, j): the highest of the models' faces (WMOs' and doodads', walkable or not: a pitched roof too) over each
+    fine cell's middle} (WALLED_ROOFED)."""
+    tops = {}
+    M = np.asarray(models, float).reshape(-1, 3, 3)
+    if not len(M) or not g.surf:
+        return tops
+    cx = g.x0 + (np.arange(g.w) + 0.5) * g.cell
+    cy = g.y0 + (np.arange(g.h) + 0.5) * g.cell
+    top = np.full((g.w, g.h), -np.inf)
+    for t in M:
+        a, b, c = t
+        i0, i1 = max(0, int((t[:, 0].min() - g.x0) / g.cell)), min(g.w - 1, int((t[:, 0].max() - g.x0) / g.cell))
+        j0, j1 = max(0, int((t[:, 1].min() - g.y0) / g.cell)), min(g.h - 1, int((t[:, 1].max() - g.y0) / g.cell))
+        den = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        if i0 > i1 or j0 > j1 or abs(den) < 1e-9:
+            continue
+        qx, qy = np.meshgrid(cx[i0:i1 + 1] - a[0], cy[j0:j1 + 1] - a[1], indexing="ij")
+        u = (qx * (c[1] - a[1]) - (c[0] - a[0]) * qy) / den
+        v = ((b[0] - a[0]) * qy - qx * (b[1] - a[1])) / den
+        z = np.where((u >= 0) & (v >= 0) & (u + v <= 1), a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]), -np.inf)
+        sub = top[i0:i1 + 1, j0:j1 + 1]
+        np.maximum(sub, z, out=sub)
+    for (i, j) in g.surf:
+        if np.isfinite(top[i, j]):
+            tops[(i, j)] = float(top[i, j])
+    return tops
+
+
+def roofed_nodes(g: FineGrid, tops: dict) -> set:
+    """The surfaces {(i, j, k)} under a roof: a model's face (roof_tops) or another floor ROOF_Z or more over them (a
+    cellar under the ground: Brill's Captured Scarlet Zealot, 6 yd under the yard by the inn, in by the inn's stair)."""
+    out = set()
+    for (i, j), ss in g.surf.items():
+        t = max([s[0] for s in ss] + [tops.get((i, j), -math.inf)])
+        out.update((i, j, k) for k, s in enumerate(ss) if t - s[0] >= ROOF_Z)
+    return out
+
+
+def crawl_nodes(g: FineGrid, tops: dict) -> set:
+    """The surfaces under a roof with another surface over them less than CRAWL_Z higher, under the roof too: the
+    ground under a building's floor (WALLED_ROOFED)."""
+    out = set()
+    for (i, j), ss in g.surf.items():
+        t = tops.get((i, j))
+        if t is None:
+            continue
+        for k, s in enumerate(ss):
+            if t - s[0] >= ROOF_Z and any(0 < o[0] - s[0] < CRAWL_Z and o[0] < t for o in ss):
+                out.add((i, j, k))
+    return out
+
+
+def roofed_cells(g: FineGrid, tops: dict) -> set:
+    """The coarse cells {(gx, gy)} ROOF_MIN or more of whose fine cells have their lowest floor under a roof
+    (roof_tops; WALLED_ROOFED)."""
+    k = WM.T / COARSE_PER
+    n = defaultdict(int)
+    for (i, j), ss in g.surf.items():
+        t = tops.get((i, j))
+        if t is not None and t - min(s[0] for s in ss) >= ROOF_Z:
+            x, y = g.x0 + (i + 0.5) * g.cell, g.y0 + (j + 0.5) * g.cell
+            n[(math.floor(x / k), math.floor(y / k))] += 1
+    return {c for c, v in n.items() if v >= ROOF_MIN}
+
+
+def fence_cells(g: FineGrid, reached: set, coarse_cells, fill: bool = True, roofed: set | None = None) -> set:
     """A walled town's fence (WALLED): the coarse cells {(gx, gy)} where the town lies over the ground: the patch's
     reached floors there UNDER_Z or more apart (a street over the ground under the platform), or a reached land floor of
     the coarse grid UNDER_Z or more under the patch's with no patch floor within FLOOR_Z of it (ground only the coarse
     grid walks); and every cell they shut in (not joined to the box's rim by cells outside the fence, side to side).
-    `coarse_cells(gx, gy)`: [(z, flags)]."""
+    `coarse_cells(gx, gy)`: [(z, flags)]. `roofed` (WALLED_ROOFED: roofed_cells): buildings' cells, fenced too with
+    the cells they shut in, not grown."""
     k = WM.T / COARSE_PER
     fine = defaultdict(list)
     for n in reached:
@@ -1017,9 +1258,12 @@ def fence_cells(g: FineGrid, reached: set, coarse_cells) -> set:
     # one floor, is the town's too)
     r = CLOSE_CELLS
     grown = {(gx + dx, gy + dy) for gx, gy in under for dx in range(-r, r + 1) for dy in range(-r, r + 1)}
-    filled = _filled(grown, gx0, gy0, gx1, gy1)
-    return {(gx, gy) for gx, gy in filled
-            if all((gx + dx, gy + dy) in filled for dx in range(-r, r + 1) for dy in range(-r, r + 1))} | (under & filled)
+    filled = _filled(grown, gx0, gy0, gx1, gy1) if fill else grown
+    out = {(gx, gy) for gx, gy in filled
+           if all((gx + dx, gy + dy) in filled for dx in range(-r, r + 1) for dy in range(-r, r + 1))} | (under & filled)
+    if roofed:
+        out |= _filled(set(roofed), gx0, gy0, gx1, gy1)
+    return out
 
 
 def _filled(under: set, gx0: int, gy0: int, gx1: int, gy1: int) -> set:
@@ -1060,17 +1304,41 @@ def bake_walled(k: dict, game: Game, log=print) -> dict:
     g = box_grid(k["cont"], tx, ty, gx0, gy0, w, h, mesh=mesh, models=models)
     if g is None or not g.surf:
         return {"id": k["id"], "ok": False, "why": "no grid"}
+    roofed = k["walled"] in WALLED_ROOFED
+    tops = roof_tops(g, models) if roofed else {}
+    if roofed:
+        # (the ground under a building's floor is no floor: Brill's town hall stands 2-4 yd over it, and the patch's walk
+        # went in along the ground under the floor to Magistrate Sevren's spot, 3.5 yd under him)
+        under = crawl_nodes(g, tops)
+        g = prune(g, {n for n in g.nodes() if n not in under})
     j = judge(g, game, k["cont"])
     g.flags = j["flags"]
     C = coarse(k["cont"])
-    fence = fence_cells(g, set(j["fd"]), C.cell_at)
+    fence = fence_cells(g, set(j["fd"]), C.cell_at, fill=k["walled"] not in WALLED_OPEN,
+                        roofed=roofed_cells(g, tops) if roofed else None)
     kc = WM.T / COARSE_PER
     inside = 0
+    # (an open town's (WALLED_OPEN) water's edge in the fence: a patch floor DOOR_Z or less over the coarse grid's
+    # reached water there is a door, the swim in the bay to Booty Bay's landings; the coarse grid swims to it)
+    open_town = k["walled"] in WALLED_OPEN
+    water_doors = set()
     for n in g.nodes():
         x, y = g.point(n)
-        if (math.floor(x / kc), math.floor(y / kc)) in fence:
+        cell = (math.floor(x / kc), math.floor(y / kc))
+        if cell in fence:
             g.flags[n] = 0
             inside += 1
+            if open_town and any(f & F_SWIM and f & F_REACH and 0 <= g.z(n) - cz <= DOOR_Z
+                                 for cz, f in C.cell_at(*cell)):
+                g.flags[n] = F_DOOR
+                water_doors.add(n)
+    # (a roofed town's floor under a roof, WALLED_ROOFED, is the patch's wherever its coarse cell is: no door, not the
+    # coarse grid's (F_OK). Indoors in a cell the fence left to the coarse grid (a building's edge), the coarse walk to a
+    # door there crossed the building's wall: Brill's town hall's west wall)
+    if roofed:
+        for n in roofed_nodes(g, tops):
+            if n in g.flags:
+                g.flags[n] &= ~(F_DOOR | F_OK)
     # (a door only where the coarse grid walks to it from the box's outer doors round the fence: a bank shut in by the
     # fence was a door no walk outside reached, and the leg had no way)
     doors = [n for n, f in g.flags.items() if f & F_DOOR]
@@ -1084,7 +1352,7 @@ def bake_walled(k: dict, game: Game, log=print) -> dict:
         _cd, cd = game.dist(k["cont"], seeds, (g.x0, g.y0, x1, y1), [(*g.point(n), g.z(n)) for n in doors], FLOOR_Z,
                             DOOR_Z, fence)
         for n, v in zip(doors, cd):
-            if v < 0:
+            if v < 0 and n not in water_doors:
                 g.flags[n] &= ~F_DOOR
     doors = {n for n, f in g.flags.items() if f & F_DOOR}
     if not doors:
@@ -1092,8 +1360,9 @@ def bake_walled(k: dict, game: Game, log=print) -> dict:
     keep = g.reach_from(doors) | g.reach_to(doors)
     g2 = prune(g, keep)
     return {"id": k["id"], "ok": True, "side": max(box[2] - box[0], box[3] - box[1]), "grid": g2,
-            "fence": sorted(fence), "walled": k["walled"], "served": [f"walled: {k['walled']}"], "spots": 0,
-            "surfaces": sum(len(v) for v in g2.surf.values()), "inside": inside,
+            "fence": sorted(fence), "walled": k["walled"], "ground": k["walled"] in WALLED_ROOFED,
+            "served": [f"walled: {k['walled']}"], "spots": 0,
+            "surfaces": sum(len(v) for v in g2.surf.values()), "inside": inside, "water_doors": len(water_doors),
             "doors": sum(1 for f in g2.flags.values() if f & F_DOOR)}
 
 
@@ -1216,7 +1485,8 @@ def texts(res: list) -> dict:
     fences = [(cont, r) for cont in sorted(by) for r in sorted(by[cont], key=lambda r: r["id"]) if r.get("fence")]
     idx.append("ns.FinePatchFences = {")
     for cont in sorted({c for c, _r in fences}):
-        rows = ", ".join(f'{{ id = {r["id"]}, name = "{r["walled"]}", cells = "{fence_text(r["fence"])}" }}'
+        rows = ", ".join(f'{{ id = {r["id"]}, name = "{r["walled"]}", cells = "{fence_text(r["fence"])}"'
+                         + (", ground = true" if r.get("ground") else "") + " }"
                          for c, r in fences if c == cont)
         idx.append(f"  [{cont}] = {{ {rows} }},")
     idx.append("}")

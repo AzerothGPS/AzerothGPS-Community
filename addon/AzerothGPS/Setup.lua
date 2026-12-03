@@ -20,8 +20,8 @@
 -- cut out of the game world with a gold glow, drawn straight on the card: no screen box behind it), shown pixel
 -- for pixel on a 1440-high screen at UI scale 1 (S.REF_PPU) and at the same size in UI units on any other.
 --
--- THE POPUPS (Kooki3z, 2026-11-25): one at login at most. A first install gets this setup, its last page What's New
--- (WhatsNew.lua); a player updating gets What's New alone, once a version, never the setup. The tutorial is never
+-- THE POPUPS (Kooki3z, 2026-11-25): one at login at most. A first install gets this setup (since 1.4.5 a guide through
+-- the main options, its last page "change all of this in Options", no What's New page: item 167); a player updating gets What's New alone, once a version, never the setup. The tutorial is never
 -- offered by a popup (Tutorial.lua): only Options > Help and /agps tutorial start it.
 --
 -- THE TIPS: until the first route is done (a trip's last stop reached, Nav's arrive hooks), a fresh install shows a
@@ -45,8 +45,19 @@ S.PAD_KEYS = { PADDUP = "up", PADDDOWN = "down", PADDLEFT = "left", PADDRIGHT = 
 S.TIP_OWNER = "AzerothGPS tips" -- (Nav.arriveHooks)
 -- The settings the setup can change: taken as it opens, put back by Skip / closing.
 S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "useWorldMap",
-  -- (and the What's New page's, WhatsNew.lua: item 34, a first install's last page)
-  "centerMapToggle", "centerMapToggleCombat", "centerMapArt", "arrowStyle" }
+  "centerMapToggle", "centerMapToggleCombat", "centerMapArt", "arrowStyle",
+  -- (1.4.5, item 167: the options guide's pages)
+  "replaceMinimapLogo", "minimapRoute", "arrow", "arrowShown", "dirShown", "centerMapKeep", "allowSwim",
+  "useClassSpells", "expertJumper", "questZoneOnly", "padControl", "hz",
+  -- (item 172: the arrow's and directions' locks, the center map's page, the Quest Route page)
+  "arrowLocked", "dirLocked", "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapFade", "centerMapShape",
+  "centerMapUnlocked", "questTrackedOnly", "questTurninsOnly", "questObjectivesOnly", "questLevelOrder",
+  "questAutoReroute", "centerMapRotate" }
+-- (and the character's: the leveling guides' follow switches, CharDB)
+S.CHAR_KEYS = { "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow" }
+S.GUIDES = { RestedXP = "rxpFollow", Zygor = "zygorFollow", Polestar = "polestarFollow", Questify = "questifyFollow",
+  AzerothPilot = "aprFollow", OpenXP = "openxpFollow", FlowUp = "flowupFollow" }
+S.LOW_HZ = 10 -- (the performance page's low-end PC: redraws a second)
 S.SIZES = { { "small", L["Small"] }, { "medium", L["Medium"] }, { "large", L["Large"] } }
 
 local function GPS() return ns.settings.gps end
@@ -62,15 +73,78 @@ end
 -- The pages
 ---------------------------------------------------------------------------
 
--- A page: { id, title, key (the setting), cards = { { value, title, text, art, enabled() } }, sizes (the minimap
--- size row under the cards), when() (false: left out) }.
+-- A page: { id, title, key (the setting) or get() / set(v) (one made of several), cards = { { value, title, text, art,
+-- enabled() } }, sizes (the minimap size row under the cards), rows (choice rows under the cards: { label, choices =
+-- { { value, text } }, key or get / set, when() }), when() (false: left out), final (the last page: its text, no cards) }.
+-- (1.4.5, item 167, Kooki3z 2026-12-01: "no longer have the whats new at the end but make it a complete options guide";
+-- with his outline's changes: the minimap's follow-up on its own page, no map look, roads or rides pages)
+local function CDB() return ns.CharDB and ns.CharDB() or nil end
+function S.GuidesLoaded()
+  local out = {}
+  for mod, key in pairs(S.GUIDES) do
+    local m = ns[mod]
+    if m and m.Available then
+      local ok, v = pcall(m.Available)
+      if ok and v then out[#out + 1] = mod end
+    end
+  end
+  table.sort(out)
+  return out
+end
+-- Following a guide: any loaded one on (one guide at a time, each module's On()).
+function S.GuideFollow()
+  for _, mod in ipairs(S.GuidesLoaded()) do
+    local m = ns[mod]
+    if m.On then
+      local ok, v = pcall(m.On)
+      if ok and v then return true end
+    end
+  end
+  return false
+end
+-- On: the first loaded guide in S.GUIDE_ORDER followed, picked here by the player (a guide is never on by itself since
+-- 1.4.5), the others off (one guide at a time); off: all off.
+S.GUIDE_ORDER = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp" }
+function S.SetGuideFollow(v)
+  local c = CDB()
+  if not c then return end
+  local loaded = {}
+  for _, mod in ipairs(S.GuidesLoaded()) do loaded[mod] = true end
+  local pick
+  for _, mod in ipairs(S.GUIDE_ORDER) do
+    if loaded[mod] then
+      c[S.GUIDES[mod]] = (v and not pick) and true or false
+      if v and not pick then pick = mod end
+    end
+  end
+end
+function S.DirMode()
+  local st = GPS()
+  if st.arrow == false then return "none" end
+  local arrow, text = st.arrowShown ~= false, st.dirShown ~= false
+  return (arrow and text) and "both" or (arrow and "arrow") or "text"
+end
+function S.SetDirMode(v)
+  local st = GPS()
+  st.arrow = v ~= "none"
+  if v ~= "none" then st.arrowShown, st.dirShown = v ~= "text", v ~= "arrow" end
+end
 function S.BuildPages()
   S.PAGES = {
     { id = "minimap", title = L["Your minimap"], key = "replaceMinimap", sizes = true, cards = {
       { value = true, title = L["GPS minimap"], art = "gpsMinimap",
         text = L["The GPS map takes the minimap's corner, with the game's icons still on it."] },
       { value = false, title = L["The game's minimap"], art = "gameMinimap",
-        text = L["Keep the game's own minimap as it is."] } } },
+        text = L["Keep the game's own minimap as it is."] } },
+      -- (the follow-up that fits the pick, switching as it changes: Kooki3z, "When a player chooses to not replace the
+      -- minimap, ask if they want route lines on this regular minimap. If they do replace their minimap with ours, ask
+      -- if they want to hide the logo button")
+      rows = {
+        { label = L["Logo button"], key = "replaceMinimapLogo", choices = { { true, L["Show"] }, { false, L["Hide"] } },
+          when = function() return GPS().replaceMinimap == true end },
+        { label = L["Route on your minimap"], key = "minimapRoute",
+          choices = { { true, L["Show"] }, { false, L["Don't Show"] } },
+          when = function() return GPS().replaceMinimap ~= true end } } },
     { id = "map", title = L["Where the map opens"], key = "useWorldMap", cards = {
       { value = false, title = L["GPS map window"], art = "window",
         text = L["A window of its own that you can move and resize."] },
@@ -78,10 +152,83 @@ function S.BuildPages()
         text = L["The GPS map shows inside the game's world map (M)."],
         -- (as Options' own: not with the game's controller UI on, GPSFrame's G.WorldMapWanted)
         enabled = function() return not (ns.GPS and ns.GPS.ControllerUI and ns.GPS.ControllerUI()) end } } },
-    -- (item 34: the last page, What's New's picture and the release's new options live, WhatsNew.lua; Kooki3z: "new
-    -- installs get the welcome only, and the What's New content becomes the welcome's last page")
-    { id = "whatsnew", title = string.format(L["What's new in v%s"], ns.WhatsNew and ns.WhatsNew.VERSION or ""),
-      whatsNew = true, cards = {}, when = function() return ns.WhatsNew ~= nil end },
+    { id = "directions", title = L["Directions and arrow"], get = S.DirMode, set = S.SetDirMode, cards = {
+      { value = "both", title = L["Arrow and directions"], art = "dirBoth",
+        text = L["The arrow and the next turn's directions beside it."] },
+      { value = "arrow", title = L["Arrow only"], art = "dirArrow", text = L["Just the arrow pointing the way."] },
+      { value = "text", title = L["Directions only"], art = "dirText", text = L["Just the directions text, no arrow."] },
+      { value = "none", title = L["Neither"], art = "dirNone", text = L["Only the map's route line."] } },
+      -- (item 172, Kooki3z 2026-12-01: "a LIVE preview", an example route while there's none, the two unlocked to drag
+      -- and resize while on this page with a Lock button each; locked as the page is left: S.EnterDirections)
+      enter = function() S.EnterDirections() end, leave = function() S.LeaveDirections() end,
+      rows = {
+        { label = L["Arrow style"], choices = { { "3d", L["3D"] }, { "classic", L["Classic"] } },
+          get = function() return GPS().arrowStyle or "3d" end, set = function(v) GPS().arrowStyle = v end,
+          when = function() return S.DirMode() ~= "none" and S.DirMode() ~= "text" end },
+        { label = L["Move them now: drag the arrow and the directions; drag the corner to resize the directions."],
+          -- (item 189: says so when both are locked)
+          labelFn = function()
+            local st = GPS()
+            if st.arrowLocked and st.dirLocked then return L["Locked: click Unlock to move them again."] end
+            return L["Move them now: drag the arrow and the directions; drag the corner to resize the directions."]
+          end,
+          choices = {}, when = function() return S.DirMode() ~= "none" end },
+        -- (item 189, Kooki3z 2026-12-01: "make these Lock/Unlock instead in case they want to move them again": each a
+        -- toggle, locked in the primary look)
+        { label = "", action = true, choices = { { "arrow", L["Lock Arrow"] }, { "dir", L["Lock Directions"] } },
+          labelFor = function(v)
+            local st = GPS()
+            if v == "arrow" then return st.arrowLocked and L["Unlock Arrow"] or L["Lock Arrow"] end
+            return st.dirLocked and L["Unlock Directions"] or L["Lock Directions"]
+          end,
+          selectedFor = function(v)
+            local st = GPS()
+            if v == "arrow" then return st.arrowLocked == true end
+            return st.dirLocked == true
+          end,
+          set = function(v) S.LockPanel(v) end,
+          enabled = function(v)
+            local st = GPS()
+            if v == "arrow" then return S.DirMode() == "both" or S.DirMode() == "arrow" end
+            return S.DirMode() == "both" or S.DirMode() == "text"
+          end,
+          get = function() return nil end, when = function() return S.DirMode() ~= "none" end } } },
+    -- (item 172: no cards; the center map set up right here, shown live while on this page: S.BuildCenterPanel)
+    { id = "centerMap", title = L["The center map"], cards = {}, panel = function(f) return S.BuildCenterPanel(f) end,
+      enter = function() S.EnterCenterMap() end, leave = function() S.LeaveCenterMap() end },
+    { id = "swimming", title = L["Swimming"], key = "allowSwim", cards = {
+      { value = true, title = L["Swim when faster"], art = "swimOn",
+        text = L["Routes swim across lakes and rivers when that's quicker."] },
+      { value = false, title = L["Stay on land"], art = "swimOff", text = L["Routes go round water."] } } },
+    -- (item 180: the spell jumps with pictures of their own, the 1.4.0 spell jump shot, and a page of their own)
+    { id = "jumping", title = L["Spell jumps"], key = "useClassSpells", cards = {
+      { value = true, title = L["Use spells for big drops"], art = "spellOn",
+        text = L["Slow Fall, Levitate or a racial cast at the edge, then jump: a much shorter way down."] },
+      { value = false, title = L["Walk round"], art = "spellOff", text = L["Routes go round big drops."] } },
+      rows = {
+        { label = L["Expert jumper"], key = "expertJumper", choices = { { false, L["Off"] }, { true, L["On"] } },
+          when = function() return GPS().useClassSpells ~= false end },
+        -- (what it does, item 190, as Options' tooltip and FallSpells.lua's FS.ExpertJumper)
+        { label = L["Any height: jump, then cast your fall spell just before you land (the directions say when)."],
+          choices = {}, when = function() return GPS().useClassSpells ~= false end } } },
+    { id = "guides", title = L["Leveling guides"], get = S.GuideFollow, set = S.SetGuideFollow,
+      when = function() return S.GuidesLoaded()[1] ~= nil end, cards = {
+      { value = true, title = L["Follow the guide"], art = "guideOn",
+        text = L["Each step of your leveling guide becomes the route by itself."] },
+      { value = false, title = L["Only when asked"], art = "guideOff",
+        text = L["The guide's button on the map starts it when you want."] } } },
+    -- (item 172: what Quest Route does and its settings, as Options > Routing has them: S.BuildQuestPanel; the
+    -- controller's page taken out, "there is no harm in having controller support on")
+    { id = "quests", title = L["Quest Route"], cards = {}, panel = function(f) return S.BuildQuestPanel(f) end },
+    -- (item 180: no pictures here, just the choice and its text)
+    { id = "performance", title = L["Performance"], noArt = true,
+      get = function() return (tonumber(GPS().hz) or 20) <= S.LOW_HZ and "low" or "normal" end,
+      set = function(v) GPS().hz = v == "low" and S.LOW_HZ or 20 end, cards = {
+      { value = "normal", title = L["Normal"], text = L["The map redraws smoothly as you move."] },
+      { value = "low", title = L["Low-end PC"],
+        text = L["Fewer redraws a second: lighter on an older computer."] } } },
+    { id = "done", title = L["You're set"], final = true, cards = {},
+      text = L["You can change all of this in Options, and run this setup again from Options > Help."] },
   }
 end
 -- The pages shown this time (a page's `when()` false: left out).
@@ -101,7 +248,9 @@ end
 S.IMAGE_DIR = "Interface\\AddOns\\AzerothGPS\\Media\\Setup\\"
 -- A card's picture in pixels, by the cards on its page (2: the minimap, where the map opens; the route directions and
 -- icon size pages were taken out 2026-11-19). Made from in-game screenshots by `agps setup-art` (setupart.py).
-S.IMAGE_PX = { [2] = { 300, 180 } }
+S.IMAGE_PX = { [2] = { 300, 180 }, [3] = { 300, 180 }, [4] = { 216, 130 } }
+-- (1.4.5, item 167: the options guide's 3 and 4 card pages; a card's picture until Kooki3z's screenshot is in: the
+-- plain screen box, S.ArtSize big)
 S.REF_PPU = 1440 / 768 -- (screen pixels per UI unit the pictures are made for: ns.PixelsPerUnit, 1440 high, scale 1)
 -- The picture's box on a card `w` wide with `n` on its page, in UI units (the drawing's too).
 function S.ArtSize(n, w)
@@ -121,7 +270,7 @@ function S.ImageKnown(art)
     S.probe = UIParent:CreateTexture(nil, "BACKGROUND")
     S.probe:Hide()
   end
-  S.probe:SetTexture(S.IMAGE_DIR .. art)
+  S.probe:SetTexture(S.ImagePath(art))
   k = false
   if S.probe.GetTextureFileID then
     local ok, id = pcall(S.probe.GetTextureFileID, S.probe)
@@ -132,12 +281,32 @@ function S.ImageKnown(art)
 end
 -- Card art frame `a` (S.ArtSize big) showing picture `art` from its file, pixel for pixel at S.REF_PPU: the
 -- picture's pixels in the top left of its power-of-two canvas. False: no file (the drawing instead).
+-- (a "wn:" name: What's New's own picture, Media/WhatsNew/<name>: WN_PX big in the top left of a 512 x 512 canvas, cut to
+-- the card's shape round its middle; Options' center map pictures, Kooki3z 2026-12-01: "add images from the whats new")
+S.WN_DIR = "Interface\\AddOns\\AzerothGPS\\Media\\WhatsNew\\"
+S.WN_PX, S.WN_CANVAS = { 512, 352 }, 512
+-- (the center map's own part of What's New's pictures, its left 350 px: the 3D arrow at the right left out. Item 177,
+-- Kooki3z 2026-12-01: "remove the arrow part in this, has nothing to do with this setting". Both pictures cut the same:
+-- the swap doesn't jump)
+S.WN_MAP_W = 350
+function S.ImagePath(art)
+  local wn = type(art) == "string" and art:match("^wn:(.+)$")
+  return wn and (S.WN_DIR .. wn) or (S.IMAGE_DIR .. art)
+end
 function S.ShowImage(a, art, n)
   local px = S.IMAGE_PX[n]
   if not (px and art and S.ImageKnown(art)) then return false end
   local t = a:CreateTexture(nil, "ARTWORK")
   t:SetAllPoints()
-  t:SetTexture(S.IMAGE_DIR .. art)
+  t:SetTexture(S.ImagePath(art))
+  if art:find("^wn:") then
+    local cw = S.WN_MAP_W
+    local ch = cw * px[2] / px[1] -- (the card's shape, as wide as the center map)
+    local y0 = (S.WN_PX[2] - ch) / 2
+    t:SetTexCoord(0, cw / S.WN_CANVAS, y0 / S.WN_CANVAS, (y0 + ch) / S.WN_CANVAS)
+    a.image = t
+    return true
+  end
   local pw, ph = 1, 1
   while pw < px[1] do pw = pw * 2 end
   while ph < px[2] do ph = ph * 2 end
@@ -197,6 +366,103 @@ local function PanelButton(parent, label, onClick)
   b:Label(label)
   return b
 end
+-- The setup pages' buttons, "Gold outline" (1.4.5, item 179, Kooki3z 2026-12-01, option 1 of 5 mockups): a dark fill,
+-- a 1 px gold edge and gold text, square-ish; the forward one (Next / Done) and a picked toggle stronger; brighter
+-- under the mouse, darker pushed, gray when off. Solid colors only (no game art); the game's font. The route panel's
+-- tips keep the game's button (not a setup page).
+S.GOLD = {
+  normal = { fill = { 0.114, 0.098, 0.071 }, edge = { 0.788, 0.627, 0.243 }, text = { 0.953, 0.776, 0.294 } },
+  primary = { fill = { 0.227, 0.180, 0.082 }, edge = { 0.953, 0.776, 0.294 }, text = { 1, 0.878, 0.541 } },
+  hover = { fill = { 0.165, 0.133, 0.086 }, edge = { 0.953, 0.776, 0.294 }, text = { 1, 0.878, 0.541 } },
+  off = { fill = { 0.10, 0.10, 0.10 }, edge = { 0.35, 0.35, 0.35 }, text = { 0.5, 0.5, 0.5 } },
+}
+S.GOLD_PUSHED = 0.75 -- (the fill this much as dark, pushed)
+function S.GoldState(b)
+  if b.IsEnabled and not b:IsEnabled() then return "off" end
+  if b.agpsHover then return (b.agpsPrimary or b.agpsSelected) and "primary" or "hover" end
+  return (b.agpsPrimary or b.agpsSelected) and "primary" or "normal"
+end
+function S.GoldLook(b)
+  local state = S.GoldState(b)
+  local c = S.GOLD[state]
+  local k = b.agpsPushed and state ~= "off" and S.GOLD_PUSHED or 1
+  b.agpsBg:SetColorTexture(c.fill[1] * k, c.fill[2] * k, c.fill[3] * k, 0.96)
+  -- (under the mouse the edge brightens: the primary's own edge a touch whiter)
+  local e = c.edge
+  if b.agpsHover and state == "primary" then e = { 1, 0.88, 0.5 } end
+  for _, t in ipairs(b.agpsEdge) do t:SetColorTexture(e[1], e[2], e[3], 1) end
+  local fs = b.GetFontString and b:GetFontString()
+  if fs and fs.SetTextColor then fs:SetTextColor(c.text[1], c.text[2], c.text[3]) end
+  b.agpsGoldState = state
+end
+-- Button `b` (ours, or a game template's: its art taken off) in the gold style; `primary`: the forward one's look.
+function S.SkinGold(b, primary)
+  for _, k in ipairs({ "Left", "Middle", "Right", "LeftSeparator", "RightSeparator" }) do
+    local r = b[k]
+    if r and r.Hide then r:Hide() end
+  end
+  for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
+    local t = b[get] and b[get](b)
+    if t and t.SetAlpha then t:SetAlpha(0) end
+  end
+  if not b.agpsBg then
+    local bg = b:CreateTexture(nil, "BACKGROUND", nil, -7)
+    bg:SetAllPoints()
+    b.agpsBg = bg
+    b.agpsEdge = {}
+    for i, p in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" },
+      { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+      local t = b:CreateTexture(nil, "BORDER", nil, 7)
+      t:SetPoint(p[1])
+      t:SetPoint(p[2])
+      if i <= 2 then t:SetHeight(1) else t:SetWidth(1) end
+      b.agpsEdge[i] = t
+    end
+    b:HookScript("OnEnter", function(self) self.agpsHover = true S.GoldLook(self) end)
+    b:HookScript("OnLeave", function(self) self.agpsHover, self.agpsPushed = nil, nil S.GoldLook(self) end)
+    b:HookScript("OnMouseDown", function(self) self.agpsPushed = true S.GoldLook(self) end)
+    b:HookScript("OnMouseUp", function(self) self.agpsPushed = nil S.GoldLook(self) end)
+    for _, m in ipairs({ "SetEnabled", "Enable", "Disable" }) do
+      local orig = b[m]
+      if orig then
+        b[m] = function(self, ...)
+          orig(self, ...)
+          S.GoldLook(self)
+        end
+      end
+    end
+    function b.SetSelected(self, on)
+      self.agpsSelected = on and true or nil
+      S.GoldLook(self)
+    end
+  end
+  b.agpsGold = true
+  b.agpsPrimary = primary and true or nil
+  S.GoldLook(b)
+  return b
+end
+local function GoldButton(parent, label, onClick, primary)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetHeight(22)
+  local fs = b:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  fs:SetPoint("LEFT", 8, 0)
+  fs:SetPoint("RIGHT", -8, 0)
+  fs:SetJustifyH("CENTER")
+  if fs.SetWordWrap then fs:SetWordWrap(false) end
+  if b.SetFontString then b:SetFontString(fs) end
+  b.agpsText = fs
+  if not b.GetFontString or b:GetFontString() == nil then b.GetFontString = function() return fs end end
+  b:SetScript("OnClick", onClick)
+  function b.Label(self, text) -- (as wide as its text, longer in some languages)
+    self:SetText(text)
+    if fs.GetText and fs:GetText() ~= text then fs:SetText(text) end
+    local w = (fs.GetStringWidth and fs:GetStringWidth()) or (self.GetTextWidth and self:GetTextWidth()) or 0
+    self:SetWidth(math.max(90, w + 24))
+  end
+  b:Label(label)
+  S.SkinGold(b, primary)
+  return b
+end
 -- an outline of four lines round `f` (a card lit, the controller's focus)
 local function Outline(parent, c, thick)
   local o = CreateFrame("Frame", nil, parent)
@@ -240,7 +506,7 @@ local function Card(parent)
   b:SetScript("OnLeave", function(self) self.hover:Hide() end)
   b:SetScript("OnClick", function(self)
     if self.agpsOn == false then return end
-    S.Pick(self.page.key, self.card.value)
+    S.PickCard(self.page, self.card.value)
   end)
   return b
 end
@@ -258,16 +524,22 @@ function S.Window()
   f.sizeLabel = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
   f.sizes = {}
   for i, s in ipairs(S.SIZES) do
-    local b = PanelButton(f, s[2], function() S.Pick("replaceMinimapSize", s[1]) end)
+    local b = GoldButton(f, s[2], function() S.Pick("replaceMinimapSize", s[1]) end)
     b.value = s[1]
-    b.lit = Outline(b, { 1, 0.82, 0, 1 }, 2)
+    b.lit = Outline(b, { 1, 0.82, 0, 0 }, 2) -- (the picked one: its primary look, S.MarkPicked; this the state)
     b.lit:SetPoint("TOPLEFT", -2, 2)
     b.lit:SetPoint("BOTTOMRIGHT", 2, -2)
     f.sizes[i] = b
   end
-  f.skip = PanelButton(f, L["Skip"], function() S.Close(false) end)
-  f.back = PanelButton(f, L["Back"], function() S.Go(-1) end)
-  f.next = PanelButton(f, L["Next"], function() S.Go(1) end)
+  f.rows = {} -- (the pages' choice rows, item 167: a label and its buttons; S.LayRows)
+  f.finalText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  f.finalText:SetPoint("TOPLEFT", f, "TOPLEFT", 18, f.top - 60)
+  f.finalText:SetPoint("RIGHT", f, "RIGHT", -18, 0)
+  f.finalText:SetJustifyH("LEFT")
+  f.finalText:SetWordWrap(true)
+  f.skip = GoldButton(f, L["Skip"], function() S.Close(false) end)
+  f.back = GoldButton(f, L["Back"], function() S.Go(-1) end)
+  f.next = GoldButton(f, L["Next"], function() S.Go(1) end, true) -- (the forward one: Next, Done)
   f.skip:SetPoint("BOTTOMLEFT", 16, 14)
   f.next:SetPoint("BOTTOMRIGHT", -16, 14)
   f.back:SetPoint("RIGHT", f.next, "LEFT", -6, 0)
@@ -288,6 +560,8 @@ function S.ShowPage(i)
   local f = S.Window()
   local pages = S.pages
   i = math.max(1, math.min(#pages, i))
+  -- (item 172: a page's own leave() as another is shown: the directions locked, the center map as it was)
+  S.LeavePage()
   S.at = i
   local page = pages[i]
   f.step:SetText(Format(L["Step %d of %d"], i, #pages))
@@ -298,25 +572,6 @@ function S.ShowPage(i)
   f.next:Label(i == #pages and L["Done"] or L["Next"])
   f.focus:Hide()
   for _, b in ipairs(f.cards) do b:Hide() end
-  -- (What's New's page: its content in place of the cards, WhatsNew.lua; built under a guard, an error logged and the
-  -- rest of the page still laid out)
-  if page.whatsNew and ns.WhatsNew then
-    local ok, err = pcall(function()
-      f.whatsNew = f.whatsNew or ns.WhatsNew.Build(f, 18, f.top - 50, S.W - 36)
-      f.whatsNew:Show()
-      ns.WhatsNew.Refresh()
-      -- (Reset Defaults at the window's bottom right, over Back and Next, clear of the controller's hint)
-      local r = f.whatsNew.reset
-      r:ClearAllPoints()
-      r:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 14 + 22 + 8)
-      -- (its window as tall as the content, Reset Defaults and the buttons under it: item 37)
-      f:SetHeight(math.max(S.H, -f.top + 50 + f.whatsNew.height + 16 + 22 + 8 + 22 + 14))
-    end)
-    if not ok and ns.GPS and ns.GPS.LogError then ns.GPS.LogError("setup what's new", err) end
-  elseif f.whatsNew then
-    f.whatsNew:Hide()
-    f:SetHeight(S.H)
-  end
   local n = #page.cards
   local x0, gap = 18, 12
   local w = n > 0 and math.floor((S.W - 2 * x0 - (n - 1) * gap) / n) or 0
@@ -331,7 +586,17 @@ function S.ShowPage(i)
       b:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + (ci - 1) * (w + gap), f.top - 50)
       b:SetSize(w, S.CARD_H)
       -- the picture: made again for the page (its file, else the drawing: 100 x 60 scaled to the box)
-      if b.drawn ~= card then
+      if b.drawn ~= card and page.noArt then
+        -- (a card with no picture: its title at the top, item 180's Performance)
+        if b.art then b.art:Hide() end
+        b.art = CreateFrame("Frame", nil, b)
+        b.art:SetSize(w - 16, 1)
+        b.art:SetPoint("TOP", 0, -8)
+        b.title:ClearAllPoints()
+        b.title:SetPoint("TOPLEFT", b.art, "BOTTOMLEFT", -4, -6)
+        b.title:SetPoint("TOPRIGHT", b.art, "BOTTOMRIGHT", 4, -6)
+        b.drawn = card
+      elseif b.drawn ~= card then
         local old = b.art
         if old then old:Hide() end
         b.art = CreateFrame("Frame", nil, b)
@@ -368,8 +633,120 @@ function S.ShowPage(i)
     if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", f.sizeLabel, "RIGHT", 12, 0) end
     prev = b
   end
+  S.LayRows(page)
+  f.finalText:SetText(page.final and page.text or "")
+  f.finalText:SetShown(page.final and true or false)
+  -- (item 172: a page of its own controls in place of the cards, made once: page.panel(f))
+  f.panels = f.panels or {}
+  for id, pn in pairs(f.panels) do if id ~= page.id then pn:Hide() end end
+  if page.panel then
+    local pn = f.panels[page.id]
+    if not pn then
+      pn = page.panel(f)
+      pn:SetPoint("TOPLEFT", f, "TOPLEFT", 18, f.top - 44)
+      f.panels[page.id] = pn
+    end
+    pn:Show()
+  end
+  if page.enter then
+    local ok, err = pcall(page.enter)
+    if not ok and ns.GPS and ns.GPS.LogError then ns.GPS.LogError("setup page " .. tostring(page.id), err) end
+  end
+  S.entered = page
   S.Refresh()
   S.FocusFirst()
+end
+-- The page shown left (another shown, or the setup closed): its leave(), once.
+function S.LeavePage()
+  local page = S.entered
+  S.entered = nil
+  if page and page.leave then
+    local ok, err = pcall(page.leave)
+    if not ok and ns.GPS and ns.GPS.LogError then ns.GPS.LogError("setup page " .. tostring(page.id), err) end
+  end
+end
+-- A page's choice rows (item 167) under its cards (and the minimap's size row): a label, its buttons, each lit when
+-- its value is the setting's; shown as their `when()` says (S.Refresh: the minimap's follow-up switches as it's picked).
+S.ROW_H = 28
+local function RowButton(f, row, i)
+  local b = row.buttons[i]
+  if b then return b end
+  b = GoldButton(row, "", function(self) S.PickRow(self.spec, self.value) end)
+  b.lit = Outline(b, { 1, 0.82, 0, 0 }, 2) -- (the picked one: its primary look; this the state)
+  b.lit:SetPoint("TOPLEFT", -2, 2)
+  b.lit:SetPoint("BOTTOMRIGHT", 2, -2)
+  row.buttons[i] = b
+  return b
+end
+function S.LayRows(page)
+  local f = S.window
+  local specs = page.rows or {}
+  for ri = 1, math.max(#specs, #f.rows) do
+    local row = f.rows[ri]
+    local spec = specs[ri]
+    if spec then
+      if not row then
+        row = CreateFrame("Frame", nil, f)
+        row:SetSize(S.W - 36, S.ROW_H)
+        row.label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        row.label:SetPoint("LEFT", 0, 0)
+        row.buttons = {}
+        f.rows[ri] = row
+      end
+      row.spec = spec
+      -- (a row with no buttons: a line of help, smaller; item 172)
+      row.label:SetFontObject(#spec.choices == 0 and "GameFontHighlightSmall" or "GameFontHighlight")
+      row.label:SetText(spec.label)
+      local prev
+      for bi = 1, math.max(#spec.choices, #row.buttons) do
+        local c = spec.choices[bi]
+        local b = row.buttons[bi]
+        if c then
+          b = RowButton(f, row, bi)
+          b.spec, b.value = spec, c[1]
+          b:Label(c[2])
+          b:ClearAllPoints()
+          if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", row.label, "RIGHT", 12, 0) end
+          prev = b
+          b:Show()
+        elseif b then
+          b:Hide()
+        end
+      end
+    elseif row then
+      row:Hide()
+      row.spec = nil
+    end
+  end
+end
+-- A row's value: its setting's, or its own get().
+function S.RowValue(spec)
+  if spec.get then return spec.get() end
+  local v = GPS()[spec.key]
+  if v == nil and ns.DEFAULTS and ns.DEFAULTS.gps then v = ns.DEFAULTS.gps[spec.key] end
+  return v
+end
+function S.PickRow(spec, value)
+  if not S.open then return false end
+  if spec.set then spec.set(value) else GPS()[spec.key] = value end
+  S.ApplyAll()
+  S.Refresh()
+  return true
+end
+-- A page's value: its setting's (S.Value), or its own get() (one made of several settings).
+function S.PageValue(page)
+  if page.get then return page.get() end
+  return S.Value(page.key)
+end
+function S.PickCard(page, value)
+  if page.set then
+    if not S.open then return false end
+    page.set(value)
+    S.ApplyAll()
+    S.Refresh()
+    return true
+  end
+  return S.Pick(page.key, value)
 end
 
 -- The cards lit by the settings now, the size row shown with the GPS minimap picked.
@@ -379,7 +756,7 @@ function S.Refresh()
   local st = GPS()
   for _, b in ipairs(f.cards) do
     if b:IsShown() then
-      local on = b.page == page and S.Value(page.key) == b.card.value
+      local on = b.page == page and S.PageValue(page) == b.card.value
       b.lit:SetShown(on)
       b.title:SetTextColor(on and 1 or 0.85, on and 0.82 or 0.85, on and 0 or 0.85)
     end
@@ -390,6 +767,40 @@ function S.Refresh()
   for _, b in ipairs(f.sizes) do
     b:SetShown(sizes and true or false)
     b.lit:SetShown(sizes and b.value == cur or false)
+    if b.SetSelected then b:SetSelected(b.lit:IsShown()) end
+  end
+  -- (the choice rows shown as their when() says, stacked under the cards and the size row; the window as tall as they
+  -- need)
+  local y = f.top - 50 - S.CARD_H - 16 - (sizes and S.ROW_H or 0)
+  local shown = 0
+  for _, row in ipairs(f.rows) do
+    local spec = row.spec
+    local on = spec ~= nil and (not spec.when or spec.when()) and true or false
+    row:SetShown(on)
+    if on then
+      row:ClearAllPoints()
+      row:SetPoint("TOPLEFT", f, "TOPLEFT", 18, y)
+      y = y - S.ROW_H
+      shown = shown + 1
+      local v = S.RowValue(spec)
+      if spec.labelFn then row.label:SetText(spec.labelFn()) end
+      for _, b in ipairs(row.buttons) do
+        if b:IsShown() then
+          if spec.labelFor then b:Label(spec.labelFor(b.value)) end
+          b.lit:SetShown(not spec.action and b.value == v)
+          if b.SetSelected then b:SetSelected(b.lit:IsShown() or (spec.selectedFor and spec.selectedFor(b.value)) or false) end
+          local en = not spec.enabled or spec.enabled(b.value)
+          b.agpsOn = en and true or false
+          b:SetEnabled(en and true or false)
+        end
+      end
+    end
+  end
+  f:SetHeight(S.H + math.max(0, shown + (sizes and 1 or 0) - 1) * S.ROW_H)
+  local pn = page.panel and f.panels and f.panels[page.id]
+  if pn then
+    if pn.Sync then pn.Sync() end
+    f:SetHeight(math.max(S.H, -f.top + 44 + pn:GetHeight() + 16 + 22 + 14 + 8))
   end
   f.hint:SetText(S.padBound and Format(L["%s: Move   %s: Pick   %s: Back"], L["D-pad"], ns.Pad.KeyLabel("PAD1"),
     ns.Pad.KeyLabel("PAD2")) or "")
@@ -441,12 +852,15 @@ function S.Open()
   local st = GPS()
   S.before = {}
   for _, k in ipairs(S.KEYS) do S.before[k] = { v = st[k] } end
+  local c = CDB()
+  S.beforeChar = {}
+  for _, k in ipairs(S.CHAR_KEYS) do S.beforeChar[k] = { v = c and c[k] } end
   local db = DB()
   if db and db.setup then
     db.setup.shown = math.max(tonumber(db.setup.shown) or 0, S.VERSION) -- (not by itself again, a /reload or not)
     db.setup.before = S.before -- (put back at the next login if it's never closed: S.RestoreSaved)
   end
-  -- (What's New is its last page: never shown again on its own, WhatsNew.lua)
+  -- (a first install has nothing new to read: What's New never shown on its own for this version, WhatsNew.lua)
   if db and ns.WhatsNew then db.whatsNewSeen = ns.WhatsNew.VERSION end
   S.pages = S.Pages()
   S.open = true
@@ -466,6 +880,7 @@ end
 -- Shut it: kept (Finish) or put back as it was (Skip, the X, Escape). Never shown by itself again either way.
 function S.Close(keep)
   if not S.open then return false end
+  S.LeavePage()
   S.open = false
   if not keep and S.before then
     local st = GPS()
@@ -475,8 +890,12 @@ function S.Close(keep)
       st[k] = was.v
       if changed and W and W.Applied then W.Applied(k) end -- (the grids on or off again, rerouted: WhatsNew.lua)
     end
+    local c = CDB()
+    if c and S.beforeChar then
+      for k, was in pairs(S.beforeChar) do c[k] = was.v end
+    end
   end
-  S.before = nil
+  S.before, S.beforeChar = nil, nil
   local db = DB()
   if db and db.setup then
     db.setup.shown = math.max(tonumber(db.setup.shown) or 0, S.VERSION)
@@ -538,6 +957,376 @@ end
 
 
 ---------------------------------------------------------------------------
+-- Item 172 (Kooki3z 2026-12-01, after his look at steps 3, 4 and 6): the directions page live with an example route,
+-- the center map set up on its own page and shown while there, the Quest Route page
+---------------------------------------------------------------------------
+
+-- The directions page: the arrow and the directions shown as picked (S.ApplyAll at each pick); with no route, one to
+-- the nearest flight master (else innkeeper) as an example, taken away as the page is left if it's still the only
+-- one; both unlocked to drag and resize while here (Arrow.lua shows them with no route then: A.Placing).
+S.EXAMPLE_KINDS = { "flight master", "innkeeper" }
+function S.OnDirections()
+  local page = S.open and S.pages and S.pages[S.at]
+  return page ~= nil and page.id == "directions"
+end
+function S.EnterDirections()
+  local st, N, G = GPS(), ns.Nav, ns.GPS
+  S.example = nil
+  if N and #N.stops == 0 and G and G.QuickFindNearest then
+    for _, kind in ipairs(S.EXAMPLE_KINDS) do
+      local e = G.QuickFindNearest(kind)
+      if e and e.x and e.cont then
+        N.SetStops({ { x = e.x, y = e.y, z = e.z, cont = e.cont, name = e.name or kind } }, false, true)
+        S.example = N.stops[1]
+        break
+      end
+    end
+  end
+  st.arrowLocked, st.dirLocked = false, false
+  S.ApplyAll()
+end
+function S.LeaveDirections()
+  local st, N = GPS(), ns.Nav
+  st.arrowLocked, st.dirLocked = true, true
+  if S.example and N and #N.stops == 1 and N.stops[1] == S.example then N.Clear() end
+  S.example = nil
+  S.ApplyAll()
+end
+-- (a toggle since item 189: locked, unlocked again)
+function S.LockPanel(which)
+  local st = GPS()
+  if which == "arrow" then st.arrowLocked = not st.arrowLocked else st.dirLocked = not st.dirLocked end
+end
+
+-- Small controls of the setup's own pages: a check box, a slider, each with Sync().
+local function PCheck(parent, label, tip, get, set, enabled)
+  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  cb:SetSize(24, 24)
+  cb.label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+  cb.label:SetText(label)
+  cb:SetScript("OnClick", function(self)
+    if self.agpsOn == false then return end
+    set(self:GetChecked() and true or false)
+    S.ApplyAll()
+    S.Refresh()
+  end)
+  if tip then
+    cb:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetText(label, 1, 1, 1)
+      GameTooltip:AddLine(tip, nil, nil, nil, true)
+      GameTooltip:Show()
+    end)
+    cb:SetScript("OnLeave", GameTooltip_Hide)
+  end
+  cb.Sync = function()
+    cb:SetChecked(get() and true or false)
+    local on = not enabled or enabled()
+    cb.agpsOn = on and true or false
+    cb:SetEnabled(on and true or false)
+    cb.label:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
+  end
+  return cb
+end
+local function PSlider(parent, label, lo, hi, step, fmt, get, set)
+  local h = CreateFrame("Frame", nil, parent)
+  h:SetSize(250, 40)
+  h.title = h:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  h.title:SetPoint("TOPLEFT")
+  h.title:SetText(label)
+  h.valueText = h:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  h.valueText:SetPoint("TOPRIGHT")
+  local sl = CreateFrame("Slider", nil, h, "BackdropTemplate")
+  sl:SetOrientation("HORIZONTAL")
+  sl:SetPoint("TOPLEFT", 0, -16)
+  sl:SetPoint("TOPRIGHT", 0, -16)
+  sl:SetHeight(16)
+  if sl.SetBackdrop then
+    sl:SetBackdrop({ bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
+      edgeFile = "Interface\\Buttons\\UI-SliderBar-Border", tile = true, tileSize = 8, edgeSize = 8,
+      insets = { left = 3, right = 3, top = 6, bottom = 6 } })
+  end
+  sl:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  sl:SetMinMaxValues(lo, hi)
+  sl:SetValueStep(step)
+  if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
+  h.slider = sl
+  local syncing = false
+  sl:SetScript("OnValueChanged", function(_, v)
+    v = math.floor(v / step + 0.5) * step
+    h.valueText:SetText(fmt(v))
+    if syncing then return end
+    set(v)
+    S.ApplyAll()
+  end)
+  h.Sync = function()
+    syncing = true
+    local v = get()
+    sl:SetValue(v)
+    h.valueText:SetText(fmt(v))
+    syncing = false
+  end
+  return h
+end
+local function Para(parent, text, font, w)
+  local t = parent:CreateFontString(nil, "ARTWORK", font or "GameFontHighlightSmall")
+  t:SetWidth(w or (S.W - 36))
+  t:SetJustifyH("LEFT")
+  if t.SetWordWrap then t:SetWordWrap(true) end
+  t:SetText(text)
+  return t
+end
+
+-- The center map's page: the tap-to-toggle box and how the key works, Hide when combat starts, its key; beside them
+-- all of its look (shape, size, opacity, zoom, edge fade), faint map art, and Unlock to move or resize it with Lock.
+-- It's shown (Keep) while on this page so each change is seen; as it was, and locked, when the page is left.
+function S.EnterCenterMap()
+  local st = GPS()
+  S.centerKeepWas = { v = st.centerMapKeep }
+  st.centerMapKeep = true
+  S.ApplyAll()
+  local G = ns.GPS
+  if G and G.SyncCenterMap then pcall(G.SyncCenterMap) end
+end
+function S.LeaveCenterMap()
+  local st = GPS()
+  if S.centerKeepWas then st.centerMapKeep = S.centerKeepWas.v end
+  S.centerKeepWas = nil
+  st.centerMapUnlocked = false
+  S.ApplyAll()
+  local G = ns.GPS
+  if G and G.SyncCenterMap then pcall(G.SyncCenterMap) end
+end
+function S.BuildCenterPanel(f)
+  local pn = CreateFrame("Frame", nil, f)
+  pn:SetSize(S.W - 36, 290)
+  local st = GPS
+  local G = ns.GPS
+  local O = ns.Options
+  local controls = {}
+  local function add(c) controls[#controls + 1] = c return c end
+  local intro = Para(pn, L["A see-through map in the middle of the screen: the route, stops and icons around you. It's shown now so you can see each change."])
+  intro:SetPoint("TOPLEFT", 0, 0)
+  local y = -32
+  -- the left column: how it's shown
+  local tap = add(PCheck(pn, L["Tap the key to toggle the center map"],
+    L["On: a quick tap of the center map key shows it and leaves it shown; tap it again to hide it. Held 2 seconds or longer, the key works as before: shown while held, hidden when you let go. Keep the center map shown wins over this, and going into a dungeon or raid turns it off."],
+    function() return st().centerMapToggle == true end, function(v) st().centerMapToggle = v end))
+  tap:SetPoint("TOPLEFT", 0, y)
+  local rule = Para(pn, L["A tap under 2 seconds shows it until the next tap; holding 2 seconds or more shows it only while held."], "GameFontDisableSmall", 250)
+  rule:SetPoint("TOPLEFT", 26, y - 24)
+  pn.rule = rule
+  local combat = add(PCheck(pn, L["Hide when combat starts"],
+    L["A center map you tapped on hides as combat starts; tap the key again to show it. Holding the key in combat still shows it."],
+    function() return st().centerMapToggleCombat ~= false end, function(v) st().centerMapToggleCombat = v end,
+    function() return st().centerMapToggle == true end))
+  combat:SetPoint("TOPLEFT", 20, y - 54)
+  local kb
+  if O and O.KeyBind then
+    kb = O.KeyBind(pn, L["Center map key"], "AZEROTHGPS_CENTERMAP",
+      L["Click, then press a key (Shift, Ctrl or Alt with it if you like). Hold it to show the center map; let go to hide it. Escape cancels, right-click clears it. Also in the game's Key Bindings, under AddOns."],
+      { own = true, changed = function() if O.Refresh then pcall(O.Refresh) end end })
+    kb:SetPoint("TOPLEFT", 0, y - 86)
+    kb.Sync = kb.Refresh
+    if kb.button then S.SkinGold(kb.button) end -- (Options' Set Key button, in the setup's look here: item 179)
+    add(kb)
+  end
+  local art = add(PCheck(pn, L["Faint map art under the center map"],
+    L["The terrain map's own art faintly under the center map's route and icons (on by default). Off: no map art, the game world shows through."],
+    function() return st().centerMapArt ~= false end, function(v) st().centerMapArt = v end))
+  art:SetPoint("TOPLEFT", 0, y - 124)
+  local unlock = add(PCheck(pn, L["Unlock the center map to move it"],
+    L["While unlocked the center map shows with a faint frame: drag it to move it, or drag its bottom-right corner to resize it. Lock it again to make it click-through."],
+    function() return st().centerMapUnlocked == true end, function(v) st().centerMapUnlocked = v end))
+  unlock:SetPoint("TOPLEFT", 0, y - 154)
+  local lock = GoldButton(pn, L["Lock"], function()
+    st().centerMapUnlocked = false
+    S.ApplyAll()
+    S.Refresh()
+  end)
+  lock:SetPoint("TOPLEFT", 26, y - 182)
+  lock.Sync = function()
+    local on = st().centerMapUnlocked == true
+    lock.agpsOn = on
+    lock:SetEnabled(on)
+  end
+  add(lock)
+  -- the right column: its look
+  local rx = 300
+  local shapeTitle = pn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  shapeTitle:SetPoint("TOPLEFT", rx, y)
+  shapeTitle:SetText(L["Center map shape"])
+  local shapes = {
+    { value = "circle", text = L["Circle"] }, { value = "square", text = L["Square"] },
+    { value = "tl", text = L["Top left corner"] }, { value = "tr", text = L["Top right corner"] },
+    { value = "bl", text = L["Bottom left corner"] }, { value = "br", text = L["Bottom right corner"] } }
+  local shape
+  if O and O.OwnDropdown then
+    shape = O.OwnDropdown(pn, 250, function() return shapes end,
+      function() return G and G.CenterShape and G.CenterShape() or (st().centerMapShape or "circle") end,
+      function(v)
+        st().centerMapShape = v
+        S.ApplyAll()
+        S.Refresh()
+      end)
+    shape:SetPoint("TOPLEFT", rx, y - 16)
+    shape.Sync = function() if shape.Update then shape:Update(true) end end
+    add(shape)
+  end
+  local function Pct(v) return ("%d%%"):format(v) end
+  local sy = y - 50
+  if G and G.CENTER_SIZE_RANGE then
+    for _, d in ipairs({
+      { L["Center map size"], "centerMapSize", G.CENTER_SIZE_RANGE, 5, Pct, 45 },
+      { L["Center map opacity"], "centerMapAlpha", G.CENTER_ALPHA_RANGE, 5, Pct, 50 },
+      { L["Center map zoom"], "centerMapZoom", G.CENTER_ZOOM_RANGE, 10,
+        function(v) return ns.Nav.FormatDistance(v) end, 120 },
+      { L["Center map edge fade"], "centerMapFade", G.CENTER_FADE_RANGE, 5, Pct, 40 } }) do
+      local key, range, def = d[2], d[3], d[6]
+      local get
+      if key == "centerMapFade" and G.CenterFadePct then
+        get = function() return G.CenterFadePct() end
+      else
+        get = function() return G.CenterNum and G.CenterNum(st()[key], range, def) or (st()[key] or def) end
+      end
+      local sl = add(PSlider(pn, d[1], range[1], range[2], d[4], d[5], get, function(v) st()[key] = v end))
+      sl:SetPoint("TOPLEFT", rx, sy)
+      sy = sy - 46
+      pn["slider_" .. key] = sl
+    end
+  end
+  -- (item 180: Keep the center map shown, the player's own choice: on this page it's shown either way, S.centerKeepWas
+  -- holds what it is after the page; and Turn the center map with me, live as the others)
+  local keep = add(PCheck(pn, L["Keep the center map shown"],
+    L["The center map stays on screen without holding its key (the key then changes nothing). It hides while the world map or the flight map is open."],
+    function() return S.centerKeepWas and S.centerKeepWas.v == true or false end,
+    function(v) S.centerKeepWas = { v = v and true or false } end))
+  keep:SetPoint("TOPLEFT", 0, y - 214)
+  local keepNote = Para(pn, L["Mainly for a center map you've moved into a corner and want shown all the time."],
+    "GameFontDisableSmall", 270)
+  keepNote:SetPoint("TOPLEFT", 26, y - 238)
+  local rotate = add(PCheck(pn, L["Turn the center map with me"],
+    L["On: where you face is up on the center map (heading-up), you in its middle. Off: north stays up and your arrow turns."],
+    function() return st().centerMapRotate ~= false end, function(v) st().centerMapRotate = v end))
+  rotate:SetPoint("TOPLEFT", rx, y - 236)
+  pn:SetHeight(320)
+  pn.tap, pn.combat, pn.key, pn.art, pn.unlock, pn.lock, pn.shape = tap, combat, kb, art, unlock, lock, shape
+  pn.keep, pn.rotate = keep, rotate
+  pn.focusRows = { { tap }, { combat } }
+  if kb and kb.button then pn.focusRows[#pn.focusRows + 1] = { kb.button } end
+  for _, c in ipairs({ art, unlock, lock, keep, rotate }) do pn.focusRows[#pn.focusRows + 1] = { c } end
+  pn.Sync = function()
+    for _, c in ipairs(controls) do if c.Sync then c.Sync() end end
+  end
+  return pn
+end
+
+-- The Quest Route page (item 180, Kooki3z 2026-12-01: "must match the Quest Route buttons in the map menu exactly"):
+-- the button's own tooltip shot and what it does, then the toggles of its right-click menu, in its order with its names
+-- (GPSFrame's G.QUEST_WAYS, those with an icon there), each his screenshot of it with its tooltip: in color while on,
+-- gray while off, swapped as it's clicked (G.SetQuestToggle: the others of its group off, as the menu does).
+S.QR_ART = { fastest = "qrFastest", low = "qrLow", turnins = "qrTurnins", objectives = "qrObjectives",
+  tracked = "qrTracked", zone = "qrZone" }
+-- The page's pictures, their sizes in pixels (Media/Setup: setupart.py's `wh`), drawn as the cards' are.
+-- (item 191, Kooki3z 2026-12-01: "too small to read the tooltips": each cut to its tooltip at its own pixels)
+S.PANEL_ART = { qrButton = { 369, 219 }, qrFastest = { 255, 108 }, qrLow = { 275, 88 }, qrTurnins = { 291, 100 },
+  qrObjectives = { 268, 100 }, qrTracked = { 244, 98 }, qrZone = { 252, 102 } }
+-- A page's picture `art` in a new frame on `parent`: one screen pixel a picture pixel at the screen's own size and UI
+-- scale (ns.PixelsPerUnit: a tooltip's text as readable as in the game, at 1080p and a small UI scale too), no wider
+-- than `maxW` units (then a little smaller); the plain box without its file.
+function S.PanelPicture(parent, art, maxW)
+  local px = S.PANEL_ART[art]
+  local a = CreateFrame("Frame", nil, parent)
+  local eff = parent.GetEffectiveScale and parent:GetEffectiveScale() or 1
+  local ppu = ns.PixelsPerUnit and ns.PixelsPerUnit(eff) or S.REF_PPU
+  if not (ppu and ppu > 0) then ppu = S.REF_PPU end
+  local w, h = px[1] / ppu, px[2] / ppu
+  if maxW and w > maxW then w, h = maxW, h * maxW / w end
+  a:SetSize(w, h)
+  local t = a:CreateTexture(nil, "ARTWORK")
+  t:SetAllPoints()
+  a.image = t
+  if S.ImageKnown(art) then
+    t:SetTexture(S.IMAGE_DIR .. art)
+    local pw, ph = 1, 1
+    while pw < px[1] do pw = pw * 2 end
+    while ph < px[2] do ph = ph * 2 end
+    t:SetTexCoord(0, px[1] / pw, 0, px[2] / ph)
+    if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
+  else
+    t:SetColorTexture(0.16, 0.17, 0.2, 1)
+  end
+  return a
+end
+function S.QuestWays()
+  local out = {}
+  local G = ns.GPS
+  for _, e in ipairs(G and G.QUEST_WAYS or {}) do
+    if not e.noIcon and S.QR_ART[e.id] then out[#out + 1] = e end
+  end
+  return out
+end
+function S.BuildQuestPanel(f)
+  local pn = CreateFrame("Frame", nil, f)
+  pn:SetSize(S.W - 36, 330)
+  local G = ns.GPS
+  local head = S.PanelPicture(pn, "qrButton", 290)
+  head:SetPoint("TOPLEFT", 0, 0)
+  local intro = Para(pn, L["The Quest Route button on the map makes one route through your quests' objectives and turn-ins. Right-click it for these: each on or off here works the same as there. Quests you leave out stay out until you put them back (Options > Routing > Quest Route)."],
+    nil, S.W - 36 - head:GetWidth() - 12)
+  intro:SetPoint("TOPLEFT", head, "TOPRIGHT", 12, -2)
+  local controls = {}
+  pn.tiles = {}
+  pn.focusRows = {}
+  local COLS, TW, TH = 2, math.floor((S.W - 36 - 10) / 2), 0
+  local y0 = -(head:GetHeight() + 12)
+  for i, e in ipairs(S.QuestWays()) do
+    local b = CreateFrame("Button", nil, pn)
+    local pic = S.PanelPicture(b, S.QR_ART[e.id], TW - 8)
+    pic:SetPoint("TOP", 0, -4)
+    b.pic = pic
+    b.label = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    b.label:SetPoint("TOP", pic, "BOTTOM", 0, -3)
+    b.lit = b:CreateTexture(nil, "BACKGROUND")
+    b.lit:SetAllPoints()
+    b.lit:SetColorTexture(1, 0.82, 0, 0.12)
+    TH = pic:GetHeight() + 26
+    b:SetSize(TW, TH)
+    local c = (i - 1) % COLS
+    local r = math.floor((i - 1) / COLS)
+    b:SetPoint("TOPLEFT", c * (TW + 10), y0 - r * (TH + 8))
+    b.way = e
+    b:SetScript("OnClick", function(self)
+      local on = G.QuestToggleOn(self.way.id)
+      G.SetQuestToggle(self.way.id, not on)
+      if G.RefreshQuestWays then G.RefreshQuestWays() end
+      S.Refresh()
+    end)
+    b.Sync = function()
+      local on = G.QuestToggleOn(e.id)
+      b.on = on
+      if pic.image.SetDesaturated then pic.image:SetDesaturated(not on) end
+      pic.image:SetAlpha(on and 1 or 0.6)
+      b.lit:SetShown(on)
+      b.label:SetText((on and "|cffffd100" or "|cff9d9d9d") .. e.label .. "|r  " ..
+        (on and ("|cff20ff20" .. L["On"] .. "|r") or ("|cff9d9d9d" .. L["Off"] .. "|r")))
+    end
+    controls[#controls + 1] = b
+    pn.tiles[#pn.tiles + 1] = b
+    local row = pn.focusRows[r + 1] or {}
+    row[#row + 1] = b
+    pn.focusRows[r + 1] = row
+  end
+  pn:SetHeight(-y0 + math.ceil(#pn.tiles / COLS) * (TH + 8))
+  pn.head = head
+  pn.Sync = function()
+    for _, c in ipairs(controls) do if c.Sync then c.Sync() end end
+  end
+  return pn
+end
+
+---------------------------------------------------------------------------
 -- The controller in the setup: the D-pad through the cards and buttons, A picks, B back (first page: closes)
 ---------------------------------------------------------------------------
 
@@ -556,6 +1345,23 @@ function S.Rows()
     if b:IsShown() then sizes[#sizes + 1] = b end
   end
   if #sizes > 0 then rows[#rows + 1] = sizes end
+  for _, row in ipairs(f.rows or {}) do -- (the page's choice rows, item 167)
+    if row:IsShown() then
+      local bs = {}
+      for _, b in ipairs(row.buttons) do if b:IsShown() and b.agpsOn ~= false then bs[#bs + 1] = b end end
+      if #bs > 0 then rows[#rows + 1] = bs end
+    end
+  end
+  -- (a page's own controls, item 172: its panel's rows, the ones that can be clicked)
+  local page = S.pages and S.pages[S.at]
+  local pn = page and page.panel and f.panels and f.panels[page.id]
+  if pn and pn:IsShown() then
+    for _, r in ipairs(pn.focusRows or {}) do
+      local bs = {}
+      for _, b in ipairs(r) do if b:IsShown() and b.agpsOn ~= false then bs[#bs + 1] = b end end
+      if #bs > 0 then rows[#rows + 1] = bs end
+    end
+  end
   local btns = { f.skip }
   if f.back:IsEnabled() then btns[#btns + 1] = f.back end
   btns[#btns + 1] = f.next

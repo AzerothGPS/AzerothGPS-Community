@@ -630,13 +630,20 @@ end
 WG.Count, WG.First, WG.Z, WG.Link, WG.Pt, WG.Flags = Count, First, Z, Link, Pt, Flags
 
 -- The surfaces at (x, y): { id, key, ci, s (in its tile), z, x, y, f (flags) }; none in its cell: the nearest cell's
--- within NEAR_CELLS that has some. Nearest the spot's height first when `z` is given.
-function WG.SurfacesAt(c, x, y, z)
+-- within NEAR_CELLS that has some. Nearest the spot's height first when `z` is given. `decoded`: only the tiles decoded
+-- already are read, none decoded or loaded here (the map's floor picker, in the frame: MapExtras' GridHeights; a tile's
+-- decoding there was a 180 ms frame on the slow client's clock).
+function WG.SurfacesAt(c, x, y, z, decoded)
   local gx, gy = floor(x / c.cell), floor(y / c.cell)
   local out = {}
+  local function Get(key)
+    if not key then return nil end
+    if decoded then return c.tiles[key] end
+    return WG.Tile(c, key)
+  end
   local function Add(cx, cy)
     local key, ci = CellKey(c, cx, cy)
-    local t = key and WG.Tile(c, key)
+    local t = Get(key)
     if not t then return false end
     local n = Count(t, ci)
     if n == 0 then return false end
@@ -655,7 +662,7 @@ function WG.SurfacesAt(c, x, y, z)
         for dj = -r, r do
           if max(abs(di), abs(dj)) == r then
             local key, ci = CellKey(c, gx + di, gy + dj)
-            local t = key and WG.Tile(c, key)
+            local t = Get(key)
             if t and Count(t, ci) > 0 then
               local d2 = di * di + dj * dj
               if not bd or d2 < bd then best, bd = { gx + di, gy + dj }, d2 end
@@ -667,6 +674,50 @@ function WG.SurfacesAt(c, x, y, z)
     end
   end
   if z then table.sort(out, function(a, b) return abs(a.z - z) < abs(b.z - z) or (abs(a.z - z) == abs(b.z - z) and a.id < b.id) end) end
+  return out
+end
+-- The water's surfaces (F_SWIM) a player the game says swims at (x, y) is on: the spot's own cell's (`all`, its
+-- surfaces when looked up already), else the nearest ring of cells within SWIM_NEAR_CELLS with any, nearest first; each
+-- with `cost`, its yards from the spot. Empty when there's none. (1.4.5, Kooki3z 2026-11-30: swimming under Darkcloud
+-- Pinnacle's rope bridge in Thousand Needles, the cells under it have only the bridge's surface, 47 yd over the water;
+-- the first route started up on the bridge, "Walk 49 yd", dropped off it and swam: "Up 0 yd, down 48 yd". Once out
+-- from under it, the water's cell, it put itself right.)
+WG.SWIM_NEAR_CELLS = 2 -- (17 yd: a rope bridge's or a deck's width over the water)
+function WG.SwimSurfacesNear(c, x, y, all)
+  local out = {}
+  for _, f in ipairs(all or WG.SurfacesAt(c, x, y)) do
+    if f.f and Bit(f.f, F_SWIM) then
+      f.cost = Dist(x, y, f.x, f.y)
+      out[#out + 1] = f
+    end
+  end
+  if out[1] then return out end
+  local gx, gy = floor(x / c.cell), floor(y / c.cell)
+  for r = 1, WG.SWIM_NEAR_CELLS do
+    for di = -r, r do
+      for dj = -r, r do
+        if max(abs(di), abs(dj)) == r then
+          local key, ci = CellKey(c, gx + di, gy + dj)
+          local t = key and WG.Tile(c, key)
+          local n = t and Count(t, ci) or 0
+          local f0 = n > 0 and First(t, ci)
+          for k = 0, n - 1 do
+            local s = f0 + k
+            local fl = Flags(t, s)
+            if Bit(fl, F_SWIM) then
+              local px, py = Pt(c, t, s, ci)
+              out[#out + 1] = { id = key * SHIFT + s, key = key, ci = ci, s = s, z = Z(c, t, s), x = px, y = py, f = fl,
+                                cost = Dist(x, y, px, py) }
+            end
+          end
+        end
+      end
+    end
+    if out[1] then
+      table.sort(out, function(a, b) return a.cost < b.cost or (a.cost == b.cost and a.id < b.id) end)
+      return out
+    end
+  end
   return out
 end
 
@@ -725,13 +776,10 @@ local function Ends(c, x, y, z, swimming, indoors, zs)
   local out = {}
   -- (swimming: the water's surfaces there, with a height too: the lower deck 4 yd over Booty Bay's water is within
   -- FLOOR_Z of its top, and a walk from under it began up on it, item 123)
+  -- (1.4.5: none in the spot's cell, under a rope bridge or a deck the grid has only that over the water, the water's
+  -- in the cells round it: WG.SwimSurfacesNear)
   if swimming and (z or not (zs and zs[1])) then
-    for _, f in ipairs(all) do
-      if Bit(f.f, F_SWIM) then
-        f.cost = Dist(x, y, f.x, f.y)
-        out[#out + 1] = f
-      end
-    end
+    out = WG.SwimSurfacesNear(c, x, y, all)
     if out[1] then return out end
   end
   if not z and zs and zs[1] then
@@ -782,11 +830,8 @@ local function Ends(c, x, y, z, swimming, indoors, zs)
   end
   local pick = {}
   if swimming then
-    for _, f in ipairs(all) do if Bit(f.f, F_SWIM) then pick[#pick + 1] = f end end
-    if pick[1] then
-      for _, f in ipairs(pick) do f.cost = Dist(x, y, f.x, f.y) end
-      return pick
-    end
+    pick = WG.SwimSurfacesNear(c, x, y, all)
+    if pick[1] then return pick end
   end
   for _, f in ipairs(all) do if Bit(f.f, F_REACH) then pick[#pick + 1] = f end end
   if not pick[1] then pick = all end
@@ -983,6 +1028,13 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
   -- road that runs the trip's way is still taken there, joined late and shallow. Item 57, Kooki3z at +10 in the Barrens:
   -- the line ran across the open ground beside the road the whole way, joining it only at the stop)
   x.road = min(x.road, WG.ROAD_PRICE_TOP)
+  -- (a ghost's corpse run, Router.GhostRun: a yard of road the price of one off it, not even ROAD_PRICE_TOP's bonus;
+  -- and walking on water, no swim's start to pay)
+  local ghost = Rt.GhostRun and Rt.GhostRun()
+  if ghost then
+    x.road = 1
+    if P and P.waterFast and not P.avoidSwim then x.swimEnter = 0 end
+  end
   x.maxDrop = opts and opts.maxDrop or (N and N.SafeDrop and N.SafeDrop()) or 0
   x.slopeDrop = SlopeDrop(opts, x.maxDrop)
   -- (the jumps avoided on this trip, Nav.AvoidJump: no drop from within reach of one's top)
@@ -1245,11 +1297,13 @@ function CostKey(opts)
   local tracks = ns.db and ns.db.tracks
   -- (and the jumps avoided on this trip: Nav.jumpBanStamp, none 0)
   local bans = N and N.jumpBans and N.jumpBans[1] and N.jumpBanStamp or 0
-  return string.format("%s|%s|%.2f|%d|%d|%s%s|%s|%d|%d", side, lvl, swim, drop == huge and 9999 or floor(drop),
+  -- (a ghost's corpse run, Router.GhostRun: costs of its own, never a living walk's)
+  local ghost = (Rt.GhostRun and Rt.GhostRun()) and "|g" or ""
+  return string.format("%s|%s|%.2f|%d|%d|%s%s|%s|%d|%d%s", side, lvl, swim, drop == huge and 9999 or floor(drop),
     tracks and #tracks or 0, ((opts and opts.swimming) and "s" or "") .. ((Rt.ExpertJumper and Rt.ExpertJumper()) and "x" or "")
       .. (WG.SwimEnterYd() > WG.SWIM_ENTER_YD and "m" or ""), -- (mounted: each swim's remount)
     (opts and opts.indoors) and "i" or "",
-    tostring(Rt.RoadTolerance and Rt.RoadTolerance() or 0), bans, slope == huge and 9999 or floor(slope))
+    tostring(Rt.RoadTolerance and Rt.RoadTolerance() or 0), bans, slope == huge and 9999 or floor(slope), ghost)
 end
 
 -- The extra a yard at surface `id` (its point px, py): the guards' reach and zones too high (WG.Costs).
@@ -2775,7 +2829,7 @@ function WG.Straighten(c, pts, kinds, hs, onLink, bends, x)
   local Rt = R()
   local WALK, ROAD = Rt.KIND_OFFROAD or 1, Rt.KIND_ROAD or 0
   local tol = Rt.RoadTolerance and Rt.RoadTolerance()
-  local keepRoads = tol ~= nil and tol < 0
+  local keepRoads = tol ~= nil and tol < 0 and not (Rt.GhostRun and Rt.GhostRun()) -- (a corpse run: no roads kept)
   local n = #pts / 2
   if n < 3 then return pts, kinds, hs, onLink, bends end
   local function Free(m) -- (piece m, between points m and m + 1, may be straightened over)
@@ -4723,6 +4777,22 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
   if a and b then return nil end -- (one city: its grid, CG.Leg; two: the Router's own between them)
   if WG.NotMeshed(cont, sx, sy) or WG.NotMeshed(cont, tx, ty) then return nil end
   if not (a or b) then
+    -- (an end in a walled town's fence, FinePatch.lua's: the town's own 2 yd patch first, its floors, stairs and
+    -- walkways together, before the building grid's houses one at a time. Booty Bay, 1.4.5: Kooki3z 2026-12-01 in its
+    -- inn, "this routing is very confused here, should be going up the steps", the way to Gringer's tower 430 yd
+    -- round the docks)
+    local FPw = ns.FinePatch
+    if FPw and FPw.FenceAt and FPw.Walk and (FPw.FenceAt(cont, sx, sy) or FPw.FenceAt(cont, tx, ty)) then
+      -- (a town on the ground whose buildings are fenced, Brill's, item 205: a building with its own grid (the inn) is
+      -- walked on that first, its stairs said as before; the patch for the rest, the town hall's and the houses')
+      if FPw.GroundFenceAt and (FPw.GroundFenceAt(cont, sx, sy) or FPw.GroundFenceAt(cont, tx, ty)) then
+        local BGw = ns.BuildingGrid
+        local bg = BGw and BGw.Leg and BGw.Leg(c, cont, sx, sy, tx, ty, opts)
+        if bg ~= nil then return bg end
+      end
+      local fine = FPw.Walk(c, cont, sx, sy, opts.z, tx, ty, opts.tz, opts)
+      if fine then return fine end
+    end
     -- (1.4.2, item 119: a building's own grid, through its doors, in the test's towns; BuildingGrid.lua)
     local BG = ns.BuildingGrid
     local bg = BG and BG.Leg and BG.Leg(c, cont, sx, sy, tx, ty, opts)

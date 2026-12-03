@@ -1406,6 +1406,66 @@ def test_questies_turn_ins_are_not_drawn_twice(env):
     ns.OtherPins = None
 
 
+def test_questies_turn_ins_hide_ours_on_every_map(env):
+    # (asked 2026-12-02, a screenshot of Brill on the game's world map, our "?" beside Questie's: "just like on the GPS
+    # map, hide our '?' when questie is installed to prevent duplicates") the one rule, Layers.QuestieTurnIns: on the
+    # game's world map and its minimap Questie draws its own, so Questie loaded is enough there; the GPS map's own
+    # window keeps the old rule (Questie's icons copied onto it); objectives (quest areas' icons) always stay
+    lua, ns = env
+    ns.db = lua.eval("{}")
+    ns.settings = lua.eval("{ gps = { layerQuests = true } }")
+    lua.execute("""
+      GetTime = function() return 10 end
+      Questie = nil
+      C_AddOns = nil
+      IsAddOnLoaded = nil
+      C_QuestLog = {
+        GetQuestsOnMap = function() return { { questID = 7, x = 0.4, y = 0.6 }, { questID = 8, x = 0.5, y = 0.5 } } end,
+        IsComplete = function(q) return q == 7 end,
+        GetTitleForQuestID = function(q) return "Quest " .. q end,
+      }
+    """)
+    load(lua, ns, "Data/Maps.lua", "Layers.lua")
+    L = ns.Layers
+    turnin, objective = L.ICON.turnin, L.ICON.objective
+    ns.OtherPins = lua.eval("{ On = function() return false end }")
+
+    def icons(where=None):
+        x, y, _ = L.MapToWorld(1411, 0.45, 0.55)
+        return [m[3] for m in L.Marks(1, x, y, 1e6, lua.table(1411), 1, True, None, where).values()]
+
+    try:
+        for where in (None, "worldmap", "minimap"):  # (no Questie: ours everywhere)
+            assert sorted(icons(where)) == sorted([turnin, objective])
+        assert not L.QuestieLoaded()
+        # Questie found by the game's word alone (its global not there yet): C_AddOns.IsAddOnLoaded, then the older
+        # IsAddOnLoaded when C_AddOns has no answer
+        lua.execute("C_AddOns = { IsAddOnLoaded = function(n) return n == 'Questie' end }")
+        assert L.QuestieLoaded()
+        lua.execute("C_AddOns = { IsAddOnLoaded = function() return false end }"
+                    " IsAddOnLoaded = function(n) return n == 'Questie' end")
+        assert L.QuestieLoaded()
+        lua.execute("C_AddOns = {} IsAddOnLoaded = function(n) return n == 'Questie' end")
+        assert L.QuestieLoaded()
+        lua.execute("C_AddOns = nil IsAddOnLoaded = function() error('no') end")
+        assert not L.QuestieLoaded()  # (an error is "no")
+        lua.execute("IsAddOnLoaded = function(n) return n == 'Questie' end")
+        # the game's world map and minimap: Questie's own "?" are there, ours left out; the objective stays
+        assert icons("worldmap") == [objective]
+        assert icons("minimap") == [objective]
+        # the GPS map's own window, Questie's icons not copied onto it: ours, as before
+        assert sorted(icons()) == sorted([turnin, objective])
+        ns.OtherPins = lua.eval("{ On = function() return true end }")
+        assert icons() == [objective]
+        # Questie gone (not loaded): ours back on every map
+        lua.execute("IsAddOnLoaded = nil")
+        for where in (None, "worldmap", "minimap"):
+            assert sorted(icons(where)) == sorted([turnin, objective])
+    finally:
+        lua.execute("Questie = nil C_AddOns = nil IsAddOnLoaded = nil")
+        ns.OtherPins = None
+
+
 def test_quest_route_stops_from_the_quest_log(env):
     # Log: 1 open (pin on Durotar), 2 finished (turn-in pin), 3 open with no pin (next
     # waypoint), 4 nowhere. Stops for 1-3, named; 4 reported missing.

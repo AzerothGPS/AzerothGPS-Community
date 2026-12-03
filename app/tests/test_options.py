@@ -34,7 +34,9 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (askToSave, "Remind me to save": removed with the map's Save and Dismiss buttons, asked 2026-11-17)
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
+NEW = ["showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Route button)
+       "guideStepsAhead",  # (1.4.5, item 169: Route this many guide steps ahead)
+       "arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
        "showAvoided",  # (1.4.0: the guard zones a route goes around, drawn; item 63c)
        "extraWindow", "followOnMove", "arrowEase", "allowSwim", "language", "layerCity", "showRoads", "showWalls", "useWorldMap", "escClosesMap", "replaceMinimapIdle", "questAutoReroute", "quietChat",
        "questPickRoute", "seamTerrainYd", "seamContinentAt", "seamWorldAt", "seamTerrainBlend",
@@ -48,6 +50,7 @@ NEW = ["arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
        "autoPauseRouting", "autoPauseSeconds",
        "stutterPause",  # (1.3.9: the stutter watch, its own option)
        "layerQuestAreasMinimap",
+       "questAreaShiftClick",  # (item 202: Shift-click a quest icon to hide its area)
        "padControl", "padLegend",  # (2026-11-16: controller support, Pad.lua)  # (asked 2026-11-15: quest areas on the map and on the minimap apart)
        "showCoords",  # (asked 2026-11-17: hide the map's X, Y line)
        "replaceMinimapRoute",  # (asked 2026-11-17: the route off the minimap square)
@@ -57,7 +60,7 @@ NEW = ["arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
        "dirLocked",  # (1.3.9: the directions text's own lock, apart from the arrow's)
        "importKeepOrder",  # (1.3.9: imports routed in the order listed; the Import and Share window's box too)
        "questTrackedOnly",  # (1.3.10: the quest route from the tracked quests only, Questie's tracker's or the game's)
-       "questLevelOrder",  # (Kooki3z 2026-11-21: the quest route by level, lowest or about to turn gray first)
+       "questLevelOrder",  # (Kooki3z 2026-11-21: the quest route by level, lowest first)
        "questTurninsOnly", "questObjectivesOnly",  # (1.3.14, Kooki3z: the Quest Route button's toggles)
        "shareRouteSpf",  # (1.4.3, issue #1017: the route API's Shortest Path stand-in, RouteApi.lua)
        "routeSlopeShade",  # (Kooki3z 2026-11-20: the route lighter uphill, darker downhill)
@@ -95,7 +98,7 @@ HOME = {
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)
     "Map": "style seamExploredOnly seamTerrainYd seamTerrainBlend seamContinentAt seamContinentBlend seamWorldAt "
            "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
-           "useWorldMap escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked centerMapToggle centerMapToggleCombat",
+           "useWorldMap showCrosshair escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked centerMapToggle centerMapToggleCombat",
     # (2026-11-19: a Minimap page again, the GPS map in its place and the game's own)
     "Minimap": "replaceMinimap replaceMinimapSize replaceMinimapCollapseOnMove replaceMinimapCollapseOnCombat "
                "replaceMinimapIdle replaceMinimapKeepSquare replaceMinimapRoute replaceMinimapResume replaceMinimapNoBorder replaceMinimapLogo replaceMinimapLogoUnlocked replaceMinimapLogoKeep "
@@ -103,13 +106,13 @@ HOME = {
     "Window": "locked size width lockSize freeSize navPanelWidth navPanelAlign navPanelDetached navPanelHideButtons "
               "navPanelAlpha navPanelWrap navPanelLocked windowFrame windowTint "
               "windowClose windowButtons charm charmSwing arrivalEffect",
-    "Layers": "iconSize roundIcons layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap poiTaxi poiPoi poiLabels layerCity layerInstances layerCaves layerHerbs "
+    "Layers": "iconSize roundIcons layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi poiPoi poiLabels layerCity layerInstances layerCaves layerHerbs "
               "layerOre showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
               "iconYdCaves iconYdHerbs iconYdOre iconYdPins",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flightMapRing useHearthstone useTeleports usePartyPortals avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
-               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears acceptWay acceptMapPins acceptShared shareRouteSpf",
+               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf",
     "Directions": "arrowShown arrowLocked arrowEase arrowStyle arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
@@ -235,7 +238,7 @@ DEPENDENTS = [
     ("windowTint", "windowFrame", False), ("windowClose", "windowFrame", False), ("charm", "windowFrame", False),
     ("charmSwing", "windowFrame", False), ("charmSwing", "charm", "none"),
     ("cityKeepOrder", "fastestOrder", False), ("importKeepOrder", "fastestOrder", False), ("layerQuestAreas", "layerQuests", False),
-    ("layerQuestAreasMinimap", "layerQuests", False),
+    ("layerQuestAreasMinimap", "layerQuests", False), ("questAreaShiftClick", "layerQuests", False),
     ("seamExploredOnly", "style", "minimap"), ("seamTerrainYd", "style", "minimap"),
     ("seamContinentAt", "style", "zone"), ("seamWorldAt", "style", "nospoiler"),
     ("seamTerrainBlend", "style", "minimap"), ("seamContinentBlend", "style", "zone"), ("seamWorldBlend", "style", "minimap"),
@@ -1082,3 +1085,51 @@ def test_whats_new_is_for_this_release_or_the_next(game):
         return tuple(int(p) for p in v.split("."))
     assert key(news) >= key(have), f"Options' What's new is for {news}, the toc says {have}: update O.WHATS_NEW"
     assert len(list(ns.Options.WHATS_NEW.values())) >= 3
+
+
+def test_the_center_map_s_art_is_picked_from_two_pictures(game):
+    # (1.4.5, item 168, Kooki3z 2026-12-01: "In options for the centermap, add images from the whats new like we did for
+    # players to choose between gps map or in game map setting": What's New's center map shots, no art and faint art)
+    lua, ns = game
+    O, st = ns.Options, ns.settings.gps
+    row = O.centerMapPictures
+    assert row and len(row.cards) == 2
+    was = st.centerMapArt
+    try:
+        off, on = row.cards[1], row.cards[2]
+        off._scripts.OnClick(off)
+        assert st.centerMapArt is False
+        O.Refresh()
+        assert off.lit[1]._shown and not on.lit[1]._shown
+        on._scripts.OnClick(on)
+        assert st.centerMapArt is True
+    finally:
+        st.centerMapArt = was
+        O.Refresh()
+
+
+def test_the_center_map_pictures_are_what_s_new_s_files(game):
+    lua, ns = game
+    S = ns.Setup
+    assert str(S.ImagePath("wn:centerMapArt")) == r"Interface\AddOns\AzerothGPS\Media\WhatsNew\centerMapArt"
+    assert str(S.ImagePath("window")) == r"Interface\AddOns\AzerothGPS\Media\Setup\window"
+
+
+def test_the_center_map_pictures_leave_out_the_arrow(game):
+    # (item 177, Kooki3z 2026-12-01: "remove the arrow part in this, has nothing to do with this setting": the cards
+    # show What's New's pictures' center map only, its left S.WN_MAP_W px, the arrow at their right left out; both cut
+    # the same, so the swap doesn't jump)
+    lua, ns = game
+    S = ns.Setup
+    lua.execute("AGPS_NS.Setup.imageKnown['wn:centerMap'] = true AGPS_NS.Setup.imageKnown['wn:centerMapArt'] = true")
+    coords = []
+    for art in ("wn:centerMap", "wn:centerMapArt"):
+        a = lua.eval("CreateFrame('Frame')")
+        assert S.ShowImage(a, art, 2)
+        c = a.image._coords
+        coords.append([float(c[i]) for i in range(1, 5)])
+    assert coords[0] == coords[1]
+    left, right, top, bottom = coords[0]
+    assert left == 0 and abs(right - S.WN_MAP_W / S.WN_CANVAS) < 1e-6  # (the right edge before the arrow)
+    # (the card's 5:3 shape, round the picture's middle)
+    assert abs((right - left) / (bottom - top) - 300 / 180) < 1e-6

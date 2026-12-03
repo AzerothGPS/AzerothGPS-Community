@@ -710,6 +710,20 @@ def cmd_building_grid(args) -> int:
     return 1 if st["failed"] else 0
 
 
+def cmd_icon_names(args) -> int:
+    from . import iconnames as IN
+
+    IN.write(_client(args), ADDON_DIR.parent)
+    return 0
+
+
+def cmd_craft_stations(args) -> int:
+    from . import craftstations as CS
+
+    CS.write(Path(__file__).parent / "data" / "craft_stations.tsv", ADDON_DIR)
+    return 0
+
+
 def cmd_fine_patch(args) -> int:
     """Fine 2 yd walk-grid patches where the world grid's cells fail (finepatch.py, 1.4.3 item 146): `extract` (needs
     the client) the candidates, their clusters and triangles; `bake` (no client) the patches, --write the regions'
@@ -1937,6 +1951,13 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--no-city", action="store_true", help="bake: not the city grids (a size check)")
     client_args(sp)
     sp.set_defaults(fn=cmd_building_grid)
+    sp = sub.add_parser("icon-names", help="the Choose Icon picker's names: icon files, spells and items (1.4.5, item "
+                                          "174; writes AzerothGPS_WGIcons/IconNames.lua)")
+    client_args(sp)
+    sp.set_defaults(fn=cmd_icon_names)
+    sp = sub.add_parser("craft-stations", help="anvils, forges, cooking fires and moonwells for the search (1.4.5, "
+                                              "item 178; Data/CraftStations.lua from data/craft_stations.tsv)")
+    sp.set_defaults(fn=cmd_craft_stations)
     sp = sub.add_parser("fine-patch", help="fine 2 yd walk-grid patches where the world grid's cells fail (1.4.3; "
                                           "extract: needs the client; bake --write: the regions' Patches.lua)")
     sp.add_argument("what", choices=["extract", "bake", "merge"])

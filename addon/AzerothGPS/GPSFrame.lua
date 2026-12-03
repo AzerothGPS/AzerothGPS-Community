@@ -5597,6 +5597,8 @@ local function PoiButton(i)
       ns.Layers.AddQuestToTooltip(GameTooltip, self.questID)
     end
     if self.note then GameTooltip:AddLine(self.note, 0.7, 0.7, 0.7) end
+    local areaLine = G.QuestAreaClickLine(self)
+    if areaLine then GameTooltip:AddLine(areaLine, 0.7, 0.7, 0.7) end
     -- (a dungeon or raid with no map yet: its click does nothing, G.ShowInstance)
     if self.instance and not G.InstanceHasMap(self.instance) then
       GameTooltip:AddLine(L["Map and routes inside coming soon"], 0.6, 0.6, 0.6)
@@ -5647,6 +5649,9 @@ local function PoiButton(i)
     end
     if button == "LeftButton" and self.npc and IsShiftKeyDown and IsShiftKeyDown() and G.IconShiftClick(self.npc) then
       return -- (an NPC's dot or pin: another addon's, API.OnIconShiftClick; else as before)
+    end
+    if button == "LeftButton" and self.questID and IsShiftKeyDown and IsShiftKeyDown() and G.QuestAreaShiftClick(self) then
+      return -- (a quest's objective icon: its area hidden or shown, item 202)
     end
     if button == "LeftButton" and self.pin and IsShiftKeyDown and IsShiftKeyDown() then -- (asked 2026-10-06)
       G.SharePin(self.pin)
@@ -6116,7 +6121,7 @@ local function DrawPois(pois, zoom)
         G.PoiSize(b, 18, 18)
       elseif p[1] == 5 then -- a capital on a continent's map: click for the city
         ns.SetIcon(b.icon, "atlas:poi-majorcity", "Interface\\Icons\\INV_Misc_Map02")
-        b.icon:SetVertexColor(1, 1, 1)
+        b.icon.markR = nil b.icon:SetVertexColor(1, 1, 1)
         b.stopTex, b.questID = nil, nil
         b.note = L["Click: show the city"]
         b.cityMap = p.cityMap
@@ -6140,10 +6145,10 @@ local function DrawPois(pois, zoom)
       elseif p[1] == 16 then -- an NPC in the inside map shown (G.InteriorNpcs): its service's icon, else a small dot
         if p.npcIcon then
           ns.SetIcon(b.icon, p.npcIcon)
-          b.icon:SetVertexColor(1, 1, 1)
+          b.icon.markR = nil b.icon:SetVertexColor(1, 1, 1)
         else
           ns.SetIcon(b.icon, G.NPC_DOT_TEXTURE)
-          b.icon:SetVertexColor(G.NPC_DOT_COLOR[1], G.NPC_DOT_COLOR[2], G.NPC_DOT_COLOR[3])
+          b.icon.markR = nil b.icon:SetVertexColor(G.NPC_DOT_COLOR[1], G.NPC_DOT_COLOR[2], G.NPC_DOT_COLOR[3])
         end
         b.stopTex, b.questID = p.npcIcon, nil
         b.npc = p.npc -- (Shift-click: another addon's, API.OnIconShiftClick)
@@ -6158,12 +6163,17 @@ local function DrawPois(pois, zoom)
         b.note = L["Shift-click: link it in chat\nCtrl-click: remove it"]
         G.PoiSize(b, 20, 20)
       elseif p[1] == 4 then -- map layer mark (Layers.lua)
-        ns.SetIcon(b.icon, p.icon, ns.Layers and ns.Layers.ICON.objectiveFallback)
-        b.icon:SetVertexColor(p.r or 1, p.g or 1, p.b or 1)
+        ns.SetIconOnce(b.icon, p.icon, ns.Layers and ns.Layers.ICON.objectiveFallback) -- (unchanged: left as it is)
+        local r, g, bl = p.r or 1, p.g or 1, p.b or 1
+        if b.icon.markR ~= r or b.icon.markG ~= g or b.icon.markB ~= bl then
+          b.icon:SetVertexColor(r, g, bl)
+          b.icon.markR, b.icon.markG, b.icon.markB = r, g, bl
+        end
         -- its icon for a stop made from it (a file; atlas art can't show in text)
         b.stopTex = (type(p.icon) == "number" or (type(p.icon) == "string" and not p.icon:find("^atlas:"))) and p.icon or nil
         b.note = p.note
         b.questID = p.questID
+        b.objective = p.objective -- (an objective's mark: Shift-click hides its quest's area, item 202)
         b.preview = p.preview
         G.PoiSize(b, p.size or 14, p.size or 14)
       else
@@ -6173,8 +6183,8 @@ local function DrawPois(pois, zoom)
         G.PoiSize(b, 12, 12)
       end
       if p[1] ~= 4 and p[1] ~= 16 then
-        b.icon:SetVertexColor(1, 1, 1)
-        b.questID = nil
+        b.icon.markR = nil b.icon:SetVertexColor(1, 1, 1)
+        b.questID, b.objective = nil, nil
       end
       b:SetAlpha((p.dim and 0.35 or 1) * G.CenterFade(p[2], p[3])) -- (the center map: faded to its edge)
       b.icon:SetShown(not p.under) -- (a dock under a stop: the stop's marker over it, its timer still under)
@@ -6445,6 +6455,7 @@ local function DrawStopPins(toScreen, viewCont)
     n = n + 1
     local b = StopPin(n)
     b.icon:SetTexCoord(0, 1, 0, 1) -- (a reused pin: no round icon's crop left on it; an atlas sets its own after)
+    b.icon.roundK = nil -- (G.RoundIcon's crop: set again)
     -- (all by ns.SetIcon, so what the pin shows is what G.ScaledIcon draws at its size: a pin reused from a ride's (the
     -- lift's gear) set by SetTexture kept the gear as its source, and G.RoundIcon put the gear's scaled file back over a
     -- new stop's marker until the pins were laid out again; Kooki3z 2026-11-23, "sometimes when marking a stop its a cog
@@ -6647,6 +6658,7 @@ function G.ScaledIconAt(t, px, round)
   end
   if t.scaledFile ~= file then
     t:SetTexCoord(0, 1, 0, 1)
+    t.roundK = nil -- (G.RoundIcon's crop: set again)
     t:SetTexture(file)
     if not G.TextureLoaded(t) then
       G.scaledMissing[file] = true
@@ -6802,10 +6814,12 @@ function G.FitRoundButtons()
   if twin and twin:IsShown() then G.FitUseButton(twin) end
 end
 -- ... when the map's pixels per unit changed since last fitted (looked at with the quick buttons' watch)
+-- (or a round button made since. Not every time the buttons are laid out: that's every size the window passes through
+-- as it grows out of the square, and all 60-odd buttons fitted again took 8 ms of each of those frames, 2026-11-30)
 function G.FitRoundButtonsIfScaled(owner)
   local ppu = ns.PixelsPerUnit(owner and owner.GetEffectiveScale and owner:GetEffectiveScale() or 1)
-  if G.buttonsPpu == ppu then return false end
-  G.buttonsPpu = ppu
+  if G.buttonsPpu == ppu and G.buttonsFitN == #G.roundButtons then return false end
+  G.buttonsPpu, G.buttonsFitN = ppu, #G.roundButtons
   G.FitRoundButtons()
   return true
 end
@@ -6869,30 +6883,40 @@ function G.RoundIcon(owner, t, icon)
   G.ScaledIcon(owner, t, on) -- (drawn at its size: G.ScaledIcon)
   if not on then
     if t.roundOn then t:RemoveMaskTexture(t.roundMask) t.roundOn = nil end
+    t.roundK = nil
     if t.ring then t.ring:Hide() end
     return false
   end
+  -- (each of the client's calls only when what it sets changed: the map's hundred icons went through all of them on
+  -- every redraw, the client's own time in "redraw: icons", Kooki3z 2026-12-01. The mask and the ring follow the icon
+  -- by their anchors, set once)
   if not t.roundMask then
     t.roundMask = owner:CreateMaskTexture()
     t.roundMask:SetTexture(G.ROUND_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    t.roundMask:SetAllPoints(t)
     t.ring = owner:CreateTexture(nil, "OVERLAY")
+    t.ring:SetAllPoints(t)
   end
   local ring = G.RingTexture(t, owner)
   if t.ringTex ~= ring then
     t.ring:SetTexture(ring)
     t.ringTex = ring
+    -- (a ring file the client doesn't know yet, added since the last login: drawn as the game's green square; hidden
+    -- instead, the icon round without it; GetTextureFileID is nil for a missing file, 2026-11-14)
+    t.ringLoaded = G.TextureLoaded(t.ring)
   end
-  t.roundMask:ClearAllPoints()
-  t.roundMask:SetAllPoints(t)
   if not t.roundOn then t:AddMaskTexture(t.roundMask) t.roundOn = true end
   local k = t.scaledRound and 0 or G.ROUND_CROP -- (a round file's border is cropped already)
-  t:SetTexCoord(k, 1 - k, k, 1 - k)
-  t.ring:ClearAllPoints()
-  t.ring:SetAllPoints(t)
-  t.ring:SetVertexColor(G.RingColor(icon))
-  -- (a ring file the client doesn't know yet, added since the last login: drawn as the game's green square; hidden
-  -- instead, the icon round without it; GetTextureFileID is nil for a missing file, 2026-11-14)
-  t.ring:SetShown(G.TextureLoaded(t.ring))
+  if t.roundK ~= k then
+    t:SetTexCoord(k, 1 - k, k, 1 - k)
+    t.roundK = k
+  end
+  local r, g, b = G.RingColor(icon)
+  if t.ringR ~= r or t.ringG ~= g or t.ringB ~= b then
+    t.ring:SetVertexColor(r, g, b)
+    t.ringR, t.ringG, t.ringB = r, g, b
+  end
+  t.ring:SetShown(t.ringLoaded and true or false)
   return true
 end
 function G.TextureLoaded(t)
@@ -7219,7 +7243,8 @@ function G.MinimapIconList(px, py, cont, reach)
   local L, N = ns.Layers, ns.Nav
   if L and L.Marks then
     local level = N.PlayerLevel and N.PlayerLevel(cont) or nil
-    for _, m in ipairs(L.Marks(cont, px, py, reach, { Geo.PlayerMap() }, level)) do
+    -- (the game's minimap: Questie's own "?" there, ours left out with it loaded, Layers.QuestieTurnIns)
+    for _, m in ipairs(L.Marks(cont, px, py, reach, { Geo.PlayerMap() }, level, nil, nil, "minimap")) do
       add(m[1], m[2], m[3], L.ICON and L.ICON.objectiveFallback, (m[6] or 14) * G.MINIMAP_ICON_SIZE / 16, m[7], m[8], m[9],
         nil, m[4], m[14])
     end
@@ -7813,12 +7838,38 @@ function G.MinimapBlobAlpha()
   local st = S()
   return (st.layerQuests and st.layerQuestAreasMinimap ~= false) and 0 or G.MINIMAP_BLOB_DEFAULT
 end
+-- Shift-click a quest's objective icon: that quest's area hidden or shown on the map (item 202, Kooki3z 2026-12-01;
+-- Options > Map > Quests, `questAreaShiftClick`, on by default). Only while our areas are drawn here, and only an
+-- objective's icon (a turn-in has no area). True when it was taken.
+local function QuestAreaClicks(b)
+  return b and b.questID and b.objective and S().questAreaShiftClick ~= false and G.QuestAreasOn() and ns.Layers
+    and ns.Layers.ToggleQuestArea and true or false
+end
+function G.QuestAreaShiftClick(b)
+  if not QuestAreaClicks(b) then return false end
+  ns.Layers.ToggleQuestArea(b.questID)
+  G.Redraw()
+  if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then
+    local onEnter = b:GetScript("OnEnter")
+    if onEnter then onEnter(b) end
+  end
+  return true
+end
+-- (its tooltip's line, or nil; none with a controller in use: no Shift-click there)
+function G.QuestAreaClickLine(b)
+  if not QuestAreaClicks(b) or (ns.Pad and ns.Pad.InUse and ns.Pad.InUse()) then return nil end
+  return ns.Layers.QuestAreaHidden(b.questID) and L["Shift-click: show this quest's area"]
+    or L["Shift-click: hide this quest's area"]
+end
 -- Our quest areas drawn: on the map by Quest areas on the map (`layerQuestAreas`), on the square by Quest areas on the
 -- minimap (`layerQuestAreasMinimap`; asked 2026-11-15, "expand the option to 2 choices, one for the map and one for
 -- the minimap").
 function G.QuestAreasOn()
   local st = S()
   if not st.layerQuests then return false end
+  -- (never on the center map: its outlines and shading drawn as big tinted shapes over the whole of it; Kooki3z
+  -- 2026-12-01 in Tanaris by the Tahonda Ruins, "ignore quest areas for the center map". Its quest icons stay)
+  if G.center then return false end
   if G.MinimapMode() then return st.layerQuestAreasMinimap ~= false end
   return st.layerQuestAreas and true or false
 end
@@ -8951,6 +9002,21 @@ function G.WorldMapSyncNow()
   local hNow = box.GetHorizontalScroll and box:GetHorizontalScroll()
   local vNow = box.GetVerticalScroll and box:GetVerticalScroll()
   local function Near(a, b) return not a or not b or math.abs(a - b) < 0.01 end
+  -- (the game's own idea of its view, its scroll container's current middle and scale, kept on ours: Kooki3z
+  -- 2026-12-02 for 1.4.5, "sometimes the in game map icons shift and don't correct". Between zooms ours sets only the
+  -- scroll frame's own scroll, so the game's state stayed at the middle of the last zoom, and each time it laid its
+  -- canvas out again by itself (an addon's icons made again, its window or canvas resized) it put the scroll back
+  -- there: its icons, its player arrow and every other addon's a step off ours. Pulled there twice for the same view,
+  -- that was taken for its scroll limit and left for good, standing still, till the view moved again. Now, as soon
+  -- as the view holds still, the game's own state is put on it (G.WorldMapGameStale), once a view: what it lays out
+  -- again is ours. Only a scroll the game still pulls after that is its limit, left as before.)
+  if key == st.sig and not changed and st.synced ~= key and G.WorldMapGameStale(box, sc, u, v, cw, ch) then
+    st.synced = key
+    pcall(box.InstantPanAndZoom, box, sc, u, v, true)
+    pcall(box.SetHorizontalScroll, box, h)
+    pcall(box.SetVerticalScroll, box, vv)
+    return true
+  end
   if key == st.sig and not changed then
     if Near(hNow, h) and Near(vNow, vv) then return false end
     if st.pulled == key and Near(hNow, st.pulledH) and Near(vNow, st.pulledV) then return false end
@@ -8958,7 +9024,7 @@ function G.WorldMapSyncNow()
   end
   st.sig = key
   if changed or sc ~= st.sc then
-    st.sc = sc
+    st.sc, st.synced = sc, key -- (the game's own state on this view now)
     pcall(box.InstantPanAndZoom, box, sc, u, v, true) -- (its icons sized for this scale)
     G.WorldMapArtPins(false)
     -- (its art's layers made again for the new map: ours over them at once, not a frame later, item 92)
@@ -8974,6 +9040,18 @@ function G.WorldMapSyncNow()
   return true
 end
 
+-- Whether the game's world map holds a view of its own other than ours (scale `sc`, middle `u`, `v` on its `cw` x `ch`
+-- canvas): its scroll container's current middle (GetCurrentScrollX/Y, as OpenMap's View reads it) more than
+-- WM_STALE_PX off ours on the screen, or its scale another. Read only; false when it can't be read.
+G.WM_STALE_PX = 1
+function G.WorldMapGameStale(box, sc, u, v, cw, ch)
+  if not (box and box.GetCurrentScrollX and box.GetCurrentScrollY) then return false end
+  local ok, gx, gy = pcall(function() return box:GetCurrentScrollX(), box:GetCurrentScrollY() end)
+  if not (ok and type(gx) == "number" and type(gy) == "number" and gx == gx and gy == gy) then return false end
+  local okS, gs = pcall(function() return box.GetCanvasScale and box:GetCanvasScale() end)
+  if okS and type(gs) == "number" and math.abs(gs - sc) > 1e-6 * math.max(sc, 1e-6) then return true end
+  return math.abs(gx - u) * cw * sc > G.WM_STALE_PX or math.abs(gy - v) * ch * sc > G.WM_STALE_PX
+end
 -- The game's own player arrow (its group members' pin, GroupMembersPinMixin:OnMapChanged) pings each time its map
 -- changes: StartPlayerPing(2, .25), rings round it growing out and fading for two seconds. Zooming our map in and out
 -- in the world map changes the game's map at each stage (a zone's map, the continent's), so the arrow flashed big now
@@ -9230,7 +9308,7 @@ function G.SetUpWorldMap(on, w, h)
     w, h = G.WorldMapSize()
     st.w, st.h = w, h
   end
-  st.mapID, st.sig, st.sc = nil, nil, nil
+  st.mapID, st.sig, st.sc, st.synced = nil, nil, nil, nil
   st.wasMoving = G.PlayerMoving() -- (moving already as it opens: not a start)
   if G.wmTicker then G.wmTicker:SetShown(on) end
   G.ApplySettings()
@@ -9811,26 +9889,67 @@ end
 function G.SetCloneActive(on)
   if G.clone then return end
   local c = ns.mapClone
-  if on and not c and ns.MakeMapClone then
-    local ok, made = pcall(ns.MakeMapClone)
-    if ok and made then
-      local ok2, err = pcall(made.Init)
-      if ok2 then
-        c = made
-        ns.mapClone = c
-      else
-        G.LogError("second map", err)
-        ns.MakeMapClone = nil -- (not tried again each frame)
-      end
-    elseif not ok then
-      G.LogError("second map", made)
-      ns.MakeMapClone = nil
-    end
-  end
+  if on and not c then c = G.MakeSquareCopy() end
   if c then
     local ok, err = pcall(c.SetActive, on and true or false)
     if not ok then G.LogError("second map", err) end
   end
+end
+-- The second map made (a whole map of its own: 50-75 ms of Lua), hidden till G.SetCloneActive shows it. nil if it failed.
+function G.MakeSquareCopy()
+  if G.clone or ns.mapClone or not ns.MakeMapClone then return ns.mapClone end
+  local ok, made = pcall(ns.MakeMapClone)
+  if ok and made then
+    local ok2, err = pcall(made.Init)
+    if ok2 then
+      ns.mapClone = made
+      return made
+    end
+    G.LogError("second map", err)
+    ns.MakeMapClone = nil -- (not tried again each frame)
+  elseif not ok then
+    G.LogError("second map", made)
+    ns.MakeMapClone = nil
+  end
+  return nil
+end
+-- ... made ahead while the map is the square that keeps itself as the window grows out (G.MinimapKeepsSquare): made
+-- the first time the window grew, it was most of that frame, 90 ms, the map's first opening after a login stuttering
+-- (Kooki3z 2026-11-30, a recording). A frame after the login's settings, under the loading screen, once the stitched
+-- map's art is loaded (its engine is made from the first map's chunks, as the extra window's); not in a fight.
+G.SQUARE_COPY_RETRY = 0.5 -- s
+G.SQUARE_COPY_TRIES = 120 -- (a minute; then it's made as the window first grows, as before)
+local function SquareCopyWaits()
+  local A = ns.Atlas
+  return (A and A.loaded == nil and ns.AtlasChunks ~= nil) or (InCombatLockdown and InCombatLockdown()) or false
+end
+function G.PrewarmSquareCopy()
+  if G.clone or G.extra or G.center or ns.mapClone or not ns.MakeMapClone or G.squareCopyQueued then return false end
+  if not (G.mmState.on and G.MinimapKeepsSquare()) or not (C_Timer and C_Timer.After) then return false end
+  if (G.squareCopyTries or 0) >= G.SQUARE_COPY_TRIES then return false end
+  G.squareCopyQueued = true
+  C_Timer.After(SquareCopyWaits() and G.SQUARE_COPY_RETRY or 0, function()
+    G.squareCopyQueued = nil
+    if ns.mapClone or not (G.mmState.on and G.MinimapKeepsSquare()) then return end
+    if SquareCopyWaits() then
+      G.squareCopyTries = (G.squareCopyTries or 0) + 1
+      return G.PrewarmSquareCopy() -- (later)
+    end
+    local c = G.MakeSquareCopy()
+    -- (and drawn once, hidden, a frame later: its first redraw lays out its layers, its icons' pools, the enemy
+    -- areas' strips and the caves' mouths from nothing, 37 ms, in the frame the window first grew out of it; and
+    -- its frames' mouse turned off as the square's are always (G.UpdateFade's click-through, 11 ms a few frames on))
+    if c and c.Update then
+      C_Timer.After(0, function()
+        if ns.mapClone == c and not c.cloneActive then
+          local ok, err = pcall(c.Update)
+          if ok and c.UpdateFade then ok, err = pcall(c.UpdateFade, 0) end
+          if not ok then G.LogError("second map", err) end
+        end
+      end)
+    end
+  end)
+  return true
 end
 -- The extra map window (Options > Map, `extraWindow`; Kooki3z 2026-11-20: "another option for someone to create an
 -- additional GPS map window they can leave open on (like on a second monitor) and esc key wouldn't close it"): the first
@@ -9875,7 +9994,7 @@ end
 G.CENTER_STRATA = "LOW" -- (over the map window's BACKGROUND, under the game's windows)
 G.CENTER_ART_ALPHA = 0.45 -- (its ground art, `centerMapArt`, this much of its opacity)
 G.NO_QUADS = {}
-G.CENTER_SIZE_RANGE = { 20, 90 } -- (percent of the screen's height)
+G.CENTER_SIZE_RANGE = { 20, 100 } -- (percent of the screen's height)
 G.CENTER_ALPHA_RANGE = { 10, 100 } -- (percent)
 G.CENTER_ZOOM_RANGE = { 60, 300 } -- (yards from its middle to its edge)
 G.CENTER_FADE_RANGE = { 5, 40 } -- (its soft edge: percent of its radius)
@@ -10881,6 +11000,7 @@ function G.SetMinimapExpanded(on, own)
   m.backAfterCombat = nil
   -- (back into the square: Find Herbs and Ore closes with it, asked 2026-11-19; it was opened for the map now gone)
   if not on and ns.Layers and ns.Layers.finder and ns.Layers.finder:IsShown() then ns.Layers.finder:Hide() end
+  local t0 = on and ns.PerfStart and ns.PerfStart() -- ("map opening: key frame (AzerothGPS)", /agps debug perf)
   local l0, b0, w0, h0 = frame:GetRect()
   if on then m.keepOut = G.MinimapKeepsSquare() or nil end -- (the square kept meanwhile: G.SquareKeptOut)
   m.expanded = on
@@ -10900,9 +11020,10 @@ function G.SetMinimapExpanded(on, own)
   m.goingBack = nil
   local l1, b1, w1, h1 = frame:GetRect()
   if l0 and l1 and G.MINIMAP_TWEEN > 0 then
-    m.tween = { t = 0, from = { l0, b0, w0, h0 }, to = { l1, b1, w1, h1 } }
+    m.tween = { t = 0, from = { l0, b0, w0, h0 }, to = { l1, b1, w1, h1 }, opening = on }
     G.MinimapTween(0)
   end
+  if t0 then ns.PerfEnd("map opening: key frame (AzerothGPS)", t0) end
   if not on and not m.tween and m.keepOut then -- (back with no animation: the square the map's own again now)
     m.keepOut = nil
     G.ApplySettings()
@@ -10921,6 +11042,12 @@ function G.MinimapTween(dt)
   local tw = m.tween
   if not tw then return end
   tw.t = tw.t + (dt or 0)
+  -- (an opening's frames as the whole game took them, its drawing too: "map opening" is the longest, per opening, in
+  -- /agps debug perf. Kooki3z 2026-12-01: still a stutter on the live client, the addon's own parts short)
+  if tw.opening and dt and dt > 0 and ns.PerfAdd then
+    ns.PerfAdd("map opening: frames (whole game)", dt * 1000)
+    tw.longest = math.max(tw.longest or 0, dt * 1000)
+  end
   local k = math.min(1, tw.t / G.MINIMAP_TWEEN)
   local e = 1 - (1 - k) * (1 - k)
   local a, b = tw.from, tw.to
@@ -10930,9 +11057,24 @@ function G.MinimapTween(dt)
   frame:SetSize(At(3), At(4))
   if k >= 1 then
     m.tween = nil
+    if tw.opening and tw.longest and ns.PerfAdd then ns.PerfAdd("map opening", tw.longest) end
     if not m.expanded then m.keepOut = nil end -- (back in the square: the second map put away)
-    G.ApplySettings()
+    if not (m.expanded and G.PlaceGrownWindow()) then G.ApplySettings() end
   end
+end
+-- Grown out into the window: its own anchors and size, all the rest G.ApplySettings set as it started to grow. Not
+-- that whole call again in the animation's last frame: with the square's second map's settings and its redraw it
+-- was 35-45 ms there, a hitch as the map finished opening (Kooki3z 2026-11-30, a recording). False when it's anywhere
+-- else meanwhile (the world map, a fight's square): G.ApplySettings then.
+function G.PlaceGrownWindow()
+  if G.clone or G.extra or G.center or not frame or G.WorldMapHosted() or G.MinimapSide() then return false end
+  local p = S().point
+  if type(p) ~= "table" or not p[1] then return false end
+  local mw, mh = G.MapSize()
+  frame:SetSize(mw, mh)
+  frame:ClearAllPoints()
+  frame:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
+  return true
 end
 -- The expanded window's quiet clock: the mouse over it, a drag, its search or menu open, stops waiting to start a
 -- route, the road tools on: busy; any click, drag or zoom on it (lastActivity) too. Quiet MINIMAP_IDLE s: back.
@@ -11799,10 +11941,22 @@ function G.GlideLayer(layer, cx, cy, x, y, s, rot)
   layer:SetPoint("CENTER", canvas, "CENTER", Geo.Rotate(dx * s, dy * s, rot))
 end
 function G.Timed(name, fn) return ns.Timed and ns.Timed(name, fn) or fn end -- (ns.Timed: Core.lua)
+-- (the center map turning: CENTER_TURN_HZ, whatever its size, so a turn is smoother: Kooki3z 2026-12-01, "the turning
+-- framerate of the map itself seems low, not smooth"; at 10 a second over BIG_MAP (a 100% one) and 20 under it, its
+-- turn stepped. A turn there only turns the pieces laid, G.TurnedTiles. Standing and walking as before)
+G.CENTER_TURN_HZ = 30 -- (Kooki3z 2026-12-01: "try 30", the higher cost accepted)
+G.CENTER_TURN_RAD = 0.005 -- (the facing moved this much since the last redraw: turning)
 -- (asked every frame of the map's: the map's size, G.MapSize, looked at again only every REDRAW_HZ_EVERY seconds, at
 -- once when the option or the saved size changed or the settings were applied, G.redrawHzAt cleared; issue #1039)
 G.REDRAW_HZ_EVERY = 0.5
 function G.RedrawHz()
+  if G.center and G.drawn then
+    local f = Geo.Facing()
+    if type(f) == "number" and math.abs((f - (G.drawnFacing or f) + math.pi) % (2 * math.pi) - math.pi)
+        > G.CENTER_TURN_RAD then
+      return G.CENTER_TURN_HZ
+    end
+  end
   local st = S()
   local hz = st.hz or 20
   local c, now = G.redrawHzMemo, GetTime()
@@ -12625,6 +12779,7 @@ function G.Update()
   G.markLayer:ClearAllPoints()
   G.markLayer:SetPoint("CENTER", canvas, "CENTER", 0, 0)
   if G.center then G.CenterFadeRefresh() end -- (its soft edge's radius and ring, for this redraw)
+  if G.center then G.drawnFacing = Geo.Facing() end -- (the facing drawn: G.RedrawHz's turning)
   if G.center and ns.CenterMap then -- (the center map: the walkable ground's outlines, CenterMap.lua)
     local okO, errO = pcall(ns.CenterMap.Update, G, cont, ns.Nav.PlayerLevel(cont), px, py)
     if not okO then G.LogError("center map outlines", errO) end
@@ -12655,8 +12810,12 @@ function G.Update()
     local laidHere = still and lt and math.abs((cx - lt.x) * s) < G.STILL_PX and math.abs((cy - lt.y) * s) < G.STILL_PX
     G.turnedTiles = nil
     local turned = lt and math.abs(lt.rot - rot) >= G.STILL_ROT and G.TurnedTiles(lt, laidFor)
+    -- (the center map turning: its tiles turned, still covering it, kept as long as a still view's. Laid and cut again
+    -- every TILE_REFRESH while turning, a frame that grows with its size, a stutter every 2 s turning a big one: Kooki3z
+    -- 2026-12-01, "when using the center map above 70% size its very stuttering when turning". Walking past what they
+    -- cover lays them again as ever)
     local fine = lt and lt.laidSig == laidFor and lt.quads
-      and now - lt.at < (laidHere and G.TILE_REFRESH_STILL or G.TILE_REFRESH)
+      and now - lt.at < ((laidHere or (turned and G.center)) and G.TILE_REFRESH_STILL or G.TILE_REFRESH)
       and lt.s == s and lt.half == half and lt.version == G.drawVersion and (turned or math.abs(lt.rot - rot) < G.STILL_ROT)
     if not fine then return nil end
     if turned then -- (still covering the round map's view, its middle moved on: G.TurnedTiles)
@@ -13183,6 +13342,8 @@ function G.Update()
       return shades[key]
     end
     local questing = ns.Nav.QuestPaused()
+    -- (a stand-in for good, Nav.StandInGivenUp: no faded line, the directions say "No way found yet")
+    local givenUp = ns.Nav.StandInGivenUp and ns.Nav.StandInGivenUp()
     -- (the level shown: the player's, or a city's opened from its icon; the route's stretches
     -- on another level (down in a city while up top, or back up) are drawn faint and dotted,
     -- not as if across what's shown)
@@ -13254,6 +13415,7 @@ function G.Update()
     -- (only the chunks of the route near the view, however turned: G.EachSegmentNear)
     G.EachSegmentNear(route, viewCont, cx, cy, reach * 1.5 / s, function(x1, y1, x2, y2, kind, stop, partCont, along, _, _, part, i)
       if questing and stop == 1 then return end -- in the stop's quest area, spot reached: no way there
+      if givenUp then return end
       local mid = along
       if look then mid = along + math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / 2 end
       local ax, ay = toScreen(x1, y1)
@@ -13411,7 +13573,8 @@ function G.Update()
   local iconSig = table.concat({ tostring(inst), tostring(browse), tostring(place and place[1]), tostring(viewCont),
     tostring(zoom), tostring(ns.Nav.Version()), tostring(ns.Nav.route), tostring(ns.Layers and ns.Layers.version),
     #pending, tostring(instBand and instBand[1]), ns.OtherPins and ns.OtherPins.Stamp() or 0,
-    tostring(view.cave and view.cave.key) }, ":") -- (a cave's or auto map's: its NPCs, G.AutoMapNpcs)
+    tostring(view.cave and view.cave.key), tostring(G.wmState.on and true or false) }, ":")
+    -- (a cave's or auto map's: its NPCs, G.AutoMapNpcs; in the game's world map or not: Questie's turn-ins there)
   -- (kept while they show the same and the view only panned a little: they're culled at the view's edge, so
   -- the layer moves at most ICON_PAN_PX before they're gathered and placed again; a bare strip at the leading
   -- edge lasts at most that far or ICON_REFRESH)
@@ -13456,7 +13619,9 @@ function G.Update()
         if l.wmo == free.interior[1][1] then level = lc end
       end
     end
-    local marks = ns.Layers.Marks(viewCont, cx, cy, zoom * 1.45, layerMaps, level, questsOnly, view.icons)
+    -- (in the game's world map: Questie's own "?" are on that window over ours, Layers.QuestieTurnIns)
+    local where = not G.clone and G.wmState.on and "worldmap" or nil
+    local marks = ns.Layers.Marks(viewCont, cx, cy, zoom * 1.45, layerMaps, level, questsOnly, view.icons, where)
     local w = ns.Layers.drawWatch
     if w and not G.clone then
       local found, inView, sdx, sdy = false, false, false, false
@@ -13485,6 +13650,7 @@ function G.Update()
       dx, dy = Geo.Rotate(dx * s, dy * s, rot)
       if math.abs(dx) <= half and math.abs(dy) <= half then
         pois[#pois + 1] = { 4, dx, dy, m[4], m[1], m[2], nil, nil, icon = m[3], note = m[5], size = m[6], questID = m[10],
+          objective = m[3] == ns.Layers.ICON.objective or nil,
           r = m[7], g = m[8], b = m[9], preview = m[11], level = m[12], z = m[13], city = m[14], exact = m[15] }
       end
     end
@@ -13770,6 +13936,11 @@ function G.Update()
   -- Free look: crosshair and "Route Here" at the view center.
   local showCross = free ~= nil and free.cross and not (browse and ns.Maps[browse] and ns.Maps[browse].type <= 2)
   if G.Held() then showCross = false end
+  -- (item 192: the option off, never; in the game's world map, only after a drag or look round of ours (free.pan): the
+  -- game's own map changes (a zone, its continent) browse ours with the crosshair, which then showed almost always there
+  -- with no route, player feedback #1036)
+  if S().showCrosshair == false then showCross = false end
+  if showCross and not free.pan and G.WorldMapHosted and G.WorldMapHosted() then showCross = false end
   crossH:SetShown(showCross)
   crossV:SetShown(showCross)
   G.crossShown = showCross and true or false
@@ -14421,6 +14592,7 @@ function G.ApplySettings()
   elapsed = 1 -- redraw now
   if G.askHolder then G.SyncAskHolder() end -- (a question on the map shown or hidden with it now: item 93)
   G.ApplyExtraWindow()
+  G.PrewarmSquareCopy() -- (the square's second map made ahead, not as the window first grows out of it)
   G.Mirror("ApplySettings") -- (settings changed in one map window: the other one's too)
   -- (the center map: shown, hidden, moved, its options changed meanwhile applied at once)
   if not G.clone and not G.centerMaking and (ns.centerMap or G.CenterWanted()) then pcall(G.SyncCenterMap) end
@@ -17052,8 +17224,34 @@ local function SearchIndex()
       add(ns.RideEndName(t, 2), what, t[4], t[5], t[6], true, t[10], t.z2)
     end
   end
+  -- (the crafting stations, item 178: every anvil, forge, cooking fire and moonwell, each its own stop at its height;
+  -- found by its kind, "anvil", "cooking fire", and by its object's own name, "campfire", "brazier")
+  for _, e in ipairs(G.CraftStationEntries()) do list[#list + 1] = e end
   searchIndex = list
   return list
+end
+
+-- The crafting stations as search entries (Data/CraftStations.lua, `agps craft-stations`: the game's own spell focus
+-- objects, 1.4.5, item 178, Kooki3z 2026-12-01: "add locations of cooking fires, anvils, etc to the search database for
+-- professions"): { name (the kind in the game's language), sub (the object's own name), cont, x, y, z, kind (the
+-- generic word, English), kinds (the object's name, lower case), station }. Made once.
+G.CRAFT_KINDS = { a = "anvil", f = "forge", c = "cooking fire", m = "moonwell" }
+G.CRAFT_LABELS = { anvil = L["Anvil"], forge = L["Forge"], ["cooking fire"] = L["Cooking Fire"], moonwell = L["Moonwell"] }
+function G.CraftStationEntries()
+  if G.craftEntries then return G.craftEntries end
+  local out, names = {}, ns.CraftStationNames or {}
+  for cont, packed in pairs(ns.CraftStations or {}) do
+    for code, ni, x, y, z in tostring(packed):gmatch("(%a),(%d+),([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)") do
+      local kind = G.CRAFT_KINDS[code]
+      local own = names[tonumber(ni)] or ""
+      local label = G.CRAFT_LABELS[kind] or kind
+      out[#out + 1] = { name = label, lower = G.SearchLower(label), sub = own ~= "" and own or label, cont = cont,
+        x = tonumber(x), y = tonumber(y), z = tonumber(z), kind = kind, kinds = { G.SearchLower(own) },
+        en = own ~= label and G.SearchLower(own) or nil, station = kind }
+    end
+  end
+  G.craftEntries = out
+  return out
 end
 
 -- Whether every word of `words` starts a word of `hay` (lower case): "inn ir" in "inn ironforge".
@@ -20159,7 +20357,12 @@ end
 -- boss route (unless it's already set: a /reload in there), when the game gives the player's
 -- position in there. Out of one: its boss route goes (it would lead back in).
 local lastInstance -- (the dungeon the player was last in: leaving it ends its boss route)
+-- (its routes set and cleared by code, not the player: a leveling guide's route waits behind its boss route and comes
+-- back after, never turned off by it; Nav's N.ByCode, item 206)
 function G.DungeonEntered()
+  return ns.Nav.ByCode(G.DungeonEnteredNow)
+end
+function G.DungeonEnteredNow()
   local lvl = ns.Nav.CurrentInstance()
   local left = lastInstance
   lastInstance = lvl
@@ -21066,6 +21269,8 @@ function G.Init()
   panel:SetBackdropBorderColor(0.3, 0.3, 0.3, 1)
   panel:EnableMouse(true)
   panel:Hide()
+  -- (over the map it opens from, whatever strata that has as it opens: item 176, Kooki3z 2026-12-01, with Leatrix Plus
+  -- loaded "sometimes it won't show at all": fixed at DIALOG, it drew under a map at a higher strata)
   local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
   box:SetSize(248, 20)
   box:SetPoint("TOPLEFT", 14, -8)
@@ -21201,7 +21406,12 @@ function G.Init()
   end
   function G.SearchCount() return #results end
   -- closes by itself after SEARCH_IDLE seconds without typing or the mouse over it
-  panel:SetScript("OnShow", function(self) self.idle = 0 end)
+  panel:SetScript("OnShow", function(self)
+    self.idle = 0
+    -- (over the map it opens from, whatever strata that has as it opens: item 176, Kooki3z 2026-12-01, with Leatrix
+    -- Plus loaded "sometimes it won't show at all": fixed at DIALOG, it drew under a map at a higher strata)
+    ns.RaiseOver(self, search, "DIALOG")
+  end)
   panel:SetScript("OnUpdate", function(self, dt)
     if self:IsMouseOver() or search:IsMouseOver() then
       self.idle = 0
@@ -21252,13 +21462,27 @@ function G.Init()
   end
   box:SetScript("OnEnterPressed", function() G.SearchPick() end)
   box:SetScript("OnEscapePressed", function() panel:Hide() end)
+  -- The box takes the keys, and again a moment later if something else took them as it opened (item 176: another
+  -- addon's edit box or key watcher taking the focus in the same frame, "it will show but they can't type in it");
+  -- never from another of ours, nor once the player has clicked elsewhere.
+  function G.FocusSearchBox()
+    box:SetFocus()
+    if not (C_Timer and C_Timer.After) then return end
+    C_Timer.After(0, function()
+      if not panel:IsShown() or (box.HasFocus and box:HasFocus()) then return end
+      local other = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+      if other and other.agpsOwn then return end
+      box:SetFocus()
+    end)
+  end
+  box.agpsOwn = true
   search:SetScript("OnClick", function()
     panel:SetShown(not panel:IsShown())
     panel.prefilled = nil
     if panel:IsShown() then
       box:SetText("")
       Refresh()
-      box:SetFocus()
+      G.FocusSearchBox()
     end
   end)
   search:SetScript("OnEnter", function(self)
@@ -21287,7 +21511,7 @@ function G.Init()
     else
       box:SetText("")
       Refresh()
-      box:SetFocus()
+      G.FocusSearchBox()
     end
     panel.prefilled = nil
     panel.idle = 0
@@ -22434,8 +22658,7 @@ function G.Init()
 
   -- Place the buttons: the bar, and the column (the drawer) while the menu is open.
   function G.LayoutQuick()
-    G.buttonsPpu = nil -- (the round buttons on whole pixels at the scale now: G.FitRoundButtonsIfScaled)
-    G.FitRoundButtonsIfScaled(mapButton)
+    G.FitRoundButtonsIfScaled(mapButton) -- (the round buttons on whole pixels at the scale now, when it changed)
     local capUp, capRight = G.QuickCapacity()
     local lists = { barUp = {}, barRight = {}, menuUp = {}, menuRight = {} }
     for _, t in ipairs(QUICK) do t.button:Hide() end
@@ -23355,6 +23578,11 @@ G.QUICK_FIND = {
   { kind = "ammo", label = L["Ammo"], icon = "ammo", class = "HUNTER", sub = {
     { kind = "arrows", label = L["Arrows"], icon = "arrows" },
     { kind = "bullets", label = L["Bullets"], icon = "bullets" } } },
+  -- (for crafters, item 178: the nearest station, shown to a character with the profession that needs it: Layers'
+  -- Lay.HasProfession, by the game's skill line ids)
+  { kind = "anvil", label = L["Anvil"], tex = "Interface\\Icons\\Trade_BlackSmithing", skills = { 164, 202 } },
+  { kind = "forge", label = L["Forge"], tex = "Interface\\Icons\\INV_Ingot_03", skills = { 164, 186 } },
+  { kind = "cooking fire", label = L["Cooking Fire"], tex = "Interface\\Icons\\INV_Misc_Food_15", skills = { 185 } },
 }
 G.QUICK_FIND_MAX = 100 -- (the search's list looked through for the nearest of the kind)
 function G.QuickFindIcon(e)
@@ -23371,14 +23599,14 @@ function G.QuickFindEntries()
   local out = {}
   if not (Sx and ns.db) then
     for _, e in ipairs(G.QUICK_FIND) do
-      if not e.class or e.class == class then out[#out + 1] = e end
+      if (not e.class or e.class == class) and not e.skills then out[#out + 1] = e end
     end
     return out
   end
   for _, r in ipairs(Sx.List()) do
     if Sx.Place(r) == "quickFind" and Sx.Shown(r) then
       local b = Sx.Builtin(r)
-      out[#out + 1] = { kind = b and b.kind or Sx.QuickId(r), label = Sx.Name(r), desc = r.desc, tex = r.icon,
+      out[#out + 1] = { kind = b and b.kind or Sx.QuickId(r), label = Sx.Name(r), desc = r.desc, tex = r.icon or (b and b.tex),
         icon = b and b.icon, search = Sx.Text(r), sub = b and b.sub, row = r, class = b and b.class }
     end
   end
@@ -23747,8 +23975,17 @@ end
 -- `kind` "center": the center map (G.center): a copy that only shows, no window, buttons or text, following the player,
 -- the terrain style's tiles (drawn only with `centerMapArt`), its size, opacity, zoom and turn its own options'
 -- (CENTER_FROM, read each time), the rest the player's.
+-- Its zoom: Center map zoom is the yards to its edge at the default size (CENTER_SIZE_REF); a bigger center map shows more
+-- ground at the same scale, as the GPS map's window does when it's made bigger (Kooki3z 2026-12-01: "have the map size
+-- behave like resizing the gps map, it doesn't zoom in more it shows more of the map instead").
+local CENTER_SIZE_REF = 45
 local CENTER_FROM = {
-  zoom = function(st) return math.max(60, math.min(300, tonumber(st.centerMapZoom) or 120)) end,
+  zoom = function(st)
+    local z = math.max(60, math.min(300, tonumber(st.centerMapZoom) or 120))
+    local R = addon.GPS and addon.GPS.CENTER_SIZE_RANGE or { 20, 100 }
+    local pct = math.max(R[1], math.min(R[2], tonumber(st.centerMapSize) or CENTER_SIZE_REF))
+    return z * pct / CENTER_SIZE_REF
+  end,
   alpha = function(st) return math.max(0.1, math.min(1, (tonumber(st.centerMapAlpha) or 50) / 100)) end,
   combatAlpha = function(st) return math.max(0.1, math.min(1, (tonumber(st.centerMapAlpha) or 50) / 100)) end,
   rotate = function(st) return st.centerMapRotate ~= false end,

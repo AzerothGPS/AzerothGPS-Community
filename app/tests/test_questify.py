@@ -85,15 +85,21 @@ def test_one_guide_at_a_time():
     assert Q.On() and not P.On() and len(_stops(ns)) == 1 and _stops(ns)[0][4]
 
 
-def test_questify_route_is_on_by_itself_and_the_other_guides_first():
+def test_questify_route_is_off_until_the_player_turns_it_on():
+    # (on by itself with its addon loaded until 1.4.5; a player's report on 1.4.4.2, 2026-12-02: "Zygor will get set
+    # to 'On' and I cant interact with any of the map options". Now only the player's pick turns a guide on)
     lua, ns = _game(off=False)
     Q = ns.Questify
-    assert Q.On() and ns.CharDB().questifyFollow is None
+    assert not Q.On() and ns.CharDB().questifyFollow is None
     Q.Tick()
-    assert len(_stops(ns)) == 1
+    assert _stops(ns) == []  # (nothing routed by itself)
+    Q.Toggle()  # (the player's pick: its button)
+    assert Q.On() and ns.CharDB().questifyFollow is True
+    # (another guide addon loaded too: neither on by itself; the one picked, only)
     lua, ns = _game(off=False)
     lua.execute("RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = { index = 3, active = true } } }")
-    Q, X = ns.Questify, ns.RestedXP
-    assert X.On() and not Q.On()
-    X.Toggle()
-    assert not X.On() and Q.On()
+    assert not any(ns[k].On() for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp"))
+    ns.Questify.Toggle()
+    assert ns.Questify.On() and [k for k in ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp") if ns[k].On()] == ["Questify"]
+
+

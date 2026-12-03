@@ -595,7 +595,7 @@ def test_its_corner_grip_sizes_it_kept_within_the_sliders_range(center):
         grip = m.grip
         grip._scripts.OnMouseDown(grip, "LeftButton")
         _, h = c.Screen()
-        for cursor, want in ((200 + h * 0.3, 60), (200 + h * 0.02, 20), (200 + h * 2, 90)):
+        for cursor, want in ((200 + h * 0.3, 60), (200 + h * 0.02, 20), (200 + h * 2, 100)):
             lua.execute(f"GetCursorPosition = function() return {cursor}, 200 end")
             ns.CenterMap.GripUpdate(grip)
             assert st.centerMapSize == want
@@ -1236,3 +1236,38 @@ def test_the_enemy_and_elite_areas_fade_with_the_center_maps_edge(center, shape)
     assert m > 0 and all(gp[i].agpsFade is None for i in range(1, m + 1))
     st.centerMapShape = "circle"
     G.ApplySettings()
+
+
+def test_quest_areas_are_never_drawn_on_it(center):
+    # (Kooki3z 2026-12-01 in Tanaris by the Tahonda Ruins, a screenshot: the quest areas' outlines and shading drew as
+    # big tinted shapes and blue lines over the whole center map, "ignore quest areas for the center map". The GPS map
+    # keeps them; the quest icons stay on both)
+    lua, ns, c = center
+    G, L, st = ns.GPS, ns.Layers, ns.settings.gps
+    real = L.EachArea
+    keep = (st.layerQuests, st.layerQuestAreas, st.layerQuestAreasMinimap)
+    try:
+        lua.execute("""
+          local px, py = AGPS_NS.Geo.PlayerWorld()
+          AGPS_AREA_AT = { px - 40, py - 20, px + 40, py + 20 }
+        """)
+        L.EachArea = lua.eval("""function(cont, cx, cy, reach, maps, fn, fillFn)
+          local a = AGPS_AREA_AT
+          fn(a[1], a[2], a[3], a[2])
+          fn(a[3], a[2], a[3], a[4])
+          if fillFn then fillFn(a[1], a[2], a[3], a[4]) end
+        end""")
+        st.layerQuests, st.layerQuestAreas, st.layerQuestAreasMinimap = True, True, True
+        # (the GPS map: its outline and fill)
+        G.Redraw()
+        lua.execute("AGPS_T = AGPS_T + 3")
+        G.Update()
+        assert G.QuestAreasOn() and G.areaFillUsed >= 1
+        # (the center map: none of either)
+        assert not c.QuestAreasOn()
+        _draw(lua, c)
+        assert c.areaFillUsed == 0
+        assert not any(f._shown for f in (c.areaFills or {}).values())
+    finally:
+        L.EachArea = real
+        st.layerQuests, st.layerQuestAreas, st.layerQuestAreasMinimap = keep

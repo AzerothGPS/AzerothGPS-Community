@@ -108,7 +108,7 @@ def test_a_tagged_settings_row_its_section_and_its_page_show_new(game):
         assert _is(lua, it.badge._parent, it.label._parent)
     centre = items["centerMapSize"]
     assert str(_section(O, centre).label._text) == "Center map" and _section(O, centre).badge._shown
-    assert _tab(O, "Map") and not _tab(O, "Routing")
+    assert _tab(O, "Map") and _tab(O, "Routing")  # (1.4.5: Routing's guide steps ahead and order by level)
     # (no tag: no badge; a page with none, none in the list)
     assert not any(str(it.id) == "dirTextStyle" for it in O.newTags["items"].values())
     assert _tab(O, "Directions")  # (Arrow style, the 3D arrow)
@@ -131,11 +131,19 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     assert not _shown(last) and not sec.badge._shown
     assert _tab(O, "Map")  # (Textured interior maps, also on Map, not seen yet)
     _hover(_control(items["texturedInteriors"]))
+    assert _tab(O, "Map")  # (1.4.5's Show the crosshair, also on Map)
+    _hover(_control(items["showCrosshair"]))
     assert not _tab(O, "Map")
     assert _tab(O, "Directions")
     style = next(c.control for c in O.settingControls.values() if str(c.key) == "arrowStyle")
     _hover(style[1])  # (a choice: hovering one of its radio buttons)
     assert not _tab(O, "Directions")
+    assert _tab(O, "Routing")
+    _hover(_control(items["questAreaShiftClick"]))  # (1.4.5, Map Layers: item 202)
+    for key in ("guideStepsAhead", "questLevelOrder"):
+        c = next(c.control for c in O.settingControls.values() if str(c.key) == key)
+        _hover(c[1] if key == "questLevelOrder" else _control(items[key]))
+    assert not _tab(O, "Routing")
     assert not any(_shown(it) for it in items.values())
 
 
@@ -311,3 +319,50 @@ def test_the_hover_areas_never_take_a_click(labelled):
     for i in range(1, len(hovers) + 1):
         h = hovers[i]
         assert not h._scripts["OnClick"] and not h._scripts["OnMouseDown"] and not h._scripts["OnMouseUp"]
+
+
+# --- every new or changed option tagged (item 196, Kooki3z 2026-12-01: "make sure any new options are getting the New
+# label notification"; also options whose default, range or choices changed) ---------------------------------------------
+
+# (changed on purpose with no tag, Kooki3z's call; key: why)
+NO_TAG = {}
+
+
+def test_every_new_or_changed_option_has_its_new_tag():
+    import json
+    import pathlib
+
+    from azerothgps import optionspec
+    snap = json.loads((pathlib.Path(__file__).parent / "data" / "options_release.json").read_text(encoding="utf-8"))
+    coming = snap["next"]
+    lua, ns = _start()
+    O = ns.Options
+    now = optionspec.specs(lua, ns)
+    was = snap["options"]
+    missing = []
+    for key, spec in sorted(now.items()):
+        if not spec.get("control") or key in NO_TAG:
+            continue
+        old = was.get(key)
+        if old and old.get("control") and optionspec.compared(old) == optionspec.compared(spec):
+            continue
+        tag = O.NEW_TAGS[key]
+        if not (isinstance(tag, str) and O.VersionAtLeast(tag, coming)):
+            why = "new" if not (old and old.get("control")) else "changed: %s -> %s" % (
+                {k: v for k, v in optionspec.compared(old).items() if optionspec.compared(spec)[k] != v},
+                {k: v for k, v in optionspec.compared(spec).items() if optionspec.compared(old)[k] != v})
+            missing.append((key, why, tag))
+    assert not missing, (f"options new or changed since {snap['release']} without a \"{coming}\" New tag "
+                         f"(O.NEW_TAGS): {missing}")
+
+
+def test_the_release_snapshot_is_the_last_release():
+    # (after a release, the snapshot is written again from its tag: optionspec.py's docstring)
+    import json
+    import pathlib
+    snap = json.loads((pathlib.Path(__file__).parent / "data" / "options_release.json").read_text(encoding="utf-8"))
+    toc = (pathlib.Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "AzerothGPS.toc").read_text(encoding="utf-8")
+    version = [ln.split(":", 1)[1].strip() for ln in toc.splitlines() if ln.startswith("## Version:")][0]
+    nums = lambda v: tuple(int(x) for x in v.split("."))
+    # (the addon is the snapshot's release while the coming one is being made, or the coming one once it's bumped)
+    assert nums(snap["release"]) <= nums(version) <= nums(snap["next"]) or version == snap["next"], (version, snap)

@@ -30,8 +30,8 @@ import pytest
 from test_map_redraw import MM_SETUP, MM_TEARDOWN, _expand_setup, _tick
 from test_quest_route_choices import BRILL, _names, _order, game, quests  # noqa: F401
 
-WAYS = ["fastest", "low", "gray", "turnins", "objectives", "tracked", "zone"]
-ICON_WAYS = [w for w in WAYS if w != "gray"]  # (the flyout's toggles)
+WAYS = ["fastest", "low", "turnins", "objectives", "tracked", "zone"]
+ICON_WAYS = WAYS  # (the flyout's toggles; About to turn gray first removed, item 197)
 ALL4 = ["Boars", "Spiders", "Turn in: Letter", "Wolves"]
 ICONS = {
     "fastest": "Interface\\Icons\\INV_Boots_02",
@@ -308,24 +308,15 @@ def test_the_level_order_and_fastest(menu):
     assert st.questLevelOrder == "off" and [w for w in order if w in _checked(ns)] == ["fastest"]
 
 
-def test_about_to_turn_gray_is_options_only(menu):
-    # (Kooki3z 2026-11-22: off the flyout; Options and /agps questroute gray keep it)
+def test_about_to_turn_gray_is_gone(menu):
+    # (item 197, Kooki3z 2026-12-01: removed everywhere; /agps questroute gray is no toggle now)
     lua, ns = menu
     G, st = ns.GPS, ns.settings.gps
     _right_click(ns)
-    assert "gray" not in [str(i.id) for i in _icons(ns)] and len(_icons(ns)) == 7
-    # set in Options (or by the slash command): Fastest order and Lowest level first both off, it's neither
+    assert len(_icons(ns)) == 7
+    assert G.QuestWayByWord("gray") is None and G.QuestWayByWord("grey") is None
     lua.eval("function(m) SlashCmdList.AZEROTHGPS(m) end")("questroute gray")
-    assert st.questLevelOrder == "gray" and G.QuestWaysOpen()
-    assert [w for w in ("fastest", "low") if w in _checked(ns)] == []
-    # Lowest level first from there: "low"; Fastest order: "off"
-    _pick(ns, "low")
-    assert st.questLevelOrder == "low" and [w for w in ("fastest", "low") if w in _checked(ns)] == ["low"]
-    st.questLevelOrder = "gray"
-    G.RefreshQuestWays()
-    assert [w for w in ("fastest", "low") if w in _checked(ns)] == []
-    _pick(ns, "fastest")
-    assert st.questLevelOrder == "off" and [w for w in ("fastest", "low") if w in _checked(ns)] == ["fastest"]
+    assert st.questLevelOrder != "gray"
 
 
 def test_this_zone_only_combines_with_anything(menu):
@@ -434,14 +425,12 @@ def test_the_options_page_and_the_icons_stay_in_sync(menu):
         assert "zone" not in _checked(ns)
         # the level order's choice, both ways
         radios = ctl["questLevelOrder"]
-        r = radios[3]  # (About to turn gray first: Options only; both flyout orders off)
-        r._scripts.OnClick(r)
-        assert st.questLevelOrder == "gray" and [w for w in ("fastest", "low") if w in _checked(ns)] == []
+        assert len(radios) == 2  # (Off, Lowest level first: About to turn gray first removed, item 197)
         r = radios[2]  # (Lowest level first)
         r._scripts.OnClick(r)
-        assert st.questLevelOrder == "low" and [w for w in ("fastest", "low", "gray") if w in _checked(ns)] == ["low"]
+        assert st.questLevelOrder == "low" and [w for w in ("fastest", "low") if w in _checked(ns)] == ["low"]
         _pick(ns, "fastest")
-        assert [bool(radios[i].GetChecked(radios[i])) for i in range(1, len(radios) + 1)] == [True, False, False]
+        assert [bool(radios[i].GetChecked(radios[i])) for i in range(1, len(radios) + 1)] == [True, False]
     finally:
         lua.execute("if AzerothGPSOptions then AzerothGPSOptions:Hide() end")
 
@@ -691,8 +680,8 @@ def test_the_slash_command_sets_a_toggle_and_routes(menu, quests):
     assert st.questTrackedOnly is True and st.questTurninsOnly is False and _names(ns) == ["Spiders", "Wolves"]
     run("questroute tracked off")
     assert st.questTrackedOnly is False and _names(ns) == ALL4
-    run("questroute grey")
-    assert st.questLevelOrder == "gray"
+    run("questroute low")
+    assert st.questLevelOrder == "low"
     run("questroute fastest")
     assert st.questLevelOrder == "off"
     run("questroute sideways")

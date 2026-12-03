@@ -10,9 +10,9 @@
 -- them), and a left-click of the button makes the route by them.
 --
 -- The toggles and their groups (at most one on in a group, or none):
---   Order: Lowest level first, About to turn gray first (`questLevelOrder` "low" / "gray"; gray in Options and the
---     slash command only, no icon). Fastest order is neither:
---     on while neither is, turning it on turns both off (clicked while on it stays on: the others turn it off).
+--   Order: Lowest level first (`questLevelOrder` "low"). Fastest order is the other: on while Lowest level first
+--     isn't, turning it on turns that off (clicked while on it stays on: Lowest level first turns it off).
+--     (About to turn gray first: removed, item 197, Kooki3z 2026-12-01)
 --   What's routed: Turn-ins only (`questTurninsOnly`), Objectives only (`questObjectivesOnly`), Tracked quests only
 --     (`questTrackedOnly`): one turned on turns the other two off. The Options page's check boxes keep the same rule
 --     (G.SetQuestToggle).
@@ -45,10 +45,6 @@ G.QUEST_WAYS = {
   { id = "low", word = "low", label = L["Lowest level first"], key = "questLevelOrder", value = "low", group = "order",
     icon = "Interface\\Icons\\Spell_ChargePositive",
     tip = L["Visits your lowest-level quests first."] },
-  -- (About to turn gray first: in Options and /agps questroute gray only, no icon on the flyout; Kooki3z 2026-11-22.
-  -- Set there, Fastest order and Lowest level first both show off: it's neither)
-  { id = "gray", word = "gray", label = L["About to turn gray first"], key = "questLevelOrder", value = "gray",
-    group = "order", noIcon = true },
   { id = "turnins", word = "turnins", label = L["Turn-ins only"], key = "questTurninsOnly", group = "what",
     icon = "Interface\\GossipFrame\\ActiveQuestIcon",
     tip = L["Only goes to quests that are ready to turn in."] },
@@ -77,7 +73,7 @@ function G.QuestToggleOn(id)
   if not e then return false end
   local st = Settings()
   if e.id == "fastest" then
-    return st.questLevelOrder ~= "low" and st.questLevelOrder ~= "gray"
+    return st.questLevelOrder ~= "low"
   end
   if e.value then return st[e.key] == e.value end
   return st[e.key] and true or false
@@ -128,10 +124,9 @@ function G.QuestWayStops(stops, only)
   end
   return out
 end
--- /agps questroute <word>: the toggle by its word (fastest, low, gray, turnins, objectives, tracked, zone), or nil.
+-- /agps questroute <word>: the toggle by its word (fastest, low, turnins, objectives, tracked, zone), or nil.
 function G.QuestWayByWord(word)
   word = tostring(word or ""):lower()
-  if word == "grey" then word = "gray" end
   for _, e in ipairs(G.QUEST_WAYS) do
     if e.word == word then return e.id end
   end

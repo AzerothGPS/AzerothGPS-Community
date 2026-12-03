@@ -126,7 +126,10 @@ end
 -- Shown for this character: a built-in for one class (a hunter's Stable Master, Ammo) only for it.
 function S.Shown(r)
   local b = Builtin(r)
-  if not (b and b.class) then return true end
+  if not b then return true end
+  -- (a crafter's station, item 178: with a profession that needs it)
+  if b.skills and not (ns.Layers and ns.Layers.HasProfession and ns.Layers.HasProfession(b.skills)) then return false end
+  if not b.class then return true end
   local class = UnitClass and select(2, UnitClass("player"))
   return b.class == class
 end
@@ -275,9 +278,47 @@ function S.PlaceOptions()
   return out
 end
 
--- An icon's name as shown: the file's name ("INV_Misc_Bag_08"), "File id 136243", an atlas's name.
+-- The icons' names (1.4.5, item 174, Kooki3z 2026-12-01: "why is the search only for file id? why doesn't this icon
+-- come back if I search water shield?"): the load-on-demand folder AzerothGPS_WGIcons (`agps icon-names`, from the
+-- client's own data: every icon file's name, the spells' and the items' names with their icons), loaded the first time
+-- the picker opens, never at login. S.iconFile[id] = its file's name, S.iconTitle[id] = a spell's or item's name with
+-- it (a spell's first), S.iconNames = { { lower name, id, name } } (spells, then items).
+S.ICON_NAMES_ADDON = "AzerothGPS_WGIcons"
+function S.LoadIconNames()
+  if S.iconNamesTried then return S.iconFile ~= nil end
+  S.iconNamesTried = true
+  local data = rawget(_G, "AzerothGPS_IconNames")
+  if type(data) ~= "table" then
+    local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+    if load then pcall(load, S.ICON_NAMES_ADDON) end
+    data = rawget(_G, "AzerothGPS_IconNames")
+  end
+  if type(data) ~= "table" then return false end
+  local files, titles, names = {}, {}, {}
+  for id, name in tostring(data.icons or ""):gmatch("(%d+)\t([^\n]+)") do files[tonumber(id)] = name end
+  for _, key in ipairs({ "spells", "items" }) do
+    for sid, name in tostring(data[key] or ""):gmatch("(%d+)\t([^\n]+)") do
+      local id = tonumber(sid)
+      if titles[id] == nil then titles[id] = name end
+      names[#names + 1] = { name:lower(), id, name }
+    end
+  end
+  S.iconFile, S.iconTitle, S.iconNames = files, titles, names
+  AzerothGPS_IconNames = nil -- (the strings let go: the tables above hold what's needed)
+  return true
+end
+
+-- An icon's name as shown: the file's name ("INV_Misc_Bag_08"), a spell's or item's name with its file's
+-- ("Water Shield (ability_shaman_watershield)", item 174), "File id 136243", an atlas's name.
 function S.IconLabel(icon)
-  if type(icon) == "number" then return Format(L["File id %d"], icon) end
+  if type(icon) == "number" then
+    -- (the name it was found by in the last search, else the first spell's or item's with it)
+    local file = S.iconFile and S.iconFile[icon]
+    local title = (S.iconFound and S.iconFound[icon]) or (S.iconTitle and S.iconTitle[icon])
+    if title and file then return Format("%s (%s)", title, file) end
+    if file then return file end
+    return Format(L["File id %d"], icon)
+  end
   icon = tostring(icon or "")
   return icon:match("^atlas:(.+)$") or icon:match("([^\\/]+)$") or icon
 end
@@ -316,6 +357,53 @@ end
 
 -- The icons matching `text` (every word in an icon's file name; digits also in a file id), and the icon typed itself
 -- first (a name or a file id: Searches.IconFrom) when it isn't among them and the game has that file.
+-- (item 174: with the icons' names loaded, a spell's or item's name first, ranked: the name itself, then those starting
+-- with it, then those with it in them; then the icon files whose names have every word, or the words run together
+-- ("watershield"); then the rest as before. Each icon once.)
+function S.NamedIcons(text)
+  if not S.LoadIconNames() then return {} end
+  local q = text:lower()
+  local squashed = q:gsub("[%s_]+", "")
+  local words = {}
+  for w in q:gmatch("%S+") do words[#words + 1] = w end
+  local exact, starts, inside, files, seen = {}, {}, {}, {}, {}
+  local found = {}
+  for _, e in ipairs(S.iconNames) do
+    local n, list = e[1], nil
+    if n == q then list = exact
+    elseif n:sub(1, #q) == q then list = starts
+    elseif n:find(q, 1, true) or (#squashed > 3 and n:gsub("%s+", ""):find(squashed, 1, true)) then list = inside
+    end
+    if list then
+      list[#list + 1] = e[2]
+      if found[e[2]] == nil or list == exact then found[e[2]] = e[3] end
+    end
+  end
+  S.iconFound = found
+  for id, name in pairs(S.iconFile) do
+    local ok = true
+    for _, w in ipairs(words) do
+      if not name:find(w, 1, true) then ok = false break end
+    end
+    if not ok and #squashed > 3 then ok = name:gsub("_", ""):find(squashed, 1, true) ~= nil end
+    if ok then files[#files + 1] = id end
+  end
+  table.sort(files, function(a, b)
+    local na, nb = S.iconFile[a], S.iconFile[b]
+    if #na ~= #nb then return #na < #nb end
+    return na < nb
+  end)
+  local out = {}
+  for _, list in ipairs({ exact, starts, inside, files }) do
+    for _, id in ipairs(list) do
+      if not seen[id] then
+        seen[id] = true
+        out[#out + 1] = id
+      end
+    end
+  end
+  return out
+end
 function S.FilterIcons(text, probe)
   local all = S.PickerIcons()
   local raw = Trim(text)
@@ -325,12 +413,21 @@ function S.FilterIcons(text, probe)
   for w in text:gmatch("%S+") do words[#words + 1] = w end
   local digits = text:match("^%d+$")
   local out = {}
+  local named = {}
+  if not digits then
+    for _, id in ipairs(S.NamedIcons(raw)) do
+      named[id] = true
+      out[#out + 1] = id
+    end
+  end
   local typed = S.IconFrom(raw)
   local typedKey = type(typed) == "string" and typed:lower() or typed
   local hasTyped = false
   for _, v in ipairs(all) do
     local ok
-    if type(v) == "number" then
+    if named[v] then
+      ok = false -- (in already, by its name)
+    elseif type(v) == "number" then
       ok = digits and tostring(v):find(digits, 1, true) ~= nil
     else
       local name = S.IconLabel(v):lower()
@@ -344,7 +441,8 @@ function S.FilterIcons(text, probe)
       if (type(v) == "string" and v:lower() or v) == typedKey then hasTyped = true end
     end
   end
-  if typed and not hasTyped then
+  -- (a name typed with spaces is no file's: a spell's or item's, found above; item 174)
+  if typed and not hasTyped and not raw:find("%s") then
     local real = true
     if probe then -- (a file the game hasn't: no file id once set)
       probe:SetTexture(typed)
@@ -375,7 +473,7 @@ function S.Picker()
   label:SetWidth(COLS * CELL + 20)
   label:SetJustifyH("LEFT")
   label:SetWordWrap(false)
-  label:SetText(L["Search icons: part of a name, or a file id"])
+  label:SetText(L["Search icons: a spell's or item's name, part of an icon's name, or a file id"])
   f.label = label
   local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
   box:SetSize(COLS * CELL + 14, 20)
@@ -515,6 +613,7 @@ end
 
 -- Open the picker beside the editor, the editor's icon marked (and in view).
 function S.OpenPicker()
+  S.LoadIconNames() -- (item 174: the icons' names, the first time the picker opens)
   local f = S.Picker()
   local ed = S.editor
   f.current = ed and (ed.iconValue or ed.iconShown) or nil
@@ -625,6 +724,7 @@ function S.Edit(id)
     function f.ShowIcon()
       local v = f.iconValue
       if v == nil then v = f.defaultIcon or S.DEFAULT_ICON end
+      if type(v) == "number" then S.LoadIconNames() end -- (its name shown, not only its file id: item 174)
       f.iconShown = v
       ns.SetIcon(f.preview, v, S.DEFAULT_ICON)
       f.iconName:SetText(S.IconLabel(v))
