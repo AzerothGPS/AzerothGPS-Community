@@ -4446,7 +4446,45 @@ function N.WeighedYards(cont, pts, exempt, blocked)
       yards = yards + math.max(0, sw - 1) * math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
     end
   end
-  return yards
+  return yards + N.SwimRoundYards(cont, pts)
+end
+-- The extra yards a world grid walk along `pts` is weighed for its long swim round a zone too high (issue #1046), as
+-- RouteOne's SwimDetour prices the Router's own: with a zone too high on its ends' straight line or beside it
+-- (WorldGrid.RedAbout) and the walk not through it (its yards in those zones at most Router.SWIM_DETOUR_THROUGH of the
+-- straight line's), Router.SWIM_DETOUR_YD or more swum costs LEVEL_FACTOR a yard. Level 20 from Tarren Mill to the
+-- Wetlands, the plan flew to the Sepulcher and swam 1.2k yd round Arathi: weighed at the swim's own price it beat the
+-- road through, Kooki3z's answer of 2026-11-14. 0 with the world grid off (the Router's legs pay it in their search).
+function N.SwimRoundYards(cont, pts)
+  local WG, R, P = ns.WorldGrid, ns.Router, ns.Passability
+  local n = #pts
+  if n < 4 or not (WG and WG.On and WG.On() and WG.RedAbout and WG.SwimYards and R and R.RedZones and R.ZoneAt) then
+    return 0
+  end
+  local red = R.RedZones()
+  if not red then return 0 end
+  local sw = P and P.SwimCost and P.SwimCost() or (P and P.SWIM_COST) or 1.5
+  if sw <= 1 or sw >= R.LEVEL_FACTOR then return 0 end
+  if not (ns.Zones and ns.Zones[Geo.Base(cont)]) then return 0 end
+  cont = Geo.Base(cont)
+  local sx, sy, tx, ty = pts[1], pts[2], pts[n - 1], pts[n]
+  local exempt = { [R.ZoneAt(cont, sx, sy) or 0] = true, [R.ZoneAt(cont, tx, ty) or 0] = true }
+  if not WG.RedAbout(cont, red, exempt, sx, sy, tx, ty) then return 0 end
+  local wet = WG.SwimYards(cont, { pts = pts })
+  if wet < R.SWIM_DETOUR_YD then return 0 end
+  local function In(a, b, c, d)
+    local yd = 0
+    for z, y in pairs(R.ZoneYards(cont, a, b, c, d)) do
+      if red[z] and not exempt[z] then yd = yd + y end
+    end
+    return yd
+  end
+  local straight = In(sx, sy, tx, ty)
+  if straight > 0 then
+    local through = 0
+    for i = 1, n - 3, 2 do through = through + In(pts[i], pts[i + 1], pts[i + 2], pts[i + 3]) end
+    if through > straight * R.SWIM_DETOUR_THROUGH then return 0 end
+  end
+  return wet * (R.LEVEL_FACTOR - sw)
 end
 N.WeighedWalk = Weighed -- (the trip sweep's checks weigh as this does)
 

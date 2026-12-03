@@ -508,10 +508,47 @@ def test_while_the_ride_check_runs_the_walk_shows_not_the_straight_line_plans_fl
         G.Follow()
 
 
-def test_at_level_20_tarren_mill_to_the_wetlands_takes_the_road_through_arathi_and_asks(game, trip):
+@pytest.fixture(params=[False, True], ids=["router", "world-grid"])
+def grids(game, request):
+    """The world grid (and the cities' with it) off, the Router's own routing, or on, the players' default (issue #1046:
+    the swim round a zone too high was priced only in the Router's walks)."""
+    lua, ns = game
+    st = ns.settings.gps
+    saved = (st.worldGrid, st.cityGrid)
+    st.worldGrid = st.cityGrid = request.param
+    try:
+        yield request.param
+    finally:
+        st.worldGrid, st.cityGrid = saved
+        ns.Router.Reset()
+
+
+def _wet_yards(ns, r):
+    """The yards in water, by the legs' water spans (a leg's cost has more than the swim in it, a drop's too): all of
+    them, and the longest swim (pieces in water one after another)."""
+    P = ns.Passability
+    wet, run, longest = 0.0, 0.0, 0.0
+    for pi in range(1, len(r.parts) + 1):
+        part = r.parts[pi]
+        pts = [part.pts[i] for i in range(1, len(part.pts) + 1)]
+        for i in range(0, len(pts) - 3, 2):
+            spans = P.WaterSpans(0, pts[i], pts[i + 1], pts[i + 2], pts[i + 3])
+            w = 0.0
+            if spans:
+                L = math.dist(pts[i:i + 2], pts[i + 2:i + 4])
+                w = sum((spans[k + 1] - spans[k]) * L for k in range(1, len(spans), 2))
+            run = run + w if w > 0 else 0.0
+            wet, longest = wet + w, max(longest, run)
+        run = 0.0
+    return wet, longest
+
+
+def test_at_level_20_tarren_mill_to_the_wetlands_takes_the_road_through_arathi_and_asks(game, trip, grids):
     # (asked 2026-11-14: level 20-25, the way round the Arathi Highlands (30-40) was a 1.6k yd swim down the coast;
     # "take the road through Arathi with a warning") a long swim costs as much a yard as a zone too high
-    # (Router.SWIM_DETOUR_YD), so the route walks the road through Arathi, and the trip's one popup names it
+    # (Router.SWIM_DETOUR_YD), so the route walks the road through Arathi, and the trip's one popup names it.
+    # The world grid's walks too (issue #1046: the plan flew to the Sepulcher, whose walk's straight line misses Arathi,
+    # and swam 1.9k yd down the coast), and worked out again after the yes (the zones free then, the swim still dear)
     lua, ns = game
     trip(TARREN_MILL, WHELGAR, "Horde", 20, known=[10, 11, 13], force=None)
     asks = _asks(lua)
@@ -520,21 +557,23 @@ def test_at_level_20_tarren_mill_to_the_wetlands_takes_the_road_through_arathi_a
     trip.settle()
     r = ns.Nav.route
     assert r and len(_asks(lua)) == 1, [str(a.text) for a in _asks(lua)]
-    R, P = ns.Router, ns.Passability
-    wet = 0.0
-    for pi in range(1, len(r.parts) + 1):
-        part = r.parts[pi]
-        pts = [part.pts[i] for i in range(1, len(part.pts) + 1)]
-        for i in range(0, len(pts) - 3, 2):
-            # (the yards in water, by the leg's water spans: its cost has more than the swim in it, a drop's too)
-            spans = P.WaterSpans(0, pts[i], pts[i + 1], pts[i + 2], pts[i + 3])
-            if spans:
-                L = math.dist(pts[i:i + 2], pts[i + 2:i + 4])
-                wet += sum((spans[k + 1] - spans[k]) * L for k in range(1, len(spans), 2))
+    R = ns.Router
+    wet, _ = _wet_yards(ns, r)
     assert wet < R.SWIM_DETOUR_YD, wet
+    # (worked out again after the yes: Arathi free, the way through it walked straighter, wading the Wetlands' marsh in
+    # bits (346 yd in all on the world grid); no long swim down the coast, which was 1.9k yd in one)
+    R.Reset()
+    if ns.WorldGrid and ns.WorldGrid.Reset:
+        ns.WorldGrid.Reset()
+    ns.Nav.Invalidate(True, True)
+    trip.settle()
+    r = ns.Nav.route
+    assert r and len(_asks(lua)) == 1, [str(a.text) for a in _asks(lua)]
+    wet, longest = _wet_yards(ns, r)
+    assert longest < R.SWIM_DETOUR_YD / 2, ("again", wet, longest)
 
 
-def test_an_isles_swim_through_zones_too_high_is_priced_as_before(game, trip):
+def test_an_isles_swim_through_zones_too_high_is_priced_as_before(game, trip, grids):
     # (route-quality, 2026-11-14, with the swim round Arathi priced as a zone too high) level 20 Alliance, from the
     # Dawning Isles in Lordamere Lake to Light's Hope Chapel: the walk swims the lake and goes on through the
     # Plaguelands, a way round nothing: walked as before, not two flights 13 minutes slower
