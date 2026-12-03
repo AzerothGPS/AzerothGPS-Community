@@ -1607,7 +1607,7 @@ DARKCLOUD_WALK = range(1795211366, 1795211396)  # (the recorded walk from the Pi
 
 def _walk_line(times):
     from azerothgps import worldbake as WB
-    return [p[:2] for t, _part, pts, _s in WB.recorded_walks(1) if t in times for p in pts]
+    return [p[:2] for t, _part, pts, *_ in WB.recorded_walks(1) if t in times for p in pts]
 
 
 def _near_line(p, line):
@@ -2315,7 +2315,7 @@ CAVE_WALKS = {  # (the portal: cont, x, y, its floor's height or None)
 
 def _recorded_near(cont, x, y):
     from azerothgps import worldbake
-    return any(math.dist(p[:2], (x, y)) <= RECORDED_NEAR_YD for _t, _part, pts, _s in worldbake.recorded_walks(cont)
+    return any(math.dist(p[:2], (x, y)) <= RECORDED_NEAR_YD for _t, _part, pts, *_ in worldbake.recorded_walks(cont)
                for p in pts)
 
 

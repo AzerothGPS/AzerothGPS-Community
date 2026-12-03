@@ -5,7 +5,7 @@
 -- `terrain`: the Terrain.lua grid's rows it was made for (a hash: test_one_way_slopes.py fails when they differ).
 local _, ns = ...
 ns.TerrainDown = {
-  [0] = { w = 1472, h = 2688, terrain = "c2e812e499b74ccd", rows = {
+  [0] = { w = 1472, h = 2688, terrain = "853a6163c0b742d1", rows = {
     [200] = "Gw3iiii",
     [202] = "Gh0g",
     [203] = "Gh0g",
@@ -2214,7 +2214,7 @@ ns.TerrainDown = {
     [2540] = "9g0A",
     [2555] = "8-0L",
   } },
-  [1] = { w = 3136, h = 3584, terrain = "8d4581eb508da1db", rows = {
+  [1] = { w = 3136, h = 3584, terrain = "3a644ac4b2bcc921", rows = {
     [91] = "1M0z",
     [92] = "1M1zj",
     [93] = "1M1zj",

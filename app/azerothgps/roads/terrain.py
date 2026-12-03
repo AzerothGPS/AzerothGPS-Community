@@ -137,6 +137,25 @@ def tile_grid(root: bytes, hills: bool = False, swim_types=None, deep_out=None, 
     return steep, water
 
 
+def dock_shore(continent: int, wet: np.ndarray, dry: np.ndarray, tx0: int, ty0: int,
+               docks: dict | None = None) -> np.ndarray:
+    """The cells of piers, docks and jetties out over the water (docks.py's, app/azerothgps/data/dock_cells.json) that
+    count as shore for SEA_REACH_YD and DEEP_REACH_YD: only those joined (8-ways, a cell's gap bridged) to dry ground,
+    `dry`; a wreck or a rock's ledge out at sea isn't (#1044: Menethil Harbor's water beside its docks was closed, and
+    a fall off the deck had no water to swim in)."""
+    from scipy import ndimage
+
+    from .docks import cells_mask
+
+    m = cells_mask(continent, wet.shape, tx0, ty0, docks) & wet
+    if not m.any():
+        return m
+    grown = ndimage.binary_dilation(m, structure=np.ones((3, 3), bool))
+    lab, n = ndimage.label(grown, structure=np.ones((3, 3), bool))
+    ashore = np.unique(lab[ndimage.binary_dilation(dry, structure=np.ones((3, 3), bool)) & (lab > 0)])
+    return m & np.isin(lab, ashore[ashore > 0])
+
+
 def sea_types(cd: ClientData) -> set:
     """The LiquidType ids of the sea: the old Ocean (its SoundBank 1) and the PBR ones named so."""
     return {r["ID"] for r in cd.table("LiquidType") if r["SoundBank"] == 1 or "Ocean" in (r["Name"] or "")}
@@ -194,10 +213,12 @@ def _continent_grid(cd: ClientData, continent: int, log=print) -> dict:
     cells[pool(steep) >= BLOCK_FRACTION] = 2
     from scipy import ndimage
 
-    far = pool(deep) >= DEEP_FRACTION
+    wet = pool(water) >= 0.5
+    dock = dock_shore(continent, wet, ~wet & (pool(land) >= 0.5), tx0, ty0)  # (piers, docks: shore, #1044)
+    far = (pool(deep) >= DEEP_FRACTION) & ~dock
     far &= ndimage.distance_transform_edt(far) * QUAD_YD * k > DEEP_REACH_YD
     open_sea = pool(sea) >= 0.5
-    open_sea &= ndimage.distance_transform_edt(pool(water) >= 0.5) * QUAD_YD * k > SEA_REACH_YD  # (from dry ground)
+    open_sea &= ndimage.distance_transform_edt(wet & ~dock) * QUAD_YD * k > SEA_REACH_YD  # (from dry ground or a pier)
     far |= open_sea
     cells[pool(land) < 0.5] = 2  # no terrain: void / off the map
     cells = despeckle(cells)

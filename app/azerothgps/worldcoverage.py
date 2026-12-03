@@ -59,7 +59,6 @@ EXCEPTIONS: dict = {
     ('Archmage Xylem', 3982, -4760): "noway: our mesh has no way from its floor to the ground players walk",
     ('Great Cat Spirit', 7360, -2729): "overhead: no walkable floor in our mesh at the spot",
     ('Rivern Frostwind', 8068, -3862): "foot: no walkable floor in our mesh at the spot",
-    ('Spirit Healer', 16320, 16244): "nostart: our mesh has no way from its floor to the ground players walk",
 }
 # The bake's own gaps the sweep still lists (bake8: 59, bake9: 58; 1.4.3's fine patches, finepatch.py, reached 25 more), with their
 # cause: the next bakes' work. The tests let none be added and want each taken off once reached.

@@ -568,6 +568,18 @@ def cmd_coast(args) -> int:
     return 0
 
 
+def cmd_docks(args) -> int:
+    """Piers and docks out over the water, shore for the terrain grid's sea rules (#1044): a report from the world
+    meshes (AGPS_WORLDMESH_DIR); --write app/azerothgps/data/dock_cells.json (then gen-addon-data's Terrain.lua)."""
+    from .roads import docks as D
+
+    found = D.find(workers=args.workers)
+    if args.write:
+        D.write(found)
+        print(f"wrote {D.OUT}")
+    return 0
+
+
 def cmd_isle_mask(args) -> int:
     """The seamless map's isles' land masks (issue #90): a report; --write Atlas/Media/Textures/MapIsle/."""
     from . import islemask as I
@@ -1881,6 +1893,11 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--buttons", action="store_true",
                     help="write only the map buttons' art drawn at each size (Media/Buttons/*.tga)")
     sp.set_defaults(fn=cmd_coast)
+
+    sp = sub.add_parser("docks", help="piers and docks over the water, shore for Terrain.lua's sea rules (#1044)")
+    sp.add_argument("--write", action="store_true", help="write app/azerothgps/data/dock_cells.json")
+    sp.add_argument("--workers", type=int, default=8)
+    sp.set_defaults(fn=cmd_docks)
 
     sp = sub.add_parser("isle-mask", help="the seamless map's isles' land masks (Atlas/Media/Textures/MapIsle/)")
     client_args(sp)

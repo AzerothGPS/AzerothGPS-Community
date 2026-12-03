@@ -154,8 +154,7 @@ KNOWN_NO_WAY = {
     "cave363311",
     # (cave24646308, the start on a rise left only by drops, its walk down and round to the mouth 7.7k yd: past a leg's
     # budget till item 139, 1.4.2, gave a short leg to a stop cut short the whole budget once: routed now)
-    # - the cave and its mouth an island of ~700 surfaces on the grid, nothing joining them to the land round it
-    "cave360783",
+    # (cave360783, the cave and its mouth an island of ~700 surfaces on the grid: routed since #1044's whole rebake)
 }
 # (item 136, 1.4.2: the caves Kooki3z recorded walks into, 2026-11-26, that route in since their regions' bake; the
 # other four are in KNOWN_NO_WAY with why)

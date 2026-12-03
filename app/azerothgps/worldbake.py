@@ -501,8 +501,9 @@ REC_RIDE_YD = 12.0
 def recorded_walks(cont: int) -> list:
     """The continent's roads walked or drawn by players with heights, as the data has them (overrides/roads_<cont>.geojson:
     recorded walks' pieces, `recorded`, on the ground flat or on a floor with `zs`; drawn roads with `zs`, ns.FloorTracks):
-    [(time, part, [(x, y, z or None)], stairs)] by time and part. A piece with no heights was put on the ground by the
-    import; its heights are the grid's (recorded_heights)."""
+    [(time, part, [(x, y, z or None)], stairs, oneway)] by time and part. A piece with no heights was put on the ground
+    by the import; its heights are the grid's (recorded_heights). `oneway`: walked only as recorded (the feature's
+    `"oneway": true`, ns.RoadOneWay's: a slide down a face too steep to climb, issue #1022)"""
     import json
     from .paths import RESOURCES
     p = RESOURCES / "overrides" / f"roads_{cont}.geojson"
@@ -523,7 +524,7 @@ def recorded_walks(cont: int) -> list:
             pts = [(p_[0], p_[1], float(z)) for p_, z in zip(pts, zs)]
         else:
             pts = [(p_[0], p_[1], None) for p_ in pts]
-        out.append((pr.get("time") or 0, pr.get("part") or 0, pts, bool(pr.get("stair"))))
+        out.append((pr.get("time") or 0, pr.get("part") or 0, pts, bool(pr.get("stair")), bool(pr.get("oneway"))))
     return sorted(out, key=lambda w: (w[0], w[1]))
 
 
@@ -597,7 +598,8 @@ def mark_recorded(g: Grid, walks: list, log=print) -> int:
     way, down; one with such a step up, walked up, is a drop the other way (a piece the import put on the ground has its
     heights from the grid: never a drop). Such a step within REC_RIDE_YD of a lift car's shaft is the car's ride: a lift
     link both ways between where the walk got on and off (lift_links' cost and drawing); one falling more than
-    worldgrid.DROP_MAX elsewhere is no link. Never cut by the shipped walls (walked). Returns the links."""
+    worldgrid.DROP_MAX elsewhere is no link. A one-way walk's stretches are links its way only. Never cut by the shipped
+    walls (walked). Returns the links."""
     ends = {}  # (a piece's last point, rounded: its height, for the next piece's first)
     n_links, marked, rides = 0, 0, 0
     from . import lifts
@@ -619,7 +621,8 @@ def mark_recorded(g: Grid, walks: list, log=print) -> int:
 
     def nbr(s):
         return {int(t) for t in g.links[s] if t >= 0} | {r[1] for r in g.road_out.get(s, ())}
-    for _time, _part, pts, stairs in walks:
+    for w in walks:
+        pts, stairs, oneway = w[2], w[3], len(w) > 4 and w[4]
         z0 = pts[0][2] if pts[0][2] is not None else ends.get((round(pts[0][0]), round(pts[0][1])))
         samples = recorded_heights(g, pts, z0)
         if not samples:
@@ -681,7 +684,8 @@ def mark_recorded(g: Grid, walks: list, log=print) -> int:
                         g.road.append(r_)
                         g.road_out[a].append(r_)
                         n_links += 1
-                    if back and not down:
+                    if back and not down and not oneway:  # (a one-way walk: never back up it, #1022's slide; #1044's
+                        # rebake linked it both ways and the way back climbed the face)
                         r_ = (node, a, cost, CGP.KIND_DROP if up else walk, list(reversed(pts_)))
                         g.road.append(r_)
                         g.road_out[node].append(r_)
@@ -1739,11 +1743,13 @@ def bake_regions(cont: int, regions: list, per_tile: int = CELL_PER_TILE, ring: 
 def need_bake_data(cont: int) -> None:
     """The reference data a bake reads, there (item 72: a checkout's data/ without the lifts' dump or the terrain's water
     baked no lifts and no seas, silently): an error naming the file, AZEROTHGPS_DATA the full data/ to use."""
-    from . import lifts
+    from . import lifts, worldgrid
     if cont in (0, 1):
-        for p in (data_dir() / lifts.DUMP, data_dir() / f"pass_{cont}_clean.npy"):
-            if not p.exists():
-                raise FileNotFoundError(f"{p}: the bake needs it (AZEROTHGPS_DATA: the full data/ folder)")
+        p = data_dir() / lifts.DUMP
+        if not p.exists():
+            raise FileNotFoundError(f"{p}: the bake needs it (AZEROTHGPS_DATA: the full data/ folder)")
+        if worldgrid.terrain_lua_grid(cont) is False:  # (the seas' and lakes' water: #1044, never a stale copy)
+            raise FileNotFoundError(f"Data/Terrain.lua has no grid for {cont}: the bake needs its water")
 
 
 def bake(cont: int, per_tile: int = CELL_PER_TILE, write: bool = False, log=print) -> dict:

@@ -28,6 +28,7 @@ UNDER_DECK = (-14440.0, 440.0)  # (in the water under the lower deck, 4.5 yd ove
 BAY_SOUTH = (-14420.0, 400.0)
 BAY_NORTH = (-14400.0, 500.0)
 BAY_EAST = (-14360.0, 440.0)  # (the bay's east side: up its beach)
+BEACH_UP = (-14330.1, 420.6, 4.0)  # (up the bay's east beach, on land)
 
 
 @pytest.fixture
@@ -115,9 +116,19 @@ def test_a_straight_line_never_climbs_from_the_water_onto_a_deck(grids):
 
 def test_the_bays_east_side_climbs_out_up_its_beach(grids):
     lua, ns = grids
-    pts = _walk(lua, ns, 0, BAY_EAST, MACKINLEY)
+    pts = _walk(lua, ns, 0, BAY_EAST, BEACH_UP)
     assert not _climbs_from_the_water(pts), pts
     assert _near(pts, (-14338.3, 434.9), 4)  # (its beach's foot)
+
+
+def test_from_the_bays_east_side_to_the_upper_deck_out_up_the_plank_or_the_beach(grids):
+    # (#1044: the world grid's old water, a stale grid, had the bay's west half closed (its steep seabed, swum since
+    # #271), so the beach was the only way out; with Data/Terrain.lua's water the plank is nearer: 155 yd, against 22
+    # swum and 165 walked up the beach. Either is a way out; never a deck's edge)
+    lua, ns = grids
+    pts = _walk(lua, ns, 0, BAY_EAST, MACKINLEY)
+    assert not _climbs_from_the_water(pts, ways_out=[KOOKI]), pts
+    assert _near(pts, KOOKI, 4) or _near(pts, (-14338.3, 434.9), 4), pts
 
 
 # --- standing on the plank's foot, swimming under the decks ---------------------------------------------------------
