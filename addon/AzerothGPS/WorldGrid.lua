@@ -890,6 +890,46 @@ WG.Ends = Ends
 --   Nav.SafeDrop), each DROP_COST yards more, as the Router's.
 -- Each surface's extra a yard (guards, zones) worked out once a search and kept in `f`.
 local SlopeDrop -- (below, by CostKey)
+-- Whether a zone too high (`red`, not `exempt`) is on the straight line from (sx, sy) to (tx, ty) or beside it: within
+-- RED_ABOUT_SHARE of its length (at most RED_ABOUT_YD) to either side, looked at every RED_ABOUT_STEP yards along it.
+WG.RED_ABOUT_SHARE = 0.25
+WG.RED_ABOUT_YD = 1000
+WG.RED_ABOUT_STEP = 100
+function WG.RedAbout(cont, red, exempt, sx, sy, tx, ty)
+  local Rt = R()
+  for z, yd in pairs(Rt.ZoneYards(cont, sx, sy, tx, ty)) do
+    if yd > 0 and red[z] and not exempt[z] then return true end
+  end
+  local len = Dist(sx, sy, tx, ty)
+  local w = min(len * WG.RED_ABOUT_SHARE, WG.RED_ABOUT_YD)
+  if w < WG.RED_ABOUT_STEP then return false end
+  local ux, uy = (tx - sx) / len, (ty - sy) / len
+  local n = max(1, floor(len / WG.RED_ABOUT_STEP + 0.5))
+  for i = 0, n do
+    local t = i / n
+    local px, py = sx + (tx - sx) * t, sy + (ty - sy) * t
+    for _, k in ipairs({ -1, -0.5, 0.5, 1 }) do
+      local z = Rt.ZoneAt(cont, px - uy * w * k, py + ux * w * k)
+      if red[z] and not exempt[z] then return true end
+    end
+  end
+  return false
+end
+-- A walk's yards in water (Passability.WaterSpans along its points), for WG.Walk's long swim check.
+function WG.SwimYards(cont, route)
+  local P = ns.Passability
+  if not (P and P.WaterSpans and route and route.pts) then return 0 end
+  local pts, wet = route.pts, 0
+  for i = 1, #pts - 3, 2 do
+    local a, b, c2, d = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+    local sp = P.WaterSpans(cont, a, b, c2, d)
+    if sp and sp[1] then
+      local L = Dist(a, b, c2, d)
+      for k = 1, #sp - 1, 2 do wet = wet + (sp[k + 1] - sp[k]) * L end
+    end
+  end
+  return wet
+end
 function WG.Costs(c, sx, sy, tx, ty, opts)
   local Rt, P, N = R(), ns.Passability, ns.Nav
   local cont = c.cont
@@ -914,12 +954,17 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
   x.swimEnter = WG.SwimEnterYd()
   -- (the stop's own swim avoided, Nav.AvoidLegSwim: this leg's water at the avoided swim's cost)
   if opts and opts.noSwim and P then x.swim = math.max(x.swim, P.AVOID_SWIM_COST or 10) end
-  if x.red and x.swim > 1 then
-    local through = false
-    for z, yd in pairs(Rt.ZoneYards(cont, sx, sy, tx, ty)) do
-      if yd > 0 and x.red[z] and not x.redExempt[z] then through = true break end
-    end
-    if through then x.swim = max(x.swim, Rt.LEVEL_FACTOR) end
+  -- (issue #1046, level 20 from Tarren Mill to the Wetlands: the plan flew to the Sepulcher, whose walk's straight line
+  -- runs out over the sea past Arathi, and swam 1.9k yd down Hillsbrad's and Arathi's coast round it. So a zone too
+  -- high beside the straight line counts too (WG.RedAbout), and after the yes as well: the zones free then, the swim at
+  -- its own price was still the way round them). Marked only (`swimRound`): WG.Walk searches again at LEVEL_FACTOR a
+  -- yard swum when the walk found swims Router.SWIM_DETOUR_YD or more, as RouteOne's SwimDetour prices only a long swim
+  -- (every yard of water dear at low levels, where a zone too high is about nearly every leg, made the short wades'
+  -- ways longer: route-quality, 4 trips slower swimming more)
+  local red = x.red or (said and not (opts and opts.redFree) and Rt.RedZones and Rt.RedZones()) or nil
+  if red and x.swim > 1 and x.swim < Rt.LEVEL_FACTOR then
+    local exempt = x.redExempt or { [Rt.ZoneAt(cont, sx, sy)] = true, [Rt.ZoneAt(cont, tx, ty)] = true }
+    if WG.RedAbout(cont, red, exempt, sx, sy, tx, ty) then x.swimRound = true end
   end
   x.bans = P and P.AnySwimBans and P.AnySwimBans(cont) or false
   -- (Options > Routing's Road tolerance, Router.RoadFactor: the roads' preference, 1 / road a yard off them, scaled as
@@ -1187,9 +1232,11 @@ function CostKey(opts)
   local side = Rt.HostileSide and Rt.HostileSide() or "-"
   if side ~= "-" and WG.GuardsRefused() then side = side .. "!" end -- (no way through them: item 63b)
   local lvl = "-"
-  if Rt.RedZones and Rt.RedZones() and not (opts and opts.redFree) and not (N and N.redOk and N.redOk.all) then
+  if Rt.RedZones and Rt.RedZones() and not (opts and opts.redFree) then
     local ok, l = pcall(UnitLevel or error, "player")
     lvl = ok and tostring(l) or "?"
+    -- (said yes to: the zones free, their swim round still priced, WG.Costs; issue #1046)
+    if N and N.redOk and N.redOk.all then lvl = lvl .. "y" end
   end
   local swim = WG.SwimWeight()
   if opts and opts.noSwim then swim = math.max(swim, P and P.AVOID_SWIM_COST or 10) end
@@ -3819,6 +3866,19 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
         -- (and cut short with it too: no way for good from round here, never searched again the same way)
         if not steps and widened and wideCut then WG.Exhausted(tkey, sx, sy, tx, ty, wideNodes) end
         if steps then route = WG.Pull(c, steps, sx, sy, tx, ty, x) end
+        -- (a long swim with a zone too high about, WG.Costs' `swimRound`: searched again with a yard swum at
+        -- LEVEL_FACTOR, as a yard in one, and that way taken. Issue #1046: level 20 from Tarren Mill to the Wetlands swam
+        -- 1.2k yd round Arathi; Kooki3z's answer of 2026-11-14 is the road through it, asked about. The plan weighs
+        -- what swim is left the same way, Nav.SwimRoundYards)
+        if route and x.swimRound and WG.SwimYards(c.cont, route) >= (Rt.SWIM_DETOUR_YD or 300) then
+          local x2 = {}
+          for k, v in pairs(x) do x2[k] = v end
+          x2.swim, x2.swimRound = max(x.swim, Rt.LEVEL_FACTOR), nil
+          local s2 = Find(x2)
+          local r2 = s2 and WG.Pull(c, s2, sx, sy, tx, ty, x2)
+          WG.stats.swimRound = (WG.stats.swimRound or 0) + 1
+          if r2 then steps, x, route = s2, x2, r2 end
+        end
         -- (remembered as searched in vain only when its search ran out of ground: one stopped by its node budget, the
         -- guards' cap's way through included, proves nothing. Items 80/81, Kooki3z by Astranaar: a leg cut short was
         -- skipped for the rest of the session, the trip pending for minutes or round by Booty Bay's boat)

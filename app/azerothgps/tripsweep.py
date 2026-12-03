@@ -87,6 +87,10 @@ def _weighed(lua, ns, r, cont, a, b):
             if N.Unwalkable(part):  # (no way on foot found: a line across the sea or the mountains)
                 return math.inf
             secs += N.WeighedWalk(part.cont, pts, WALK, exempt, part.blocked)
+            # (the plan's price for a long swim round a zone too high, issue #1046, is the planner's choice, not time:
+            # left out, so every version's swims are weighed at the swim's own cost)
+            if N.SwimRoundYards:
+                secs -= N.SwimRoundYards(part.cont, pts) / WALK
     return secs + (r.totalRide or 0)
 
 
