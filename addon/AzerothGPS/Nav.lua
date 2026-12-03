@@ -3452,13 +3452,42 @@ function N.StopHeight(d)
   N.StopFloorOf(d)
   return d.floorZ or nil
 end
-local function FloorNear(d)
+-- (`grid`: with no floor followed along the roads, the world grid's floor followed (N.GridTrackZ), for a stop in a
+-- building only (N.StopInBuilding). Only ever to say "another floor" in CheckArrival, where the stop is still arrived
+-- at within OFF_FLOOR_ARRIVE_YD, never "on its floor" (N.OnStopFloor) nor N.OffStopFloor's "not arrived at all": the
+-- world grid's tracker doesn't follow a building grid's upper floor (it stays on the ground floor up there). Issue #1060, Dev#1355: with the
+-- world grid on, the walk into Brill's inn passes 4-8 yd off its ground floor's roads, the roads' floor followed drops,
+-- and the trainer upstairs was "arrived" by distance on the ground floor under it)
+local function FloorNear(d, grid)
   local now = GetTime()
-  if not (d and N.StopHeight(d) and track and track.z and now >= track.at and now - track.at < N.TRACK_STALE) then return nil end
-  if track.level ~= d.cont then return nil end
+  if not (d and N.StopHeight(d)) then return nil end
   local px, py = N.playerX, N.playerY
   if not px or (px - d.x) ^ 2 + (py - d.y) ^ 2 > (N.FLOOR_HINT_YD or 60) ^ 2 then return nil end
-  return track.z
+  if track and track.z and now >= track.at and now - track.at < N.TRACK_STALE then
+    if track.level ~= d.cont then return nil end
+    return track.z
+  end
+  if grid then return N.FloorNearGrid(d) end
+  return nil
+end
+-- Whether the stop stands in a building: on a building grid's floor (BuildingGrid.lua) or in one with its inside
+-- (Data/Indoors.lua). Kept per stop while the building grids stay on or off.
+N.stopInBuilding = setmetatable({}, { __mode = "k" })
+function N.StopInBuilding(d)
+  local BG = ns.BuildingGrid
+  local bgOn = BG and BG.On and BG.On() or false
+  local got = N.stopInBuilding[d]
+  if got and got.on == bgOn then return got.v end
+  local z = N.StopHeight(d)
+  local on = bgOn and z and BG.At(d.cont, d.x, d.y, z) ~= nil
+  local v = (on or N.InBuilding(d.cont, d.x, d.y) ~= nil) and true or false
+  N.stopInBuilding[d] = { on = bgOn, v = v }
+  return v
+end
+function N.FloorNearGrid(d)
+  local z = N.GridTrackZ and N.GridTrackZ(d.cont)
+  if not z or not N.StopInBuilding(d) then return nil end
+  return z
 end
 function N.OnStopFloor(d)
   local z = FloorNear(d)
@@ -9996,7 +10025,8 @@ local function CheckArrival(px, py, cont)
       why = onFloor and "floor" or done and "route done" or "distance"
       -- (the floor followed here and the stop's height a floor apart: off, whatever the roads by it said. Ironforge,
       -- 2026-11-22: the floor followed 505.5 under Nissa Firestone at 512.5)
-      local fz = not onFloor and not off and FloorNear(d)
+      -- (no floor followed on the roads: the world grid's, for a stop in a building, FloorNear's `grid`; #1060)
+      local fz = not onFloor and not off and FloorNear(d, true)
       if fz and math.abs(fz - N.StopHeight(d)) > N.OFF_FLOOR_Z then
         off, dz = N.StopHeight(d) > fz and "up" or "down", math.abs(fz - N.StopHeight(d))
       end

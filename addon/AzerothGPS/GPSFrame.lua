@@ -6276,6 +6276,11 @@ function G.AddRouteStairs(pois, route, viewCont, cx, cy, rot, s, half)
       if not st and not l and kind == 1 and CG and CG.StairAt then
         st = CG.StairAt(partCont, x1, y1, x2, y2, f1 and f2 and (f1 + f2) / 2 or nil)
       end
+      -- (a building grid's walk: a piece on its floors along a stairs road, or steep: Turns.BuildingClimbAt; #1060)
+      if not st and not l and (kind == 0 or kind == 1) and ns.Turns and ns.Turns.BuildingClimbAt then
+        local dir, sure = ns.Turns.BuildingClimbAt(partCont, kind, x1, y1, x2, y2, f1, f2)
+        if sure then st = dir end
+      end
       -- (one flight however its pieces read: stairs over stairs, an inn's cellar under its stairs up, can read the
       -- other way on a piece; the flight goes the way the route's floors go across it, coming down Brill's inn's read
       -- "up" by its first piece, 2026-10-06)

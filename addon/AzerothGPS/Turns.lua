@@ -369,6 +369,7 @@ function T.Stairs(path, horizon)
   local pts, cum, zs = path.pts, path.cum, path.zs or {}
   local stairAt = R and R.StairAt
   local CG = ns.CityGrid
+  local bstairs = T.BuildingFlights(path, horizon)
   local last
   for j = 1, #cum - 1 do
     if horizon and cum[j] > horizon then break end
@@ -388,7 +389,7 @@ function T.Stairs(path, horizon)
       if st and h1 and h2 and math.abs(h2 - h1) >= 1 then st = h2 > h1 and 1 or -1 end -- (the way the walk climbs)
     elseif leap then
       st = nil
-    elseif not z1 and not z2 and path.fz and T.BuildingStairs(path, j, len) then
+    elseif bstairs[j] then
       -- (1.4.2, item 119: a walk on a building's own grid (BuildingGrid.lua): its heights are its floors and stairs)
       dz = path.fz[j + 1] - path.fz[j]
       st = dz > 0 and 1 or -1
@@ -408,10 +409,14 @@ function T.Stairs(path, horizon)
     if st then
       -- (by heights, a landing between flights the same way; by the stairs roads (no heights), one flight however its
       -- pieces read: stairs over stairs can read the other way on a piece, Brill's inn's)
-      if last and ((last.dir == st and cum[j] - last.s1 <= T.STAIRS_GAP) or (not z1 and cum[j] - last.s1 <= 0.01)) then
+      -- (a building grid's flights: across a level landing up to BUILDING_LANDING_YD, the string-pulled walk crossing
+      -- it diagonally; #1060, Brill's inn's two flights 8 yd apart)
+      local landing = last and last.dir == st and (cum[j] - last.s1 <= T.STAIRS_GAP or (last.bg and bstairs[j]
+        and cum[j] - last.s1 <= T.BUILDING_LANDING_YD and math.abs(path.fz[j] - path.fz[last.j1]) < 1))
+      if last and (landing or (not z1 and cum[j] - last.s1 <= 0.01)) then
         last.s1, last.dz, last.j1 = cum[j + 1], last.dz and dz and last.dz + dz, j + 1
       else
-        last = { s0 = cum[j], s1 = cum[j + 1], dir = st, dz = dz, j0 = j, j1 = j + 1 }
+        last = { s0 = cum[j], s1 = cum[j + 1], dir = st, dz = dz, j0 = j, j1 = j + 1, bg = bstairs[j] and true or nil }
         out[#out + 1] = last
       end
     end
@@ -1595,6 +1600,82 @@ function T.BuildingStairs(path, j, len)
   local a = BG.At(path.cont, pts[2 * j - 1], pts[2 * j], f1)
   local b = a and BG.At(path.cont, pts[2 * j + 1], pts[2 * j + 2], f2)
   return a ~= nil and b ~= nil
+end
+
+-- A building grid's walk is string-pulled: its pieces cross a flight diagonally, a floor's stretch and the flight in one
+-- piece, so a flight's pieces are gentler than stairs (#1060, Dev#1355: Brill's inn, 34 to 38 over 17 yd, then 38 to
+-- 41.5 over 18.6 yd past a landing). Such a piece is still stairs where a stairs road (Router.StairAt, the building's
+-- inside roads, source 6) lies along it, BUILDING_ROAD_STEP yards a look; a gentler climb on the same building's floors
+-- next to one, the same way, across a level landing of up to BUILDING_LANDING_YD, is its other flight. Booty Bay's built
+-- ramps have no stairs roads: still ramps (T.Ramps).
+T.BUILDING_CLIMB_SLOPE = 0.1 -- (a piece climbing less: a floor's bump, never a flight)
+T.BUILDING_ROAD_STEP = 2
+T.BUILDING_LANDING_YD = 10
+-- Piece j of a building grid walk: its way (1 up, -1 down) and whether it's stairs by itself (steep, or along a stairs
+-- road), or nil.
+function T.BuildingClimb(path, j, len)
+  local pts = path.pts
+  return T.BuildingClimbAt(path.cont, path.kinds[j], pts[2 * j - 1], pts[2 * j], pts[2 * j + 1], pts[2 * j + 2],
+    path.fz[j], path.fz[j + 1], len)
+end
+-- (the same for a piece by its ends: the map's stairs icons, GPSFrame's G.AddRouteStairs)
+function T.BuildingClimbAt(cont, kind, ax, ay, bx, by, f1, f2, len)
+  local BG = ns.BuildingGrid
+  len = len or math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+  if not (BG and BG.At) or type(f1) ~= "number" or type(f2) ~= "number" or len <= 0 then return nil end
+  local dz = f2 - f1
+  if math.abs(dz) < 0.5 or math.abs(dz) / len < T.BUILDING_CLIMB_SLOPE then return nil end
+  if kind ~= 1 and kind ~= 0 then return nil end
+  if not (BG.At(cont, ax, ay, f1) and BG.At(cont, bx, by, f2)) then return nil end
+  local dir = dz > 0 and 1 or -1
+  if math.abs(dz) / len >= T.BUILDING_STAIR_SLOPE then return dir, true end
+  local R = ns.Router
+  if R and R.StairAt then
+    local n = math.max(1, math.ceil(len / T.BUILDING_ROAD_STEP))
+    for k = 0, n - 1 do
+      local x1, y1 = ax + (bx - ax) * k / n, ay + (by - ay) * k / n
+      local x2, y2 = ax + (bx - ax) * (k + 1) / n, ay + (by - ay) * (k + 1) / n
+      if R.StairAt(cont, x1, y1, x2, y2) then return dir, true end
+    end
+  end
+  return dir, false
+end
+-- The building grid walk's stairs pieces: [j] = 1 up, -1 down (T.Stairs'). Only pieces with no road heights (`zs`) and
+-- not a drop or a jump; `horizon` as T.Stairs'.
+function T.BuildingFlights(path, horizon)
+  local out = {}
+  if not (path and path.fz and path.cum) then return out end
+  local R = ns.Router
+  local cum, zs = path.cum, path.zs or {}
+  local dirs, sure, last = {}, {}, 0
+  for j = 1, #cum - 1 do
+    if horizon and cum[j] > horizon + T.BUILDING_LANDING_YD then break end
+    local kind = path.kinds[j]
+    if not zs[j] and not zs[j + 1] and not (R and (kind == R.KIND_DROP or kind == R.KIND_JUMP)) then
+      dirs[j], sure[j] = T.BuildingClimb(path, j, cum[j + 1] - cum[j])
+    end
+    last = j
+  end
+  -- (a climb next to stairs the same way, across level pieces only, within BUILDING_LANDING_YD: one flight's other part)
+  local function Level(j)
+    local f1, f2 = path.fz[j], path.fz[j + 1]
+    return type(f1) == "number" and type(f2) == "number" and math.abs(f2 - f1) < 0.5
+  end
+  local function Near(j, step)
+    local k, gap = j + step, 0
+    while k >= 1 and k <= last do
+      if dirs[k] then return sure[k] and dirs[k] == dirs[j] end
+      if not Level(k) then return false end
+      gap = gap + cum[k + 1] - cum[k]
+      if gap > T.BUILDING_LANDING_YD then return false end
+      k = k + step
+    end
+    return false
+  end
+  for j = 1, last do
+    if dirs[j] and (sure[j] or Near(j, -1) or Near(j, 1)) then out[j] = dirs[j] end
+  end
+  return out
 end
 
 function T.GridStairs(path, j, len)
