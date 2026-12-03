@@ -1739,6 +1739,73 @@ def test_walking_the_map_works_out_its_size_in_its_redraws_alone(game):
         G.Update()
 
 
+def test_a_companions_redraw_while_walking_keeps_the_glide_and_the_laid_icons(game):
+    # (issue #1048, QA c116-rt-c: a companion's overlay asking AzerothGPS.Redraw() every few yards walked (a plugin's
+    # line that follows the player) forced a full redraw each time: the kept tiles and icons thrown
+    # away (G.drawVersion) and the walk's glide skipped, 103 of 288 redraws, the icons gathered again each time. Now its
+    # overlay is drawn at the next redraw the rate allows, the tiles and icons kept, and walking at the glide's rate)
+    lua, ns = game
+    G, N, st = ns.GPS, ns.Nav, ns.settings.gps
+    API = lua.globals().AzerothGPS
+    frame = lua.globals().AzerothGPSFrame
+    zoom, hz = st.zoom, st.hz
+    x0, y0 = float(lua.eval("AGPS_POS[1]")), float(lua.eval("AGPS_POS[2]"))
+    fps = 60
+    drawn = lua.eval("{ n = 0 }")
+    lua.globals().AGPS_DRAWN = drawn
+    lua.execute("AGPS_OVERLAY = function() AGPS_DRAWN.n = AGPS_DRAWN.n + 1 end")
+
+    def tick(x=None):
+        set_pos = f"AGPS_POS[1] = {x} " if x is not None else ""
+        lua.execute(f"{set_pos}AGPS_T = AGPS_T + {1 / fps}")
+        frame._scripts.OnUpdate(frame, 1 / fps)
+
+    def redraws():
+        p = ns.perf["redraw"]
+        return p.n if p else 0
+
+    try:
+        st.hz = 20
+        N.Clear()
+        lua.execute("AGPS_POS[1], AGPS_POS[2] = 2300.0, 300.0 AGPS_T = AGPS_T + 1")
+        G.Follow()
+        G.SetZoom(60)
+        API.SetOverlay("test1048", lua.globals().AGPS_OVERLAY)
+        N.SetStops(lua.eval("{ { x = 2867, y = 792, cont = 0, name = 'Hills' } }"), False, "red")
+        for _ in range(60):
+            tick()
+        # standing still: the overlay asked for is drawn within a redraw's time, nothing laid again for it
+        v, n = G.drawVersion, drawn.n
+        API.Redraw()
+        for _ in range(int(fps / st.hz) + 2):
+            tick()
+        assert drawn.n > n  # (drawn again)
+        assert G.drawVersion == v  # (the tiles and icons as they were laid)
+        # walking east, the companion asking every 2 yd (as that plugin's line did): the glide's rate, nothing re-laid
+        x, secs, n0, v = 2300.0, 6, redraws(), G.drawVersion
+        gathers = ns.perf["redraw: other addons' icons"]
+        g0 = gathers.n if gathers else 0
+        asked = 0.0
+        for _ in range(fps * secs):
+            x += 7 / fps
+            asked += 7 / fps
+            if asked >= 2:
+                asked = 0.0
+                API.Redraw()
+            tick(x)
+        per_s = (redraws() - n0) / secs
+        assert per_s <= G.GLIDE_HZ + 1, per_s  # (8.7 a second in the game before)
+        assert G.drawVersion == v  # (each ask a forced redraw before: drawVersion up 3 a second)
+        gathers = ns.perf["redraw: other addons' icons"]
+        assert (gathers.n if gathers else 0) - g0 <= secs * 2  # (the icons gathered as the view pans, not each ask)
+    finally:
+        API.SetOverlay("test1048", None)
+        N.Clear()
+        st.zoom, st.hz = zoom, hz
+        lua.execute(f"AGPS_POS[1], AGPS_POS[2] = {x0}, {y0} AGPS_T = AGPS_T + 1")
+        G.Update()
+
+
 def test_the_stops_marks_stay_on_their_world_spot_every_frame(game):
     # (reported twice 2026-10-07: "the boats and flight path icons are repositioning every 2-3 secs while
     # moving", "the destination icons are jumping during routing as well") the stops', rides' and detours'

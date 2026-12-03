@@ -723,6 +723,8 @@ function A.TiltFor(grade, last)
   return 0
 end
 
+A.TARGET_STILL_YD = 0.5
+A.targetMemo = {}
 local function Update(dt)
   -- (the mouse let go where the corner didn't hear it: hidden meanwhile)
   if A.sizing and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then EndSizing() end
@@ -802,7 +804,17 @@ local function Update(dt)
   end
   if not px or not path or Hidden() then return end
   if A.heldShown then return end -- (standing on a stop that stays: held where it last pointed, ShowArrived)
-  local tx, ty = ns.Turns.Target(path, px, py)
+  -- (the point aimed at, OPEN_LOOKAHEAD along the path: looked for again once the player has moved TARGET_STILL_YD or the
+  -- path is new (each text update), the turn toward it every frame; issue #1048: a search along the path every frame
+  -- was most of the arrow's cost walking)
+  local tm = A.targetMemo
+  local tx, ty
+  if tm.path == path and tm.x and (px - tm.x) ^ 2 + (py - tm.y) ^ 2 < A.TARGET_STILL_YD ^ 2 then
+    tx, ty = tm.tx, tm.ty
+  else
+    tx, ty = ns.Turns.Target(path, px, py)
+    tm.path, tm.x, tm.y, tm.tx, tm.ty = path, px, py, tx, ty
+  end
   if not tx then return end
   local rel = ns.Turns.RelativeAngle(px, py, Geo.Facing(), tx, ty)
   local shown = A.EaseStep(A.easeState, rel, dt)
