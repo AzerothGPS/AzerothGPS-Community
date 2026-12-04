@@ -546,8 +546,9 @@ function T.Ramps(path, horizon, stairs, places)
 end
 
 -- Where the walk goes into a cave or a building and out again ("place": `enter`, `place` "cave" or "building"), and
--- where it starts across a bridge ("bridge", `stop` where it ends), in order: { dist, kind, words }. On the roads only
--- (Router.PlaceAt, Router.BridgeAt); `horizon` as T.Stairs'.
+-- where it starts across a bridge ("bridge", `stop` where it ends), in order: { dist, kind, words }. On the roads
+-- (Router.PlaceAt, Router.BridgeAt), and off them by the ground (caves) and the building grids (buildings); `horizon`
+-- as T.Stairs'.
 function T.Places(path, horizon)
   local R = ns.Router
   local CG = ns.CityGrid
@@ -572,6 +573,18 @@ function T.Places(path, horizon)
     if g1 and g2 and h1 >= g1 - T.CAVE_OUT_YD and h2 >= g2 - T.CAVE_OUT_YD then return false end
     return nil
   end
+  -- (off the roads, in a building on its own grid (BuildingGrid.lua, in its towns): a walked piece whose far end is on
+  -- one of a building's floors at the walk's height (BuildingGrid.At) is in it; one whose far end is off them, after
+  -- such a piece, out of it. Dev#1386, QA i245-places-building: with the world grid, the walk from Goldshire's road to
+  -- the Mage Trainer upstairs in the inn is all grid, in by the building grid's door, and said only "Take the stairs
+  -- up". nil: no building grid there (or no height), the roads' and the start's rules as before)
+  local BG = ns.BuildingGrid
+  local function GridBuilding(j)
+    local h = PtHeight(path, j + 1)
+    if not (h and BG and BG.At and BG.InTown and BG.InTown(cont, pts[2 * j + 1], pts[2 * j + 2])) then return nil end
+    return BG.At(cont, pts[2 * j + 1], pts[2 * j + 2], h) ~= nil
+  end
+  local gridIn -- (in a building by its grid: out again by it)
   local was
   local startIn -- (the building the walk starts in, when the game says the player's indoors)
   local outdoors -- (walked out in the open air, by the ground, before any road)
@@ -591,11 +604,18 @@ function T.Places(path, horizon)
       if was == nil and outdoors and p == "cave" then was = false end
       if p ~= nil then place = p end
     else
-      -- (off the roads: into a cave by the ground; out of one only when in one, a building's said by its roads)
+      -- (off the roads: into a cave by the ground; out of one only when in one; a building by its roads, or by its grid)
       local p = GridPlace(j)
-      if was == nil and outdoors and p == "cave" then was = false end
+      local b
+      if p ~= "cave" then b = GridBuilding(j) end
+      if was == nil and outdoors and (p == "cave" or b) then was = false end
       if p == "cave" or (p == false and was == "cave") then place = p end
-      if p == false then outdoors = true end
+      if b then
+        place, gridIn = "building", true
+      elseif b == false and gridIn and was == "building" then
+        place, gridIn = false, nil
+      end
+      if p == false and not b then outdoors = true end
     end
     if startIn then
       local b = startIn
