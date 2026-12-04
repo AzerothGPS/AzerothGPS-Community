@@ -101,9 +101,17 @@ def lua_text(rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write(tsv: Path, addon_dir: Path, log=print, volunteers: Path | None = None) -> Path:
+def shipped_volunteer_rows(path: Path | None = None) -> list[dict]:
+    """The stations `agps volunteers review` shipped (overrides/volunteer_finds.json's "stations"), always written."""
+    from .npcspots import VOLUNTEER_FILE, load_volunteers
+
+    return [dict(r) for r in load_volunteers(path or VOLUNTEER_FILE)["stations"]]
+
+
+def write(tsv: Path, addon_dir: Path, log=print, volunteers: Path | None = None,
+          volunteer_file: Path | None = None) -> Path:
     extra = volunteer_rows(json.loads(Path(volunteers).read_text(encoding="utf-8"))) if volunteers else []
-    rows = merged(load(tsv) + SEEDS + extra)
+    rows = merged(load(tsv) + SEEDS + extra + shipped_volunteer_rows(volunteer_file))
     p = addon_dir / "Data" / FILE
     p.write_text(lua_text(rows), encoding="utf-8", newline="\n")
     counts = {}

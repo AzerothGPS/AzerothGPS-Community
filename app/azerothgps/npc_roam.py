@@ -93,11 +93,17 @@ def roam_yd(nid: int, table: dict[int, float]) -> float:
     return table.get(int(nid), DEFAULT_YD)
 
 
+UNDERCITY_LEVEL = 10001  # (npcs.UNDERCITY)
+
+
 def new_spot(nid: int, cont, x: float, y: float, prec: float | None, spots, table: dict[int, float]) -> bool:
     """Whether a sighting of shipped NPC `nid` at (x, y) on `cont` within `prec` yards is a new spot: farther than the
     NPC roams from every known spot of it there (`spots`: (cont, x, y, ...) each). No known spot there: new."""
     reach = roam_yd(nid, table) + (prec or 0)
-    return not any(s[0] == cont and math.hypot(s[1] - x, s[2] - y) <= reach for s in spots)
+    # (Undercity's spawns are level 10001 in Data/Npcs.lua; a sighting there says instance 0: the same x, y)
+    here = 0 if cont == UNDERCITY_LEVEL else cont
+    return not any((0 if s[0] == UNDERCITY_LEVEL else s[0]) == here and math.hypot(s[1] - x, s[2] - y) <= reach
+                   for s in spots)
 
 
 def shipped_spots(addon: Path = ADDON_DIR) -> dict[int, list[tuple]]:

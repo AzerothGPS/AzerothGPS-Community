@@ -735,6 +735,25 @@ def cmd_icon_names(args) -> int:
 def cmd_volunteers(args) -> int:
     # (1.4.6, items 187/194: the volunteers' submissions into accepted and pending NPC places; volunteers.py)
     from . import volunteers
+    if args.what in ("dashboard", "review"):
+        if not args.cache or (args.what == "dashboard" and not args.out):
+            print(f"{args.what} needs --cache DIR" + (" and --out DIR" if args.what == "dashboard" else ""))
+            return 2
+        if args.what == "review":
+            # (Kooki3z 2026-12-04, the daily review into the data: volunteer_review.py)
+            from . import volunteer_review as VR
+            VR.run(args.cache, args.out, do_sync=not args.no_sync, need=args.min_reporters,
+                   me_installs=args.me_install, me_tags=args.me_tag, approve=args.approve, reject=args.reject,
+                   dry_run=args.dry_run, file_issues=not args.no_file, state_dir=args.state)
+            return 0
+        # (item 203 A: the private Dashboard's JSON files from the bucket's submissions; volunteer_dashboard.py)
+        from . import volunteer_dashboard as VD
+        VD.run(args.cache, args.out, do_sync=not args.no_sync, need=args.min_reporters, me_installs=args.me_install,
+               me_tags=args.me_tag)
+        return 0
+    if not args.files:
+        print(f"{args.what} needs the submission files")
+        return 2
     if args.what == "reports":
         # (the Report a Problem button's: listed, deduped; --file opens the new ones as issues)
         volunteers.file_reports(args.files, DATA / "volunteer_reports_filed.json", args.file)
@@ -2023,12 +2042,26 @@ def main(argv: list[str] | None = None) -> int:
     sp.set_defaults(fn=cmd_craft_stations)
     sp = sub.add_parser("volunteers", help="the data volunteers' submissions into accepted (MIN_REPORTERS+ reporters) and "
                                           "pending places, and possible floor issues (1.4.6; volunteers.py)")
-    sp.add_argument("what", choices=["import", "reports"])
-    sp.add_argument("files", nargs="+", help="submissions: the website's stored objects or Scout exports")
-    sp.add_argument("--out", help="the report (JSON)")
+    sp.add_argument("what", choices=["import", "reports", "dashboard", "review"])
+    sp.add_argument("files", nargs="*", help="import, reports: submissions (the website's stored objects or Scout "
+                                             "exports)")
+    sp.add_argument("--out", help="import: the report (JSON); dashboard: the folder for its JSON files; review: the "
+                                  "summary (Markdown)")
     sp.add_argument("--min-reporters", type=int, default=None,
                     help="independent reporters that accept a find (default volunteers.MIN_REPORTERS, now 1)")
     sp.add_argument("--file", action="store_true", help="reports: open the new ones as issues (gh)")
+    sp.add_argument("--cache", help="dashboard, review: the local copy of the bucket's submissions (synced into)")
+    sp.add_argument("--no-sync", action="store_true", help="dashboard, review: use the cache as it is (no aws s3 sync)")
+    sp.add_argument("--me-install", action="append", default=[],
+                    help="dashboard, review: another install id of yours (the Collector's own is read on its own)")
+    sp.add_argument("--me-tag", action="append", default=[], help="dashboard, review: your addon reporter tag")
+    sp.add_argument("--state", help="review: the folder for review_state.json and the filed reports (default: the "
+                                    "cache's parent)")
+    sp.add_argument("--approve", nargs="+", default=[], metavar="KEY", help="review: ship these held finds")
+    sp.add_argument("--reject", nargs="+", default=[], metavar="KEY", help="review: keep these finds out for good")
+    sp.add_argument("--dry-run", action="store_true", help="review: write only the summary (no Data/, state, "
+                                                           "CHANGELOG or issues)")
+    sp.add_argument("--no-file", action="store_true", help="review: list new problem reports, don't file them")
     sp.set_defaults(fn=cmd_volunteers)
     sp = sub.add_parser("fine-patch", help="fine 2 yd walk-grid patches where the world grid's cells fail (1.4.3; "
                                           "extract: needs the client; bake --write: the regions' Patches.lua)")

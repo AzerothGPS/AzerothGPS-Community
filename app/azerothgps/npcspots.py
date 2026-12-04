@@ -305,3 +305,72 @@ def add_logged(npcs: dict, doc: dict, dump_ids: set[int] | None = None, log=None
                      "side": n.get("side", "B"), "spawns": spawns}
         out.append(nid)
     return out
+
+
+# ---- NPCs the data volunteers found (`agps volunteers review`, volunteer_review.py) ---------------------------------
+# VOLUNTEER_FILE keeps what the review shipped, no dates and no reporters: {"npcs": {"<id>": {"name", "spawns":
+# [[level, x, y, z or null], ...]}}, "stations": [...] (craftstations.py's)}. Both the generator (`agps npcs --write`,
+# npcs.build: after the logged NPCs) and the review add them to Data/Npcs.lua: an NPC not shipped as a new one (no
+# services or side known: "B"), a shipped one's spawn farther than VOLUNTEER_SAME_YD from its spawns there as one more.
+
+VOLUNTEER_FILE = RESOURCES / "overrides" / "volunteer_finds.json"
+VOLUNTEER_SAME_YD = 5.0
+
+
+def load_volunteers(path: Path = VOLUNTEER_FILE) -> dict:
+    p = Path(path)
+    doc = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    doc.setdefault("npcs", {})
+    doc.setdefault("stations", [])
+    return doc
+
+
+def save_volunteers(doc: dict, path: Path = VOLUNTEER_FILE) -> None:
+    """Sorted, so writing the same finds again gives the same file."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    npcs = {k: {"name": n["name"], "spawns": sorted(([int(s[0]), round(float(s[1]), 1), round(float(s[2]), 1),
+                                                      None if s[3] is None else round(float(s[3]), 1)]
+                                                     for s in n["spawns"]), key=lambda s: (s[0], s[1], s[2]))}
+            for k, n in sorted(doc.get("npcs", {}).items(), key=lambda kv: int(kv[0]))}
+    stations = sorted(doc.get("stations", []), key=lambda r: (r["cont"], r["kind"], r["x"], r["y"], r["name"]))
+
+    def one(v) -> str:
+        return json.dumps(v, ensure_ascii=False)
+
+    # (one line a find: small diffs)
+    lines = ["{", ' "npcs": {']
+    lines += [f"  {one(k)}: {one(v)}," for k, v in npcs.items()]
+    if npcs:
+        lines[-1] = lines[-1][:-1]
+    lines += [" },", ' "stations": [']
+    lines += [f"  {one({k: r[k] for k in ('kind', 'name', 'cont', 'x', 'y', 'z')})}," for r in stations]
+    if stations:
+        lines[-1] = lines[-1][:-1]
+    lines += [" ]", "}"]
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def add_volunteer_npcs(npcs: dict, doc: dict) -> list[int]:
+    """The volunteers' NPCs (VOLUNTEER_FILE's doc) into `npcs` in place; adding again changes nothing. The ids
+    changed."""
+    out = []
+    for key, v in sorted(doc.get("npcs", {}).items(), key=lambda kv: int(kv[0])):
+        nid = int(key)
+        spawns = [(int(s[0]), float(s[1]), float(s[2]), 0.0 if s[3] is None else float(s[3])) for s in v["spawns"]]
+        n = npcs.get(nid)
+        if n is None:
+            if spawns:
+                npcs[nid] = {"name": v["name"], "sub": "", "svc": "", "trainer": "", "side": "B",
+                             "spawns": sorted(set(spawns))}
+                out.append(nid)
+            continue
+        added = False
+        for sp in spawns:
+            if not any(lv == sp[0] and math.hypot(x - sp[1], y - sp[2]) <= VOLUNTEER_SAME_YD
+                       for lv, x, y, _ in n["spawns"]):
+                n["spawns"] = list(n["spawns"]) + [sp]
+                added = True
+        if added:
+            out.append(nid)
+    return out

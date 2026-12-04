@@ -10,8 +10,8 @@ id, else its credit name, else its id). A place is ACCEPTED with at least MIN_RE
 else PENDING (Kooki3z 2026-12-01: 3; 2026-12-02: 1 for now, till there's the volume to ask 3 again: the one setting,
 `--min-reporters` on `agps volunteers import` and `dashboard`; the reporter count stays in every output). Its spot:
 the mean of its most precise sightings; its height: their median; a place spread over more than PATROL_YD is marked
-a patrol. Nothing is written into Data/ here: the report is read and
-the accepted ones go into the data by hand (guards into hostile.py's FOREVER_GUARDS, others into the NPC data).
+a patrol. Nothing is written into Data/ here: `agps volunteers review` (volunteer_review.py, run daily) puts the
+accepted finds into the data, holds the doubtful ones for Kooki3z and lists the rest (guards among them).
 
 The typed records (Kooki3z 2026-12-02, "Just say data volunteer"; the addon's VolunteersComm.lua V.TYPES, uploads
 headed "AGPSC2"): objects (crafting stations, mailboxes, meeting stones, portals, moonwells, braziers, barber chairs,
