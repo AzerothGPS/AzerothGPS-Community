@@ -8,6 +8,12 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Routes into and out of buildings like Goldshire's inn say "Go into the building" and "Leave the building" again.
 
+## 1.4.6.1
+
+### Fixed
+
+- Fixed stutters when other AzerothGPS players hand you their finds.
+
 ## 1.4.6
 
 ### Added

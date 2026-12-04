@@ -560,7 +560,7 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup has its own arrow action since 1.4.5: WhatsNew.lua's W.ARROW_ACTION)
-O.WHATS_NEW_VERSION = "1.4.6"
+O.WHATS_NEW_VERSION = "1.4.6.1"
 O.WHATS_NEW = {
   -- (1.4.6: no popup of its own, Kooki3z 2026-12-03; the What's New popup stays 1.4.4's, its arrow action in
   -- WhatsNew.lua)

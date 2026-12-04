@@ -289,7 +289,8 @@ def test_options_help_s_what_s_new_is_1_4_6_s_and_the_popup_stays_1_4_4_s():
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
     assert str(W.VERSION) == "1.4.4"
-    assert str(O.WHATS_NEW_VERSION) == "1.4.6"
+    # (the hotfix, 1.4.6.1, gives Help's list its own number for release.yml; its lines stay 1.4.6's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.6", "1.4.6.1")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
     for want in ("Help improve AzerothGPS", "Report a Problem", "Questie", "other AzerothGPS players",

@@ -64,6 +64,7 @@ function V.HeardUser(sender, kind, a)
   local who = Short(sender)
   if not who or who == "" then return end
   local now = GetTime()
+  local before = V.UserKind(who)
   local u = V.users[who] or {}
   if kind == "H" then
     local ver = type(a) == "string" and a:match("^%d+[%d%.]*$") and #a <= 20 and a or nil
@@ -82,7 +83,9 @@ function V.HeardUser(sender, kind, a)
   end
   u.at = now
   V.users[who] = u
-  V.RefreshIcons()
+  -- (the icons again only when what this player shows changed: every plate redone on each hello heard was part of a
+  -- player's stutters, a channel's burst of hellos in one frame; 1.4.6.1)
+  if V.UserKind(who) ~= before then V.RefreshIcons() end
 end
 
 -- What player `name` is, heard: "collector", "scanner", "user" (AzerothGPS, not a volunteer), or nil (not heard).

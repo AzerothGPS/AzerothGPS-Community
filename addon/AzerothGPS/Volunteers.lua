@@ -254,20 +254,47 @@ function V.Note(unit, window)
   return true
 end
 
--- At most MAX_RECORDS: the oldest handed on or submitted ones go first, then the oldest.
+-- At most MAX_RECORDS: the oldest handed on or submitted ones go first, then the oldest. Counted first, nothing made
+-- unless it's over; then only the few over it are picked, in one pass (1.4.6.1: a list of the whole table, a table per
+-- record, made on every call, a record merged or seen, and sorted: tens of MB in one frame, a player's stutters;
+-- `test_volunteers_stutter_1461.py`). Exactly as many go as before: nothing more is dropped.
+local function TrimScore(r)
+  if type(r) ~= "table" then return 0 end
+  return (r.sent and 0 or 4294967296) + (tonumber(r.last) or 0)
+end
+V.TRIM_PICK = 64 -- (over the cap by at most this many: picked in one pass; more (a cap lowered): the keys sorted)
 function V.TrimTable(recs, max)
-  local n, list = 0, {}
-  for k, r in pairs(recs) do
-    n = n + 1
-    list[n] = { k, type(r) == "table" and r.sent and 0 or 1, type(r) == "table" and r.last or 0 }
+  local n = 0
+  for _ in pairs(recs) do n = n + 1 end
+  local drop = n - max
+  if drop <= 0 then return 0 end
+  if drop <= V.TRIM_PICK then
+    -- (the `drop` lowest scores, kept in order in two small lists)
+    local ks, ss, m = {}, {}, 0
+    for k, r in pairs(recs) do
+      local sc = TrimScore(r)
+      if m < drop or sc < ss[m] then
+        local i = (m < drop) and m + 1 or m
+        while i > 1 and ss[i - 1] > sc do ks[i], ss[i] = ks[i - 1], ss[i - 1] i = i - 1 end
+        ks[i], ss[i] = k, sc
+        if m < drop then m = m + 1 end
+      end
+    end
+    for i = 1, m do recs[ks[i]] = nil end
+    return m
   end
-  if n <= max then return 0 end
-  table.sort(list, function(a, b)
-    if a[2] ~= b[2] then return a[2] < b[2] end
-    return a[3] < b[3]
+  local keys, score, i = {}, {}, 0
+  for k, r in pairs(recs) do
+    i = i + 1
+    keys[i], score[k] = k, TrimScore(r)
+  end
+  table.sort(keys, function(a, b)
+    local sa, sb = score[a], score[b]
+    if sa ~= sb then return sa < sb end
+    return tostring(a) < tostring(b)
   end)
-  for i = 1, n - max do recs[list[i][1]] = nil end
-  return n - max
+  for j = 1, drop do recs[keys[j]] = nil end
+  return drop
 end
 function V.Trim(recs) return V.TrimTable(recs, V.MAX_RECORDS) end
 
