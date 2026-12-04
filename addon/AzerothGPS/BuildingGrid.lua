@@ -24,6 +24,9 @@ BG.F_DOOR, BG.F_REACH = 1, 4 -- (a surface's flags: a door's step, the land's; a
 BG.DOOR_FACTOR = 1 -- a yard from the leg's other end to a door costs this many in the door's choice
 BG.TILE = 533.3333333
 BG.CACHE = 16 -- walks kept
+BG.DOOR_TRIES = 4 -- doors tried a leg: the world grid with no way to one, the next (#1066: a ledge walled in by Booty
+-- Bay's walkways was the door nearest the tunnel road) ...
+BG.DOOR_SKIP_YD = 20 -- ... every door this near one it had no way to left out (the ledge's others)
 -- The towns the test option routes in (item 119's rollout, step 7): { name, x0, y0, x1, y1 } per continent, world yards.
 BG.TOWNS = {
   [0] = {
@@ -411,10 +414,19 @@ local function Remember(key, r)
 end
 
 -- The building's walk between a door and (fx, fy, fz) in its frame (`out`: from that spot out to a door), every door a
--- candidate costing its yards from (ox, oy), world: { route (frame), door = { x, y, z (frame) } }, false, or "pending".
-function BG.DoorWalk(c, fx, fy, fz, out, ox, oy)
+-- candidate costing its yards from (ox, oy), world: { route (frame), door = { x, y, z (frame) } }, false, or
+-- "pending". `skip`: doors the world grid had no way to ({ x, y } frame): those within DOOR_SKIP_YD left out.
+function BG.DoorWalk(c, fx, fy, fz, out, ox, oy, skip)
   local p = c.place
   local key = string.format("%s:%.0f:%.0f:%.0f:%s:%.0f:%.0f", c.name, fx, fy, fz or -99999, out and "o" or "i", ox, oy)
+  skip = skip or {}
+  for _, q in ipairs(skip) do key = string.format("%s:%.0f,%.0f", key, q.x, q.y) end
+  local function Left(x, y)
+    for _, q in ipairs(skip) do
+      if Dist(x, y, q.x, q.y) <= BG.DOOR_SKIP_YD then return true end
+    end
+    return false
+  end
   local got = BG.routes[key]
   if got ~= nil then return got end
   local CG = ns.CityGrid
@@ -430,8 +442,9 @@ function BG.DoorWalk(c, fx, fy, fz, out, ox, oy)
         local f = CG.First(c, ci)
         for k = 0, n - 1 do
           local s = f + k
-          if Flags(c, s) % 2 == 1 then
-            local px, py = CG.Pt(c, s, ci)
+          local px, py
+          if Flags(c, s) % 2 == 1 then px, py = CG.Pt(c, s, ci) end
+          if px and not Left(px, py) then
             local wx, wy = ToWorld(p, px, py)
             doors[#doors + 1] = { s = s, ci = ci, cost = Dist(ox, oy, wx, wy) * BG.DOOR_FACTOR, x = px, y = py }
           end
@@ -517,39 +530,48 @@ function BG.Leg(wc, cont, sx, sy, tx, ty, opts)
     BG.stats.inside = BG.stats.inside + 1
     return BG.InWorld(pt, r)
   end
-  -- (out of the start's building to its door, the rest from there)
-  local head, fromX, fromY, fromZ = nil, sx, sy, opts.z
-  if ps then
-    local fsx, fsy = ToFrame(ps, sx, sy)
-    local w = BG.DoorWalk(cs, fsx, fsy, opts.z and (opts.z - ps.z), true, tx, ty)
-    if w == "pending" then return "pending" end
-    if not w then
-      BG.stats.noWay = BG.stats.noWay + 1
-      return nil
+  -- (out of the start's building to its door, the rest from there; the world grid with no way to a door: the next)
+  local skipS, skipT = {}, {}
+  local head, tail, mid
+  for _ = 1, BG.DOOR_TRIES do
+    local fromX, fromY, fromZ = sx, sy, opts.z
+    head = nil
+    if ps then
+      local fsx, fsy = ToFrame(ps, sx, sy)
+      local w = BG.DoorWalk(cs, fsx, fsy, opts.z and (opts.z - ps.z), true, tx, ty, skipS)
+      if w == "pending" then return "pending" end
+      if not w then
+        BG.stats.noWay = BG.stats.noWay + 1
+        return nil
+      end
+      head = BG.InWorld(ps, w.route)
+      fromX, fromY = ToWorld(ps, w.door.x, w.door.y)
+      fromZ = w.door.z + ps.z
+      skipS[#skipS + 1] = { x = w.door.x, y = w.door.y }
     end
-    head = BG.InWorld(ps, w.route)
-    fromX, fromY = ToWorld(ps, w.door.x, w.door.y)
-    fromZ = w.door.z + ps.z
-  end
-  local tail, toX, toY, toZ = nil, tx, ty, opts.tz
-  if pt then
-    local ftx, fty = ToFrame(pt, tx, ty)
-    local w = BG.DoorWalk(ct, ftx, fty, opts.tz - pt.z, false, fromX, fromY)
-    if w == "pending" then return "pending" end
-    if not w then
-      BG.stats.noWay = BG.stats.noWay + 1
-      return nil
+    local toX, toY, toZ = tx, ty, opts.tz
+    tail = nil
+    if pt then
+      local ftx, fty = ToFrame(pt, tx, ty)
+      local w = BG.DoorWalk(ct, ftx, fty, opts.tz - pt.z, false, fromX, fromY, skipT)
+      if w == "pending" then return "pending" end
+      if not w then
+        BG.stats.noWay = BG.stats.noWay + 1
+        return nil
+      end
+      tail = BG.InWorld(pt, w.route)
+      toX, toY = ToWorld(pt, w.door.x, w.door.y)
+      toZ = w.door.z + pt.z
+      skipT[#skipT + 1] = { x = w.door.x, y = w.door.y }
     end
-    tail = BG.InWorld(pt, w.route)
-    toX, toY = ToWorld(pt, w.door.x, w.door.y)
-    toZ = w.door.z + pt.z
+    -- (the world grid's walk between them: from the start, or the start's door, to the stop, or the stop's door)
+    local o2 = {}
+    for k, v in pairs(opts) do o2[k] = v end
+    o2.z, o2.tz, o2.indoors = fromZ, toZ, nil
+    mid = WG.Walk(wc, fromX, fromY, fromZ, toX, toY, toZ, o2)
+    if mid == "pending" or mid == nil then return "pending" end
+    if mid then break end
   end
-  -- (the world grid's walk between them: from the start, or the start's door, to the stop, or the stop's door)
-  local o2 = {}
-  for k, v in pairs(opts) do o2[k] = v end
-  o2.z, o2.tz, o2.indoors = fromZ, toZ, nil
-  local mid = WG.Walk(wc, fromX, fromY, fromZ, toX, toY, toZ, o2)
-  if mid == "pending" or mid == nil then return "pending" end
   if not mid then
     BG.stats.noWay = BG.stats.noWay + 1
     return nil

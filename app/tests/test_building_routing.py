@@ -168,8 +168,11 @@ def test_the_floor_followed_up_the_inn_s_stairs_and_the_floor_picker_follows(gam
         CG.track = None
     hs, cell, kind = MX.GridHeights(0, BERYL[1], BERYL[2])
     assert str(kind) == "building" and cell == 2
-    floors, _k = MX.FloorsAt(0, BERYL[1], BERYL[2])
-    assert len(_list(floors)) >= 2
+    # (4 yd east of Beryl, over the taproom: the ground floor and hers; at her own spot only the roof was over her, an
+    # island the bake kept by its fake doors till #1066)
+    floors, _k = MX.FloorsAt(0, BERYL[1] + 4, BERYL[2])
+    floors = _list(floors)
+    assert any(abs(f - 35) < 2 for f in floors) and any(abs(f - BERYL[3]) < 2 for f in floors), floors
 
 
 @pytest.mark.parametrize("a, b", [(THERAMORE_OUT, JAINA), (SENTINEL_OUT, RIELL), (BRILL_OUT, BERYL)],
@@ -185,3 +188,59 @@ def test_up_a_tower_the_directions_say_the_way_up(game, a, b):
     ms = T.Maneuvers(p)
     said = [str(ms[i].text) for i in range(1, len(ms) + 1)]
     assert any("stairs up" in s.lower() or "ramp up" in s.lower() for s in said), said
+
+
+# (#1066, Dev#1355: Brill's square to the upstairs Mage Trainer; the shed by the inn's south wall, westfallshed.m2's
+# collision box, `agps doodads 2247 230 16`)
+BRILL_SQUARE = (0, 2235.0, 260.0, None)
+BRILL_MAGE = (0, 2259.0, 235.9, 41.2)
+SHED = (2242.4, 226.5, 2251.4, 232.1)
+
+
+def _crosses_box(ax, ay, bx, by, box):
+    """Does the segment (ax, ay)-(bx, by) touch the box (x0, y0, x1, y1)? (Liang-Barsky)"""
+    x0, y0, x1, y1 = box
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-(bx - ax), ax - x0), (bx - ax, x1 - ax), (-(by - ay), ay - y0), (by - ay, y1 - ay)):
+        if p == 0:
+            if q < 0:
+                return False
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
+
+
+def test_brill_inn_s_door_steps_are_on_the_land():
+    """No roof's edge or bed's top baked as a door (buildinggrid.DOOR_LAND_Z): no door step of Brill inn's grid is more
+    than 2 yd over their middle height (the land round the inn is flat there; a step under it, where the inn is cut into
+    the slope, stays a door)."""
+    data = BG.shipped()
+    reg = data[BG.region_key(0, BERYL[1], BERYL[2])]
+    vid, x, y, z, _yaw = min(reg["p"], key=lambda p: math.hypot(p[1] - BERYL[1], p[2] - BERYL[2]))
+    assert math.hypot(x - BERYL[1], y - BERYL[2]) < 40
+    doors = [q[0] for ss in BG.decode(reg["m"][vid])["cells"].values() for q in ss if q[1] & BG.F_DOOR]
+    assert len(doors) >= 10
+    mid = sorted(doors)[len(doors) // 2]
+    high = sorted(round(d - mid, 1) for d in doors if d - mid > 2.0)
+    assert not high, f"door steps over the middle by {high} yd (roof edges, furniture tops)"
+
+
+def test_brill_square_to_the_upstairs_mage_trainer_goes_in_by_a_door_not_round_through_the_shed(game):
+    lua, ns = game
+    ns.WorldGrid.Reset()
+    r = _route(lua, ns, BRILL_SQUARE, BRILL_MAGE)
+    assert r is not None and not r.noWay and not r.pending and r.buildingGrid
+    pts, fz = _list(r.pts), _list(r.fz)
+    n = len(pts) // 2
+    yd = sum(math.hypot(pts[2 * k + 2] - pts[2 * k], pts[2 * k + 3] - pts[2 * k + 1]) for k in range(n - 1))
+    assert yd < 80, f"{yd:.0f} yd"
+    for k in range(n):
+        assert not (SHED[0] <= pts[2 * k] <= SHED[2] and SHED[1] <= pts[2 * k + 1] <= SHED[3]), (k, pts[2 * k], pts[2 * k + 1])
+    for k in range(n - 1):
+        assert not _crosses_box(pts[2 * k], pts[2 * k + 1], pts[2 * k + 2], pts[2 * k + 3], SHED), k

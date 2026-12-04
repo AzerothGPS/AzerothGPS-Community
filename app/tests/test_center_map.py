@@ -218,7 +218,8 @@ def test_its_options_are_on_the_map_page_and_found_by_the_search(game):
 # floors (indoors: its building grid), Jangolode Mine and the Defias Hideout (caves).
 IRONFORGE = (0, -4880.0, -1000.0)
 STORMWIND = (0, -8840.0, 630.0)
-BRILL_TWO_FLOORS = (0, 2243.0, 320.0)  # (floors at about 36 and 44)
+BRILL_TWO_FLOORS = (0, 2269.2, 251.1)  # (Brill's inn over its taproom: floors at about 35 and 41.5; #1066: the
+# stable's loft this used, at 2243, 320, was an island of its mesh kept only by a fake door)
 JANGOLODE = (0, -9948.6, 1452.9)
 DEFIAS = (0, -11098.7, 1528.2)
 
@@ -360,10 +361,10 @@ def test_a_buildings_floors_each_its_own_outline(outlined):
     lua, ns, c = outlined
     CM = ns.CenterMap
     _decode_round(ns, BRILL_TWO_FLOORS)  # (its region's buildings with the tiles)
-    _stand(lua, ns, BRILL_TWO_FLOORS, z=36, indoors=True)
+    _stand(lua, ns, BRILL_TWO_FLOORS, z=35, indoors=True)
     _settle(lua, ns, c)
     low = (CM.stats.kind, CM.stats.cells, [tuple(w.values()) for w in CM.state.lines.values()])
-    _stand(lua, ns, BRILL_TWO_FLOORS, z=44, indoors=True)
+    _stand(lua, ns, BRILL_TWO_FLOORS, z=41.5, indoors=True)
     _settle(lua, ns, c)
     high = (CM.stats.kind, CM.stats.cells, [tuple(w.values()) for w in CM.state.lines.values()])
     assert low[0] == high[0] == "building"

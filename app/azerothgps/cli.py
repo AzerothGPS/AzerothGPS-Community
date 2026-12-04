@@ -717,6 +717,9 @@ def cmd_building_grid(args) -> int:
         idx = buildinggrid.extract(cd, only=args.only)
         print(f"{len(idx['rows'])} placements, {len(idx['variants'])} grids: {buildinggrid.work_dir()}")
         return 0
+    if args.what == "liquids":
+        buildinggrid.add_liquids(_client(args))
+        return 0
     st = buildinggrid.run(write_files=args.write, jobs=args.jobs, city=not args.no_city)
     print(_json.dumps({k: v for k, v in st.items() if k != "city"}))
     return 1 if st["failed"] else 0
@@ -2000,7 +2003,8 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("building-grid", help="the buildings' walk grids out in the open world (1.4.2; extract: the "
                                               "inventory and triangles, needs the client; bake: the grids and the city "
                                               "grids' rebake, --write: the regions' Buildings.lua and Data/CityGrid.lua)")
-    sp.add_argument("what", choices=["extract", "bake"])
+    sp.add_argument("what", choices=["extract", "liquids", "bake"],
+                    help="liquids: only the terrain's water into triangles extracted without it (needs the client)")
     sp.add_argument("--only", nargs="+", help="extract: only the grids of placements whose path or uid is one of these")
     sp.add_argument("--write", action="store_true", help="bake: write the files")
     sp.add_argument("--jobs", type=int, default=6)

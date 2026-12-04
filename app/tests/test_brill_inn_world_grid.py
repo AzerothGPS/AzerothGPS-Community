@@ -86,10 +86,14 @@ def test_up_the_inn_s_stairs_and_not_arrived_on_the_ground_floor_then_down(game)
     said = _said(ns)
     assert any("stairs up" in s.lower() for s in said), said
     assert "Stairs up" in _icons(lua, ns, *START)
+    path = ns.Turns.Path(N.route)
     s, x, y, total = _walk(lua, ns)
     assert len(N.stops) == 0, "never arrived"
-    # (not on the ground floor under the trainer, where it was arrived at 52 yd, 2250.8, 230.4)
-    assert s > 60, f"arrived after {s:.0f} of {total:.0f} yd, at {x:.1f}, {y:.1f}"
+    # (not on the ground floor under the trainer, where it was arrived at 52 yd, 2250.8, 230.4: on its floor, the
+    # route's height where it was arrived within N.SAME_FLOOR_Z of the stop's; #1066's 54 yd route there is arrived at
+    # the stairs' top, 2 yd under the landing)
+    z = _floor_at(path, min(s - 1, total))
+    assert z > 41.2 - N.SAME_FLOOR_Z, f"arrived after {s:.0f} of {total:.0f} yd, at {x:.1f}, {y:.1f}, the route at {z:.1f}"
     # from up there, down to the First Aid trainer on the ground floor
     N.SetStops(lua.eval("{ " + FIRST_AID + " }"), True, "red")
     _settle(lua, ns)
