@@ -383,8 +383,6 @@ O.NEW_TAGS = {
   questAreaShiftClick = "1.4.5", -- (Map: Shift-click a quest icon to hide its area, item 202)
   -- 1.4.6
   volunteerRole = "1.4.6", -- (General: Data volunteer, items 187/194)
-  helloShare = "1.4.6", -- (General: Let other AzerothGPS players see I use it, item 217)
-  playerIcons = "1.4.6", -- (General: Show AzerothGPS icons on players, item 212)
   useQuestieData = "1.4.6", -- (General, Search: Use Questie's NPC data when installed, QuestieData.lua)
   svFlightOffer = "1.4.6", -- (Map Menu: Offer Is This Elwynn? on flights, item 218)
 }
@@ -560,14 +558,13 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup has its own arrow action since 1.4.5: WhatsNew.lua's W.ARROW_ACTION)
-O.WHATS_NEW_VERSION = "1.4.6.1"
+O.WHATS_NEW_VERSION = "1.4.6.2"
 O.WHATS_NEW = {
   -- (1.4.6: no popup of its own, Kooki3z 2026-12-03; the What's New popup stays 1.4.4's, its arrow action in
   -- WhatsNew.lua)
   L["- Help improve AzerothGPS (optional): note new NPCs, objects and portals for everyone (Options > General)."],
   L["- Report a Problem: describe a wrong route or place in AzerothGPS's own window, and see what is sent."],
   L["- With Questie installed, NPCs our data lacks are found from Questie's."],
-  L["- A small icon shows beside other AzerothGPS players' names (Options > General)."],
   L["- With Is This Elwynn? installed, taking off on a flight offers a round."],
   L["- Routes go round palisades and low fences to a gate, inside towns too."],
   L["- No more freezes after logging in: roads load a little at a time."],
@@ -2232,19 +2229,6 @@ local function BuildWindow()
   -- the bottom of General, Kooki3z 2026-12-02, with what volunteering gives: the in-game reports, and the two ways a
   -- Collector sends its data, each with a Copy Link: O.VolunteerLinks)
   header(L["Help improve AzerothGPS"])
-  -- (1.4.6, items 212/217: who uses AzerothGPS, whatever the volunteer choice; VolunteersHello.lua)
-  Key("helloShare")
-  check(L["Let other AzerothGPS players see I use it"], L["Says a tiny hello, only the AzerothGPS version, to AzerothGPS players around you, in your guild and in your group, so they see an icon by your name. Nothing else is sent."],
-    function() return GPS().helloShare ~= false end, function(v)
-      GPS().helloShare = v
-      if ns.Volunteers then ns.Volunteers.Refresh() end
-    end)
-  Key("playerIcons")
-  check(L["Show AzerothGPS icons on players"], L["Players who use AzerothGPS get an icon left of their name: the logo for a Collector, the GPS device for a Scanner, a gray device for everyone else. On their nameplate, your target frame and the tooltip."],
-    function() return GPS().playerIcons ~= false end, function(v)
-      GPS().playerIcons = v
-      if ns.Volunteers then ns.Volunteers.Refresh() end
-    end)
   Key("volunteerRole")
   Choice(L["Data volunteer"], {
     { value = "none", text = L["Neither"], tip = L["Nothing is scanned, sent or kept."] },

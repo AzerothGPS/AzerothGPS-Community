@@ -34,6 +34,14 @@ local incoming = {} -- [sender .. batch] = { n, got, parts, at }
 local perSender = {} -- [sender] = { hour, count }
 local lastAnnounce, lastHandoff = -math.huge, -math.huge
 local pending = {} -- [batch] = { keys } sent, waiting for its answer
+local pendingTo = {} -- [batch] = the name it was whispered to
+-- A Collector logged off (1.4.6.2, Kooki3z 2026-12-04: "No player named 'X' is currently playing." filled his chat, 11
+-- lines and more): whispered names kept WHISPERED_FOR seconds, the game's error for one of them hidden, and that name
+-- left alone OFFLINE_FOR seconds (no hand-off, not a Collector near; its batch waiting for an answer dropped, its
+-- records left to go again).
+V.WHISPERED_FOR, V.OFFLINE_FOR = 60, 600
+local whispered = {} -- [name as whispered] = when
+V.offline = {} -- [name as whispered] = till when
 
 local B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
 local function To36(n)
@@ -364,6 +372,7 @@ end
 
 local function Send(msg, channel, target)
   local I = ns.Import
+  if channel == "WHISPER" and target then whispered[target] = GetTime() end
   if I and I.Queue then return I.Queue(V.PREFIX, msg, channel, target) end
 end
 
@@ -396,7 +405,7 @@ end
 function V.Tick()
   if not V.On() or Quiet() then return end
   local now = GetTime()
-  -- (a Scanner announces too, "S": no hand-offs come to it, but other players' icons show it, VolunteersHello.lua)
+  -- (a Scanner announces too, "S": no hand-offs come to it)
   if now - lastAnnounce >= V.ANNOUNCE_EVERY then
     lastAnnounce = now
     local msg = (V.Role() == "collector" and "C\t" or "S\t") .. Zone()
@@ -418,13 +427,14 @@ end
 function V.CollectorNear(now)
   local zone, me = Zone(), UnitName and UnitName("player")
   for who, c in pairs(V.collectors) do
-    if who ~= me and c.zone == zone and now - c.at <= V.HEARD_FOR then return who end
+    if who ~= me and c.zone == zone and now - c.at <= V.HEARD_FOR and not V.IsOffline(who, now) then return who end
   end
   return nil
 end
 
 -- The player's notes not handed on yet, up to BATCH, whispered to `to`. The batch's id, or nil (nothing to send).
 function V.HandOff(to)
+  if V.IsOffline(to) then return nil end
   local list, keys = {}, {}
   local store = V.Store()
   -- (the NPC records, then the typed ones: objects, NPCs worth their own line, links, flips)
@@ -445,7 +455,7 @@ function V.HandOff(to)
   end
   if not list[1] then return nil end
   local batch = To36(math.floor(GetTime() * 1000) % 2176782336)
-  pending[batch] = keys
+  pending[batch], pendingTo[batch] = keys, to
   for _, msg in ipairs(V.Chunks(batch, V.Pack(list))) do Send(msg, "WHISPER", to) end
   return batch
 end
@@ -457,9 +467,8 @@ function V.OnMessage(prefix, text, channel, sender)
   local short = sender and tostring(sender):match("^([^-]+)") or sender
   if short == me then return end
   local kind, a, b, c = strsplit("\t", text)
-  -- (who uses AzerothGPS, and as what, whatever the player's own role: VolunteersHello.lua's icons and newer-version
-  -- notice; everything else only while a volunteer)
-  if (kind == "H" or kind == "C" or kind == "S") and V.HeardUser then V.HeardUser(sender, kind, a) end
+  -- (V.OnHeard: VolunteersHello.lua's hook; an "H" from an older build goes nowhere else)
+  if (kind == "H" or kind == "C" or kind == "S") and V.OnHeard then pcall(V.OnHeard, sender, kind, a) end
   if not V.On() then return end
   local now = GetTime()
   if kind == "C" then
@@ -494,7 +503,7 @@ function V.OnMessage(prefix, text, channel, sender)
   elseif kind == "A" and channel == "WHISPER" then
     local keys = pending[a]
     if not keys then return end
-    pending[a] = nil
+    pending[a], pendingTo[a] = nil, nil
     local store = V.Store()
     local stamp = time and time() or 0
     for _, k in ipairs(keys) do
@@ -509,7 +518,8 @@ local ticker, listener
 local refresh = V.Refresh
 function V.Refresh()
   refresh()
-  -- (the messages heard while a volunteer, or for the hellos and icons: VolunteersHello.lua's V.Listening)
+  V.WatchOffline() -- (a hand-off's whisper to a player gone: its error hidden, V.OfflineFilter)
+  -- (the messages heard while a volunteer: VolunteersHello.lua's V.Listening)
   if V.On() or (V.Listening and V.Listening()) then
     local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
     if register then pcall(register, V.PREFIX) end
@@ -530,3 +540,64 @@ function V.Refresh()
   end
 end
 V.pending = function() return pending end
+
+-- Whether `name` (as whispered, or heard: "Name-Realm") is marked offline now.
+local function Short(name) return type(name) == "string" and (name:match("^([^-]+)") or name):lower() or nil end
+function V.IsOffline(name, now)
+  local till = V.offline[name]
+  return till ~= nil and (now or GetTime()) < till
+end
+-- The names whispered within WHISPERED_FOR that `name` (as the game's error gives it: "Name" or "Name-Realm") is.
+function V.WhisperedAs(name, now)
+  now = now or GetTime()
+  local out, want, full = {}, Short(name), type(name) == "string" and name:find("-", 1, true)
+  for who, at in pairs(whispered) do
+    if now - at > V.WHISPERED_FOR then
+      whispered[who] = nil
+    elseif who == name or (not full and Short(who) == want) then
+      out[#out + 1] = who
+    end
+  end
+  return out
+end
+-- The game said `name` isn't playing: left alone OFFLINE_FOR, no longer a Collector near, its batch waiting for an
+-- answer dropped (its records go again later) and its chunks still queued not sent. The names it was.
+function V.PlayerOffline(name, now)
+  now = now or GetTime()
+  local list = V.WhisperedAs(name, now)
+  for _, who in ipairs(list) do
+    V.offline[who] = now + V.OFFLINE_FOR
+    V.collectors[who] = nil
+    for batch, to in pairs(pendingTo) do
+      if to == who then pending[batch], pendingTo[batch] = nil, nil end
+    end
+    local I = ns.Import
+    if I and I.Unqueue then I.Unqueue(V.PREFIX, "WHISPER", who) end
+  end
+  return list
+end
+-- The game's "No player named '%s' is currently playing." (ERR_CHAT_PLAYER_NOT_FOUND_S, in the game's language) as a
+-- pattern: the name, or nil when the text isn't it.
+function V.NotPlayingName(msg)
+  local fmt = rawget(_G, "ERR_CHAT_PLAYER_NOT_FOUND_S")
+  if type(fmt) ~= "string" or type(msg) ~= "string" or not fmt:find("%s", 1, true) then return nil end
+  local pat = (fmt:gsub("([%^%$%(%)%.%[%]%*%+%-%?])", "%%%1"))
+  pat = "^" .. (pat:gsub("%%s", "(.+)", 1)) .. "$"
+  return msg:match(pat)
+end
+-- The chat filter: the error hidden only for a name we whispered (a hand-off's) within WHISPERED_FOR.
+function V.OfflineFilter(_, _, msg, ...)
+  local name = V.NotPlayingName(msg)
+  if not name then return false, msg, ... end
+  local ok, list = pcall(V.PlayerOffline, name)
+  if ok and list and list[1] then return true end
+  return false, msg, ...
+end
+local watching = false
+function V.WatchOffline()
+  if watching then return end
+  local add = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or rawget(_G, "ChatFrame_AddMessageEventFilter")
+  if not add then return end
+  watching = true
+  add("CHAT_MSG_SYSTEM", V.OfflineFilter)
+end

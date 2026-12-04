@@ -289,14 +289,16 @@ def test_options_help_s_what_s_new_is_1_4_6_s_and_the_popup_stays_1_4_4_s():
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
     assert str(W.VERSION) == "1.4.4"
-    # (the hotfix, 1.4.6.1, gives Help's list its own number for release.yml; its lines stay 1.4.6's)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.6", "1.4.6.1")
+    # (the hotfixes, 1.4.6.1 and 1.4.6.2, give Help's list their own number for release.yml; its lines stay 1.4.6's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.6", "1.4.6.1", "1.4.6.2")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    for want in ("Help improve AzerothGPS", "Report a Problem", "Questie", "other AzerothGPS players",
+    for want in ("Help improve AzerothGPS", "Report a Problem", "Questie",
                  "Is This Elwynn?", "palisades", "logging in", "libraries"):
         assert want in news, want
-    assert len(lines) == 8 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
+    # (1.4.6.2: the players' icons taken out, and their line)
+    assert "other AzerothGPS players" not in news
+    assert len(lines) == 7 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
     # (1.4.5's lines gone from Help)
     assert "3 guide steps ahead" not in news and "Booty Bay" not in news and "stutter" not in news
     # (no buttons in 1.4.6's list; the popup keeps 1.4.4's title and its own arrow button)

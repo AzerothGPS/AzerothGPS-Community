@@ -1,9 +1,9 @@
 """A player's stutters on 1.4.6 (1.4.6.1): a Collector merging a hand-off trimmed its store once per record, and each trim
 listed the whole store as a table per record: a 50-record batch into a full store took 243 ms and made 33.8 MB of
-garbage in one frame (the harness, before the fix); every new NPC seen into a full store did the same, and every hello
-heard redid every nameplate's icon. Bounded here: a hand-off trims each table once, a trim under the cap makes
-nothing, a full store's trim picks only the records over the cap (exactly as many go as before: nothing more is
-dropped), and hellos only redo the icons when a player's kind changes."""
+garbage in one frame (the harness, before the fix); every new NPC seen into a full store did the same. Bounded here: a
+hand-off trims each table once, a trim under the cap makes nothing, and a full store's trim picks only the records over
+the cap (exactly as many go as before: nothing more is dropped). (The hellos' icons, also redone per hello in 1.4.6,
+are gone in 1.4.6.2.)"""
 
 import pytest
 
@@ -134,27 +134,3 @@ def test_the_oldest_handed_on_records_still_go_first_and_no_more(game, over):
         assert gone == {f"k{k}" for k in range(0, 2 * over, 2)}  # (the handed-on ones, oldest first)
     finally:
         V.MAX_RECORDS = was
-
-
-def test_hellos_redo_the_icons_only_when_a_players_kind_changes(game):
-    lua, ns = game
-    V = ns.Volunteers
-    V.HelloReset()
-    lua.execute("""
-      local V = AGPS_NS.Volunteers
-      AGPS_REFRESHES = 0
-      local was = V.RefreshIcons
-      V.RefreshIcons = function(...) AGPS_REFRESHES = AGPS_REFRESHES + 1 end
-      AGPS_REFRESH_WAS = was
-    """)
-    try:
-        for _ in range(14):  # (a channel's burst: the same player's hello over and over)
-            V.OnMessage("AGPSv1", "H\t1.4.6", "CHANNEL", "Other-Realm")
-        assert lua.eval("AGPS_REFRESHES") == 1
-        V.OnMessage("AGPSv1", "S\t1420", "CHANNEL", "Other-Realm")  # (now a Scanner: its icon changes)
-        V.OnMessage("AGPSv1", "S\t1420", "CHANNEL", "Other-Realm")
-        assert lua.eval("AGPS_REFRESHES") == 2
-        V.OnMessage("AGPSv1", "H\t1.4.6", "CHANNEL", "Third-Realm")
-        assert lua.eval("AGPS_REFRESHES") == 3
-    finally:
-        lua.execute("AGPS_NS.Volunteers.RefreshIcons = AGPS_REFRESH_WAS")

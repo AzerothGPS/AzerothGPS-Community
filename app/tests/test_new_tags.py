@@ -144,8 +144,6 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     _hover(vr[1])  # (1.4.6, General)
     _hover(_control(items["useQuestieData"]))  # (1.4.6, General: Questie's NPC data)
     _hover(_control(items["svFlightOffer"]))  # (1.4.6, Quick buttons: Is This Elwynn? on flights, item 218)
-    _hover(_control(items["helloShare"]))  # (1.4.6, General: the hello, item 217)
-    _hover(_control(items["playerIcons"]))  # (1.4.6, General: the players' icons, item 212)
     for key in ("guideStepsAhead", "questLevelOrder"):
         c = next(c.control for c in O.settingControls.values() if str(c.key) == key)
         _hover(c[1] if key == "questLevelOrder" else _control(items[key]))
