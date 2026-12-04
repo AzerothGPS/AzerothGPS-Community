@@ -219,7 +219,8 @@ def test_its_options_are_on_the_map_page_and_found_by_the_search(game):
 IRONFORGE = (0, -4880.0, -1000.0)
 STORMWIND = (0, -8840.0, 630.0)
 BRILL_TWO_FLOORS = (0, 2269.2, 251.1)  # (Brill's inn over its taproom: floors at about 35 and 41.5; #1066: the
-# stable's loft this used, at 2243, 320, was an island of its mesh kept only by a fake door)
+# stable's "loft" this used, at 2243, 320, was an island of its mesh kept only by a fake door: its roof, open sky
+# over all of it, #1068)
 JANGOLODE = (0, -9948.6, 1452.9)
 DEFIAS = (0, -11098.7, 1528.2)
 
