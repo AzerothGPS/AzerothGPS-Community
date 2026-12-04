@@ -81,7 +81,6 @@ NEW = ["showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Rout
        "texturedInteriors",  # (1.4.3, Kooki3z: the cell-drawn interior maps in the game's own art)
        "buildingGrid",  # (1.4.2, item 119: building routing, being tested in a few towns)
        "volunteerRole",  # (1.4.6: NPC data volunteers)
-       "helloShare", "playerIcons",  # (1.4.6, items 217/212: the "uses AzerothGPS" hello, the players' icons)
        "useQuestieData",  # (1.4.6: Questie's NPC data, QuestieData.lua)
        "waypointUI",  # (1.4.2: the next stop as the Waypoint UI addon's waypoint)
        "waypointUIPins",  # (1.4.2: the player's Waypoint UI pins added as stops)
@@ -96,7 +95,7 @@ NEW = ["showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Rout
        "centerMapToggle", "centerMapToggleCombat"]  # (1.4.4, Kooki3z: its key tapped toggles it; hidden as combat starts)
 # Where each setting's control is: the page a player would look on.
 HOME = {
-    "General": "helloShare playerIcons volunteerRole shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
+    "General": "volunteerRole shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
     # (asked 2026-11-16: "add a new Controller section and make a keybinding list for each map control")
     "Controller": "padControl padLegend",
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)

@@ -1,4 +1,4 @@
-"""The data volunteers' dashboard files (AzerothGPS 1.4.6, item 203 A; docs/volunteers.md section 12).
+"""The data volunteers' dashboard files (AzerothGPS 1.4.6, item 203 A; docs/volunteers.md section 11).
 
 `agps volunteers dashboard --cache DIR --out DIR [--no-sync] [--min-reporters N]`: brings the website's stored
 submissions down into DIR (`aws s3 sync` of the private bucket's collect/ folder; a missing read grant is said in one

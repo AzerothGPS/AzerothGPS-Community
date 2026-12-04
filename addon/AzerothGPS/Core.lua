@@ -158,8 +158,6 @@ ns.DEFAULTS = {
     questLevelOrder = "off", -- the quest route by level: "off" (fastest), "low" (lowest first); Nav.QuestBands
     questAutoReroute = false, -- the quest route made again by itself on a quest picked up or finished (Nav.MarkQuestRouteStale)
     volunteerRole = "scanner", -- Data volunteers: "scanner" (the default, Kooki3z 2026-12-02), "collector", "none" (Neither)
-    helloShare = true, -- the "uses AzerothGPS" hello, version only (1.4.6, item 217: on by default, Kooki3z 2026-12-03)
-    playerIcons = true, -- icons by AzerothGPS players' names: nameplate, target frame, tooltip (1.4.6, item 212)
     -- (Volunteers.lua, 1.4.6; a pick in the setup or Options sets db.volunteerPicked)
     guideStepsAhead = 1, -- the leveling guides' steps routed to at a time, 1-3 (1: the step you're on; GuideAhead.lua, item 169)
     questPickRoute = false, -- the route to the quest picked in the quest log or tracker (C_SuperTrack; G.PickedQuestRoute)

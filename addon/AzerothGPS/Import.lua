@@ -462,6 +462,19 @@ function I.Queue(prefix, msg, channel, target)
   sendQueue[#sendQueue + 1] = { prefix, msg, channel, target }
   return I.Pump()
 end
+-- The messages still waiting under `prefix` on `channel` to `target` dropped (a volunteer's hand-off to a player the
+-- game says isn't playing, VolunteersComm.lua). How many.
+function I.Unqueue(prefix, channel, target)
+  local n = 0
+  for i = #sendQueue, 1, -1 do
+    local q = sendQueue[i]
+    if q[1] == prefix and q[3] == channel and q[4] == target then
+      table.remove(sendQueue, i)
+      n = n + 1
+    end
+  end
+  return n
+end
 
 -- The chat box opened with `text` for `channel` ("WHISPER" to `target`, "PARTY", "RAID"; nil: the chat box
 -- being typed in, else a new one), for the player to send. Nothing is sent here. Whether a box took it.

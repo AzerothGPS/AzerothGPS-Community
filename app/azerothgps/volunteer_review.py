@@ -1,4 +1,4 @@
-"""The data volunteers' daily review into the data (`agps volunteers review`; docs/volunteers.md section 11).
+"""The data volunteers' daily review into the data (`agps volunteers review`; docs/volunteers.md section 12).
 
 Kooki3z 2026-12-04: "a daily process to go through collected data for upcoming releases". Until now the accepted
 finds of `agps volunteers import` went into the data by hand. The review:

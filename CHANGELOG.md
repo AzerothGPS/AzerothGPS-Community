@@ -8,6 +8,16 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Routes into and out of buildings like Goldshire's inn say "Go into the building" and "Leave the building" again.
 
+## 1.4.6.2
+
+### Fixed
+
+- Fixed chat filling with "No player named ... is currently playing" when a volunteer logs off.
+
+### Removed
+
+- Removed the player icons and the option to let other players see you use AzerothGPS.
+
 ## 1.4.6.1
 
 ### Fixed
