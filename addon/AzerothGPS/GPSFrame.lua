@@ -13599,7 +13599,7 @@ function G.Update()
     G.wmLogLeft = G.wmLogLeft > 1 and G.wmLogLeft - 1 or nil
     pcall(G.DebugWorldMap, "redraw in the world map", { zoomNow = zoom, s = s, half = half, artA = artA or false,
       tileA = tileA or false, artShown = artShown and true or false, routeNow = route and true or false,
-      free = free and true or false, browse = browse or false })
+      free = free and true or false, browse = browse or false, why = G.redrawWhy or false })
   end
   pt = ns.PerfStart()
   -- (the icons: placed again when the view moved, what they show changed (the route, the stops, the layers), or
@@ -20686,11 +20686,23 @@ end
 -- True while a redraw can wait: the layers glided this frame, nothing but the player's spot and facing changed since
 -- the last redraw, and that was under 1 / G.GLIDE_HZ ago.
 G.GLIDE_MAX_SHARE = 0.1 -- (nor once the player is this share of the zoom from where it was drawn: a flight's speed)
+-- In the game's world map zoomed out (under GLIDE_OUT_S pixels a yard), past 1 / GLIDE_HZ the glide holds on while
+-- the player is under GLIDE_MIN_PX pixels from where the map was drawn, at most GLIDE_MAX_HOLD seconds (the directions'
+-- yards and ETA come with the redraw). Zoomed in, the center map and the other windows: every 1 / GLIDE_HZ as before.
+-- (1.4.7, issue #1080: a player walking with the world map open at 1,181 yd, 0.3 px a yard, had the whole map redrawn
+-- 5 times a second for half a pixel's move each.)
+G.GLIDE_MIN_PX, G.GLIDE_MAX_HOLD, G.GLIDE_OUT_S = 4, 1, 1
 function G.GlideHolds(now, last)
-  if not G.glided or now - last >= 1 / G.GLIDE_HZ then return false end
+  if not G.glided or now - last >= G.GLIDE_MAX_HOLD then return false end
   local px, py = Geo.PlayerWorld()
   local mv = G.markView
   if not (px and G.glideX and mv and mv.s > 0) then return false end
+  if now - last >= 1 / G.GLIDE_HZ then
+    -- (the map in the game's world map only: the center map and the other windows as before)
+    if mv.s >= G.GLIDE_OUT_S or G.center or G.extra or not (G.wmState and G.wmState.on) then return false end
+    local near = G.GLIDE_MIN_PX / mv.s
+    if (px - G.glideX) ^ 2 + (py - G.glideY) ^ 2 >= near * near then return false end
+  end
   local far = G.GLIDE_MAX_SHARE * mv.half / mv.s
   if (px - G.glideX) ^ 2 + (py - G.glideY) ^ 2 > far * far then return false end
   local a, b = G.GlideFill(G.glideNow), G.glideSig
@@ -23476,7 +23488,8 @@ function G.Init()
     -- least every REDRAW_IDLE seconds (ETAs, timers, refreshed layers).
     local asked = G.overlayDue -- (an overlay changed, G.RedrawOverlays: no idle skip)
     G.overlayDue = nil
-    if not ViewChanged() and not forced and not asked then
+    local moved = ViewChanged()
+    if not moved and not forced and not asked then
       local idle = now - lastFull
       if idle < REDRAW_IDLE then return end
       -- (no route or stop, no dock countdown, no party dots, the mouse off the map, the layers
@@ -23503,6 +23516,9 @@ function G.Init()
         end
       end
     end
+    -- (why, for the debug log's notes: "forced" (G.Redraw: what asked is the log's to find), "overlay" (another addon's
+    -- lines), "moved" (the player or the view), "idle" (REDRAW_IDLE's refresh); issue #1080)
+    G.redrawWhy = forced and "forced" or asked and "overlay" or moved and "moved" or "idle"
     lastFull = now
     G.idlePanelAt = now
     local t0 = ns.PerfStart()
