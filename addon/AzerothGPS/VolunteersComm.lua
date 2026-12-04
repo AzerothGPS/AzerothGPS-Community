@@ -247,7 +247,8 @@ function V.KeyOf(t, r)
   return string.format("%s:%s:%s", tostring(r.cont), Cell(r.x, F), Cell(r.y, F))
 end
 -- A typed record into its table: a new one, or its count, times, best spot and tags into the one there. The record kept.
-function V.MergeTyped(r, tags)
+-- `noTrim`: the caller trims the table once after many (V.Merge: a trim per record was a hand-off's stutter, 1.4.6.1).
+function V.MergeTyped(r, tags, noTrim)
   local ty = V.TYPES[r.t]
   local store = V.Store()
   store[ty.tbl] = type(store[ty.tbl]) == "table" and store[ty.tbl] or {}
@@ -281,7 +282,7 @@ function V.MergeTyped(r, tags)
       if tg and not seen and #have.tags < V.TAGS_MAX then have.tags[#have.tags + 1] = tg end
     end
   end
-  V.TrimTable(tbl, V.CAPS and V.CAPS[ty.tbl] or V.MAX_RECORDS)
+  if not noTrim then V.TrimTable(tbl, V.CAPS and V.CAPS[ty.tbl] or V.MAX_RECORDS) end
   return have
 end
 
@@ -305,10 +306,11 @@ end
 -- Records from `tag` into the store (a Collector's): one per NPC, cell and level, as V.Note keeps them.
 function V.Merge(list, tag)
   local recs = V.Store().records
-  local n = 0
+  local n, touched = 0, {}
   for _, r in ipairs(list) do
     if r.t then
-      V.MergeTyped(r, (type(r.tags) == "table" and r.tags[1]) and r.tags or { tag })
+      V.MergeTyped(r, (type(r.tags) == "table" and r.tags[1]) and r.tags or { tag }, true)
+      touched[r.t] = true
       n = n + 1
     else
     local key = string.format("%d:%d:%d:%d:%s", r.id, r.cont, math.floor(r.x / V.CELL_YD), math.floor(r.y / V.CELL_YD),
@@ -337,7 +339,15 @@ function V.Merge(list, tag)
     n = n + 1
     end
   end
+  -- (each table trimmed once for the whole batch)
   V.Trim(recs)
+  local store = V.Store()
+  for t in pairs(touched) do
+    local ty = V.TYPES[t]
+    if ty and ty.tbl ~= "records" and type(store[ty.tbl]) == "table" then
+      V.TrimTable(store[ty.tbl], V.CAPS and V.CAPS[ty.tbl] or V.MAX_RECORDS)
+    end
+  end
   return n
 end
 

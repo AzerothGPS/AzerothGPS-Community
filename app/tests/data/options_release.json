@@ -1,5 +1,5 @@
 {
- "next": "1.4.6",
+ "next": "1.4.7",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -340,6 +340,10 @@
    "control": true,
    "default": true
   },
+  "helloShare": {
+   "control": true,
+   "default": true
+  },
   "hz": {
    "choices": "5|10|15|20|30",
    "control": true,
@@ -579,6 +583,10 @@
    "default": true
   },
   "pinning": {
+   "control": true,
+   "default": true
+  },
+  "playerIcons": {
    "control": true,
    "default": true
   },
@@ -842,6 +850,10 @@
    "control": true,
    "default": "seamless"
   },
+  "svFlightOffer": {
+   "control": true,
+   "default": true
+  },
   "targetNpcButton": {
    "control": true,
    "default": true
@@ -878,6 +890,10 @@
    "control": true,
    "default": false
   },
+  "useQuestieData": {
+   "control": true,
+   "default": true
+  },
   "useTeleports": {
    "control": true,
    "default": true
@@ -889,6 +905,11 @@
   "useWorldMap": {
    "control": true,
    "default": false
+  },
+  "volunteerRole": {
+   "choices": "none|scanner|collector",
+   "control": true,
+   "default": "scanner"
   },
   "waypointUI": {
    "control": true,
@@ -929,5 +950,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.5"
+ "release": "1.4.6"
 }
