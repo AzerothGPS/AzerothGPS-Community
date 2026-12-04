@@ -129,7 +129,8 @@ WALLED = [
     (1, "Durotar -805,-4935", -888.5, -5018.0, -721.5, -4852.0),
     (0, "Silverpine Forest 524,1574", 423.0, 1465.5, 625.0, 1682.5),
     (1, "Thousand Needles -6205,-3903", -6281.5, -4001.0, -6128.5, -3805.0),
-    # (item 164 batch 8: kept where its NPCs' routes changed for the better, the existing tests passing)
+    # (item 164 batch 8: kept where its NPCs' routes changed for the better, the existing tests passing)
+
     # (item 164/165 batch 9: kept where its NPCs' routes changed for the better, the existing tests passing)
     (0, "Deadmines entrance", -11320.0, 1450.0, -10950.0, 1760.0),
     # (item 193, Kooki3z 2026-12-01: "seems we missed some walls": the palisade and the iron fence; held in 164 batch 3
@@ -1266,6 +1267,28 @@ def fence_cells(g: FineGrid, reached: set, coarse_cells, fill: bool = True, roof
     return out
 
 
+def gate_cells(cont: int, box) -> set:
+    """The coarse cells {(gx, gy)} a reviewed town gate's passage (modelwalls.GATES) through the box touches: never the
+    fence's. An arch over a gate stands UNDER_Z or more over the street under it, and its cells were the fence's: the
+    world grid never stepped into them from outside the fence, so no walk left the town by that gate (1.4.6, Hammerfall's
+    south gate: from inside, every walk out went round by the north gate, Stromgarde Keep 353 s to 2114 s by a
+    flight)."""
+    from .modelwalls import GATES
+    k = WM.T / COARSE_PER
+    out = set()
+    for c, ax, ay, bx, by, _why in GATES:
+        if c != cont or not (box[0] <= (ax + bx) / 2 <= box[2] and box[1] <= (ay + by) / 2 <= box[3]):
+            continue  # (its middle in the box: Hammerfall's gate line runs out past the box's west side)
+        n = max(1, math.ceil(math.dist((ax, ay), (bx, by)) / 0.5))
+        for q in range(n + 1):
+            x, y = ax + (bx - ax) * q / n, ay + (by - ay) * q / n
+            # (a point on a cell's side touches both cells)
+            for gx in {math.floor((x - 1e-6) / k), math.floor((x + 1e-6) / k)}:
+                for gy in {math.floor((y - 1e-6) / k), math.floor((y + 1e-6) / k)}:
+                    out.add((gx, gy))
+    return out
+
+
 def _filled(under: set, gx0: int, gy0: int, gx1: int, gy1: int) -> set:
     """The cells of the box (gx0..gx1, gy0..gy1) in `under` or shut in by it (the box's rim not reached from them side to
     side through cells outside it)."""
@@ -1316,6 +1339,7 @@ def bake_walled(k: dict, game: Game, log=print) -> dict:
     C = coarse(k["cont"])
     fence = fence_cells(g, set(j["fd"]), C.cell_at, fill=k["walled"] not in WALLED_OPEN,
                         roofed=roofed_cells(g, tops) if roofed else None)
+    fence -= gate_cells(k["cont"], box)
     kc = WM.T / COARSE_PER
     inside = 0
     # (an open town's (WALLED_OPEN) water's edge in the fence: a patch floor DOOR_Z or less over the coarse grid's

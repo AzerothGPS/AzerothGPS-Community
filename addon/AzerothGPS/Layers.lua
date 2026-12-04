@@ -1011,9 +1011,12 @@ local function WithPOIMap(mapID, fn, ...)
 end
 
 -- One quest's area hidden or shown by the player (item 202, Kooki3z 2026-12-01: "allow shift-left click to
--- disable/enable the quest area just for that one quest"): Shift-click its objective icon on the map. Only what's drawn:
--- the outline and its shading go, the quest and its area count as before everywhere else (the quest-area hold, Arrived,
--- the routes). Saved per character by quest (ns.CharDB().hiddenQuestAreas), let go once the quest leaves the log.
+-- disable/enable the quest area just for that one quest"): Shift-click its objective icon on the map. Its outline and
+-- shading go, and (1.4.6, item 215, Kooki3z 2026-12-03: "also stop tracking that quest in these places, just route as if
+-- player isn't in the quest's area") the area stops counting: Lay.AreaContains and Lay.QuestsAt leave it out, so no "In
+-- the quest area" in the directions or under the arrow, no blue arrow or "!" quest line, no guide in-area hold, no
+-- Quest Route area stop, no tooltip when hovered on the map; routed as if the player weren't in it. Shown again, all
+-- back. Saved per character by quest (ns.CharDB().hiddenQuestAreas), let go once the quest leaves the log.
 local function HiddenAreas(make)
   local cdb = ns.CharDB and ns.CharDB()
   if not cdb then return nil end
@@ -1031,6 +1034,7 @@ function Lay.ToggleQuestArea(questID)
   if not t then return false end
   t[questID] = (not t[questID]) or nil
   Lay.version = Lay.version + 1
+  if ns.Nav and ns.Nav.QuestAreasChanged then ns.Nav.QuestAreasChanged() end -- (counted again, or not, at once)
   return t[questID] and true or false
 end
 -- (the quests no longer in the log let go: their areas would show again if picked up again)
@@ -1407,8 +1411,9 @@ function Lay.InsideOutline(segs, x, y)
   return inside
 end
 
--- Whether quest `questID`'s traced area contains (x, y) on continent `cont`.
+-- Whether quest `questID`'s traced area contains (x, y) on continent `cont` (an area the player hid: never, item 215).
 function Lay.AreaContains(questID, cont, x, y)
+  if Lay.QuestAreaHidden(questID) then return false end
   local a = areas["q:" .. questID]
   if not (a and a.segs and a.cont and #a.segs > 0) then return false end
   local qx, qy = Geo.ToContinent(cont, x, y, a.cont)
@@ -1422,6 +1427,7 @@ end
 -- area in one part, or none traced yet.
 Lay.AREA_PART_GAP = 40
 function Lay.QuestAreaSpots(questID)
+  if Lay.QuestAreaHidden(questID) then return nil end -- (hidden: no area, item 215)
   local rects = {}
   for key, a in pairs(areas) do
     if a.fill and a.cont and key:match(":(%d+)$") == tostring(questID) then
@@ -1473,6 +1479,7 @@ end
 
 -- Quests whose traced area contains (x, y) on continent `cont` (the maps' areas as
 -- drawn): { questID, ... }. Uses the outlines, so it costs no game calls.
+-- (an area the player hid left out, item 215: no tooltip when hovered either)
 function Lay.QuestsAt(cont, x, y)
   local out, seen = {}, {}
   for key, a in pairs(areas) do
@@ -1482,7 +1489,8 @@ function Lay.QuestsAt(cont, x, y)
       local Q = C_QuestLog
       local active = questID and not (Q.IsComplete and Q.IsComplete(questID))
         and not (Q.IsOnQuest and not Q.IsOnQuest(questID)) -- finished or abandoned: not drawn either
-      if qx and active and not seen[questID] and Lay.InsideOutline(a.segs, qx, qy) then
+      if qx and active and not seen[questID] and not Lay.QuestAreaHidden(questID)
+        and Lay.InsideOutline(a.segs, qx, qy) then
         seen[questID] = true
         out[#out + 1] = questID
       end
@@ -2238,6 +2246,11 @@ function Lay.QuestNpcSpot(qid, cont, x, y)
       for _, s in ipairs(n.spots or {}) do try(id, n.name, s.cont, s.x, s.y, s.z) end
     end
   end
+  -- (none in our data or talked to: Questie's, with it installed (1.4.6, QuestieData.lua): an NPC or object that takes
+  -- it in, its spot with no height, `noHeight`)
+  if not best and ns.QuestieData then
+    best = ns.QuestieData.QuestEnderNear(qid, cont, x, y, Lay.QUEST_NPC_STOP_YD)
+  end
   return best
 end
 -- A quest's turn-in stop (`quest`, `turnin`) put at the NPC who takes it (Lay.QuestNpcSpot; Kooki3z, 2026-11-22): its
@@ -2246,9 +2259,15 @@ function Lay.AtQuestNpc(stop)
   if not (stop and stop.quest and stop.turnin) or stop.npcId then return stop end
   local s = Lay.QuestNpcSpot(stop.quest, stop.cont, stop.x, stop.y)
   if not s then return stop end
-  stop.x, stop.y, stop.cont = s.x, s.y, s.cont
-  stop.z = s.z or stop.z
-  stop.npcId, stop.npcName = s.id, s.name
+  if s.noHeight then
+    -- (Questie's, no height: the stop moved there only when ours knew no height at the marker (an NPC's spot of ours
+    -- there: that one's place and height win, only the Target button's NPC taken); `noHeight`, its height guessed)
+    if stop.z == nil then stop.x, stop.y, stop.cont, stop.noHeight = s.x, s.y, s.cont, true end
+  else
+    stop.x, stop.y, stop.cont = s.x, s.y, s.cont
+    stop.z = s.z or stop.z
+  end
+  if s.id then stop.npcId, stop.npcName = s.id, s.name end -- (an object's (Questie's): no Target button)
   return stop
 end
 -- The NPC at a spot with no NPC of its own (Kooki3z, 2026-11-22, "consider /way points too": a /way, a guide's step):
@@ -2358,6 +2377,12 @@ end
 function Lay.AttachNpc(stop, name, noHeight)
   if not (stop and stop.x and stop.cont) or stop.npcId then return stop end
   local n = Lay.NpcNear(stop.cont, stop.x, stop.y, Lay.WAY_NPC_YD, name)
+  -- (none of ours there: one of Questie's named so, with it installed (1.4.6, QuestieData.lua): its id and name only)
+  if not n and name and ns.QuestieData then
+    local q = ns.QuestieData.NpcNamedNear(name, stop.cont, stop.x, stop.y, Lay.WAY_NPC_YD)
+    if q then stop.npcId, stop.npcName = q.id, q.name end
+    return stop
+  end
   if not n then return stop end
   stop.npcId, stop.npcName = n.id, n.name
   if stop.z == nil and not noHeight then stop.z = n.z end
@@ -3793,7 +3818,11 @@ function Lay.ShowNodeFinder()
     box:SetScript("OnEnterPressed", function() f.PadPick() end)
     box:SetScript("OnEscapePressed", function() f.PadClose() end)
     local function Quick() if ns.GPS and ns.GPS.RefreshQuick then ns.GPS.RefreshQuick() end end -- (its button lit)
-    f:SetScript("OnShow", function() f.Refresh() Quick() end)
+    f:SetScript("OnShow", function()
+      ns.LiftPopup(f) -- (over the map popped out of the minimap at once; this script replaced RegisterPopup's hook)
+      f.Refresh()
+      Quick()
+    end)
     f:SetScript("OnHide", Quick)
     -- (over the map's middle while it shows, the first time)
     local map = _G.AzerothGPSFrame

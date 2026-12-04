@@ -174,6 +174,7 @@ local function Copy(d)
     guideMoved = d.guideMoved, -- (the quests whose area its place moved in, its guide's step the same: N.GuideStepMoved)
     areaFallback = d.areaFallback, -- (its own place, moved to its quest's area's edge: N.CheckQuestAreaFallback)
     questie = d.questie, -- (Questie's "Set TomTom Target", Import.QuestieTarget)
+    noHeight = d.noHeight, -- (a spot of Questie's data, no height of its own: its height guessed, QuestieData.lua)
     npcId = d.npcId, npcName = d.npcName, -- (an NPC's from the search or its pin: its creature id and name, the Target button's)
     listed = d.listed, -- (a trip in its listed order's, N.keepOrder)
     avoidJumps = d.avoidJumps, -- (its leg's jumps avoided: "spell" or "all", N.AvoidLegJumps)
@@ -608,6 +609,8 @@ N.GRID_SWIM_NEAR_Z = 3
 -- answers no swim and keeps nothing, nor do the swims' sums built on it while any waited (N.swimWaits), and once a tile
 -- is in, the route's swims are summed again, its directions worked out again and the map redrawn (N.SwimTilesIn).
 N.SWIM_WAIT = "wait"
+N.SWIM_FRAME_MS = 2 -- (a frame's own look at the grid's water, N.GridWaterSpans; past it, in a job)
+N.swimFrameMs = 0
 N.swimWaits = 0
 -- Whether this runs in a background job (a coroutine of the Router's), not in the frame. (Lua 5.1: nil on the main
 -- thread; 5.2 and later: the main thread and true)
@@ -675,6 +678,23 @@ function N.GridWaterSpans(part, i)
   local pts = part.pts
   local x1, y1, x2, y2 = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
   if not N.InJob() and not N.WantSwimTiles(c, x1, y1, x2, y2) then return N.SWIM_WAIT end
+  -- (in the frame, its tiles in: looked at here up to SWIM_FRAME_MS of the frame, the rest in a job of the part's own
+  -- (every piece of it), the map redrawn after (N.SwimTilesIn). A new route's first draw looked at all of its pieces'
+  -- at once: 20 ms of a 65 ms frame in Stormwind on the slow client's clock, 1.4.6)
+  local R0 = ns.Router
+  local inFrame = not N.InJob() and R0 and R0.Background and not R0.SYNC_WALKS and debugprofilestop
+  if inFrame then
+    local now = GetTime()
+    if N.swimFrameAt ~= now then N.swimFrameAt, N.swimFrameMs = now, 0 end
+    if N.swimFrameMs >= N.SWIM_FRAME_MS then
+      R0.Background("swimspans:" .. tostring(part), function()
+        for j = 1, #part.pts / 2 - 1 do N.SwimSpans(part, j) end
+        return true
+      end, N.SwimTilesIn)
+      return N.SWIM_WAIT
+    end
+    inFrame = debugprofilestop()
+  end
   local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
   local n = math.max(1, math.floor(len / N.GRID_SWIM_STEP + 0.5))
   local out, from
@@ -699,6 +719,7 @@ function N.GridWaterSpans(part, i)
     out = out or {}
     out[#out + 1], out[#out + 2] = from, 1
   end
+  if inFrame then N.swimFrameMs = N.swimFrameMs + debugprofilestop() - inFrame end
   return out or false
 end
 -- Pieces of a route piece for drawing it: fn(t1, t2, hostile, swim) for each stretch from 0 to 1, in order: the other
@@ -7284,6 +7305,35 @@ function N.NoteRejoin(why)
   local k = why == "rejoin" and "rejoins" or why == "leg" and "legReplans" or why == "held" and "heldReplans"
     or "fullReplans"
   N.stats[k] = (N.stats[k] or 0) + 1
+  N.NoteRebuild(why == "rejoin" and "off the route: a way back on" or why == "leg" and "off the route: the leg again"
+    or why == "held" and "off the route: held by a guide" or "off the route: the whole trip again")
+end
+-- The last few times the route was worked out again, and why (1.4.6, the Report a Problem panel's capture, Volunteers'
+-- V.Capture: a wrong route's report says what made it): { t = GetTime(), why, cont, x, y, n = times in a row }, the
+-- last REBUILDS_KEPT. The same reason again within a second: counted on the last one, not a line more.
+N.REBUILDS_KEPT = 8
+N.rebuilds = {}
+function N.NoteRebuild(why)
+  local list = N.rebuilds
+  local now = GetTime and GetTime() or 0
+  local last = list[#list]
+  if last and last.why == why and now - last.t < 1 then
+    last.n, last.t = (last.n or 1) + 1, now
+    return
+  end
+  local ok, x, y, cont = pcall(Geo.PlayerWorld)
+  list[#list + 1] = { t = now, why = why, cont = ok and cont or nil, x = ok and x or nil, y = ok and y or nil, n = 1 }
+  while #list > N.REBUILDS_KEPT do table.remove(list, 1) end
+end
+-- Where N.Invalidate was called from, in short ("GPSFrame.lua:1234 < Options.lua:88"), or nil without the game's
+-- debugstack. (A field: Nav.lua's main chunk is at Lua's 200 locals.)
+function N.InvalidateCaller()
+  if not debugstack then return nil end
+  local s = debugstack(3, 2, 0) -- (1: here, 2: N.Invalidate, 3: who called it)
+  if type(s) ~= "string" then return nil end
+  local at = {}
+  for file, line in s:gmatch("([%w_]+%.lua)[^%d\n]-(%d+)") do at[#at + 1] = file .. ":" .. line end
+  return #at > 0 and table.concat(at, " < ") or nil
 end
 -- None found from about here for this trip (N.rejoinFailed): not looked for again till REJOIN_RETRY_YD on, nor off
 -- the same plan (`old`'s first stretch) till the whole trip worked out again for it is in.
@@ -7916,6 +7966,7 @@ function N.Route(px, py, cont)
     r, N.route = nil, nil
     moved = math.huge
     searchDirty, searchRecalcAt = false, now
+    N.NoteRebuild("a terrain search finished")
   end
   local age = r and now - N.routeTime or math.huge
   local same = r and N.routeOffroad == offroad and N.routeCont == cont
@@ -8352,6 +8403,11 @@ end
 -- `fresh`: something the player changed (an option): the new route applies right away,
 -- without comparing it with the current one (see KeepOld).
 function N.Invalidate(all, fresh)
+  local why = fresh == true and "worked out afresh (settings, rides or roads changed)"
+    or fresh == "costs" and "the planned costs changed" or fresh and ("afresh: " .. tostring(fresh))
+    or all == false and "the way from the player" or "the whole trip (a search done)"
+  local at = N.InvalidateCaller()
+  N.NoteRebuild(at and (why .. " at " .. at) or why)
   -- (afresh: the options, the flights or teleports known, the roads changed: that route is routed again even while an
   -- addon holds its stray's recalculation, API 26's N.RerouteHeld. A search done (no `fresh`) isn't that: held still)
   if fresh then N.leashFresh, N.leashStray = true, nil end
@@ -9946,6 +10002,12 @@ function N.QuestCheck(px, py, cont)
   N.areaQuests = other[1] and other or nil
 end
 
+-- A quest's area hidden or shown again by the player (Layers.ToggleQuestArea, item 215): the areas looked at again at
+-- once (N.QuestCheck, N.GuideQuestHold), not at their next look.
+function N.QuestAreasChanged()
+  questCheckAt = -math.huge
+  if N.questHoldLook then N.questHoldLook.at = -math.huge end
+end
 -- In the stop's quest area, and its spot already reached: the route waits, no arrow.
 function N.QuestPaused()
   return N.questing ~= nil and N.dest ~= nil and N.dest.spotReached == true
@@ -10442,6 +10504,14 @@ local function PickWorking()
   end
   return N.WORKING_TEXT
 end
+-- The road data still loading for the route (N.warmingGraph: Router.WarmUp's background build), with how far it is:
+-- "Loading roads 42%" (1.4.6, Kooki3z: "Show loading percentage if needed in directions and/or steps"); nil otherwise.
+function N.LoadingText()
+  local R = ns.Router
+  local p = N.warmingGraph and not N.route and R and R.WarmProgress and R.WarmProgress()
+  if not p then return nil end
+  return Format(L["Loading roads %d%%"], math.floor(p * 100))
+end
 function N.WorkingText()
   local now = GetTime()
   if not working then
@@ -10814,7 +10884,7 @@ function N.Status(px, py, cont)
     -- possible")
     if not N.warming and N.noWayCliff then return L["That spot can't be reached on foot from here (a cliff in the way)."] end
     if not N.warming and N.noWayGrid then return L["No way found yet"] end
-    return N.warming and N.WorkingText() or L["No way there found"]
+    return N.warming and (N.LoadingText() or N.WorkingText()) or L["No way there found"]
   end
   if N.RedAsking() then return N.RED_ASK_TEXT end -- (not shown until kept)
   if d and d.areaFallback and not N.StandIn() then -- (N.CheckQuestAreaFallback: the quest's area, not its spot)
@@ -10944,17 +11014,25 @@ function N.LearnOnRoute(r)
   -- (each flight master: the nearest point of the route's walks to it, if within reach)
   local best = {}
   local near2 = N.LEARN_NEAR_YD * N.LEARN_NEAR_YD
+  -- (each one's continent once, not again for every stretch of the route: a new route's first look was 10 ms of a
+  -- frame on the slow client's clock, 1.4.6)
+  local candBase = {}
+  for k, e in ipairs(cands) do candBase[k] = Geo.Base(e[2][1]) end
   for pi, part in ipairs(r.parts) do
     local c, pts, kinds = Geo.Base(part.cont), part.pts, part.kinds
+    local here = {}
+    for k, e in ipairs(cands) do
+      if candBase[k] == c then here[#here + 1] = e end
+    end
     local acc = 0
     for i = 1, #pts - 3, 2 do
       local ax, ay, bx, by = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
       local vx, vy = bx - ax, by - ay
       local L2 = vx * vx + vy * vy
       if kinds[(i + 1) / 2] ~= N.KIND_TRANSPORT then
-        for _, e in ipairs(cands) do
+        for _, e in ipairs(here) do
           local m = e[2]
-          if Geo.Base(m[1]) == c then
+          do
             local t = L2 > 0 and math.max(0, math.min(1, ((m[2] - ax) * vx + (m[3] - ay) * vy) / L2)) or 0
             local d2 = (ax + vx * t - m[2]) ^ 2 + (ay + vy * t - m[3]) ^ 2
             local b = best[e[1]]

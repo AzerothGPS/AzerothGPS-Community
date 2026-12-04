@@ -4,10 +4,32 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.6 (in progress)
 
+### Added
+
+- Help improve AzerothGPS (optional, chosen in the setup or Options > General): as a Scanner or Collector, AzerothGPS notes the NPCs, objects, rares, bosses and portals you see, so new spots reach everyone in later versions. Never players, chat or your finds.
+- Report a Problem: a "?" button opens AzerothGPS's own window to describe a wrong route or place, and shows exactly what is sent.
+- With Questie installed, NPCs our data lacks are found from Questie's.
+- A small AzerothGPS icon shows beside other AzerothGPS players' names on nameplates, the target frame and tooltips (Options > General), and a notice once a session when a newer AzerothGPS is out.
+- With Is This Elwynn? installed, taking off on a flight offers a round for 10 seconds: Play starts one round with bots on normal (Options > Keys and buttons).
+- Search finds libraries, nearest first: where to turn in library books in Undercity and Stormwind.
+
+### Changed
+
+- A quest area hidden with Shift-click no longer counts as being in the quest area: routes and directions carry on as if you were outside it, and it shows no tooltip on the map or minimap.
+- Arriving at a flight master or a boat's dock, the arrow stays blue and still instead of spinning while you stand next to it.
+
 ### Fixed
 
+- Palisades with gaps between their stakes and low fences (iron railings, low stone walls) are walls everywhere: routes go round to a gate.
+- Inside Hammerfall and the other towns mapped in fine detail, routes go round palisades and fences to a gate instead of through them.
+- Walks where a road ends by a wall, or into a building, go round the wall too (Lakeshire, Zoram'gar Outpost, Shadowprey Village, Razor Hill).
+- Routes no longer climb over palisades that wind round a whole town, such as Hammerfall's from the west; they go round to a gate.
+- No more CPU spikes and freezes after logging in: road data loads a little each frame, and the directions show "Loading roads 42%" until it is ready.
+- No more hitches the first time a route goes into a town or building, such as Hammerfall or Thandol Span.
+- Routes no longer swim across the open sea, such as from Menethil Harbor to Southshore.
 - Path Color's list can be clicked again.
 - A stop at an NPC upstairs in a town's building (Brill's and Goldshire's inns) stays upstairs instead of moving outside.
+- A stop at Orgrimmar's west gate from outside the city goes in by the west gate, not round by the main gate and through the city.
 
 ## 1.4.5
 

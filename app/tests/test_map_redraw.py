@@ -608,11 +608,26 @@ def test_every_popup_window_is_made_with_ns_window():
 
     own = {"AzerothGPSFrame", "AzerothGPSArrow", "AzerothGPSDirections", "AzerothGPSOptions"}
     found = []
+    # (the game's own window templates: a popup built on one has the game's frame and gold close X, not ours. 1.4.6's
+    # Report a Problem window was BasicFrameTemplateWithInset, Kooki3z 2026-12-02: this test failed on it, but only the
+    # volunteer tests were run on its branch; the volunteer tests check it themselves now too, test_volunteers_146.py.
+    # Caught here whatever its name, unnamed or not on UIParent: only ns.Window's own frame and the windows above
+    # (the map, the options) are on the client's PortraitFrameTemplate)
+    window_template = re.compile(
+        r'CreateFrame\s*[(,][^\n]*?"(\w*(?:FrameTemplate|DialogTemplate|PanelTemplate)\w*|DialogBoxFrame)"')
+    allowed = {"UIPanelScrollFrameTemplate", "UIPanelButtonTemplate"}
+    own_chrome = {"Core.lua", "GPSFrame.lua", "Options.lua"}
     # (every file, in folders too: the modules in their own folders; not the generated data)
     for f in sorted(p for p in ADDON.rglob("*.lua") if "Data" not in p.relative_to(ADDON).parts):
-        for name in re.findall(r'CreateFrame\(\s*"Frame"\s*,\s*"(AzerothGPS\w*)"\s*,\s*UIParent', f.read_text(encoding="utf-8")):
+        text = f.read_text(encoding="utf-8")
+        for name in re.findall(r'CreateFrame\(\s*"Frame"\s*,\s*"(AzerothGPS\w*)"\s*,\s*UIParent', text):
             if name not in own:
                 found.append((f.name, name))
+        code = "\n".join(line.split("--", 1)[0] for line in text.splitlines())  # (not the comments)
+        for name in window_template.findall(code):
+            if name in allowed or (f.name in own_chrome and name == "PortraitFrameTemplate"):
+                continue
+            found.append((f.name, name))
     assert not found, f"popups to build with ns.Window: {found}"
 
 
@@ -11937,6 +11952,53 @@ def test_the_map_window_goes_over_the_games_windows_with_our_popups_over_it(mini
     st.replaceMinimap = False
     G.ApplySettings()
     f._shown = False
+
+
+def test_the_popups_opened_from_the_popped_out_map_show_over_it(minimap):
+    # (Kooki3z 2026-12-02: the Report a Problem window opened behind the map popped out of the minimap) every window the
+    # map's menu opens, over the map grown out of the minimap square: the report always (its own strata, raised as it
+    # shows), the rest lifted over it as they show (ns.Window's popups, Core's ns.LiftPopup)
+    lua, ns = minimap
+    G, st, order = ns.GPS, ns.settings.gps, ns.STRATA_ORDER
+    _expand_setup(lua)
+    frame = lua.eval("AzerothGPSFrame")
+    st.replaceMinimap, st.shown = True, True
+    frame._shown = True
+    G.ApplySettings()
+    G.SetMinimapExpanded(True)
+    _tick(lua, ns)
+    was = st.volunteerRole
+    try:
+        assert frame._strata == G.MINIMAP_EXPANDED_STRATA and ns.popupsOver
+        st.volunteerRole = "scanner"
+        assert ns.Volunteers.OpenReport()
+        report = lua.eval("AzerothGPSReportPanel")
+        raised = lua.eval("{ n = 0 }")
+        report.Raise = lua.eval("function(t) return function() t.n = t.n + 1 end end")(raised)
+        report._scripts.OnShow(report)
+        assert raised.n >= 1  # (in front of the other lifted ones, the options too)
+        ns.Pins.OpenEditor(lua.eval("{ level = 0, x = -8800, y = 600 }"))
+        ns.Searches.Edit()
+        ns.Layers.ShowNodeFinder()
+        shown = {"report": report, "pin": lua.eval("AzerothGPSPinDialog"), "search": lua.eval("AzerothGPSSearchEdit"),
+                 "finder": lua.eval("AzerothGPSNodeFinder")}
+        for w in shown.values():  # (the game sends OnShow as each shows; the stand-in's Show doesn't)
+            if w._scripts.OnShow:
+                w._scripts.OnShow(w)
+        mine = order[frame._strata]
+        under = {k: str(w._strata) for k, w in shown.items() if not (w._shown and order[w._strata or "MEDIUM"] > mine)}
+        assert not under, f"under the popped-out map ({frame._strata}): {under}"
+        assert report._strata == ns.POPUP_OVER_STRATA and order[report._strata] >= order["FULLSCREEN_DIALOG"]
+    finally:
+        st.volunteerRole = was
+        for name in ("AzerothGPSReportPanel", "AzerothGPSPinDialog", "AzerothGPSSearchEdit", "AzerothGPSNodeFinder"):
+            w = lua.eval(name)
+            if w:
+                w._shown = False
+        G.SetMinimapExpanded(False)
+        _tick(lua, ns)
+        st.replaceMinimap = False
+        G.ApplySettings()
 
 
 def test_the_route_tour_waits_for_the_route_before_zooming(game):

@@ -1,0 +1,446 @@
+-- Data volunteers, the places (1.4.6; Kooki3z 2026-12-02: "we need to expand this to cooking fires, anvils, moonwells"
+-- and "Portals, bosses, rare spawns, etc"). Passive as the NPCs are (Volunteers.lua): only what the player's own client
+-- shows them, nothing clicked, targeted or used by the addon, never a secret value, never a player, chat or anything of
+-- the player's own. While a Scanner or Collector only; packed and handed on as VolunteersComm.lua's typed records.
+--
+-- Objects (`objects`, type "o"): a world object the player hovers (the game's tooltip over the world: its name, its
+-- id when the tooltip gives its GUID) whose name is a kind we want (V.ObjectKind: crafting stations by the shipped
+-- stations' names, Data/CraftStations.lua, item 178, else by words; mailboxes, meeting stones, portals, moonwells,
+-- braziers; WoW Forever's barber chairs, guild vaults and libraries, 1.4.6, Kooki3z 2026-12-03: "find libraries too"),
+-- placed at the player's spot with a rough ring (OBJECT_PREC.hover: the object can be that far); one used (a mailbox
+-- opened, MAIL_SHOW) or a crafting window's tool requirement met ("Requires Anvil": the station within reach,
+-- TRADE_SKILL_SHOW) is placed at interact range (OBJECT_PREC.used). Herbs, ore, chests: never (player finds). A camp's
+-- stations never (WoW Forever's Camping: an anvil, a fermenter, a campfire a player sets down and leaves; V.PLACED_*).
+--
+-- NPCs worth their own line (`notable`, type "u"), beside their NPC records: rares and rare elites (every sighting's
+-- spot, height and time: their spawn points and paths), bosses (a world boss, a skull level, a boss frame's unit; a
+-- kill from ENCOUNTER_END / BOSS_KILL: just that it's there, at the player's spot), elites out in the world (an elite
+-- area's reach), flight masters (their taxi node), spirit healers, innkeepers, guards; librarians (kind "library": WoW
+-- Forever's library books are turned in to them, beside the game's own Library spell focus, an object nobody sees) and
+-- barbers.
+--
+-- Links (`links`, type "l"): where a portal took the player (a portal's tooltip seen just before, near the spot left)
+-- or an instance's door (in or out, not the dungeon finder's): from-spot to to-spot, continent, map and height on both
+-- ends. Never a hearthstone or the player's own teleport (a spell of theirs cast just before), a summon, a flight, a
+-- death's or a ghost's jump.
+local _, ns = ...
+local V = ns.Volunteers
+if not V then return end
+
+V.OBJECT_PREC = { used = 10, hover = 60 }
+V.HOVER_THROTTLE = 5 -- (seconds between looks at the same object name)
+V.LINK_JUMP_YD = 150 -- (a jump this far between two looks a second apart: a teleport)
+V.LINK_GAP = 90 -- (seconds a loading screen may take between them)
+V.LINK_HOVER_S = 30 -- (a portal's tooltip seen this long before at most)
+V.LINK_HOVER_YD = 40 -- (and the player this near where they saw it)
+V.SELF_CAST_S = 15 -- (a spell of the player's own cast this long before: their own teleport, not the portal's)
+V.SUMMON_S = 120
+
+local function Safe(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, a, b = pcall(fn, ...)
+  if not ok or (ns.IsSecret and (ns.IsSecret(a) or ns.IsSecret(b))) then return nil end
+  return a, b
+end
+local function InCombat()
+  return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+end
+local function Now() return time and time() or 0 end
+local function Str(v) return type(v) == "string" and v ~= "" and not (ns.IsSecret and ns.IsSecret(v)) and v or nil end
+
+-- Where the player really is (never a simulated player): { x, y, cont, z, map, sub, inst }; x and y nil in an instance
+-- whose spot the game hides (cont: the instance's id then). nil when unknown.
+function V.Where()
+  local x, y, cont = ns.Geo.RealPlayerWorld()
+  local inst = (IsInInstance and Safe(IsInInstance)) and true or false
+  if not x then
+    if not inst or not GetInstanceInfo then return nil end
+    local ok, _, _, _, _, _, _, _, iid = pcall(GetInstanceInfo)
+    cont = ok and tonumber(iid) or nil
+    if not cont then return nil end
+  end
+  local indoors = ns.Nav and ns.Nav.Indoors and Safe(ns.Nav.Indoors)
+  local z, zsrc
+  if x then z, zsrc = V.HeightHere(cont, x, y, indoors) end -- (AzerothGPS's own floor, never UnitPosition's 0)
+  local zone, sub0, map = V.ZoneNow()
+  local sub = sub0 or zone
+  return { x = x, y = y, cont = cont, z = z, zsrc = zsrc, map = map, sub = sub, inst = inst }
+end
+
+-- The kind an object's name is, or nil (not one we want). The shipped crafting stations' names first (anvil, forge,
+-- cooking fire, moonwell), then words on any client in English.
+V.OBJECT_WORDS = {
+  { "mailbox", "mailbox" }, { "meeting stone", "stone" }, { "summoning stone", "stone" }, { "moon ?well", "moonwell" },
+  { "barber", "barber" }, { "guild vault", "guildvault" }, { "^the library$", "library" }, { "^library$", "library" },
+  { "anvil", "anvil" }, { "%f[%a]forge%f[%A]", "forge" }, { "portal", "portal" }, { "teleporter", "portal" },
+  { "translocat", "portal" }, { "brazier", "brazier" }, { "cooking", "fire" }, { "campfire", "fire" },
+  { "bonfire", "fire" }, { "%f[%a]fire%f[%A]", "fire" },
+}
+V.STATION_KINDS = { a = "anvil", f = "forge", c = "fire", m = "moonwell" }
+local stationKinds -- [lowered name] = kind (Data/CraftStations.lua's, read the first time)
+function V.ObjectKind(name)
+  name = Str(name)
+  if not name then return nil end
+  local low = name:lower()
+  if not stationKinds then
+    stationKinds = {}
+    local names = ns.CraftStationNames or {}
+    for _, packed in pairs(ns.CraftStations or {}) do
+      for k, i in tostring(packed):gmatch("([afcm]),(%d+),") do
+        local n = names[tonumber(i)]
+        if n and n ~= "" and not stationKinds[n:lower()] then stationKinds[n:lower()] = V.STATION_KINDS[k] end
+      end
+    end
+  end
+  if stationKinds[low] then return stationKinds[low] end
+  for _, w in ipairs(V.OBJECT_WORDS) do
+    if low:find(w[1]) then return w[2] end
+  end
+  return nil
+end
+V.OBJECT_NAMES = { mailbox = "Mailbox", stone = "Meeting Stone", moonwell = "Moonwell", anvil = "Anvil",
+  forge = "Forge", portal = "Portal", brazier = "Brazier", fire = "Cooking Fire", barber = "Barbershop Chair",
+  guildvault = "Guild Vault", library = "Library" }
+
+-- A camp's objects (WoW Forever's Camping, 1.4.6): set down by a player's spell (the client's SpellEffect, summoning
+-- these objects; most need the Camping Fire spell focus) and gone when they leave, so never a place: by the id the
+-- tooltip's GUID gives, else by the name of a campfire a player lights. Keep in step with app/azerothgps/volunteers.py.
+V.PLACED_OBJECTS = {
+  [29784] = true, [31511] = true, [469888] = true, [528996] = true, [529148] = true, [529161] = true, [573022] = true,
+  [573385] = true, [612073] = true, [612082] = true, [612087] = true, [612088] = true, [612090] = true, [612091] = true,
+  [612092] = true, [612110] = true, [612120] = true, [612122] = true, [612123] = true, [612125] = true, [612130] = true,
+  [612132] = true, [612134] = true, [612136] = true, [612139] = true, [612140] = true, [612142] = true, [612143] = true,
+  [612145] = true, [612275] = true, [612350] = true, [612351] = true, [630660] = true, [630674] = true, [650136] = true,
+  [650137] = true, [651948] = true, [651950] = true, [651952] = true, [651953] = true, [651954] = true, [651955] = true,
+  [651956] = true, [654285] = true, [665365] = true, [706458] = true, [706992] = true, [706993] = true, [706994] = true,
+}
+V.PLACED_NAMES = { ["basic campfire"] = true, ["bright campfire"] = true, ["journeyman campfire"] = true,
+  ["expert campfire"] = true }
+-- The spells that set a camp's objects down (the player's own: a crafting window opened beside their camp meets its
+-- tools with the camp's, never a place's; within CAMP_YD of where they cast it, CAMP_S after).
+V.CAMP_SPELLS = {
+  [818] = true, [7359] = true, [25085] = true, [465945] = true, [1302502] = true, [1303543] = true, [1307172] = true,
+  [1307174] = true, [1307175] = true, [1307176] = true, [1307223] = true, [1307226] = true, [1307227] = true,
+  [1307229] = true, [1307230] = true, [1307234] = true, [1307237] = true, [1307239] = true, [1307240] = true,
+  [1307242] = true, [1307243] = true, [1307244] = true, [1307245] = true, [1307246] = true, [1307247] = true,
+  [1307248] = true, [1307251] = true, [1307252] = true, [1307254] = true, [1307255] = true, [1307257] = true,
+  [1307259] = true, [1307261] = true, [1307264] = true, [1307265] = true, [1307386] = true, [1307391] = true,
+  [1307392] = true, [1307393] = true, [1307395] = true, [1307396] = true, [1307397] = true,
+}
+V.CAMP_S, V.CAMP_YD = 3600, 60
+V.camp = nil -- ({ at, x, y, cont }: the player's own camp, the last set down)
+-- Whether an object hovered (its name, its id when known) is a camp's.
+function V.Placed(name, oid)
+  if oid and V.PLACED_OBJECTS[oid] then return true end
+  return type(name) == "string" and V.PLACED_NAMES[name:lower()] or false
+end
+-- Whether the player is beside their own camp now.
+function V.AtOwnCamp()
+  local c = V.camp
+  if not c or GetTime() - c.at > V.CAMP_S then return false end
+  local x, y, cont = ns.Geo.RealPlayerWorld()
+  if not (x and c.x) or cont ~= c.cont then return false end
+  return math.sqrt((x - c.x) ^ 2 + (y - c.y) ^ 2) <= V.CAMP_YD
+end
+
+-- An object of `kind` (its `name`, `prec` yards at most from the player, its game object id when known) noted at the
+-- player's spot. The record, or nil.
+function V.NoteObject(kind, name, prec, oid)
+  if not V.On() or InCombat() or type(kind) ~= "string" then return nil end
+  local w = V.Where()
+  if not w then return nil end
+  local stamp = Now()
+  return V.MergeTyped({ t = "o", kind = kind, oid = oid, cont = w.cont, x = w.x, y = w.y, z = w.z,
+    prec = prec or V.OBJECT_PREC.used, map = w.map, first = stamp, last = stamp, n = 1,
+    name = Str(name) or V.OBJECT_NAMES[kind] or kind, sub = w.sub })
+end
+
+-- A game object's id in its GUID ("GameObject-0-<server>-<instance>-<zone>-<id>-<spawn>"), or nil.
+function V.ObjectId(guid)
+  if type(guid) ~= "string" or (ns.IsSecret and ns.IsSecret(guid)) then return nil end
+  local kind, _, _, _, _, id = strsplit("-", guid)
+  if kind ~= "GameObject" then return nil end
+  return tonumber(id)
+end
+
+-- The game's tooltip shown over the world (not a unit, an item, a spell, a frame's): an object of a kind we want is
+-- noted; a portal's is remembered for the link it may lead to.
+local lastHover = {}
+V.lastPortal = nil
+function V.OnTooltip(tip)
+  if not V.On() or InCombat() or not tip then return false end
+  if tip.GetUnit and tip:GetUnit() then return false end
+  if (tip.GetItem and tip:GetItem()) or (tip.GetSpell and tip:GetSpell()) then return false end
+  local owner = tip.GetOwner and tip:GetOwner()
+  if owner and owner ~= UIParent and owner ~= WorldFrame then return false end
+  local focus = GetMouseFoci and (GetMouseFoci() or {})[1] or (GetMouseFocus and GetMouseFocus())
+  if focus and focus ~= WorldFrame then return false end
+  local fs = tip.GetName and _G[tip:GetName() .. "TextLeft1"]
+  local text = fs and Str(fs:GetText())
+  if not text then return false end
+  text = strtrim((text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")))
+  local kind = V.ObjectKind(text)
+  if not kind then return false end
+  local oid
+  if tip.GetTooltipData then
+    local ok, d = pcall(tip.GetTooltipData, tip)
+    oid = ok and type(d) == "table" and V.ObjectId(d.guid) or nil
+  end
+  if V.Placed(text, oid) then return false end -- (a camp's: never a place)
+  local now = GetTime()
+  if kind == "portal" then
+    local x, y, cont = ns.Geo.RealPlayerWorld()
+    V.lastPortal = { name = text, at = now, x = x, y = y, cont = cont }
+  end
+  if lastHover[text] and now - lastHover[text] < V.HOVER_THROTTLE then return false end
+  lastHover[text] = now
+  return V.NoteObject(kind, text, V.OBJECT_PREC.hover, oid) ~= nil
+end
+
+-- A crafting window the player opened: a tool its recipes need that's met ("Requires Anvil" in white) is within reach.
+-- The kinds met, noted (at most one each).
+function V.NoteCraftTools()
+  if not V.On() or InCombat() or V.AtOwnCamp() then return 0 end -- (beside their camp: its stations, not a place's)
+  local met = {}
+  local TS = C_TradeSkillUI
+  if TS and TS.GetAllRecipeIDs and TS.GetRecipeRequirements then
+    local ok, ids = pcall(TS.GetAllRecipeIDs)
+    for i, id in ipairs(ok and type(ids) == "table" and ids or {}) do
+      if i > 400 then break end
+      local ok2, reqs = pcall(TS.GetRecipeRequirements, id)
+      for _, r in ipairs(ok2 and type(reqs) == "table" and reqs or {}) do
+        if r.met and Str(r.name) then met[r.name] = true end
+      end
+    end
+  elseif GetNumTradeSkills and GetTradeSkillTools then
+    for i = 1, math.min(Safe(GetNumTradeSkills) or 0, 400) do
+      local ok, tools = pcall(function() return { GetTradeSkillTools(i) } end)
+      for j = 1, ok and #tools or 0, 2 do
+        if Str(tools[j]) and tools[j + 1] then met[tools[j]] = true end
+      end
+    end
+  end
+  local done, n = {}, 0
+  for name in pairs(met) do
+    local kind = V.ObjectKind(name)
+    if (kind == "anvil" or kind == "forge" or kind == "fire" or kind == "moonwell") and not done[kind] then
+      done[kind] = true
+      if V.NoteObject(kind, name, V.OBJECT_PREC.used) then n = n + 1 end
+    end
+  end
+  return n
+end
+
+-- NPCs worth their own line ------------------------------------------------------------------------------------------
+-- (English names and title lines; the other kinds come by classification or the windows and events)
+V.NPC_WORDS = { { "<innkeeper>", "inn" }, { "flight master", "flight" }, { "wind rider master", "flight" },
+  { "gryphon master", "flight" }, { "hippogryph master", "flight" }, { "bat handler", "flight" },
+  { "^spirit healer$", "spirit" }, { "guard", "guard" }, { "guardian", "guard" }, { "sentinel", "guard" },
+  { "grunt", "guard" }, { "deathguard", "guard" }, { "peacekeeper", "guard" } }
+-- (by their title, friendly or neutral ones: a librarian, where WoW Forever's library books are turned in; a barber)
+V.NPC_TITLE_KINDS = { { "librarian", "library" }, { "barber", "barber" } }
+-- (and by id: the library books' librarians, Owen Thadd in Undercity and Garion Wendell in Stormwind, whatever title)
+V.NPC_ID_KINDS = { [211022] = "library", [211033] = "library" }
+-- The kind a looked-at NPC is (its classification, level, name and title), or nil.
+function V.NotableKind(cls, level, name, title, react, inst)
+  if cls == "worldboss" or level == -1 then return "boss" end
+  if cls == "rare" or cls == "rareelite" then return cls end
+  local low, tl = tostring(name or ""):lower(), tostring(title or ""):lower()
+  if (react or 0) >= 4 then
+    for _, w in ipairs(V.NPC_TITLE_KINDS) do
+      if tl:find(w[1], 1, true) then return w[2] end
+    end
+  end
+  for _, w in ipairs(V.NPC_WORDS) do
+    if (w[2] == "inn" or w[2] == "flight") and tl:find(w[1]) then return w[2] end
+    if w[2] == "spirit" and low:find(w[1]) then return w[2] end
+    if w[2] == "guard" and low:find(w[1]) and (react or 0) >= 4 then return w[2] end
+  end
+  if cls == "elite" and not inst and react and react <= 4 then return "elite" end
+  return nil
+end
+-- An NPC of `kind` noted at the player's spot (`ex`: a flight master's taxi node). The record, or nil.
+function V.NoteKind(kind, id, name, level, prec, cls, ex)
+  if not V.On() or type(id) ~= "number" or not Str(name) then return nil end
+  local w = V.Where()
+  if not w then return nil end
+  local stamp = Now()
+  return V.MergeTyped({ t = "u", kind = kind, id = id, cont = w.cont, x = w.x, y = w.y, z = w.z, prec = prec or 40,
+    map = w.map, level = type(level) == "number" and level or nil, cls = Str(cls), ex = ex, first = stamp,
+    last = stamp, n = 1, name = name, sub = w.sub })
+end
+-- (Volunteers.lua's V.Note, each NPC noted: its own line too when it's one of these)
+function V.NoteNotable(unit, id, name, level, prec)
+  local cls = Safe(UnitClassification, unit)
+  local title = V.TitleOf and V.TitleOf(unit)
+  local react = Safe(UnitReaction, unit, "player")
+  local inst = (IsInInstance and Safe(IsInInstance)) and true or false
+  local kind = V.NotableKind(cls, level, name, title, react, inst)
+  if not kind and (react or 0) >= 4 then kind = V.NPC_ID_KINDS[id] end
+  if not kind then return nil end
+  return V.NoteKind(kind, id, name, level, prec, cls)
+end
+-- An NPC the player is talking to (a window's "npc"), of `kind`.
+function V.NoteTalking(kind, ex)
+  if not V.On() or InCombat() then return nil end
+  local id = V.NpcId(Safe(UnitGUID, "npc"))
+  if not id then return nil end
+  return V.NoteKind(kind, id, Safe(UnitName, "npc"), Safe(UnitLevel, "npc"), V.PRECISION.interact,
+    Safe(UnitClassification, "npc"), ex)
+end
+-- The flight master's node (the taxi map open: the node the player is at).
+function V.TaxiNodeHere()
+  local TM = C_TaxiMap
+  local map = C_Map and C_Map.GetBestMapForUnit and Safe(C_Map.GetBestMapForUnit, "player")
+  local ok, nodes = pcall(TM and TM.GetAllTaxiNodes, map)
+  for _, nd in ipairs(ok and type(nodes) == "table" and nodes or {}) do
+    if nd.state == 0 then return nd.nodeID end
+  end
+  return nil
+end
+-- A boss on a boss frame (the encounter started; values the game hides are skipped).
+function V.NoteBossFrames()
+  if not V.On() then return 0 end
+  local n = 0
+  for i = 1, 5 do
+    local unit = "boss" .. i
+    if UnitExists and Safe(UnitExists, unit) then
+      local id = V.NpcId(Safe(UnitGUID, unit))
+      if id and V.NoteKind("boss", id, Safe(UnitName, unit), Safe(UnitLevel, unit), 60, (Safe(UnitClassification, unit)))
+      then n = n + 1 end
+    end
+  end
+  return n
+end
+-- A boss killed (ENCOUNTER_END success, BOSS_KILL): the encounter's id and name at the player's spot; nothing else.
+function V.NoteKill(encounterID, name)
+  if type(encounterID) ~= "number" or (ns.IsSecret and ns.IsSecret(encounterID)) then return nil end
+  return V.NoteKind("kill", encounterID, name, nil, 60, "boss")
+end
+
+-- Links --------------------------------------------------------------------------------------------------------------
+V.lastSpot = nil -- (the last look's V.Where, with `at` and whether it was away: taxi, dead, a ghost)
+V.selfCastAt, V.summonAt = -math.huge, -math.huge
+local function Away()
+  return (UnitOnTaxi and UnitOnTaxi("player")) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player"))
+    or (UnitInVehicle and UnitInVehicle("player")) or false
+end
+local function LFG()
+  return (IsPartyLFG and Safe(IsPartyLFG)) or (IsInLFGDungeon and Safe(IsInLFGDungeon)) or false
+end
+local function Dist(ax, ay, bx, by)
+  if not (ax and ay and bx and by) then return math.huge end
+  return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
+end
+-- The instance's name (an instance's door's link).
+local function InstanceName()
+  local ok, name = pcall(GetInstanceInfo)
+  return ok and Str(name) or nil
+end
+-- Each second while a volunteer: where the player is now against a second ago. A link when they jumped (another
+-- continent or instance, or LINK_JUMP_YD and more) through a portal or an instance's door. The link noted, or nil.
+function V.LinkSample(now)
+  if not V.On() then
+    V.lastSpot = nil
+    return nil
+  end
+  now = now or GetTime()
+  local w = V.Where()
+  local prev = V.lastSpot
+  local away = Away()
+  if w then
+    w.at, w.away, w.lfg = now, away, LFG()
+    w.iname = w.inst and InstanceName() or nil
+  end
+  V.lastSpot = w
+  if not (w and prev) or away or prev.away or now - prev.at > V.LINK_GAP then return nil end
+  local jumped = w.cont ~= prev.cont or w.inst ~= prev.inst or Dist(w.x, w.y, prev.x, prev.y) >= V.LINK_JUMP_YD
+  if not jumped then return nil end
+  if now - V.selfCastAt <= V.SELF_CAST_S or now - V.summonAt <= V.SUMMON_S then return nil end
+  local kind, name
+  local p = V.lastPortal
+  if p and now - p.at <= V.LINK_HOVER_S and (p.cont == prev.cont or p.cont == nil)
+    and (not (p.x and prev.x) or Dist(p.x, p.y, prev.x, prev.y) <= V.LINK_HOVER_YD) then
+    kind, name = "portal", p.name
+  elseif w.inst ~= prev.inst and not w.lfg and not prev.lfg then
+    kind, name = "instance", w.inst and w.iname or prev.iname
+  else
+    return nil
+  end
+  V.lastPortal = nil
+  local stamp = Now()
+  return V.MergeTyped({ t = "l", kind = kind, c1 = prev.cont, x1 = prev.x, y1 = prev.y, z1 = prev.z, m1 = prev.map,
+    c2 = w.cont, x2 = w.x, y2 = w.y, z2 = w.z, m2 = w.map, first = stamp, last = stamp, n = 1, name = name })
+end
+-- A spell the player cast: one of their own (a teleport, the hearthstone's) makes the next jump theirs, not a portal's.
+V.HEARTH_SPELLS = { [8690] = true, [556] = true }
+function V.OnCast(spellID)
+  if type(spellID) ~= "number" or (ns.IsSecret and ns.IsSecret(spellID)) then return end
+  if V.CAMP_SPELLS[spellID] then -- (their camp set down here: its stations aren't places)
+    local x, y, cont = ns.Geo.RealPlayerWorld()
+    V.camp = { at = GetTime(), x = x, y = y, cont = cont }
+    return
+  end
+  local own = V.HEARTH_SPELLS[spellID] or (IsSpellKnown and Safe(IsSpellKnown, spellID))
+    or (IsPlayerSpell and Safe(IsPlayerSpell, spellID))
+  if own then V.selfCastAt = GetTime() end
+end
+
+-- The events and the second's look (with VolunteersFlips.lua's): while a volunteer only ----------------------------
+local frame, ticker, hooked
+local refresh = V.Refresh
+function V.Refresh()
+  refresh()
+  if not CreateFrame then return end
+  frame = frame or CreateFrame("Frame")
+  frame:UnregisterAllEvents()
+  if not V.On() then
+    if ticker then ticker:Cancel() ticker = nil end
+    V.lastSpot, V.lastPortal = nil, nil
+    if V.ResetFlips then V.ResetFlips() end
+    return
+  end
+  for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "ENCOUNTER_END", "BOSS_KILL",
+    "INSTANCE_ENCOUNTER_ENGAGE_UNIT", "CONFIRM_XP_LOSS", "CONFIRM_BINDER", "CONFIRM_SUMMON", "TAXIMAP_OPENED" }) do
+    pcall(frame.RegisterEvent, frame, ev)
+  end
+  if frame.RegisterUnitEvent then pcall(frame.RegisterUnitEvent, frame, "UNIT_SPELLCAST_SUCCEEDED", "player") end
+  local craftAt = -math.huge
+  frame:SetScript("OnEvent", function(_, ev, a, b, c, d, e)
+    if ev == "TRADE_SKILL_SHOW" or ev == "TRADE_SKILL_LIST_UPDATE" then
+      if GetTime() - craftAt >= 10 then
+        craftAt = GetTime()
+        pcall(V.NoteCraftTools)
+      end
+    elseif ev == "ENCOUNTER_END" then
+      if e == 1 then pcall(V.NoteKill, a, b) end
+    elseif ev == "BOSS_KILL" then
+      pcall(V.NoteKill, a, b)
+    elseif ev == "INSTANCE_ENCOUNTER_ENGAGE_UNIT" then
+      pcall(V.NoteBossFrames)
+    elseif ev == "CONFIRM_XP_LOSS" then
+      pcall(V.NoteTalking, "spirit")
+    elseif ev == "CONFIRM_BINDER" then
+      pcall(V.NoteTalking, "inn")
+    elseif ev == "CONFIRM_SUMMON" then
+      V.summonAt = GetTime()
+    elseif ev == "TAXIMAP_OPENED" then
+      local ok, node = pcall(V.TaxiNodeHere)
+      pcall(V.NoteTalking, "flight", ok and node or nil)
+    elseif ev == "UNIT_SPELLCAST_SUCCEEDED" then
+      pcall(V.OnCast, c)
+    end
+  end)
+  if ns.TimeScript then ns.TimeScript(frame, "OnEvent", "events (volunteers' places)") end
+  if not hooked and GameTooltip and GameTooltip.HookScript then
+    hooked = true
+    GameTooltip:HookScript("OnShow", function(tip) pcall(V.OnTooltip, tip) end) -- (V.On() checked inside)
+  end
+  if not ticker and C_Timer and C_Timer.NewTicker then
+    ticker = C_Timer.NewTicker(1, function()
+      local now = GetTime()
+      pcall(V.LinkSample, now)
+      if V.FlipSample then pcall(V.FlipSample, now) end
+    end)
+  end
+end

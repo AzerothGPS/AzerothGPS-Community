@@ -113,7 +113,7 @@ def test_a_tagged_settings_row_its_section_and_its_page_show_new(game):
     assert not any(str(it.id) == "dirTextStyle" for it in O.newTags["items"].values())
     assert _tab(O, "Directions")  # (Arrow style, the 3D arrow)
     assert O.newTags.tabs[O.pages["Performance"].index] is None
-    assert O.newTags.tabs[O.pages["General"].index] is None
+    assert O.newTags.tabs[O.pages["General"].index] is not None  # (1.4.6: NPC data volunteer)
 
 
 def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(game):
@@ -140,6 +140,12 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     assert not _tab(O, "Directions")
     assert _tab(O, "Routing")
     _hover(_control(items["questAreaShiftClick"]))  # (1.4.5, Map Layers: item 202)
+    vr = next(c.control for c in O.settingControls.values() if str(c.key) == "volunteerRole")
+    _hover(vr[1])  # (1.4.6, General)
+    _hover(_control(items["useQuestieData"]))  # (1.4.6, General: Questie's NPC data)
+    _hover(_control(items["svFlightOffer"]))  # (1.4.6, Quick buttons: Is This Elwynn? on flights, item 218)
+    _hover(_control(items["helloShare"]))  # (1.4.6, General: the hello, item 217)
+    _hover(_control(items["playerIcons"]))  # (1.4.6, General: the players' icons, item 212)
     for key in ("guideStepsAhead", "questLevelOrder"):
         c = next(c.control for c in O.settingControls.values() if str(c.key) == key)
         _hover(c[1] if key == "questLevelOrder" else _control(items[key]))

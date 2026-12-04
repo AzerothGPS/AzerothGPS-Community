@@ -1890,7 +1890,8 @@ def test_stretches_between_stops_fill_in(nav_env):
 
 def test_road_data_warms_up_in_the_background(nav_env):
     # The first route on a continent waits for its road data to be built in small steps
-    # (none of them long), then works out as usual; after WARM_WAIT it doesn't wait.
+    # (none of them long), saying how far that is ("Loading roads 42%", 1.4.6), then works out as usual; after WARM_WAIT
+    # with no slice of it run it doesn't wait.
     lua, ns = nav_env
     R, N = ns.Router, ns.Nav
     lua.execute("AGPS_T = 0; GetTime = function() return AGPS_T end")
@@ -1900,7 +1901,7 @@ def test_road_data_warms_up_in_the_background(nav_env):
         R.Reset()
         R.WARM = True
         N.SetDestination(-910.0, -3490.0, 0, "Hammerfall")
-        assert N.Route(1350.0, 150.0, 0) is None and "Working out" in N.Status(1350.0, 150.0, 0)
+        assert N.Route(1350.0, 150.0, 0) is None and N.Status(1350.0, 150.0, 0) == "Loading roads 0%"
         steps, longest = 0, 0.0
         while R.HasWork() and steps < 100000:
             t0 = clock()

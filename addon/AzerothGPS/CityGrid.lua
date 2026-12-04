@@ -110,17 +110,26 @@ local function Dist(x1, y1, x2, y2) return sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) e
 ---------------------------------------------------------------------------------------------------- the data
 CG.cities = {}
 -- The city's grid, read once: its strings kept as they are (looked up character by character), the block starts and
--- the road links unpacked.
-function CG.City(name)
+-- the road links unpacked. `breathe` (Router.Breathe): read in a background job's slices (CG.CityNow's, the warm-up's),
+-- never under a pcall (a pause there fails it).
+function CG.City(name, breathe)
   local c = CG.cities[name]
   local d = ns.CityGridData and ns.CityGridData[name]
   if c and c.d == d then return c end
   if not d then return nil end
+  breathe = breathe or CG.NoBreathe
   c = { name = name, d = d, cont = d.cont, level = d.level, lv = d.level or d.cont, cell = d.cell, x0 = d.x0, y0 = d.y0,
     w = d.w, h = d.h, zmin = d.zmin, zq = d.zq, offs = d.offs, block = d.block, n = d.n, cells = d.cells, s = d.s,
     base = {}, links = {}, out = {}, first = {}, firstN = 0 }
-  for v in d.base:gmatch("%d+") do c.base[#c.base + 1] = tonumber(v) end
+  local n = 0
+  for v in d.base:gmatch("%d+") do
+    c.base[#c.base + 1] = tonumber(v)
+    n = n + 1
+    breathe(n, 4000)
+  end
   for item in d.links:gmatch("[^;]+") do
+    n = n + 1
+    breathe(n, 200)
     local nums = {}
     for v in item:gmatch("[^,]+") do nums[#nums + 1] = tonumber(v) end
     local L = { a = nums[1] - 1, b = nums[2] - 1, cost = nums[3], kind = nums[4], pts = {} }
@@ -140,6 +149,7 @@ function CG.City(name)
   if d.walls then
     c.walls = {}
     for p = 1, #d.walls - 8, 9 do
+      breathe(p, 9 * 500)
       local v = 0
       for q = p, p + 3 do v = v * 64 + DEC[byte(d.walls, q)] end
       local a, b, e, f = DEC[byte(d.walls, p + 4)], DEC[byte(d.walls, p + 5)], DEC[byte(d.walls, p + 6)],
@@ -160,8 +170,39 @@ function CG.City(name)
   end
   c.xmax, c.ymax = c.x0 + c.w * c.cell, c.y0 + c.h * c.cell
   c.nBaked = #c.links
+  -- (read by another meanwhile, while this one paused: that one kept)
+  local had = CG.cities[name]
+  if had and had.d == d then return had end
   CG.cities[name] = c
   return c
+end
+function CG.NoBreathe() end
+-- The city's grid when it's read already. Not yet, in the game's frame (not a background job; the Router's background
+-- work on): read in a background job (`citygrid:<name>`, its loops pausing), nil now (1.4.6: the floor followed read
+-- Stormwind's in the first frame after login, 115 ms on the slow client's clock). For the per-frame callers only (the
+-- floor followed, the map's heights): a route's own work reads it where it runs, as before.
+function CG.CityNow(name)
+  local c = CG.cities[name]
+  local d = ns.CityGridData and ns.CityGridData[name]
+  if c and c.d == d then return c end
+  if not d then return nil end
+  local R0 = R()
+  local co, main = coroutine.running()
+  if R0 and R0.WARM and not R0.SYNC_WALKS and R0.Background and not (co and not main) then
+    R0.Background("citygrid:" .. name, function() CG.City(name, R0.Breathe) end, nil, true)
+    return nil
+  end
+  return CG.City(name)
+end
+-- The city grids on `level` whose boxes are within `yd` of (x, y), read (Router.WarmUp's job: in its slices).
+function CG.WarmNear(level, x, y, yd)
+  local R0 = R()
+  for nm, d in pairs(ns.CityGridData or {}) do
+    if (d.level or d.cont) == level and x >= d.x0 - yd and y >= d.y0 - yd and x < d.x0 + d.w * d.cell + yd
+        and y < d.y0 + d.h * d.cell + yd then
+      CG.City(nm, R0 and R0.Breathe)
+    end
+  end
 end
 
 -- The stairs and bridges found in the city's mesh (navfeatures.py; `feat`: "kind,half width,x,y,z,...;..." kind 1
@@ -536,16 +577,21 @@ function CG.Streets(c)
   Rt.NearestEdges(c.cont, c.x0 + c.w * c.cell / 2, c.y0 + c.h * c.cell / 2)
   local g = Rt.DebugGraph(c.cont)
   if not (g and g.e) then return nil end
-  local set, k = {}, 0
+  local set, k, w = {}, 0, 0
   local pad = CG.STREET_HALF_YD
+  -- (pausing by the cells marked too, and the clock looked at between: a city's roads in one go were 37-43 ms slices of
+  -- a route's job on the slow client's clock, 1.4.6)
+  local breathe = Rt.Breathe or CG.NoBreathe
   for _, e in ipairs(g.e) do
     k = k + 1
-    if Rt.Breathe and k % 200 == 0 then Rt.Breathe(k, 200) end
+    breathe(k, 200)
     for i = 5, #e - 3, 2 do
       local ax, ay, bx, by = e[i], e[i + 1], e[i + 2], e[i + 3]
       if ax and bx and max(ax, bx) >= c.x0 and min(ax, bx) <= c.xmax and max(ay, by) >= c.y0 and min(ay, by) <= c.ymax then
         local m = max(1, math.ceil(Dist(ax, ay, bx, by) / (c.cell / 2)))
         for q = 0, m do
+          w = w + 1
+          breathe(w, 2000)
           local x, y = ax + (bx - ax) * q / m, ay + (by - ay) * q / m
           for _, o in ipairs({ { 0, 0 }, { pad, 0 }, { -pad, 0 }, { 0, pad }, { 0, -pad } }) do
             local ci = CG.CellAt(c, x + o[1], y + o[2])
@@ -1126,6 +1172,13 @@ function CG.Line(c, s0, c0, x0, y0, x1, y1, s1)
   local crossed = { { s = s0, ci = c0 } }
   local w0 = c.walls and c.walls[c0] -- (and across its own cell's wall)
   if type(w0) == "table" and CG.WallCut(c, w0, c0, s0, x0, y0, x1, y1) then return nil end
+  -- (a fine patch's: never across a model wall's outline, its links across them cut too: FinePatch.lua's FP.Grid)
+  if c.modelWalls and c.place then
+    local BG = ns.BuildingGrid
+    local ax, ay = BG.ToWorld(c.place, x0, y0)
+    local bx, by = BG.ToWorld(c.place, x1, y1)
+    if ns.Passability.CrossesModelWall(c.cont, ax, ay, bx, by) then return nil end
+  end
   local tol2 = (CG.LINE_TOL * cell) ^ 2
   local tolEdge2 = (CG.LINE_TOL_EDGE * cell) ^ 2
   local mid = floor(c.offs / 2) * (c.offs + 1) -- (the middle's point code: its x step * offs + its y step)
@@ -1929,7 +1982,7 @@ function CG.LiftNear(level, px, py, r)
   for nm, d in pairs(ns.CityGridData or {}) do
     if (d.level or d.cont) == level and px >= d.x0 - r and py >= d.y0 - r and px < d.x0 + d.w * d.cell + r
         and py < d.y0 + d.h * d.cell + r then
-      local c = CG.City(nm)
+      local c = CG.CityNow(nm)
       if c and not c.liftEnds then
         c.liftEnds = {}
         for k = 1, c.nBaked or #c.links do
@@ -1957,7 +2010,7 @@ function CG.TrackFloor(level, px, py, navZ)
     for nm, d in pairs(ns.CityGridData) do
       if (d.level or d.cont) == level and px >= d.x0 and py >= d.y0 and px < d.x0 + d.w * d.cell
           and py < d.y0 + d.h * d.cell then
-        local c0 = CG.City(nm)
+        local c0 = CG.CityNow(nm)
         if c0 and (CG.SurfacesAt(c0, px, py)[1] or (t and t.name == nm and t.level == level)) then name = nm break end
       end
     end
@@ -1980,7 +2033,8 @@ function CG.TrackFloor(level, px, py, navZ)
   end
   local now = GetTime()
   if t and t.name == name and t.x == px and t.y == py and now - t.at < CG.TRACK_EVERY then return t.z end
-  c = c or CG.City(name)
+  c = c or CG.CityNow(name)
+  if not c then return nil end -- (its grid being read in the background: the Router's floor meanwhile)
   fx, fy, zoff = fx or px, fy or py, zoff or 0
   local function Z(c_, s) return CG.Z(c_, s) + zoff end
   local here = CG.SurfacesAt(c, fx, fy)

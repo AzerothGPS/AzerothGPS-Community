@@ -13,6 +13,7 @@ ns.DEFAULTS = {
     -- the map's position is locked (`locked`); on: the size only by the slider
     searchCommonNpcs = false, -- the search finds NPCs met in several places too (Layers.KnownNpcs, asked 2026-10-06)
     searchEnemies = true, -- the search finds the enemy mobs too (Data/Mobs.lua, 1.4.0, GPSFrame's G.ShippedMobEntries)
+    useQuestieData = true, -- with Questie installed, its NPCs our data hasn't are looked up in it (QuestieData.lua, 1.4.6)
     distanceUnits = "yards", -- distances shown in yards (the game's), "metric" or "imperial" (Nav.FormatDistance, asked 2026-10-07)
     minimapRoute = true, -- the route on the game's minimap too (asked 2026-10-06)
     minimapIcons = false, -- the map's icons shown on the game's minimap too (issue #10; off by default since 1.1.8, #31)
@@ -40,6 +41,8 @@ ns.DEFAULTS = {
     -- companion addons' buttons (AzerothGPS_StreetView's figure and Street Guess's) at the end of the map menu's
     -- column, not on its row going right (1.4.2, Kooki3z 2026-11-27; GPSFrame's G.SyncCompanions)
     companionsInMenu = false,
+    -- on a flight, StreetView's Is This Elwynn? offered for 10 s in the directions (1.4.6, item 218; Arrow.lua A.SvOffer)
+    svFlightOffer = true,
     replaceMinimapKeepSquare = true, -- the square kept as it is while the map is grown out of it, both shown (asked
     -- 2026-11-15; off: the game's minimap given back meanwhile; GPSFrame's G.SquareKeptOut)
     replaceMinimapIdle = 5, -- s of quiet before the map grown out of the square goes back (0: never; asked 2026-11-11)
@@ -154,6 +157,10 @@ ns.DEFAULTS = {
     questObjectivesOnly = false, -- the quest route: only the objectives, no turn-ins
     questLevelOrder = "off", -- the quest route by level: "off" (fastest), "low" (lowest first); Nav.QuestBands
     questAutoReroute = false, -- the quest route made again by itself on a quest picked up or finished (Nav.MarkQuestRouteStale)
+    volunteerRole = "scanner", -- Data volunteers: "scanner" (the default, Kooki3z 2026-12-02), "collector", "none" (Neither)
+    helloShare = true, -- the "uses AzerothGPS" hello, version only (1.4.6, item 217: on by default, Kooki3z 2026-12-03)
+    playerIcons = true, -- icons by AzerothGPS players' names: nameplate, target frame, tooltip (1.4.6, item 212)
+    -- (Volunteers.lua, 1.4.6; a pick in the setup or Options sets db.volunteerPicked)
     guideStepsAhead = 1, -- the leveling guides' steps routed to at a time, 1-3 (1: the step you're on; GuideAhead.lua, item 169)
     questPickRoute = false, -- the route to the quest picked in the quest log or tracker (C_SuperTrack; G.PickedQuestRoute)
     avoidHighZones = true, -- routes keep out of zones too high for the character (red on the map), if there's a way round
@@ -1027,6 +1034,23 @@ local function InitDB()
       if type(t) == "table" and type(t.gps) == "table" and t.gps.questLevelOrder == "gray" then
         t.gps.questLevelOrder = "off"
       end
+    end
+  end
+  -- (1.4.6, Kooki3z 2026-12-02: the data volunteers Scanner by default, was Neither. Test builds saved "none" for
+  -- everyone, its default then, and a pick wasn't kept apart from it: a saved "none" (or none) where no pick is known
+  -- (db.volunteerPicked) moved to Scanner once, in every profile, and the volunteers' page shown once more (Scanner
+  -- picked on it). From then on Neither is the player's own choice and is kept)
+  if not db.volunteerScanner146 then
+    db.volunteerScanner146 = true
+    if not db.volunteerPicked then
+      local function ToScanner(t)
+        if type(t) == "table" and (t.volunteerRole == nil or t.volunteerRole == "none") then t.volunteerRole = "scanner" end
+      end
+      ToScanner(gps)
+      for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
+        if type(t) == "table" then ToScanner(t.gps) end
+      end
+      db.volunteerAsked = nil
     end
   end
   Merge(db.settings, ns.DEFAULTS)
@@ -2142,7 +2166,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     ns.OnEnteringWorld(arg1, arg2) -- (isInitialLogin, isReloadingUi)
     -- (a walk being recorded ends at a loading screen; after a /reload, recording goes on)
     if ns.started and ns.Record and ns.Record.OnEnteringWorld then pcall(ns.Record.OnEnteringWorld, arg1, arg2) end
-    if ns.started and ns.Setup and ns.Setup.OnEnteringWorld then pcall(ns.Setup.OnEnteringWorld) end
+    if ns.started and ns.Setup and ns.Setup.OnEnteringWorld then pcall(ns.Setup.OnEnteringWorld, arg1, arg2) end
     if ns.started and ns.WhatsNew and ns.WhatsNew.OnEnteringWorld then pcall(ns.WhatsNew.OnEnteringWorld) end
     -- (a supported UI picks its font at login: our HUD text takes it again, UIFont.lua)
     if ns.started and ns.UIFont and ns.UIFont.OnEnteringWorld then pcall(ns.UIFont.OnEnteringWorld) end
@@ -2176,6 +2200,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     Start("UI text style", ns.UIFont and ns.UIFont.Init) -- (after the map and the arrow made their texts)
     Start("window looks", ns.Looks and ns.Looks.Init)
     Start("waypoint import", ns.Import and ns.Import.Init)
+    Start("Data volunteers", ns.Volunteers and ns.Volunteers.Refresh) -- (Neither: nothing listens)
     Start("teleports", ns.Teleports and ns.Teleports.Init)
     Start("feedback", ns.Feedback and ns.Feedback.Init)
     Start("drawn roads", ns.Record and ns.Record.Prune)

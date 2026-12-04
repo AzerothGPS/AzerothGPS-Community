@@ -52,7 +52,7 @@ S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "
   -- (item 172: the arrow's and directions' locks, the center map's page, the Quest Route page)
   "arrowLocked", "dirLocked", "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapFade", "centerMapShape",
   "centerMapUnlocked", "questTrackedOnly", "questTurninsOnly", "questObjectivesOnly", "questLevelOrder",
-  "questAutoReroute", "centerMapRotate" }
+  "questAutoReroute", "centerMapRotate", "volunteerRole" }
 -- (and the character's: the leveling guides' follow switches, CharDB)
 S.CHAR_KEYS = { "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow" }
 S.GUIDES = { RestedXP = "rxpFollow", Zygor = "zygorFollow", Polestar = "polestarFollow", Questify = "questifyFollow",
@@ -227,6 +227,13 @@ function S.BuildPages()
       { value = "normal", title = L["Normal"], text = L["The map redraws smoothly as you move."] },
       { value = "low", title = L["Low-end PC"],
         text = L["Fewer redraws a second: lighter on an older computer."] } } },
+    -- (1.4.6, items 187/194: the data volunteers, Neither picked; what's collected said word for word, as
+    -- docs/volunteers.md section 1. A player updating gets this page alone once at a login: S.VolunteerDue)
+    -- (1.4.6, items 187/194: the data volunteers. A player updating gets this page alone once at a login:
+    -- S.VolunteerDue. Kooki3z 2026-12-02: a radio list in place of the three cards, Scanner picked unless they chose
+    -- otherwise, and what volunteering gives with the Copy Links, all wrapped in the window: S.BuildVolunteerPanel)
+    { id = "volunteers", title = L["Help improve AzerothGPS"], noArt = true, cards = {},
+      panel = function(f) return S.BuildVolunteerPanel(f) end },
     { id = "done", title = L["You're set"], final = true, cards = {},
       text = L["You can change all of this in Options, and run this setup again from Options > Help."] },
   }
@@ -236,7 +243,8 @@ function S.Pages()
   if not S.PAGES then S.BuildPages() end
   local out = {}
   for _, p in ipairs(S.PAGES) do
-    if not p.when or p.when() then out[#out + 1] = p end
+    -- (S.only: the volunteers' page alone, and the last, for a player updating: S.OpenVolunteers)
+    if (not p.when or p.when()) and (not S.only or p.id == S.only or p.final) then out[#out + 1] = p end
   end
   return out
 end
@@ -463,6 +471,7 @@ local function GoldButton(parent, label, onClick, primary)
   S.SkinGold(b, primary)
   return b
 end
+S.GoldButton = GoldButton -- (the same button elsewhere: Arrow.lua's Play on a flight's offer, item 218)
 -- an outline of four lines round `f` (a card lit, the controller's focus)
 local function Outline(parent, c, thick)
   local o = CreateFrame("Frame", nil, parent)
@@ -696,7 +705,18 @@ function S.LayRows(page)
       row.spec = spec
       -- (a row with no buttons: a line of help, smaller; item 172)
       row.label:SetFontObject(#spec.choices == 0 and "GameFontHighlightSmall" or "GameFontHighlight")
+      -- (a line of help wraps in the window's width, its row as tall as its lines; Kooki3z 2026-12-02's volunteers'
+      -- page has several)
+      if #spec.choices == 0 then
+        row.label:SetWidth(S.W - 40)
+        row.label:SetJustifyH("LEFT")
+        if row.label.SetWordWrap then row.label:SetWordWrap(true) end
+      else
+        row.label:SetWidth(0)
+      end
       row.label:SetText(spec.label)
+      local th = #spec.choices == 0 and row.label.GetStringHeight and row.label:GetStringHeight() or 0
+      row:SetHeight(math.max(S.ROW_H, (tonumber(th) or 0) + 8))
       local prev
       for bi = 1, math.max(#spec.choices, #row.buttons) do
         local c = spec.choices[bi]
@@ -772,7 +792,7 @@ function S.Refresh()
   -- (the choice rows shown as their when() says, stacked under the cards and the size row; the window as tall as they
   -- need)
   local y = f.top - 50 - S.CARD_H - 16 - (sizes and S.ROW_H or 0)
-  local shown = 0
+  local shown, extra = 0, 0
   for _, row in ipairs(f.rows) do
     local spec = row.spec
     local on = spec ~= nil and (not spec.when or spec.when()) and true or false
@@ -780,8 +800,9 @@ function S.Refresh()
     if on then
       row:ClearAllPoints()
       row:SetPoint("TOPLEFT", f, "TOPLEFT", 18, y)
-      y = y - S.ROW_H
+      y = y - (row:GetHeight() or S.ROW_H)
       shown = shown + 1
+      extra = extra + math.max(0, (row:GetHeight() or S.ROW_H) - S.ROW_H)
       local v = S.RowValue(spec)
       if spec.labelFn then row.label:SetText(spec.labelFn()) end
       for _, b in ipairs(row.buttons) do
@@ -796,7 +817,7 @@ function S.Refresh()
       end
     end
   end
-  f:SetHeight(S.H + math.max(0, shown + (sizes and 1 or 0) - 1) * S.ROW_H)
+  f:SetHeight(S.H + math.max(0, shown + (sizes and 1 or 0) - 1) * S.ROW_H + extra)
   local pn = page.panel and f.panels and f.panels[page.id]
   if pn then
     if pn.Sync then pn.Sync() end
@@ -833,6 +854,7 @@ function S.ApplyAll()
   local O = ns.Options
   if O and O.Apply then pcall(O.Apply) elseif ns.GPS and ns.GPS.ApplySettings then pcall(ns.GPS.ApplySettings) end
   if ns.Pad and ns.Pad.Apply then pcall(ns.Pad.Apply) end
+  if ns.Volunteers and ns.Volunteers.Refresh then pcall(ns.Volunteers.Refresh) end
 end
 
 -- Open it (Options' Run Setup Again, /agps setup, once by itself). Not in combat (the minimap can't be moved then).
@@ -897,6 +919,17 @@ function S.Close(keep)
   end
   S.before, S.beforeChar = nil, nil
   local db = DB()
+  if db then db.volunteerAsked = true end -- (the volunteers' page seen: never asked by itself again)
+  if S.only then
+    S.only = nil
+    S.PAGES = nil
+    -- (closed: nothing to put back at the next login. Left saved, S.RestoreSaved undid a pick made on the page alone)
+    if db and db.setup then db.setup.before = nil end
+    S.ApplyAll()
+    if S.window and S.window:IsShown() then S.window:Hide() end
+    S.PadApply()
+    return true
+  end
   if db and db.setup then
     db.setup.shown = math.max(tonumber(db.setup.shown) or 0, S.VERSION)
     db.setup.done = ns.VERSION or true
@@ -949,7 +982,36 @@ function S.MaybeShow()
   S.waiting = nil
   return S.Open()
 end
-function S.OnEnteringWorld()
+-- The volunteers' page alone (1.4.6, item 194, Kooki3z: "the prompt once at login, ever (never again once seen or
+-- answered; changeable in Options)"): a player who had AzerothGPS before, never asked yet, at a login with no other
+-- popup (no setup, no What's New: one popup at a login at most).
+function S.VolunteerDue()
+  local db = DB()
+  if not db or db.volunteerAsked or S.Due() then return false end
+  local W = ns.WhatsNew
+  if W and W.Due and W.Due() then return false end
+  return true
+end
+function S.OpenVolunteers()
+  if S.open then return false end
+  S.only, S.PAGES = "volunteers", nil
+  local db = DB()
+  if db then db.volunteerAsked = true end -- (as it opens: a /reload meanwhile doesn't bring it back)
+  local ok = S.Open()
+  if not ok then S.only, S.PAGES = nil, nil end
+  return ok
+end
+function S.OnEnteringWorld(_initial, reloading)
+  -- (decided at the session's first entering only, and never at a /reload: a login's, with What's New not shown)
+  local first = not S.enteredOnce and not reloading
+  S.enteredOnce = true
+  if first and not S.asked and S.VolunteerDue() and C_Timer and C_Timer.After then
+    S.asked = true
+    C_Timer.After(S.DELAY, function()
+      if not InCombat() and S.VolunteerDue() then pcall(S.OpenVolunteers) end
+    end)
+    return
+  end
   if S.asked or not S.Due() or not (C_Timer and C_Timer.After) then return end
   S.asked = true
   C_Timer.After(S.DELAY, function() pcall(S.MaybeShow) end)
@@ -1076,6 +1138,115 @@ local function Para(parent, text, font, w)
   if t.SetWordWrap then t:SetWordWrap(true) end
   t:SetText(text)
   return t
+end
+
+-- The volunteers' page (Kooki3z 2026-12-02): the three roles as a radio list, each its name and a line under it (as
+-- Options' list), then what volunteering gives, where a Collector sends its data with a Copy Link each (Options'
+-- O.VolunteerLinks, O.CopyLink: the copy window, as the game can't open links), and what's collected. Every line wraps
+-- within the panel (S.W - 36 wide), the panel as tall as its lines; the window grows to it (S.Refresh).
+S.VOLUNTEER_ROLES = { "none", "scanner", "collector" }
+function S.VolunteerChoices()
+  return {
+    none = { L["Neither"], L["Nothing is scanned, sent or kept."] },
+    scanner = { L["Scanner"], L["Notes the NPCs and places you see and hands them to a Collector nearby, in game."] },
+    collector = { L["Collector"], L["Also keeps nearby Scanners' notes, to send to us from the website or the Collector app."] },
+  }
+end
+-- A role picked (here or in Options): the player's own choice from now on (Core's default-to-Scanner leaves it be).
+function S.PickVolunteer(role)
+  GPS().volunteerRole = role
+  local db = DB()
+  if db then db.volunteerPicked = true end
+  S.ApplyAll()
+  S.Refresh()
+  return true
+end
+function S.BuildVolunteerPanel(f)
+  local W = S.W - 36
+  local pn = CreateFrame("Frame", nil, f)
+  pn:SetSize(W, 300)
+  pn.focusRows, pn.radios, pn.texts = {}, {}, {}
+  local choices = S.VolunteerChoices()
+  local lines = {} -- (top to bottom: { region, gap above })
+  for _, role in ipairs(S.VOLUNTEER_ROLES) do
+    local b = CreateFrame("Button", nil, pn)
+    b:SetSize(W, 34)
+    b.role = role
+    b.dot = CreateFrame("CheckButton", nil, b, "UIRadioButtonTemplate")
+    b.dot:SetPoint("TOPLEFT", 0, -2)
+    b.dot:EnableMouse(false)
+    b.name = b:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    b.name:SetPoint("TOPLEFT", 24, -2)
+    b.name:SetText(choices[role][1])
+    b.desc = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    b.desc:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -2)
+    b.desc:SetWidth(W - 24)
+    b.desc:SetJustifyH("LEFT")
+    if b.desc.SetWordWrap then b.desc:SetWordWrap(true) end
+    b.desc:SetText(choices[role][2])
+    pn.texts[#pn.texts + 1] = b.desc
+    b:SetScript("OnClick", function(self) S.PickVolunteer(self.role) end)
+    pn.radios[#pn.radios + 1] = b
+    pn.focusRows[#pn.focusRows + 1] = { b }
+    lines[#lines + 1] = { b, #lines == 0 and 0 or 2 }
+  end
+  local function Text(text, gap)
+    local t = Para(pn, text, nil, W)
+    pn.texts[#pn.texts + 1] = t
+    lines[#lines + 1] = { t, gap }
+    return t
+  end
+  Text(L["As a Scanner or Collector you can report problems right in the game: the map menu's \"?\" Report a Problem button sends us debug information about the exact issue you're seeing, to help improve AzerothGPS for everyone."], 10)
+  Text(L["Collectors send their collected data by uploading their saved file on our website, or with the AzerothGPS Collector app, which sends it by itself:"], 6)
+  local O = ns.Options
+  local copies = {}
+  for _, link in ipairs(O and O.VolunteerLinks and O.VolunteerLinks() or {}) do
+    local row = CreateFrame("Frame", nil, pn)
+    row:SetSize(W, 26)
+    row.label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    row.label:SetPoint("LEFT", 12, 0)
+    row.label:SetText(link.label .. ": |cffffd100" .. link.short .. "|r")
+    local copy = GoldButton(row, L["Copy Link"], function() if O.CopyLink then O.CopyLink(link.url) end end)
+    copy:SetPoint("RIGHT", 0, 0)
+    copy.link = link
+    copies[#copies + 1] = copy
+    pn["copy_" .. link.id] = copy
+    lines[#lines + 1] = { row, 2 }
+  end
+  if copies[1] then pn.focusRows[#pn.focusRows + 1] = copies end
+  Text(L["Collected: the NPCs you see (rares and bosses too), crafting stations, mailboxes, meeting stones, portals and where they take you, and spots where your route suddenly turned back: what, where and when, and what an NPC's windows show when you open them. Never players, chat, your names, guild, realm, your items or finds."], 8)
+  Text(L["Scanner is on unless you pick Neither. Change it any time in Options > General."], 6)
+  -- (stacked, each under the one before; the panel as tall as they are, measured as they wrap)
+  local function Lay()
+    local y = 0
+    for _, l in ipairs(lines) do
+      local r, gap = l[1], l[2]
+      y = y + gap
+      r:ClearAllPoints()
+      r:SetPoint("TOPLEFT", pn, "TOPLEFT", 0, -y)
+      if r.desc then
+        local h = r.desc.GetStringHeight and tonumber(r.desc:GetStringHeight()) or 12
+        r:SetHeight(math.max(30, 18 + (h or 12)))
+      end
+      local h = r.GetStringHeight and tonumber(r:GetStringHeight()) or r:GetHeight()
+      y = y + (h or 12)
+    end
+    pn:SetHeight(y + 4)
+  end
+  pn.Sync = function()
+    local role = ns.Volunteers and ns.Volunteers.Role() or GPS().volunteerRole or "none"
+    for _, b in ipairs(pn.radios) do
+      local on = b.role == role
+      b.dot:SetChecked(on)
+      b.name:SetTextColor(on and 1 or 0.85, on and 0.82 or 0.85, on and 0 or 0.85)
+    end
+    Lay()
+  end
+  pn.Picked = function() -- (the radio of the role on: the controller's focus as the page opens, S.FocusFirst)
+    for _, b in ipairs(pn.radios) do if b.dot:GetChecked() then return b end end
+  end
+  pn.Sync()
+  return pn
 end
 
 -- The center map's page: the tap-to-toggle box and how the key works, Hide when combat starts, its key; beside them
@@ -1396,6 +1567,15 @@ function S.FocusFirst()
       if b.lit:IsShown() then ci = n end
     end
   end
+  -- (no cards, a panel with a pick of its own, the volunteers' radios: the focus on the one picked)
+  local page = n == 0 and S.pages and S.pages[S.at]
+  local pn = page and page.panel and f.panels and f.panels[page.id]
+  local want = pn and pn.Picked and pn.Picked()
+  if want then
+    for ri, row in ipairs(S.Rows()) do
+      if row[1] == want then return S.SetFocus(ri, 1) end
+    end
+  end
   S.SetFocus(1, ci)
 end
 function S.PadDo(what)
@@ -1450,9 +1630,13 @@ local function PadButton(key)
   padButtons[key] = b
   return b
 end
--- Bound while the setup shows with a controller in use (whatever the controller option says), out of combat.
+-- Bound while the setup shows with a controller detected (whatever the controller option says), out of combat: a
+-- device there and its input seen, the mouse not used since (Pad.Detected, as the map's own pad hints). The hints
+-- ("D-pad: Move   A: Pick   B: Back") and the focus box with them; a client reporting a device with none in use shows
+-- none (Kooki3z 2026-12-03: the setup showed them with no controller in use). Live: Pad.SawInput.
 function S.PadWanted()
-  return S.Shown() and ns.Pad ~= nil and ns.Pad.Device() ~= nil and not InCombat()
+  local P = ns.Pad
+  return S.Shown() and P ~= nil and (P.Detected and P.Detected() or false) and not InCombat()
 end
 S.padBound = false
 function S.PadApply()

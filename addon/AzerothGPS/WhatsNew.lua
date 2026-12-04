@@ -12,7 +12,7 @@
 -- the first-run setup (Setup.lua) instead, this as its last page (Kooki3z: "new installs get the welcome only, and the
 -- What's New content becomes the welcome's last page"); the setup opening sets the stamp too: nobody sees it twice.
 -- Any time again: Options > Help's What's New, or /agps whatsnew. Options > Help's What's new list (Options.lua's
--- O.WHATS_NEW) is the latest release's (1.4.5 has no popup of its own: this stays 1.4.4's, its arrow action its own).
+-- O.WHATS_NEW) is the latest release's (1.4.5 and 1.4.6 have no popup of their own: this stays 1.4.4's, its arrow action its own).
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 
@@ -52,7 +52,7 @@ local function Known(key)
   return false
 end
 -- The popup's own arrow action, kept with it (1.4.5: Options > Help's list is 1.4.5's and has no arrow entry, while
--- the popup stays 1.4.4's till 1.4.6; Kooki3z 2026-12-02); O.NewsAction / O.NewsClick read it as Help's.
+-- the popup stays 1.4.4's, Kooki3z 2026-12-02, and in 1.4.6 too, 2026-12-03); O.NewsAction / O.NewsClick read it as Help's.
 W.ARROW_ACTION = { key = W.ARROW_KEY, value = "3d", back = "classic", useLabel = L["Use 3D Arrow"],
   backLabel = L["Use Classic Arrow"], onText = L["3D arrow on."], waitText = L["Log out and back in to load the new art."],
   ready = function() return ns.Arrow and ns.Arrow.Showing3D and ns.Arrow.Showing3D() end }

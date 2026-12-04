@@ -2720,7 +2720,7 @@ R.ONE_WAY_YD = 1.5
 function R.OneWayEdges(cont, edges)
   local lines = ns.RoadOneWay and ns.RoadOneWay[cont]
   if not (lines and lines[1]) then return nil end
-  local out, looked = nil, 0
+  local out, looked, work = nil, 0, 0
   local r = R.ONE_WAY_YD
   for _, L in ipairs(lines) do
     local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
@@ -2740,6 +2740,9 @@ function R.OneWayEdges(cont, edges)
         local d2 = dx * dx + dy * dy
         if d2 <= best then best, at = d2, acc + math.sqrt(l2) * t end
         acc = acc + math.sqrt(l2)
+        -- (by the clock: one edge's points against a long one-way walk were 25 ms in one go, 1.4.6's slow-client run)
+        work = work + 1
+        BreatheIfOver(work, 256)
       end
       return at
     end
@@ -3949,6 +3952,7 @@ function R.Reset()
     if j.dropped then pcall(j.dropped) end
   end
   warmed, warming = {}, {}
+  R.warmBatch, R.warmSliceAt = {}, nil
   R.ClearSegMemo()
   R.ClearSketches()
 end
@@ -4056,7 +4060,12 @@ function R.Pump(deadline, now, keepOn, plain)
     j.started = true
     local wasLow = lowJob
     lowJob = j.low and j.bg or nil
+    -- (a warm-up: the time one last ran kept, R.WarmUp's wait: none given up on while warm-ups run, the one queued
+    -- first included; its own time summed, R.WarmProgress)
+    local t0 = j.warm and now()
+    if t0 then R.warmSliceAt = GetTime() end
     local ok, c, path = coroutine.resume(j.co)
+    if t0 then j.ms = j.ms + now() - t0 end
     lowJob = wasLow
     slice.stop, slice.now = nil, nil
     if wasBuilding or building[j.co] then pumpBuilt = true end
@@ -4068,6 +4077,7 @@ function R.Pump(deadline, now, keepOn, plain)
         if not ok and j.dropped then pcall(j.dropped) end -- (its search failed: as dropped, R.Reset)
       elseif j.warm then
         warming[j.cont] = nil
+        j.over = true
       elseif j.links then -- (offroad links a route wanted: recalculate)
         finished, fixed = true, true
       else
@@ -5473,10 +5483,38 @@ R.PLACE_ROAD_YD = 1.5
 -- route each time it's trimmed as the player goes on, every 2 yd, and a nearest-road search a stretch was 20-30 ms
 -- in Orgrimmar, the map's panel and the arrow each: heavy stuttering running through it, 2026-11-13)
 R.PLACE_MEMO_MAX = 20000
+-- The nearest road within `yd` of (x, y), as R.NearestEdges(cont, x, y)[1] is when it's that near (the same road, by
+-- yards then by edge): its edge and yards, else nil. Only the buckets within `yd` looked at (the segment index holds a
+-- segment in every bucket its box covers): the full search went out ENTRY_SLACK (400 yd) past the nearest, and a new
+-- route's maneuvers asked it for each of its stretches in one frame, 54 ms of a 91 ms one landing a route into
+-- Hammerfall (the slow client's clock, 1.4.6).
+function R.NearestEdgeWithin(cont, x, y, yd)
+  local g = GraphQuery(cont, x, y)
+  if not g then return nil end
+  local idx = SegIndex(g)
+  local x0, x1 = math.floor((x - yd) / SEG_BUCKET), math.floor((x + yd) / SEG_BUCKET)
+  local y0, y1 = math.floor((y - yd) / SEG_BUCKET), math.floor((y + yd) / SEG_BUCKET)
+  local bestE, bestD
+  for kx = x0, x1 do
+    for ky = y0, y1 do
+      local bucket = idx[Key(kx, ky)]
+      if bucket then
+        for j = 1, #bucket - 2, 3 do
+          local ei, i = bucket[j], bucket[j + 1]
+          if not (g.attached and g.attached[ei]) then
+            local e = g.e[ei]
+            local d = math.sqrt((SegDist2(x, y, e[i], e[i + 1], e[i + 2], e[i + 3])))
+            if d <= yd and (not bestD or d < bestD or (d == bestD and ei < bestE)) then bestE, bestD = ei, d end
+          end
+        end
+      end
+    end
+  end
+  return bestE, bestD
+end
 local function PlaceLookup(g, cont, x, y)
-  local c = R.NearestEdges(cont, x, y)[1]
-  if not c or c.dist > R.PLACE_ROAD_YD then return nil end
-  local ei = c.edge
+  local ei = R.NearestEdgeWithin(cont, x, y, R.PLACE_ROAD_YD)
+  if not ei then return nil end
   if g.indoor and g.indoor[ei] then return "building" end
   if g.cave and g.cave[ei] then
     local P = ns.Passability
@@ -5707,17 +5745,22 @@ function R.NearestEdgesAll(cont, x, y, ok, keep)
 end
 
 -- Whether (x, y) is a road junction (a node where three or more roads meet).
-function R.JunctionAt(cont, x, y)
-  local g = GraphQuery(cont, x, y)
-  if not g then return false end
+-- (its index made once: in the warm-up's slices, else at the first look)
+function R.JunctionIndex(g)
   if not g.junctions then
     local j = {}
     for n = 1, g.count do
+      Breathe(n, 4000)
       if g.adjIdx[n + 1] - g.adjIdx[n] >= 3 then j[Key(math.floor(g.n[n * 2 - 1] + 0.5), math.floor(g.n[n * 2] + 0.5))] = true end
     end
     g.junctions = j
   end
-  return g.junctions[Key(math.floor(x + 0.5), math.floor(y + 0.5))] or false
+  return g.junctions
+end
+function R.JunctionAt(cont, x, y)
+  local g = GraphQuery(cont, x, y)
+  if not g then return false end
+  return R.JunctionIndex(g)[Key(math.floor(x + 0.5), math.floor(y + 0.5))] or false
 end
 
 -- Whether the route's stretch (x1, y1)-(x2, y2) on `cont` goes up (1) or down (-1) stairs (a capital's
@@ -5727,13 +5770,15 @@ R.SOURCE_STAIR = 6
 R.STAIR_MIN_Z = 3
 R.STAIR_CELL = 8 -- yards: the cells the stairs' pieces are looked up by
 R.STAIR_REACH = 2 -- yards: a stretch's middle this close to a stair road is on it
-function R.StairAt(cont, x1, y1, x2, y2)
-  local g = GraphQuery(cont, x1, y1)
-  if not (g and g.nz) then return nil end
+-- The stairs' pieces of graph `g` by STAIR_CELL cells, made once: in the warm-up's slices (1.4.6: made at the first
+-- route's first turns, in the frame, 35 ms on the slow client's clock), else at the first look.
+function R.StairIndex(g)
+  if g.stairs or not g.nz then return g.stairs end
   local C = R.STAIR_CELL
-  if not g.stairs then
+  do
     local idx = {}
-    for _, e in ipairs(g.e) do
+    for ei, e in ipairs(g.e) do
+      Breathe(ei, 2000)
       local za, zb
       if e[4] == R.SOURCE_STAIR then za, zb = g.nz[e[1]], g.nz[e[2]] end
       if za and zb and math.abs(zb - za) >= R.STAIR_MIN_Z then
@@ -5759,6 +5804,13 @@ function R.StairAt(cont, x1, y1, x2, y2)
     end
     g.stairs = idx
   end
+  return g.stairs
+end
+function R.StairAt(cont, x1, y1, x2, y2)
+  local g = GraphQuery(cont, x1, y1)
+  if not (g and g.nz) then return nil end
+  local C = R.STAIR_CELL
+  R.StairIndex(g)
   local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
   local list = g.stairs[Key(math.floor(mx / C), math.floor(my / C))]
   if not list then return nil end
@@ -8476,10 +8528,62 @@ end
 -- Build a continent's road data (graph, indexes) and decode the terrain around (x, y) as a
 -- background job, the first time a route is needed there: otherwise the first route pays
 -- for all of it in one frame (a few hundred ms). Returns true while that's still running
--- (Nav waits for it, up to WARM_WAIT seconds, then works the route out anyway).
+-- (Nav waits for it to its end, showing how far it is, R.WarmProgress; only a warm-up no slice has run for WARM_WAIT
+-- seconds is given up on, the route worked out anyway).
 R.WARM = true -- tests: off
 R.WARM_WAIT = 10
 R.WARM_TERRAIN_YD = 800
+-- The road data's loading as a share (1.4.6, Kooki3z: "Show loading percentage if needed in directions and/or steps"):
+-- the time a warm-up's slices have run against the time it's expected to take on this PC: WARM_COST for each point of
+-- its level's roads, in turns of a little loop (R.WarmRate's, timed once a batch: how fast this PC runs Lua). Measured
+-- by the CPU clock under the tests' Lua 5.1 (the build's collector and C calls in it), each turn the loop's
+-- WARM_BENCH_INSTR instructions. Its steps alone weren't a measure: their cost differs a hundredfold between the loops
+-- (Undercity's road joins, a few dozen steps for most of its time). Never past WARM_MOST till it's done: the data
+-- grows, and the guess may fall short.
+R.warmBatch = {}
+-- (2026-12-03, a dev PC at 340k the loop's instructions a ms: Eastern Kingdoms 1.35 s for 24,584 points, Kalimdor
+-- 1.51 s for 16,012, Undercity 0.59 s for 18,149)
+R.WARM_COST = { [0] = 18500, [1] = 31500, [10001] = 11000 }
+R.WARM_COST_OTHER = 20000
+R.WARM_MOST = 0.99
+R.WARM_BENCH_N = 3000
+R.WARM_BENCH_INSTR = 14 -- (R.WarmRate's loop's instructions a turn, counted by a hook: 42,135 for 3,000)
+R.WARM_RATE_OTHER = 340000 -- (with no clock to time it by: the dev PC's)
+-- Lua instructions a millisecond on this PC (and in a test, on its clock).
+function R.WarmRate()
+  if not debugprofilestop then return R.WARM_RATE_OTHER end
+  local t, s, N = {}, 0, R.WARM_BENCH_N -- (s: the sum read, so the reads are work)
+  local t0 = debugprofilestop()
+  for i = 1, N do
+    local k = i % 64 + 1
+    t[k] = (t[k] or 0) + i * 0.5
+    s = s + (t[(i * 7) % 64 + 1] or 0)
+  end
+  local ms = debugprofilestop() - t0
+  return R.WARM_BENCH_INSTR * N / math.max(ms, 0.001)
+end
+-- The milliseconds a warm-up of `cont` is expected to take at `rate` (instructions a ms).
+function R.WarmExpect(cont, rate)
+  local roads = ns.Roads and ns.Roads[cont]
+  local n = 0
+  for _, e in ipairs(roads and roads.e or {}) do n = n + (type(e[5]) == "string" and #e[5] / 4 or #e / 2) end
+  return math.max(1, n * (R.WARM_COST[cont] or R.WARM_COST_OTHER) / math.max(rate or 1, 1))
+end
+-- The share of the road data loaded (0 to WARM_MOST) while a warm-up runs, else nil.
+function R.WarmProgress()
+  local done, all, running = 0, 0, false
+  for _, j in ipairs(R.warmBatch) do
+    all = all + j.expect
+    if j.over then
+      done = done + j.expect
+    else
+      running = true
+      done = done + math.min(j.ms, j.expect)
+    end
+  end
+  if not running then return nil end
+  return math.min(R.WARM_MOST, done / all)
+end
 -- Whether `cont`'s road graph is built (or it has no roads): drawing the road network waits for
 -- it (built in the background by WarmUp) rather than building it all at once in a frame.
 function R.GraphReady(cont) return graphs[cont] ~= nil end
@@ -8540,6 +8644,8 @@ function R.RebuildGraph(cont, side)
     if g then
       SegIndex(g)
       NodeBuckets(g)
+      R.StairIndex(g)
+      R.JunctionIndex(g)
     end
     return g
   end, function()
@@ -8549,10 +8655,15 @@ function R.RebuildGraph(cont, side)
     if ns.Nav and ns.Nav.Invalidate then ns.Nav.Invalidate(true) end
   end, true, nil, function() rebuilding[cont] = nil end)
 end
+-- (1.4.6, Kooki3z: CPU spikes after login. The wait was from the warm-up's start: on a slower PC its slices took longer
+-- than WARM_WAIT, and past it every road query in the frame (the floor followed, the map's roads) built the rest of the
+-- continent's roads there, 1.3 s on a dev PC, 10 s on the slow client's clock. Now from the last slice a warm-up ran
+-- (any: another one queued ahead of it, Undercity's after a route was asked, holds it back meanwhile): warm-ups
+-- still running are waited on to their end, and only if the pump has left them all alone that long are they given up)
 function R.WarmUp(cont, x, y)
   if not R.WARM or R.SYNC_WALKS then return false end
   local started = warming[cont]
-  if started then return GetTime() - started < R.WARM_WAIT end
+  if started then return GetTime() - math.max(started, R.warmSliceAt or started) < R.WARM_WAIT end
   if warmed[cont] then return false end
   if not (ns.Roads and ns.Roads[cont]) then
     warmed[cont] = true
@@ -8561,16 +8672,33 @@ function R.WarmUp(cont, x, y)
   warmed[cont], warming[cont] = true, GetTime()
   local key = "warm:" .. cont
   walkQueued[key] = true
-  table.insert(walkJobs, 1, { key = key, warm = true, cont = cont, co = coroutine.create(function()
+  -- (the loading percentage's batch: the warm-ups queued since none was)
+  local batch = R.warmBatch
+  for _, j in ipairs(walkJobs) do
+    if j.warm then batch = nil break end
+  end
+  if batch then
+    for k in pairs(batch) do batch[k] = nil end
+    R.warmRate = R.WarmRate()
+  end
+  local job = { key = key, warm = true, cont = cont, ms = 0, expect = R.WarmExpect(cont, R.warmRate) }
+  R.warmBatch[#R.warmBatch + 1] = job
+  table.insert(walkJobs, 1, job)
+  job.co = coroutine.create(function()
+    -- (the city grids round the spot read too, in slices: the floor followed read Stormwind's in the frame, 115 ms on
+    -- the slow client's clock; 1.4.6)
+    if x and y and ns.CityGrid and ns.CityGrid.WarmNear then ns.CityGrid.WarmNear(cont, x, y, R.WARM_TERRAIN_YD) end
     local g = Graph(cont)
     if not g then return end
     SegIndex(g)
     NodeBuckets(g)
+    R.StairIndex(g) -- (the turns' stairs and junctions: not at the first route's first turns, in the frame)
+    R.JunctionIndex(g)
     if x and y and ns.Passability and ns.Passability.WarmRows then ns.Passability.WarmRows(cont, x, y, R.WARM_TERRAIN_YD) end
     -- (the map's index of the roads for drawing them, and the zones too high for the player)
     if ns.GPS and ns.GPS.WarmRoadIndex then ns.GPS.WarmRoadIndex(cont) end
     R.RedZones()
     if ns.GPS and ns.GPS.WarmLines then ns.GPS.WarmLines() end -- (and the map's lines for them)
-  end) })
+  end)
   return true
 end

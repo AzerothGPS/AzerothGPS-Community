@@ -81,9 +81,11 @@ local DY = { 0, 1, 0, -1, 1, 1, -1, -1 }
 BG.BLOCK = 32
 
 -- A part's tokens (worldbake._rle undone), each `width(part, i)` characters: a list of strings.
-local function Tokens(part, width)
-  local out, i, n = {}, 1, #part
+local function Tokens(part, width, breathe)
+  local out, i, n, t = {}, 1, #part, 0
   while i <= n do
+    t = t + 1
+    breathe(t, 4000)
     if byte(part, i) == REP then
       local last = out[#out]
       for _ = 1, DEC[byte(part, i + 1)] + 2 do out[#out + 1] = last end
@@ -99,16 +101,18 @@ end
 
 -- A variant's grid (its string: "x0,y0,w,h|counts|recs|zs|links", buildinggrid.encode) in the city grid's layout:
 -- { x0, y0, w, h, cell, zmin, zq, offs, block, n, cells, s, base, flags (a character a surface: its flags) }.
-function BG.Decode(str, cell, zq, z0, implied)
+-- `breathe` (Router.Breathe): decoded in a background job's slices (BG.Later's), never under a pcall.
+function BG.Decode(str, cell, zq, z0, implied, breathe)
+  breathe = breathe or BG.NoBreathe
   local head, counts, recs, zs, lks = str:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
   if not head then return nil end
   local x0, y0, w, h = head:match("^(-?%d+),(-?%d+),(%d+),(%d+)$")
   x0, y0, w, h = tonumber(x0), tonumber(y0), tonumber(w), tonumber(h)
-  local cnt = Tokens(counts, function() return 1 end)
+  local cnt = Tokens(counts, function() return 1 end, breathe)
   if #cnt ~= w * h then return nil end
-  local rec = Tokens(recs, function() return 2 end)
-  local zt = Tokens(zs, function(p, i) return DEC[byte(p, i)] == ZESC and 4 or 1 end)
-  local lt = Tokens(lks, function(p, i) return byte(p, i) == 49 and 5 or 1 end) -- ("1": 4 characters after)
+  local rec = Tokens(recs, function() return 2 end, breathe)
+  local zt = Tokens(zs, function(p, i) return DEC[byte(p, i)] == ZESC and 4 or 1 end, breathe)
+  local lt = Tokens(lks, function(p, i) return byte(p, i) == 49 and 5 or 1 end, breathe) -- ("1": 4 characters after)
   -- (the heights, cell by cell: each against its prediction)
   local zof, pos, last, vmin = {}, 1, nil, math.huge
   local cn = {}
@@ -116,6 +120,7 @@ function BG.Decode(str, cell, zq, z0, implied)
     local prev = nil
     for b = 0, h - 1 do
       local ci = a * h + b
+      breathe(ci + 1, 1000)
       local n = DEC[byte(cnt[ci + 1])]
       cn[ci] = n
       if n == 0 then
@@ -147,6 +152,7 @@ function BG.Decode(str, cell, zq, z0, implied)
   for a = 0, w - 1 do
     for b = 0, h - 1 do
       local ci = a * h + b
+      breathe(ci + 1, 250)
       if ci % BG.BLOCK == 0 then base[#base + 1] = nS end
       local n = cn[ci]
       cells[#cells + 1] = sub(ALPHA, n + 1, n + 1)
@@ -239,17 +245,40 @@ local function RegionAt(cont, x, y)
 end
 BG.RegionAt = RegionAt
 
+function BG.NoBreathe() end
+-- (1.4.6, measured by the slow client's instruction clock with world routing on: a building's grid decoded at its first
+-- look was 161 ms in one slice (Thandol Span), a fine patch's with its walls cut 100 ms more (Hammerfall)) A grid not
+-- made yet, in the game (the Router's background work on): made in a background job of its own (`grid:<key>`, `make`
+-- given Router.Breathe: its loops pause), nil now and BG.waiting set: WorldGrid's leg is "pending" meanwhile, and the
+-- trip is worked out again when it's made (so routes are as with it made at once). True when queued.
+BG.SLICED = true -- (off: made at once, as before; the tests' yardstick)
+function BG.Later(key, make)
+  local Rt = ns.Router
+  if not (BG.SLICED and Rt and Rt.WARM and not Rt.SYNC_WALKS and Rt.Background and Rt.Breathe) then return false end
+  BG.waiting = true
+  local function again()
+    local N = ns.Nav
+    if N and N.Invalidate then N.Invalidate(true) end
+  end
+  Rt.Background("grid:" .. key, function() make(Rt.Breathe) end, again, true)
+  return true
+end
+
 -- A placement's grid: the city grid's `c` (CityGrid.lua reads it as one of its cities'), in the placement's frame, its
--- heights the frame's (the placement's z less).
-function BG.Grid(p)
+-- heights the frame's (the placement's z less). `breathe`: made in BG.Later's job; without, in the game it's queued there.
+function BG.Grid(p, breathe)
   if p.grid then return p.grid end
   local reg = BG.regions[p.key]
   if not reg then return nil end
   local d = reg.grids[p.v]
   if d == nil then
+    if not breathe and BG.Later("bg:" .. tostring(p.key) .. ":" .. p.v, function(b) BG.Grid(p, b) end) then
+      return nil
+    end
     local e = reg.e
-    d = BG.Decode(e.m[p.v], e.cell, e.zq, e.z0, e.implied or 8) or false
-    reg.grids[p.v] = d
+    d = BG.Decode(e.m[p.v], e.cell, e.zq, e.z0, e.implied or 8, breathe) or false
+    if reg.grids[p.v] == nil then reg.grids[p.v] = d end
+    d = reg.grids[p.v]
   end
   if not d then return nil end
   local c = { name = "bld:" .. p.key .. ":" .. p.i, d = {}, cont = p.cont, lv = -1, cell = d.cell, x0 = d.x0, y0 = d.y0,
@@ -391,7 +420,11 @@ function BG.DoorWalk(c, fx, fy, fz, out, ox, oy)
   local CG = ns.CityGrid
   local function Work()
     local doors = {}
+    local Rt0 = R()
     for ci = 0, c.w * c.h - 1 do
+      -- (by the clock, in a job: a building's every cell looked over was 50 ms of one slice landing a route into
+      -- Hammerfall, 1.4.6's slow-client run)
+      if ci % 64 == 63 and Rt0.SliceOver and Rt0.SliceOver() then coroutine.yield() end
       local n = CG.Count(c, ci)
       if n > 0 then
         local f = CG.First(c, ci)

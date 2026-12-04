@@ -459,7 +459,10 @@ function MX.GridHeights(level, x, y)
   local CG, WG = ns.CityGrid, ns.WorldGrid
   local out = {}
   local name = CG and CG.CityFor and CG.CityFor(level, x, y)
-  local c = name and CG.City and CG.City(name)
+  -- (its grid not read yet: read in the background, none meanwhile; 1.4.6, the first redraw after login read
+  -- Stormwind's in the frame)
+  local c = name and CG.CityNow and CG.CityNow(name)
+  if name and not c then return out, nil, nil end
   if c and CG.SurfacesAt then
     for _, e in ipairs(CG.SurfacesAt(c, x, y)) do out[#out + 1] = e.z end
     return out, c.cell, "city"

@@ -29,7 +29,9 @@ local rows = {} -- the later stops, as many as fit the directions' height
 local rowsUnder -- the text line the rows go under (line4; line1 with the stops alone)
 local ROW_H = 14 -- a row's height at text size 100%
 local path, maneuvers, textWait = nil, nil, 0
+local svBtn -- (the Play button of StreetView's offer on a flight: A.SvOffer)
 local lastSet = {} -- (the rotation, color and jump icon as last set: not set again while unchanged)
+A.BUSY_REDRAW_MS = 25 -- (a redraw of the map this long: the text waits a frame, once)
 A.SET_ROT = 0.005 -- radians the facing turns before the arrow is set again (about a third of a degree)
 local jumpIcon
 
@@ -338,6 +340,207 @@ local function QuestHeldText()
   return RenderLines(lines)
 end
 
+-- At a ride's boarding with the walk there done (1.4.6, item 216, Kooki3z 2026-12-03: "do the same thing with the
+-- arrived paused blue arrow for routes boarding a flight at the flight master, arrow still spins within 2yds of the
+-- flight master"): the walk ahead ending at a flight, zeppelin, boat or tram (the path's `ride`) and the player within
+-- BOARD_HOLD_YD of its end (the flight master, the dock), on its level: the Arrived look (held, the flight's blue), what
+-- to do there under it ("Talk to the flight master", "Board the boat"), instead of the arrow turning round and round
+-- as the yards left go to 0. Held until BOARD_HOLD_LEAVE_YD away. Not a lift, portal or teleporter (walked onto or
+-- into, just so: the arrow leads there), nor a hearthstone's or a mage's (their own). Looked at every frame (Update),
+-- from the path as last worked out: no reroute.
+A.BOARD_HOLD_YD, A.BOARD_HOLD_LEAVE_YD = 5, 6
+A.BOARD_HOLD_TEXT = {
+  flight = L["Talk to the flight master"],
+  zeppelin = L["Board the zeppelin"],
+  boat = L["Board the boat"],
+  tram = L["Board the tram"],
+}
+function A.BoardHold(px, py, cont)
+  local p = path
+  local t = p and p.ends == "ride" and p.ride
+  if not (t and px and A.BOARD_HOLD_TEXT[t[8]]) or t.use or t.ask then return nil end
+  local N = ns.Nav
+  if (N.PlayerLevel and N.PlayerLevel(cont) or cont) ~= p.cont then return nil end
+  local n = #p.pts
+  if n < 2 then return nil end
+  local r = A.boardHeld and A.BOARD_HOLD_LEAVE_YD or A.BOARD_HOLD_YD
+  if (p.pts[n - 1] - px) ^ 2 + (p.pts[n] - py) ^ 2 > r * r then return nil end
+  return t[8]
+end
+
+-- StreetView's Is This Elwynn? offered on a flight (1.4.6, item 218, Kooki3z 2026-12-03: "When boarding a flight, if
+-- player has Streetview installed, take over directions or route steps with a 10 sec countdown question to play a round
+-- of Is this Elwynn with a play button. If pressed start 1 round with bots normal difficulty"). As a flight takes off
+-- (Taxi.Current, its take-off `start`: once a flight), StreetView's public API there (AzerothGPS_StreetView.StartRound,
+-- StreetView 1.0.10; an older one, or none: nothing offered) and able to start one now (CanStartRound), not in combat,
+-- the option on (`svFlightOffer`): the directions say "Play a round of Is This Elwynn?" for SV_OFFER_SECONDS with its
+-- seconds left and a Play button, the arrow up and blue as on the flight. Play: one round against bots, Normal. Over at
+-- 0, landed, combat, or a route change of the player's: the directions as before.
+A.SV_OFFER_SECONDS = 10
+A.svOffer, A.svOfferedFor = nil, nil
+function A.StreetViewGame()
+  local sv = rawget(_G, "AzerothGPS_StreetView")
+  if type(sv) ~= "table" or type(sv.StartRound) ~= "function" or type(sv.CanStartRound) ~= "function" then return nil end
+  return sv
+end
+local function InCombat() return (InCombatLockdown and InCombatLockdown()) or ns.inCombat and true or false end
+-- A controller (1.4.6, Kooki3z 2026-12-03: the Play button "the same button theme we use for setup", and so a pad's A
+-- as the setup's): while the offer shows with a pad in use, out of combat, A plays. The map open with its own bindings
+-- (Pad.lua): its Yes does it (A.SvPadPlay); else an override binding of ours on A (PAD1), as the setup's own
+-- (Setup.lua's S.PadApply), cleared as the offer ends and before combat's lockdown (Pad.Clear). The button shows A.
+A.SV_PAD_KEY = "PAD1"
+A.SV_PAD_OWNER = "AzerothGPSSvOfferPadOwner"
+A.SV_PAD_BUTTON = "AzerothGPSSvOfferPad"
+A.svPadBound = false
+local svPadOwner
+local function SvPadOwner()
+  if svPadOwner then return svPadOwner end
+  svPadOwner = CreateFrame("Frame", A.SV_PAD_OWNER, UIParent)
+  svPadOwner:Hide() -- (never shown: only the binding's owner)
+  local b = CreateFrame("Button", A.SV_PAD_BUTTON, svPadOwner)
+  b:RegisterForClicks("AnyDown")
+  b:SetScript("OnClick", function()
+    if ns.Pad and ns.Pad.SawInput then pcall(ns.Pad.SawInput, true) end
+    local ok, err = pcall(A.SvPadPlay)
+    if not ok and ns.GPS and ns.GPS.LogError then ns.GPS.LogError("streetview offer controller", err) end
+  end)
+  return svPadOwner
+end
+local function SvPadOthers() -- (the pad another's now: the map's, Options', the setup's, a companion's)
+  local P = ns.Pad
+  return (P and P.bound) or (P and P.Opt and P.Opt.Open and P.Opt.Open())
+    or (ns.Setup and ns.Setup.padBound) or (ns.Choices and ns.Choices.padBound) or (ns.NewMap and ns.NewMap.padBound)
+end
+-- A controller detected (Kooki3z 2026-12-03: "the controller icon should only be displayed if a controller is
+-- detected"): a device there and its input seen, the mouse not used since, as the map's own pad hints (Pad.Detected,
+-- Pad.used); a client reporting a device with none in use shows "Play" and leaves A alone.
+function A.SvPadDetected()
+  local P = ns.Pad
+  if not P then return false end
+  if P.Detected then return P.Detected() end
+  return (P.used and P.Device and P.Device() ~= nil) and true or false
+end
+function A.SvPadWanted()
+  local P = ns.Pad
+  return A.svOffer ~= nil and svBtn ~= nil and svBtn:IsShown() and A.SvPadDetected()
+    and not InCombat() and not SvPadOthers()
+end
+-- the button's text: "Play", with the pad's A before it while A plays
+local function SvLabel()
+  if not svBtn then return end
+  local text = L["Play"]
+  local P = ns.Pad
+  local bind = A.svPadBound and A.SV_PAD_KEY or (P and P.bound and P.Key and P.Key("yes")) or nil -- (the map's Yes)
+  if A.svOffer and bind and A.SvPadDetected() then
+    local key = (not bind:find("+", 1, true) and P.KeyIcon and P.KeyIcon(bind, 14))
+      or (P.BindLabel and P.BindLabel(bind)) or "A"
+    text = key .. " " .. text
+  end
+  if svBtn.agpsLabel ~= text then
+    svBtn.agpsLabel = text
+    if svBtn.Label then svBtn:Label(text) else svBtn:SetText(text) end
+  end
+end
+function A.SvPadApply()
+  if InCombatLockdown and InCombatLockdown() then return false end -- (cleared as the fight began: Pad.Clear)
+  local want = A.SvPadWanted() and true or false
+  if want ~= A.svPadBound then
+    local o = SvPadOwner()
+    if want then
+      pcall(SetOverrideBindingClick, o, true, A.SV_PAD_KEY, A.SV_PAD_BUTTON, "LeftButton")
+    else
+      pcall(ClearOverrideBindings, o)
+    end
+    A.svPadBound = want
+  end
+  SvLabel()
+  return want
+end
+function A.SvPadClear()
+  if svPadOwner and not (InCombatLockdown and InCombatLockdown()) then pcall(ClearOverrideBindings, svPadOwner) end
+  A.svPadBound = false
+end
+-- A pressed: Play, while the offer and its button show
+function A.SvPadPlay()
+  if not (A.svOffer and svBtn and svBtn:IsShown()) then return false end
+  A.SvPlay()
+  return true
+end
+local function SvOfferEnd()
+  A.svOffer = nil
+  if svBtn then svBtn:Hide() end
+  A.SvPadApply()
+end
+function A.SvOfferNow()
+  local N, o = ns.Nav, A.svOffer
+  local f = ns.Taxi and ns.Taxi.Current and ns.Taxi.Current()
+  if o then
+    if not f or f.start ~= o.start or GetTime() >= o.ends or InCombat() or N.playerEdits ~= o.edits
+      or S().svFlightOffer == false then
+      SvOfferEnd()
+      return nil
+    end
+    return o
+  end
+  if svBtn then svBtn:Hide() end
+  if A.svPadBound then A.SvPadApply() end
+  if not (f and f.start) or A.svOfferedFor == f.start or S().svFlightOffer == false or InCombat() then return nil end
+  local sv = A.StreetViewGame()
+  if not sv then return nil end
+  local ok, can = pcall(sv.CanStartRound)
+  if not (ok and can) then return nil end
+  A.svOfferedFor = f.start
+  A.svOffer = { start = f.start, ends = GetTime() + A.SV_OFFER_SECONDS, edits = N.playerEdits }
+  return A.svOffer
+end
+-- Play: one round against bots at Normal (StreetView's own game window takes it from there).
+function A.SvPlay()
+  SvOfferEnd()
+  textWait = 0
+  local sv = A.StreetViewGame()
+  if not sv or InCombat() then return false end
+  local ok, started = pcall(sv.StartRound, { rounds = 1, bots = true, difficulty = "normal" })
+  return (ok and started) and true or false
+end
+local function SvOfferText(o)
+  path, maneuvers = nil, {}
+  A.Turn(0, 0)
+  arrow:SetVertexColor(0.6, 0.8, 1)
+  lastSet.rot, lastSet.color = nil, nil
+  local left = math.max(1, math.ceil(o.ends - GetTime()))
+  line1:SetText(L["|cffffd100Play a round of Is This Elwynn?|r"])
+  line2:SetText(Format(L["One round against bots, Normal (%d s)"], left))
+  line3:SetText("")
+  line4:SetText("")
+  for _, row in ipairs(rows) do row:Hide() end
+  if not svBtn then
+    -- (the first-run setup's own button, its gold look and the forward one's as its Next: Setup.lua's S.GoldButton,
+    -- as wide as its text in each language, 22 high; Kooki3z 2026-12-03, "make it the same button theme we use for
+    -- setup". Without it, the game's)
+    local St, b = ns.Setup, nil
+    if St and St.GoldButton then
+      local ok, gb = pcall(St.GoldButton, dir, L["Play"], function() A.SvPlay() end, true)
+      if ok then b = gb end
+    end
+    if not b then
+      local ok, gb = pcall(CreateFrame, "Button", nil, dir, "UIPanelButtonTemplate")
+      b = ok and gb or CreateFrame("Button", nil, dir)
+      b:SetSize(90, 22)
+      b:SetText(L["Play"])
+      b:SetScript("OnClick", function() A.SvPlay() end)
+    end
+    b.agpsLabel = L["Play"]
+    b:SetPoint("TOPLEFT", line2, "BOTTOMLEFT", 0, -4)
+    svBtn = b
+    A.svPlayButton = b -- (the tests)
+  end
+  svBtn:SetFrameLevel(dir:GetFrameLevel() + 5)
+  svBtn:EnableMouse(true)
+  svBtn:Show()
+  A.SvPadApply()
+  return true
+end
+
 local function UpdateText(px, py, cont)
   local N = ns.Nav
   A.heldShown = nil
@@ -378,6 +581,8 @@ local function UpdateText(px, py, cont)
   useGlow:Hide()
   bang:Hide()
   dist:Hide()
+  local offer = A.SvOfferNow()
+  if offer then return SvOfferText(offer) end
   local r, d = N.route, N.dest
   -- (on a flight, the route cleared or paused: the flight's own, the arrow up and blue, until landing; Nav.FlightInfo)
   local flight = (not d or N.paused) and N.FlightInfo and N.FlightInfo(px, py, cont)
@@ -506,6 +711,8 @@ local function UpdateText(px, py, cont)
     useGlow:Show()
   end
   if held then ShowArrived() end
+  local boarding = held and A.boardHeld and A.BOARD_HOLD_TEXT[A.boardHeld]
+  if boarding then dist:SetText("|cff99ccff" .. boarding .. "|r") end -- (at the ride's boarding: what to do there)
   -- the stop: its marker and name, distance and ETA
   local speed = (cur and cur > 0.5 and not r.flying) and cur or (mounted and mount or walk)
   local yards, eta = N.FormatDistance(r.walkYards), N.FormatTime(N.TripSecs(r.walkYards, r.swimYards, r.rideSeconds, speed))
@@ -518,7 +725,11 @@ local function UpdateText(px, py, cont)
     line4:SetText("")
     return FillRows(LaterStops(r, speed), 1, line1, false, MoreStops)
   end
-  if held then -- (standing on it: "Arrived", as the map's route panel says at a stop reached)
+  if boarding then -- (at the ride's boarding: its words, "Board the flight to Orgrimmar")
+    local last = maneuvers[#maneuvers]
+    line1:SetText(last and last.kind == "board" and last.text or boarding)
+    line2:SetText("")
+  elseif held then -- (standing on it: "Arrived", as the map's route panel says at a stop reached)
     line1:SetText(L["|cff40ff40Arrived|r"])
     line2:SetText("")
   elseif r.flying then
@@ -781,8 +992,11 @@ local function Update(dt)
   -- (on a stop that stays, within N.HOLD_YD: the arrow held, "Arrived" under it; on or off the ring, the text and look
   -- are set this frame, not at the next text update)
   local held = (px and N.ArrivedHold and N.ArrivedHold(px, py, cont)) or false
-  if held ~= (A.held or false) then
-    A.held = held
+  -- (else at a ride's boarding, the walk there done: A.BoardHold)
+  local board = not held and px and A.BoardHold(px, py, cont) or nil
+  if board then held = true end
+  if held ~= (A.held or false) or board ~= A.boardHeld then
+    A.held, A.boardHeld = held, board
     textWait = 0
   end
   if N.questRouteStale and not N.OnQuestRoute() then N.questRouteStale = nil end
@@ -801,7 +1015,14 @@ local function Update(dt)
     A.still = false
   end
   textWait = textWait - dt
-  if textWait <= 0 then
+  -- (not in the frame of a heavy redraw of the map (a new route's first: its directions, its swims, 37 ms on the slow
+  -- client's clock), once: the text's own first look at the new route, 22 ms more, was in the same frame about one
+  -- time in three, a 60 ms frame; 1.4.6)
+  local G = ns.GPS
+  if textWait <= 0 and not A.textHeld and G and G.redrawAt == GetTime() and (G.redrawMs or 0) >= A.BUSY_REDRAW_MS then
+    A.textHeld = true
+  elseif textWait <= 0 then
+    A.textHeld = nil
     textWait = TEXT_EVERY
     local active = px and UpdateText(px, py, cont)
     -- no route: hidden and click-through (kept shown so this keeps checking), except while either is unlocked and
@@ -1236,6 +1457,7 @@ function A.Init()
   A.distText = dist -- (the tests: "Arrived" under the arrow)
   A.bangTex = bang -- (the tests: the quest "!" by the arrow)
   line2 = dir:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  A.line2 = line2 -- (the tests: the countdown of StreetView's offer)
   line2:SetPoint("TOPLEFT", line1, "BOTTOMLEFT", 0, -2)
   line2:SetPoint("RIGHT", -8, 0)
   line2:SetJustifyH("LEFT")

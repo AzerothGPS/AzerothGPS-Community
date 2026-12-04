@@ -78,25 +78,133 @@ end
 
 -- A patch's grid: the city grid's `c` (CityGrid.lua reads it as a building's), in the patch's frame (its box's corner
 -- the origin, its heights over the placement's z).
-function FP.Grid(p)
+-- (1.4.6: made at the first look, decoding and its walls cut, 100 ms in one slice at Hammerfall on the slow client's
+-- clock: in the game, in BuildingGrid's BG.Later job, `breathe` its pauses)
+function FP.Grid(p, breathe)
   if p.grid then return p.grid end
   local reg = FP.store[p.cont]
   if not reg then return nil end
   local BG = ns.BuildingGrid
+  if not breathe and BG.Later("fp:" .. p.cont .. ":" .. p.i, function(b) FP.Grid(p, b) end) then return nil end
   local d = reg.grids[p.v]
   if d == nil then
     local e = reg.e
-    d = BG.Decode(e.m[p.v], e.cell, e.zq, e.z0, e.implied or 8) or false
-    reg.grids[p.v] = d
+    d = BG.Decode(e.m[p.v], e.cell, e.zq, e.z0, e.implied or 8, breathe) or false
+    if reg.grids[p.v] == nil then reg.grids[p.v] = d end
+    d = reg.grids[p.v]
   end
+  if p.grid then return p.grid end -- (made by another meanwhile)
   if not d then return nil end
   local c = { name = "fp:" .. p.v, d = {}, cont = p.cont, lv = -1, cell = d.cell, x0 = d.x0, y0 = d.y0, w = d.w, h = d.h,
     zmin = d.zmin, zq = d.zq, offs = d.offs, block = d.block, n = d.n, cells = d.cells, s = d.s, base = d.base,
     flags = d.flags, links = {}, out = {}, first = {}, firstN = 0, nBaked = 0, place = p, building = true,
     patch = true }
   c.xmax, c.ymax = c.x0 + c.w * c.cell, c.y0 + c.h * c.cell
+  FP.CutModelWalls(c, p, breathe)
+  if p.grid then return p.grid end
   p.grid = c
   return c
+end
+
+-- (1.4.6, Kooki3z 2026-12-01 at Hammerfall: "seems we missed some walls") The model walls (Data/ModelWalls.lua,
+-- Passability.lua's: palisades, fences, railings) are walls in a patch too: the bake's mesh has the thin ones as no
+-- obstacle at 2 yd, and the routes in Hammerfall's patch went through its west palisade and its iron fence. Each of the
+-- patch's links (one surface's point to its neighbor's) crossing a wall's outline is cut when the patch is first used,
+-- and a straight line (CityGrid.lua's CG.Line, pulling the steps) never crosses one (c.modelWalls). The outlines are
+-- open at gates and doors, and where the roads and recorded walks go through (modelwalls.OPEN and its passes): those
+-- links stay. The links cut: FP.stats.cut.
+local SURF = 7
+local ALPHA = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+local LDX = { 1, 0, -1, 0, 1, -1, -1, 1 }
+local LDY = { 0, 1, 0, -1, 1, 1, -1, -1 }
+-- Whether (ax, ay)-(bx, by) crosses or touches (cx, cy)-(dx, dy) (as Passability.lua's P.CrossesModelWall).
+local function Cross(ax, ay, bx, by, cx, cy, dx, dy)
+  local ux, uy = bx - ax, by - ay
+  local d1 = ux * (cy - ay) - uy * (cx - ax)
+  local d2 = ux * (dy - ay) - uy * (dx - ax)
+  if (d1 > 0 and d2 > 0) or (d1 < 0 and d2 < 0) or (d1 == 0 and d2 == 0) then return false end
+  local ex, ey = dx - cx, dy - cy
+  local d3 = ex * (ay - cy) - ey * (ax - cx)
+  local d4 = ex * (by - cy) - ey * (bx - cx)
+  return not ((d3 > 0 and d4 > 0) or (d3 < 0 and d4 < 0))
+end
+function FP.CutModelWalls(c, p, breathe)
+  breathe = breathe or ns.BuildingGrid.NoBreathe
+  local P, CG, BG = ns.Passability, ns.CityGrid, ns.BuildingGrid
+  if not (P and P.ModelWallPieces and P.HasModelWalls and P.HasModelWalls(p.cont)) then return 0 end
+  local pad = 2 * c.cell
+  local w = P.ModelWallPieces(p.cont, p.wx0 - pad, p.wy0 - pad, p.wx1 + pad, p.wy1 + pad)
+  if not w[1] then return 0 end
+  c.modelWalls = true
+  -- (the pieces in the patch's frame, listed by the cells within a cell of their box)
+  local byCell, cell, h = {}, c.cell, c.h
+  for i = 1, #w, 4 do
+    breathe(i, 4 * 100)
+    local ax, ay = BG.ToFrame(p, w[i], w[i + 1])
+    local bx, by = BG.ToFrame(p, w[i + 2], w[i + 3])
+    local i0 = math.max(0, floor((math.min(ax, bx) - c.x0) / cell) - 1)
+    local i1 = math.min(c.w - 1, floor((math.max(ax, bx) - c.x0) / cell) + 1)
+    local j0 = math.max(0, floor((math.min(ay, by) - c.y0) / cell) - 1)
+    local j1 = math.min(h - 1, floor((math.max(ay, by) - c.y0) / cell) + 1)
+    local q = { ax, ay, bx, by }
+    for a = i0, i1 do
+      for b = j0, j1 do
+        local ci = a * h + b
+        local list = byCell[ci]
+        if not list then list = {}; byCell[ci] = list end
+        list[#list + 1] = q
+      end
+    end
+  end
+  -- (each surface's links in those cells: the ones crossing a piece listed there cut)
+  local Link, Pt, First, Count = CG.Link, CG.Pt, CG.First, CG.Count
+  local new, n = {}, 0
+  local seen = 0
+  for ci, list in pairs(byCell) do
+    seen = seen + 1
+    breathe(seen, 50)
+    local i, j = floor(ci / h), ci % h
+    local f = First(c, ci)
+    for k = 0, Count(c, ci) - 1 do
+      local s = f + k
+      local L, cut = {}, false
+      local sx, sy = Pt(c, s, ci)
+      for d = 1, 8 do
+        L[d] = Link(c, s, d)
+        if L[d] > 0 then
+          local nci = (i + LDX[d]) * h + j + LDY[d]
+          local tx, ty = Pt(c, First(c, nci) + L[d] - 1, nci)
+          for _, q in ipairs(list) do
+            if Cross(sx, sy, tx, ty, q[1], q[2], q[3], q[4]) then
+              L[d], cut = 0, true
+              n = n + 1
+              break
+            end
+          end
+        end
+      end
+      if cut then new[s] = L end
+    end
+  end
+  if n == 0 then return 0 end
+  -- (the surfaces' string again, the cut ones' four link characters new)
+  local keys = {}
+  for s in pairs(new) do keys[#keys + 1] = s end
+  table.sort(keys)
+  local parts, at, str = {}, 1, c.s
+  for _, s in ipairs(keys) do
+    local L, pos = new[s], s * SURF + 4
+    parts[#parts + 1] = str:sub(at, pos - 1)
+    for m = 1, 4 do
+      local v = L[2 * m - 1] * 8 + L[2 * m] + 1
+      parts[#parts + 1] = ALPHA:sub(v, v)
+    end
+    at = pos + 4
+  end
+  parts[#parts + 1] = str:sub(at)
+  c.s = table.concat(parts)
+  FP.stats.cut = (FP.stats.cut or 0) + n
+  return n
 end
 
 -- The patch with a floor at (x, y) within SPOT_Z of z, the nearest (`need`: among the floors the coarse grid doesn't

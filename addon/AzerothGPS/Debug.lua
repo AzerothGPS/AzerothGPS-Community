@@ -125,6 +125,7 @@ local function Fields(t)
   for _, k in ipairs(keys) do out[#out + 1] = tostring(k) .. "=" .. Val(t[k]) end
   return table.concat(out, " ")
 end
+D.Fields = Fields
 
 -- The text to send: the addon and game, where the player is, the settings, the errors kept, then the log.
 function D.Text()

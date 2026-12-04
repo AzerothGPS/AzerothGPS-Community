@@ -83,6 +83,7 @@ end
 WG.HOSTILE_LONG_CAP = 150000 -- (a long leg's weighed search round the guards, at most: then the way through) -- (a search round the other faction's guards, at most: then the walk through them, item 51)
 WG.LONG_LEG_YD, WG.HEUR_LONG = 3000, 3 -- (a leg this long, straight, or longer: weighed so, item 38)
 WG.CLIMB_COST = 0.5 -- each yard up or down costs this many more
+WG.WALL_STEP_YD = 60 -- yards more for a step onto a road link from a cell's point across a model wall (1.4.6)
 WG.FREE_YD = 1500 -- a leg this short (straight) is searched anywhere on the grid ...
 WG.CORRIDOR_YD = 120 -- ... a longer one within this many yards of the Router's own route (its roads, its walks)
 WG.CORRIDOR_BUCKET = 40 -- (the corridor's cells)
@@ -904,6 +905,22 @@ Ends = function(c, x, y, z, swimming, indoors, zs)
     if not P.CrossesModelWall(c.cont, x, y, qx, qy) then
       for _, f in ipairs(EndsAll(c, qx, qy, z, swimming, indoors, zs)) do
         if not seen[f.id] and not P.CrossesModelWall(c.cont, x, y, f.x, f.y) then
+          seen[f.id] = true
+          f.cost = (f.cost or 0) + Dist(x, y, qx, qy)
+          keep[#keep + 1] = f
+        end
+      end
+    end
+  end
+  -- (none: the spot is boxed in by walls, a tree's roots round it or inside a model's outline: out of it as before the
+  -- walls, its own cell's surfaces and its neighbors', rather than no way at all. Beezil's Wreck, 1.4.6: a trip from
+  -- the place's label in the trunk of a swamp tree whose roots item 193 made a wall round it had no way)
+  if not keep[1] then
+    for _, f in ipairs(out) do keep[#keep + 1] = f end
+    for d = 1, 8 do
+      local qx, qy = x + DX[d] * c.cell, y + DY[d] * c.cell
+      for _, f in ipairs(EndsAll(c, qx, qy, z, swimming, indoors, zs)) do
+        if not seen[f.id] then
           seen[f.id] = true
           f.cost = (f.cost or 0) + Dist(x, y, qx, qy)
           keep[#keep + 1] = f
@@ -2203,6 +2220,21 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
   local MW = P and P.HasModelWalls and P.HasModelWalls(cont) and P.CrossesModelWall or nil
   -- (the walls the search's links cross: worked out once a link, kept on the continent's grid)
   local walledLink = MW and WG.WalledLinks(c) or nil
+  -- (whether link L's end and its surface's point (sx, sy) are on two sides of a model wall: kept on the link)
+  local endAcross = c.endAcross
+  if MW and not endAcross then
+    endAcross = setmetatable({}, { __mode = "k" })
+    c.endAcross = endAcross
+  end
+  local function EndAcross(L, px, py)
+    local v = endAcross[L]
+    if v == nil then
+      local q = L.pts[#L.pts]
+      v = (abs(q[1] - px) > 0.05 or abs(q[2] - py) > 0.05) and MW(c.cont, q[1], q[2], px, py) or false
+      endAcross[L] = v
+    end
+    return v
+  end
   -- (the landmark fields' bound with the straight line, when allowed: item 33, WG.AltSearch)
   local altSet, altL = WG.AltAllowed(x, c)
   if x and x.noAlt then altSet = nil end -- (the bounded refine: the straight line alone, a consistent bound, WG.Refine)
@@ -2284,6 +2316,19 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
       local sx, sy = (t.gx0 + ca + (floor(pv / 8) + 0.5) / 8) * cell, (t.gy0 + cb + (pv % 8 + 0.5) / 8) * cell
       local l1, l2, l3, l4 = DEC[b1], DEC[b2], DEC[b3], DEC[b4]
       local fenceOut = fence and not fence[floor(sx / cell) * 65536 + floor(sy / cell)]
+      -- (came by a road link: the walk is at its end, not the surface's point; the step on from there across a model
+      -- wall is shut: onto the next link (Zoram'gar's road link 6 yd off past a troll hut's sacks, 1.4.6), and, when the
+      -- end and the surface's point are on two sides of a wall, to a neighbor cell (Lakeshire's town hall wall))
+      local atX, atY, endSide, atOwn = sx, sy, false, true
+      if MW then
+        local av = via[id]
+        local AL = av and (type(av) == "table" and av or c.links[av])
+        local q = AL and AL.pts[#AL.pts]
+        if q then
+          atX, atY, atOwn = q[1], q[2], false
+          endSide = EndAcross(AL, sx, sy)
+        end
+      end
       LK[1], LK[2], LK[3], LK[4] = floor(l1 / 8), l1 % 8, floor(l2 / 8), l2 % 8
       LK[5], LK[6], LK[7], LK[8] = floor(l3 / 8), l3 % 8, floor(l4 / 8), l4 % 8
       local ea = any and Extra(x, id, sx, sy) or 0
@@ -2331,6 +2376,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
             local wet = swimA or swimB
             if ok and wet and x and x.bans and swimB and P.SwimBanned(c.cont, px, py) then ok = false end
             if ok and x and x.walls and P.CrossesWall(c.cont, sx, sy, px, py) then ok = false end
+            if ok and endSide and MW(c.cont, atX, atY, px, py) then ok = false end
             if ok then
               local step = d > 4 and diag or cell
               local cost = sqrt(step * step + dz * dz) + abs(dz) * WG.CLIMB_COST
@@ -2449,6 +2495,13 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
             local bkey, bci = CellKey(c, floor(p[1] / cell), floor(p[2] / cell))
             if bkey == L.bkey and not (fenceOut and fence[floor(p[1] / cell) * 65536 + floor(p[2] / cell)]) then
               local cost = L.yd * road
+              -- (onto it from the surface's point across a model wall: WALL_STEP_YD dearer, the way round taken where
+              -- there's one, never shut: a tunnel's road link starts past the rock its cells' points are in)
+              local q1 = L.pts[1]
+              if MW and atOwn and q1 and (abs(q1[1] - atX) > 0.05 or abs(q1[2] - atY) > 0.05)
+                  and MW(c.cont, atX, atY, q1[1], q1[2]) then
+                cost = cost + WG.WALL_STEP_YD
+              end
               -- (a lift: its wait by the cars' phase when known, Lifts.CostYards; item 135a)
               if L.kind == 5 then cost = cost + WG.LiftYards(c, L, cost) end
               if any then
@@ -2629,7 +2682,31 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
     local s = st.id - st.key * SHIFT
     local x, y = Pt(c, t, s, st.ci)
     P[idx] = { id = st.id, key = st.key, ci = st.ci, x = x, y = y, z = Z(c, t, s), link = st.link, drop = st.drop,
-      f = Flags(t, s) }
+      f = Flags(t, s), px = x, py = y }
+  end
+  -- (an end by a model wall: its surface's own point kept as a step of its own, the end after it. The end took the
+  -- surface's place, and the line to it from the step before was never looked at: the surface's point is clear of the
+  -- walls from the end (Ends), the step before's line to the end not; 1.4.6, the walk to Hammerfall's south gate cut
+  -- the palisade's corner by its gate post)
+  local Pa = ns.Passability
+  local MWP = Pa and Pa.HasModelWalls and Pa.HasModelWalls(c.cont) and Pa.ModelWallPieces or nil
+  if MWP and #P >= 2 then
+    local cell = c.cell
+    local last = P[#P]
+    if (abs(last.x - tx) > 0.05 or abs(last.y - ty) > 0.05) and MWP(c.cont, tx - cell, ty - cell, tx + cell, ty + cell)[1] then
+      local e = {}
+      for k2, v in pairs(last) do e[k2] = v end
+      e.link, e.drop = nil, nil
+      last.skip = true
+      P[#P + 1] = e
+    end
+    local first = P[1]
+    if (abs(first.x - sx) > 0.05 or abs(first.y - sy) > 0.05) and MWP(c.cont, sx - cell, sy - cell, sx + cell, sy + cell)[1] then
+      local e = {}
+      for k2, v in pairs(first) do e[k2] = v end
+      first.skip = true
+      table.insert(P, 1, e)
+    end
   end
   P[1].x, P[1].y = sx, sy
   P[#P].x, P[#P].y = tx, ty
@@ -2653,6 +2730,10 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
       end
     end
     if P[a + 1].link or P[a + 1].drop then best = a + 1 end
+    -- (an end's surface point kept above: passed by as before when the line past it crosses no model wall)
+    local nx = P[best + 1]
+    if P[best].skip and not P[best].link and not P[best].drop and nx and not nx.link and not nx.drop
+        and not Pa.CrossesModelWall(c.cont, P[a].x, P[a].y, nx.x, nx.y) then best = best + 1 end
     local nb = P[best]
     if nb.link then
       local L = LinkOf(nb.link)
@@ -2666,6 +2747,15 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
       if L.kind == 4 and Rt.NoteDrop and #pts >= 2 then
         Rt.NoteDrop(pts[#pts - 1], pts[#pts], (L.pts[1][3] or 0) - (L.pts[#L.pts][3] or 0))
       end
+      -- (the step onto the link from where the route is (the link before's end: a chain of road links, each where its
+      -- road was) across a model wall: by the link's own surface's point, clear of the walls to the link's start
+      -- (WG.WalledLinks). Lakeshire, 1.4.6: from one road link's end to the next's start 14 yd off, through a tree)
+      local q1, np = L.pts[1], #pts
+      local src = P[a]
+      if MWP and q1 and src and src.px and np >= 2 and (abs(pts[np - 1] - q1[1]) > 0.05 or abs(pts[np] - q1[2]) > 0.05)
+          and Pa.CrossesModelWall(c.cont, pts[np - 1], pts[np], q1[1], q1[2]) then
+        Put(src.px, src.py, src.z, WALK)
+      end
       for _, p in ipairs(L.pts) do Put(p[1], p[2], p[3], kind) end
       -- (the way on from the link's own end, on the road: back to the cell's surface point first, a chain of a road's
       -- short links went link, point, link in a sawtooth; Nethergarde Keep 2026-11-22)
@@ -2676,6 +2766,15 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
       if Rt.NoteDrop and #pts >= 2 and P[a].z and nb.z then Rt.NoteDrop(pts[#pts - 1], pts[#pts], P[a].z - nb.z) end
       Put(nb.x, nb.y, nb.z, DROP)
     else
+      -- (from a spot off its step's own point (a road link's end, the start) to the next step across a model wall, no
+      -- straight line to a later one found: by the step's own point, as the grid's links go. Lakeshire, 1.4.6: from a
+      -- road link's end to the next cell's point through the town hall's wall)
+      local pa = P[a]
+      if MWP and pa.px and (abs(pa.x - pa.px) > 0.05 or abs(pa.y - pa.py) > 0.05)
+          and Pa.CrossesModelWall(c.cont, pa.x, pa.y, nb.x, nb.y)
+          and not Pa.CrossesModelWall(c.cont, pa.x, pa.y, pa.px, pa.py) then
+        Put(pa.px, pa.py, pa.z, WALK)
+      end
       local line = WG.Line(c, P[a].id, P[a].key, P[a].ci, P[a].x, P[a].y, nb.x, nb.y, nb.id)
       local road = true
       if line then
@@ -3511,6 +3610,13 @@ local function JoinOnto(c, r, sx, sy, sz, opts)
   end
   local jx, jy = pts[2 * bi - 1] + (pts[2 * bi + 1] - pts[2 * bi - 1]) * bt, pts[2 * bi] + (pts[2 * bi + 2] - pts[2 * bi]) * bt
   local jz = fz and fz[bi] and fz[bi + 1] and fz[bi] + (fz[bi + 1] - fz[bi]) * bt or (fz and fz[bi]) or nil
+  -- (never a straight join across a model wall: the grid's cells walked under it, WG.Line, straddle a palisade. 1.4.6,
+  -- Hammerfall: from Urda's fine patch door by the north-west palisade the walk out to the south was joined straight
+  -- onto an earlier trip's route outside, over the wall. JoinBySearch, or a search of its own, instead)
+  local Pw = ns.Passability
+  if best > 0.05 and Pw and Pw.HasModelWalls and Pw.HasModelWalls(c.cont) and Pw.CrossesModelWall(c.cont, sx, sy, jx, jy) then
+    return nil
+  end
   -- (never a straight join across the guards or an elite area the route went round, the towns at the leg's ends left out
   -- as its search's (WG.Costs): a small search to it instead, by the costs, JoinBySearch. A route through them where it's
   -- joined is joined as before. Item 132)
@@ -4469,6 +4575,20 @@ function WG.BuildingLeg(c, cont, sx, sy, tx, ty, opts)
     end
   end
   if not door then return nil end
+  -- (the Router's own way inside never across a model wall: the grid, which keeps to them, walks on past the last one.
+  -- Shadowprey Village and Razor Hill, 1.4.6: from the "door" 25 yd straight through a ruin's wall and a palisade's post)
+  local Pa = ns.Passability
+  if Pa and Pa.HasModelWalls and Pa.HasModelWalls(cont) then
+    if into then
+      for i = n - 1, door, -1 do
+        if Pa.CrossesModelWall(cont, pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]) then door = i + 1 break end
+      end
+    else
+      for i = 1, door - 1 do
+        if Pa.CrossesModelWall(cont, pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]) then door = i break end
+      end
+    end
+  end
   local dx, dy = pts[2 * door - 1], pts[2 * door]
   -- (the inside's points with no height of their own: the building's floor nearest the end inside it)
   local endZ = into and opts.tz or opts.z
@@ -4702,7 +4822,9 @@ end
 
 -- Other spots on capital `name`'s edge near its crossing (x, y, z) (CG.Crossing's, where the Router's own route crosses
 -- in): { { x, y, z }, ... }, nearest first, at most CROSS_RETRY, CROSS_RETRY_YD round it, each on a floor of the city's
--- grid within CROSS_RETRY_Z of z (any, with none), with the land outside within CROSS_EDGE_YD. Item 141 (1.4.2):
+-- grid within CROSS_RETRY_Z of z (any, with none), with the land outside within CROSS_EDGE_YD (`count` and `yd` in
+-- place of CROSS_RETRY and CROSS_RETRY_YD when given, and each ring looked at every `arc` yards round, not 16 times:
+-- WG.Leg's way in on the straight line). Item 141 (1.4.2):
 -- Thunder Bluff's north lift's foot stands on a rise; the Router's own came at it straight from the east, up the slope,
 -- and the grid had no way there though the road up the rise is 30 yd round.
 WG.CROSS_RETRY = 12
@@ -4711,13 +4833,15 @@ WG.CROSS_RETRY_Z = 20
 WG.CROSS_EDGE_YD = 10
 WG.CROSS_WALK_NODES = 20000 -- (the walk outside to one: within this many ...
 WG.CROSS_RETRY_NODES = 100000 -- ... and all those tried for one leg within this many)
-function WG.OtherCrossings(cont, name, cc, x, y, z)
+function WG.OtherCrossings(cont, name, cc, x, y, z, count, yd, arc)
   local CG = ns.CityGrid
   local out = {}
   local E = WG.CROSS_EDGE_YD
-  for r = 10, WG.CROSS_RETRY_YD, 10 do
-    for k = 0, 15 do
-      local an = k * math.pi / 8
+  count = count or WG.CROSS_RETRY
+  for r = 10, yd or WG.CROSS_RETRY_YD, 10 do
+    local nk = arc and max(16, math.ceil(2 * math.pi * r / arc)) or 16
+    for k = 0, nk - 1 do
+      local an = k * 2 * math.pi / nk
       local px, py = x + r * math.cos(an), y + r * math.sin(an)
       if CG.CityFor(cont, px, py) == name then
         local edge = false
@@ -4733,13 +4857,72 @@ function WG.OtherCrossings(cont, name, cc, x, y, z)
           end
           if apart then
             out[#out + 1] = { px, py, f.z }
-            if #out >= WG.CROSS_RETRY then return out end
+            if #out >= count then return out end
           end
         end
       end
     end
   end
   return out
+end
+
+-- Whether the Router's own route `own` from (sx, sy) to (tx, ty), one end in a capital, comes at it a long way round:
+-- over CROSS_DETOUR_K times the straight line plus CROSS_DETOUR_YD (WG.Leg then tries the city's edge on the straight
+-- line too, the other end within CROSS_DETOUR_NEAR_YD of it). Orgrimmar's west gate: the roads' only way in is the main
+-- gate, 1.7k yd round for a stop 470 yd off.
+WG.CROSS_DETOUR_K = 1.5
+WG.CROSS_DETOUR_YD = 150
+WG.CROSS_DETOUR_GAIN_YD = 30 -- (the way in on the straight line kept only when this much shorter)
+WG.CROSS_DETOUR_SPOTS = 24 -- (the city's edge spots round where the straight line meets it tried, at most ...
+WG.CROSS_DETOUR_SPOTS_YD = 120 -- ... and within this many yards of it: a gate's ramp, its bridge's ends)
+WG.CROSS_DETOUR_ARC_YD = 8 -- (each ring round it looked at every this many yards: an edge's thin strips not missed)
+-- (only with the other end this near the city's edge on the straight line: a trip from far off is the world grid's
+-- long walk to any gate, beyond the crossings' walk caps (CROSS_WALK_NODES); Orgrimmar to the Crossroads, 2.7k yd off,
+-- never settled with them tried)
+WG.CROSS_DETOUR_NEAR_YD = 700
+function WG.CrossDetour(own, sx, sy, tx, ty)
+  return own and own.length and own.length > WG.CROSS_DETOUR_K * Dist(sx, sy, tx, ty) + WG.CROSS_DETOUR_YD or false
+end
+-- The first spot on the straight line from (ox, oy) outside capital `name` to (ix, iy) inside it within its outline
+-- (CityGrid.CityFor), every CityGrid.SPLICE_STEP yards: x, y; nil when there's none.
+function WG.LineIntoCity(cont, name, ox, oy, ix, iy)
+  local CG = ns.CityGrid
+  local step = CG.SPLICE_STEP or 2
+  local m = max(1, floor(Dist(ox, oy, ix, iy) / step))
+  for q = 0, m do
+    local t = q / m
+    local x, y = ox + (ix - ox) * t, oy + (iy - oy) * t
+    if CG.CityFor(cont, x, y) == name then return x, y end
+  end
+  return nil
+end
+-- The spots WG.Leg tries on capital `name`'s edge round (px, py), where the straight line from (ox, oy) outside to
+-- (ix, iy) inside meets it: WG.OtherCrossings' (CROSS_DETOUR_SPOTS within CROSS_DETOUR_SPOTS_YD), each with every floor
+-- of the city's grid there (a bridge's deck and the canyon's floor under it: Orgrimmar's west gate's), the nearest by
+-- the straight lines through them first. { { x, y, z }, ... }
+function WG.DetourCrossings(cont, name, cc, px, py, ox, oy, ix, iy)
+  local CG = ns.CityGrid
+  local out = {}
+  for _, q in ipairs(WG.OtherCrossings(cont, name, cc, px, py, nil, WG.CROSS_DETOUR_SPOTS, WG.CROSS_DETOUR_SPOTS_YD,
+      WG.CROSS_DETOUR_ARC_YD)) do
+    local zs = {}
+    for _, f in ipairs(CG.SurfacesAt(cc, q[1], q[2])) do
+      local apart = true
+      for _, z in ipairs(zs) do
+        if abs(z - f.z) <= WG.JOIN_FLOOR_Z then apart = false break end
+      end
+      if apart then
+        zs[#zs + 1] = f.z
+        out[#out + 1] = { q[1], q[2], f.z, by = Dist(ox, oy, q[1], q[2]) + Dist(q[1], q[2], ix, iy) }
+      end
+    end
+  end
+  table.sort(out, function(u, v) return u.by < v.by end)
+  return out
+end
+-- Yards of a spliced leg: the city grid's walk and the world grid's.
+function WG.SpliceYards(inside, outside)
+  return (inside.length or 0) + (outside.length or 0)
 end
 
 -- Whether the grid gets out from (qx, qy, qz) toward (ox, oy, oz): a small search (CROSS_ESCAPE_NODES) from there,
@@ -4767,16 +4950,8 @@ function WG.CrossEscapes(c, qx, qy, qz, ox, oy, oz, opts)
   return false
 end
 
-function WG.Leg(cont, sx, sy, tx, ty, opts)
-  if not WG.On() then return nil end
-  local c = WG.Cont(cont)
-  if not c then return nil end
-  local CG = ns.CityGrid
-  local a = CG and CG.CityFor and CG.CityFor(cont, sx, sy)
-  local b = CG and CG.CityFor and CG.CityFor(cont, tx, ty)
-  if a and b then return nil end -- (one city: its grid, CG.Leg; two: the Router's own between them)
-  if WG.NotMeshed(cont, sx, sy) or WG.NotMeshed(cont, tx, ty) then return nil end
-  if not (a or b) then
+-- The walled towns' fine patches and the buildings' grids (WG.Leg's): the leg through them, else nil.
+function WG.TownLeg(c, cont, sx, sy, tx, ty, opts)
     -- (an end in a walled town's fence, FinePatch.lua's: the town's own 2 yd patch first, its floors, stairs and
     -- walkways together, before the building grid's houses one at a time. Booty Bay, 1.4.5: Kooki3z 2026-12-01 in its
     -- inn, "this routing is very confused here, should be going up the steps", the way to Gringer's tower 430 yd
@@ -4803,6 +4978,26 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
     local FP = ns.FinePatch
     local fine = FP and FP.Walk and FP.Walk(c, cont, sx, sy, opts.z, tx, ty, opts.tz, opts)
     if fine then return fine end
+  return nil
+end
+
+function WG.Leg(cont, sx, sy, tx, ty, opts)
+  if not WG.On() then return nil end
+  local c = WG.Cont(cont)
+  if not c then return nil end
+  local CG = ns.CityGrid
+  local a = CG and CG.CityFor and CG.CityFor(cont, sx, sy)
+  local b = CG and CG.CityFor and CG.CityFor(cont, tx, ty)
+  if a and b then return nil end -- (one city: its grid, CG.Leg; two: the Router's own between them)
+  if WG.NotMeshed(cont, sx, sy) or WG.NotMeshed(cont, tx, ty) then return nil end
+  if not (a or b) then
+    -- (a building's or a patch's grid not made yet: made in its own job, the leg "pending" till then; 1.4.6,
+    -- BuildingGrid.lua's BG.Later)
+    local BGl = ns.BuildingGrid
+    if BGl then BGl.waiting = false end
+    local leg = WG.TownLeg(c, cont, sx, sy, tx, ty, opts)
+    if BGl and BGl.waiting then return "pending" end
+    if leg ~= nil then return leg end
     -- (a stop inside one of the open world's buildings, or a start, the other end outside it: through its door. Item 70)
     local door = WG.BuildingLeg(c, cont, sx, sy, tx, ty, opts)
     if door ~= nil then return door end
@@ -4877,6 +5072,29 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
   end
   local inside, outside = Splice(x, y, z)
   if inside == "pending" then return "pending" end
+  -- (the Router's own way in a long way round (by the roads, whose only way into Orgrimmar is its main gate): the city's
+  -- edge where the straight line meets it tried too, and the shorter of the two kept. 1.4.6, Kooki3z 2026-12-03: across
+  -- the canyon from Orgrimmar's west gate, a stop at it went south past Rocktusk Farm, in by the main gate and through
+  -- the city out of the west gate)
+  if WG.CrossDetour(own, sx, sy, tx, ty) then
+    local ix, iy = a and sx or tx, a and sy or ty
+    local ox, oy, oz = a and tx or sx, a and ty or sy, a and opts.tz or opts.z
+    local px, py = WG.LineIntoCity(cont, name, ox, oy, ix, iy)
+    if px and Dist(ox, oy, px, py) <= WG.CROSS_DETOUR_NEAR_YD then
+      local best = inside and outside and WG.SpliceYards(inside, outside) or huge
+      local n0 = WG.stats.nodes
+      for _, q in ipairs(WG.DetourCrossings(cont, name, cc, px, py, ox, oy, ix, iy)) do
+        if WG.stats.nodes - n0 > WG.CROSS_RETRY_NODES then break end
+        local i2, o2
+        if WG.CrossEscapes(c, q[1], q[2], q[3], ox, oy, oz, opts) then i2, o2 = Splice(q[1], q[2], q[3], true) end
+        if i2 == "pending" then return "pending" end
+        if i2 and o2 and WG.SpliceYards(i2, o2) < best - WG.CROSS_DETOUR_GAIN_YD then
+          inside, outside, best = i2, o2, WG.SpliceYards(i2, o2)
+          WG.stats.nearCrossed = (WG.stats.nearCrossed or 0) + 1
+        end
+      end
+    end
+  end
   if not inside then return WG.NoWay(cont, sx, sy, tx, ty, "no way inside " .. name) end
   if not outside then
     -- (no way outside to where the Router's own crosses in: its straight leg off the roads came at the city up a slope

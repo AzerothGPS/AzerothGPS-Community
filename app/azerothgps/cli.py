@@ -729,10 +729,21 @@ def cmd_icon_names(args) -> int:
     return 0
 
 
+def cmd_volunteers(args) -> int:
+    # (1.4.6, items 187/194: the volunteers' submissions into accepted and pending NPC places; volunteers.py)
+    from . import volunteers
+    if args.what == "reports":
+        # (the Report a Problem button's: listed, deduped; --file opens the new ones as issues)
+        volunteers.file_reports(args.files, DATA / "volunteer_reports_filed.json", args.file)
+        return 0
+    volunteers.run(args.files, args.out, min_reporters=args.min_reporters)
+    return 0
+
+
 def cmd_craft_stations(args) -> int:
     from . import craftstations as CS
 
-    CS.write(Path(__file__).parent / "data" / "craft_stations.tsv", ADDON_DIR)
+    CS.write(CS.TSV, ADDON_DIR, volunteers=args.volunteers)
     return 0
 
 
@@ -829,6 +840,21 @@ def cmd_world_grid(args) -> int:
         modelwalls.save_json(walls, DATA / "debug" / "worldgrid" / "model_walls.json")
         if args.write:
             print(f"written {modelwalls.write(walls)}")
+        return 0
+    if args.what == "splice-walls":
+        # (item 193: the shipped region folders' links across the model walls cut in place, wallsplice.py)
+        from . import wallsplice
+        walls = None
+        if args.walls:
+            walls = {int(c): w for c, w in _json.loads(Path(args.walls).read_text(encoding="utf-8")).items()}
+        stats = {}
+        for c in conts:
+            st = wallsplice.splice(c, walls, write_=args.write)
+            stats[c] = {k: v for k, v in st.items() if k != "where"} | {"places": len(st["where"])}
+            (DATA / "debug" / "worldgrid").mkdir(parents=True, exist_ok=True)
+            (DATA / "debug" / "worldgrid" / f"splice_walls_{c}.json").write_text(
+                _json.dumps({f"{x},{y}": n for (x, y), n in st["where"].items()}), encoding="utf-8")
+        print(_json.dumps(stats))
         return 0
     if args.what == "grid":
         jobs = []
@@ -1108,6 +1134,19 @@ def cmd_npc_floors(args) -> int:
           f"{rep['cave']} in caves ({rep['same']} more at the same spot left out)")
     if args.write:
         FILE.write_text(lua_text(entries), encoding="utf-8", newline="\n")
+        print(f"wrote {FILE} ({FILE.stat().st_size // 1024} KB)")
+    return 0
+
+
+def cmd_npc_roam(args) -> int:
+    """How far each shipped NPC roams (Data/NpcRoam.lua; npc_roam.py): the volunteers' "new spot" rule."""
+    from .npc_roam import FILE, lua_text, read_snapshot, shipped_ids
+
+    roam, ids = read_snapshot(), shipped_ids()
+    known = [i for i in ids if i in roam]
+    print(f"{len(ids)} shipped NPC ids, {len(known)} in the database snapshot (the rest roam the default)")
+    if args.write:
+        FILE.write_text(lua_text(roam, ids), encoding="utf-8", newline=chr(10))
         print(f"wrote {FILE} ({FILE.stat().st_size // 1024} KB)")
     return 0
 
@@ -1973,8 +2012,20 @@ def main(argv: list[str] | None = None) -> int:
     client_args(sp)
     sp.set_defaults(fn=cmd_icon_names)
     sp = sub.add_parser("craft-stations", help="anvils, forges, cooking fires and moonwells for the search (1.4.5, "
-                                              "item 178; Data/CraftStations.lua from data/craft_stations.tsv)")
+                                              "item 178; Data/CraftStations.lua from data/craft_stations.tsv); "
+                                              "libraries, barbers and guild vaults too (1.4.6)")
+    sp.add_argument("--volunteers", metavar="REPORT", help="an `agps volunteers import --out` report: its accepted "
+                                                           "libraries, barbers and guild vaults added")
     sp.set_defaults(fn=cmd_craft_stations)
+    sp = sub.add_parser("volunteers", help="the data volunteers' submissions into accepted (MIN_REPORTERS+ reporters) and "
+                                          "pending places, and possible floor issues (1.4.6; volunteers.py)")
+    sp.add_argument("what", choices=["import", "reports"])
+    sp.add_argument("files", nargs="+", help="submissions: the website's stored objects or Scout exports")
+    sp.add_argument("--out", help="the report (JSON)")
+    sp.add_argument("--min-reporters", type=int, default=None,
+                    help="independent reporters that accept a find (default volunteers.MIN_REPORTERS, now 1)")
+    sp.add_argument("--file", action="store_true", help="reports: open the new ones as issues (gh)")
+    sp.set_defaults(fn=cmd_volunteers)
     sp = sub.add_parser("fine-patch", help="fine 2 yd walk-grid patches where the world grid's cells fail (1.4.3; "
                                           "extract: needs the client; bake --write: the regions' Patches.lua)")
     sp.add_argument("what", choices=["extract", "bake", "merge"])
@@ -1986,7 +2037,7 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("world-grid", help="the open world's layered walk grid from our own navmeshes (1.4.0's world "
                                           "routing, being tested; --write: Data/WorldGrid<cont>.lua)")
     sp.add_argument("what", nargs="?", default="bake", choices=["mesh", "models", "model-walls", "grid", "bake", "zones", "check",
-                                                            "coverage", "tocs", "alt", "hpa", "sketch"],
+                                                            "coverage", "tocs", "alt", "hpa", "sketch", "splice-walls"],
                     help="mesh: every map tile's Recast mesh; model-walls: the thin tall walls' footprints from the "
                          "models (Data/ModelWalls.lua with --write); grid: each tile's cells; bake (the default): the "
                          "continents' grids; zones: the sample zones against today's walls; check: the route test; "
@@ -2001,6 +2052,8 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--landmarks", type=int, default=12, help="alt: landmarks per continent")
     sp.add_argument("--far", action="store_true", help="alt: also the far set (every fall; measured no gain, off)")
     sp.add_argument("--write", action="store_true", help="write Data/WorldGrid<cont>.lua")
+    sp.add_argument("--walls", help="splice-walls: the walls' json (model-walls' data/debug/worldgrid/model_walls.json; "
+                    "default the shipped Data/ModelWalls.lua)")
     sp.add_argument("--regions", help="bake: only these regions' folders, rx:ry by commas (with --cont; "
                     "worldbake.bake_regions); grid: only their tiles and a ring of 2 round them")
     sp.add_argument("--changed", action="store_true", help="grid: only the tiles whose mesh, water or grid code "
@@ -2133,6 +2186,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("npc-floors", help="the heights of the NPCs' spots in the capitals and caves (Data/NpcFloors.lua)")
     sp.add_argument("--write", action="store_true")
     sp.set_defaults(fn=cmd_npc_floors)
+
+    sp = sub.add_parser("npc-roam", help="how far each shipped NPC roams (Data/NpcRoam.lua): volunteers' new spots")
+    sp.add_argument("--write", action="store_true")
+    sp.set_defaults(fn=cmd_npc_roam)
 
     sp = sub.add_parser("grid-check", help="roads, stairs and NPC spawns off the city and world grids' floors (gridcheck.py)")
     sp.set_defaults(fn=cmd_grid_check)

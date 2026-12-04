@@ -898,6 +898,34 @@ function P.CrossesModelWall(cont, x1, y1, x2, y2)
   end
   return false
 end
+-- The model walls' pieces over the box (x0, y0)-(x1, y1): a flat list ax, ay, bx, by, ... (each piece once; the fine
+-- patches cut their links across them, FinePatch.lua's FP.Grid).
+function P.ModelWallPieces(cont, x0, y0, x1, y1)
+  local st = ModelState(cont)
+  local out = {}
+  if not st then return out end
+  EnsureRegions(st, x0, y0, x1, y1)
+  local B, idx, floor = P.MODEL_BUCKET, st.idx, math.floor
+  local seen = {}
+  for kx = floor(x0 / B), floor(x1 / B) do
+    for ky = floor(y0 / B), floor(y1 / B) do
+      local list = idx[kx * 65536 + ky]
+      if list then
+        for i = 1, #list, 4 do
+          local ax, ay, bx, by = list[i], list[i + 1], list[i + 2], list[i + 3]
+          local key = ax .. "," .. ay .. "," .. bx .. "," .. by
+          if not seen[key] and math.max(ax, bx) >= x0 and math.min(ax, bx) <= x1 and math.max(ay, by) >= y0
+              and math.min(ay, by) <= y1 then
+            seen[key] = true
+            local n = #out
+            out[n + 1], out[n + 2], out[n + 3], out[n + 4] = ax, ay, bx, by
+          end
+        end
+      end
+    end
+  end
+  return out
+end
 -- Whether any piece of the flat point list `pts` ({ {x, y, ...}, ... } when `nested`, else x, y, x, y, ...) crosses a
 -- model wall.
 function P.PtsCrossModelWall(cont, pts, nested)
