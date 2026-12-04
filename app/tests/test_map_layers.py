@@ -43,6 +43,9 @@ def game():
     lua, ns = start(replace={first: CHROME + (ADDON_DIR / first).read_text(encoding="utf-8")})
     ns.Nav.FUN = False
     lua.execute(WM_SETUP)
+    # (1.4.6: Scanner is the volunteers' default, and a volunteer's map menu has the "?" Report button: these tests
+    # count the map menu's buttons as a player who picked Neither has them)
+    ns.settings.gps.volunteerRole = "none"
     return lua, ns
 
 

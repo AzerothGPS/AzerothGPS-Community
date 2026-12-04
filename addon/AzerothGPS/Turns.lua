@@ -634,7 +634,15 @@ function T.Places(path, horizon)
         local ax, ay, bx, by = pts[2 * j - 1], pts[2 * j], pts[2 * j + 1], pts[2 * j + 2]
         local len = Dist(ax, ay, bx, by)
         if len > 0 then
-          local x, y = T.PointAt(path, s)
+          -- (T.PointAt's point, its stretch j's own: its search again for every step was 8 ms of a new route's frame)
+          local x, y
+          if cum[j + 1] >= s and s > 0 then
+            local seg = cum[j + 1] - cum[j]
+            local t = seg > 0 and (s - cum[j]) / seg or 0
+            x, y = pts[2 * j - 1] + (pts[2 * j + 1] - pts[2 * j - 1]) * t, pts[2 * j] + (pts[2 * j + 2] - pts[2 * j]) * t
+          else
+            x, y = T.PointAt(path, s)
+          end
           if kinds[j] == 0 then
             on = R.BridgeAt(cont, x, y, (bx - ax) / len, (by - ay) / len)
             -- (or the player's own bridge, drawn or recorded: a road of the bridge kind)

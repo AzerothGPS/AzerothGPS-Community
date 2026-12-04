@@ -381,6 +381,12 @@ O.NEW_TAGS = {
   centerMapArt = "1.4.5", -- (No map art / Faint map art as pictures, item 168)
   questLevelOrder = "1.4.5", -- (About to turn gray first removed, item 197)
   questAreaShiftClick = "1.4.5", -- (Map: Shift-click a quest icon to hide its area, item 202)
+  -- 1.4.6
+  volunteerRole = "1.4.6", -- (General: Data volunteer, items 187/194)
+  helloShare = "1.4.6", -- (General: Let other AzerothGPS players see I use it, item 217)
+  playerIcons = "1.4.6", -- (General: Show AzerothGPS icons on players, item 212)
+  useQuestieData = "1.4.6", -- (General, Search: Use Questie's NPC data when installed, QuestieData.lua)
+  svFlightOffer = "1.4.6", -- (Map Menu: Offer Is This Elwynn? on flights, item 218)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -523,6 +529,22 @@ O.DISCORD_URL = "https://discord.gg/hHEguxVQFb"
 O.OPENMAP_URL = "https://www.curseforge.com/wow/addons/openmap"
 O.FEEDBACK_URL = "https://azerothgps.com/feedback/#report" -- (Help > Debugging: the report form, to paste the log in)
 O.SITE_URL = "https://azerothgps.com" -- (Options > Help: the website, with the guide and the report form)
+-- (General > Help improve AzerothGPS, and the setup's page: where a Collector sends its data)
+O.CONTRIBUTE_URL = "https://azerothgps.com/contribute/"
+O.COLLECTOR_URL = "https://azerothgps.com/collector/"
+function O.VolunteerLinks()
+  return {
+    { id = "contribute", label = L["Upload on the website"], short = "azerothgps.com/contribute", url = O.CONTRIBUTE_URL },
+    { id = "collector", label = L["The AzerothGPS Collector app"], short = "azerothgps.com/collector",
+      url = O.COLLECTOR_URL },
+  }
+end
+-- A link shown selected in the copy window (the game can't open links, and an addon can't copy: Import.lua's
+-- I.ShowCopyLine, Ctrl+C there).
+function O.CopyLink(url)
+  local I = ns.Import
+  if I and I.ShowCopyLine then return I.ShowCopyLine(url, L["Copy Link"]) end
+end
 -- Options > General's language list (`/agps language`'s codes, ns.LOCALES; names every client's font can draw)
 O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\195\177ol (Espa\195\177a)" },
   { "esMX", "Espa\195\177ol (Latinoam\195\169rica)" }, { "frFR", "Fran\195\167ais" }, { "itIT", "Italiano" },
@@ -538,20 +560,18 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup has its own arrow action since 1.4.5: WhatsNew.lua's W.ARROW_ACTION)
-O.WHATS_NEW_VERSION = "1.4.5"
+O.WHATS_NEW_VERSION = "1.4.6"
 O.WHATS_NEW = {
-  -- (1.4.5: no popup of its own, Kooki3z 2026-12-02; the What's New popup stays 1.4.4's, its arrow action in
-  -- WhatsNew.lua. Leveling guides' steps ahead, item 169: 1 by default, the button 3 and back)
-  { text = L["- Leveling guides: route up to 3 guide steps ahead (Options > Routing > Leveling guides)."],
-    set = { key = "guideStepsAhead", value = 3, back = 1, useLabel = L["Route 3 Steps Ahead"],
-      backLabel = L["Route 1 Step Ahead"], onText = L["Routing 3 guide steps ahead."] } },
-  L["- Leveling guide routes stay on until you set another route; in a quest's area the arrow turns blue."],
-  L["- The first-run setup is now a short guide through the main options (Run Setup Again, below)."],
-  L["- A bigger center map shows more around you; pick its look from two pictures (Options > Map)."],
-  L["- Shift-click a quest objective icon on the map to hide or show that quest's area."],
-  L["- Search finds anvils, forges, cooking fires and moonwells; Choose Icon searches by name."],
-  L["- Routes follow town fences and gates, Brill's buildings and Booty Bay's stairs."],
-  L["- Smoother map: no stutter opening it out of the minimap square, with many icons, or turning the center map."],
+  -- (1.4.6: no popup of its own, Kooki3z 2026-12-03; the What's New popup stays 1.4.4's, its arrow action in
+  -- WhatsNew.lua)
+  L["- Help improve AzerothGPS (optional): note new NPCs, objects and portals for everyone (Options > General)."],
+  L["- Report a Problem: describe a wrong route or place in AzerothGPS's own window, and see what is sent."],
+  L["- With Questie installed, NPCs our data lacks are found from Questie's."],
+  L["- A small icon shows beside other AzerothGPS players' names (Options > General)."],
+  L["- With Is This Elwynn? installed, taking off on a flight offers a round."],
+  L["- Routes go round palisades and low fences to a gate, inside towns too."],
+  L["- No more freezes after logging in: roads load a little at a time."],
+  L["- Search finds libraries, where library books are turned in."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
@@ -2203,6 +2223,62 @@ local function BuildWindow()
   Key("searchEnemies")
   check(L["Include enemies"], L["Enemy mobs are found by name too, each once at its camp nearest you. Ones orange or red to you show their level range before the name."],
     function() return GPS().searchEnemies ~= false end, function(v) GPS().searchEnemies = v end)
+  -- (1.4.6, Kooki3z 2026-12-02: Questie's own database read while the game runs, to find NPCs ours hasn't; QuestieData.lua)
+  Key("useQuestieData")
+  check(L["Use Questie's NPC data when installed"], L["With Questie installed, NPCs and quest turn-ins our own data doesn't have are looked up in Questie's database (read only, nothing is copied or saved). Its spots have no height, so routes there go by the ground."],
+    function() return GPS().useQuestieData ~= false end, function(v) GPS().useQuestieData = v end)
+
+  -- (1.4.6, items 187/194: the data volunteers, Volunteers.lua; the setup's page asks once, here it's changed. At
+  -- the bottom of General, Kooki3z 2026-12-02, with what volunteering gives: the in-game reports, and the two ways a
+  -- Collector sends its data, each with a Copy Link: O.VolunteerLinks)
+  header(L["Help improve AzerothGPS"])
+  -- (1.4.6, items 212/217: who uses AzerothGPS, whatever the volunteer choice; VolunteersHello.lua)
+  Key("helloShare")
+  check(L["Let other AzerothGPS players see I use it"], L["Says a tiny hello, only the AzerothGPS version, to AzerothGPS players around you, in your guild and in your group, so they see an icon by your name. Nothing else is sent."],
+    function() return GPS().helloShare ~= false end, function(v)
+      GPS().helloShare = v
+      if ns.Volunteers then ns.Volunteers.Refresh() end
+    end)
+  Key("playerIcons")
+  check(L["Show AzerothGPS icons on players"], L["Players who use AzerothGPS get an icon left of their name: the logo for a Collector, the GPS device for a Scanner, a gray device for everyone else. On their nameplate, your target frame and the tooltip."],
+    function() return GPS().playerIcons ~= false end, function(v)
+      GPS().playerIcons = v
+      if ns.Volunteers then ns.Volunteers.Refresh() end
+    end)
+  Key("volunteerRole")
+  Choice(L["Data volunteer"], {
+    { value = "none", text = L["Neither"], tip = L["Nothing is scanned, sent or kept."] },
+    { value = "scanner", text = L["Scanner"],
+      tip = L["Notes the NPCs and places you see and hands them to a Collector nearby, in game."] },
+    { value = "collector", text = L["Collector"],
+      tip = L["Also keeps nearby Scanners' notes, to send to us from the website or the Collector app."] },
+  }, function() return ns.Volunteers and ns.Volunteers.Role() or "scanner" end, function(v)
+    GPS().volunteerRole = v
+    -- (the player's own choice: Core's default-to-Scanner leaves it be, and the setup's page needn't ask)
+    if ns.db then ns.db.volunteerPicked, ns.db.volunteerAsked = true, true end
+    if ns.Volunteers then ns.Volunteers.Refresh() end
+  end)
+  note(L["As a Scanner or Collector you can report problems right in the game: the map menu's \"?\" Report a Problem button sends us debug information about the exact issue you're seeing, to help improve AzerothGPS for everyone."])
+  note(L["Collectors send their collected data by uploading their saved file on our website, or with the AzerothGPS Collector app, which sends it by itself:"])
+  for _, link in ipairs(O.VolunteerLinks()) do
+    local line = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    place(line, 26, 8)
+    line:SetText(link.label .. ": |cffffd100" .. link.short .. "|r")
+    local copy = Button(page, L["Copy Link"], 110, function() O.CopyLink(link.url) end)
+    copy:SetPoint("LEFT", line, "RIGHT", 10, 0)
+    O["copyLink_" .. link.id] = copy
+  end
+  note(L["Collected: the NPCs you see (rares and bosses too), crafting stations, mailboxes, meeting stones, portals and where they take you, and spots where your route suddenly turned back: what, where and when, and what an NPC's windows show when you open them. Never players, chat, your names, guild, realm, your items or finds."])
+  do
+    local del = Button(page, L["Delete My Data"], 150, function()
+      if ns.Volunteers then
+        local n = ns.Volunteers.Counts()
+        ns.Volunteers.DeleteAll()
+        ns.Print(string.format(L["Deleted %d records."], n))
+      end
+    end)
+    place(del, 26, 4)
+  end
 
   -- (asked 2026-11-10: "4 different map pages... maybe reduce to 2": three. The map itself (how it looks, and where it
   -- shows: the minimap's place, the game's world map), its icons (on it, and on the game's minimap), and its window
@@ -2610,7 +2686,7 @@ local function BuildWindow()
     function() return GPS().layerQuests and true or false end, INDENT)
   -- (item 202, Kooki3z 2026-12-01: one quest's area off or on by Shift-clicking its objective icon)
   Key("questAreaShiftClick")
-  check(L["Shift-click a quest icon to hide its area"], L["Shift-click a quest's objective icon on the map to hide that quest's area, and again to show it. Other quests' areas stay as they are. Only the drawing: the quest still counts everywhere else."],
+  check(L["Shift-click a quest icon to hide its area"], L["Shift-click a quest's objective icon on the map to hide that quest's area, and again to show it. Other quests' areas stay as they are. While hidden, that area no longer counts: routes go on as if you weren't in it."],
     function() return GPS().questAreaShiftClick ~= false end, function(v)
       GPS().questAreaShiftClick = v
       if ns.Layers then ns.Layers.version = ns.Layers.version + 1 end
@@ -3508,6 +3584,10 @@ local function BuildWindow()
   Key("companionsInMenu")
   check(L["Show StreetView's buttons in the Map Menu pop-out"], L["StreetView's buttons (and other companion addons' map buttons) at the end of the Map Menu's pop-out column instead of always shown on its row going right."],
     function() return GPS().companionsInMenu == true end, function(v) GPS().companionsInMenu = v end)
+  -- (1.4.6, item 218, Kooki3z 2026-12-03: a round of Is This Elwynn? offered as a flight takes off; Arrow.lua A.SvOffer)
+  Key("svFlightOffer")
+  check(L["Offer Is This Elwynn? on flights"], L["With StreetView installed, as a flight takes off the directions offer a round of Is This Elwynn? against bots for 10 seconds. Play starts it; otherwise the directions come back. Never in combat, once a flight."],
+    function() return GPS().svFlightOffer ~= false end, function(v) GPS().svFlightOffer = v end)
   Key("keyBlockedInCombat")
   check(L["Key doesn't show the map in combat"], L["In combat, pressing the show/hide key doesn't show the map, so a press by mistake can't pop it up mid-fight. It can still hide the map, and a map already showing stays. The minimap button and /agps toggle work as usual."],
     function() return GPS().keyBlockedInCombat ~= false end, function(v) GPS().keyBlockedInCombat = v end)

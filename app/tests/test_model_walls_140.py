@@ -98,8 +98,11 @@ def test_the_known_places(game):  # noqa: F811
     assert not [w for w in _near(k1, -1280, 120, 250) if ns.Router.CapitalAt(1, w[0][0], w[0][1])]
     # Southshore and Dun Algaz: their roads open (no road crosses one: test_no_shipped_road_crosses_a_model_wall), and
     # no wall over the towns' streets
-    for x, y in ((-810, -530), (-4230, -2420)):
-        assert len(_near(k0, x, y, 200)) <= 4, (x, y)
+    # (Southshore 5 since item 193, 2026-12-03: its 1 and four low or joined fences, looked at on a picture: the north
+    # building's curved fence, two stretches of the big west building's solid walls, a post and rail fence and the fence
+    # posts by the dock; none across the road or a door, the sample routes there the same)
+    for x, y, most in ((-810, -530, 5), (-4230, -2420, 4)):
+        assert len(_near(k0, x, y, 200)) <= most, (x, y)
 
 
 @pytest.mark.parametrize("cont,box", [

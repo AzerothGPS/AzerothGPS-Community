@@ -1,5 +1,5 @@
 {
- "next": "1.4.5",
+ "next": "1.4.6",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -161,7 +161,7 @@
   "centerMapSize": {
    "control": true,
    "default": 45,
-   "max": 90,
+   "max": 100,
    "min": 20
   },
   "centerMapToggle": {
@@ -330,6 +330,11 @@
   "gentleBackground": {
    "control": true,
    "default": false
+  },
+  "guideStepsAhead": {
+   "choices": "1|2|3",
+   "control": true,
+   "default": 1
   },
   "heightProfile": {
    "control": true,
@@ -592,12 +597,16 @@
   "point": {
    "default": "{1=BOTTOM,2=UIParent,3=BOTTOM,4=495,5=191}"
   },
+  "questAreaShiftClick": {
+   "control": true,
+   "default": true
+  },
   "questAutoReroute": {
    "control": true,
    "default": false
   },
   "questLevelOrder": {
-   "choices": "off|low|gray",
+   "choices": "off|low",
    "control": true,
    "default": "off"
   },
@@ -780,6 +789,10 @@
    "control": true,
    "default": true
   },
+  "showCrosshair": {
+   "control": true,
+   "default": true
+  },
   "showCustomPins": {
    "control": true,
    "default": true
@@ -916,5 +929,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.4.2"
+ "release": "1.4.5"
 }

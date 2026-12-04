@@ -1378,9 +1378,38 @@ function G.OpenCityBuildingAt(x, y, cont)
   if p and G.OPEN_CITY_MODELS[p[1]] then return p, w, g end
   return nil
 end
+-- The places of `list` (ns.Interiors[cont]) whose boxes touch the INTERIOR_BUCKET_YD square of (x, y), in the list's
+-- order: a route's first draw asked G.InteriorUnder for each of its pieces, each a look over every place of the
+-- continent, 12 ms of a frame in Stormwind on the slow client's clock (1.4.6).
+G.INTERIOR_BUCKET_YD = 200
+G.interiorBuckets = setmetatable({}, { __mode = "k" })
+function G.InteriorBucket(list, x, y)
+  local B = G.INTERIOR_BUCKET_YD
+  local idx = G.interiorBuckets[list]
+  if not idx or idx.n ~= #list then
+    idx = { n = #list, at = {} }
+    for _, p in ipairs(list) do
+      for bx = math.floor(p[6] / B), math.floor(p[8] / B) do
+        for by = math.floor(p[7] / B), math.floor(p[9] / B) do
+          local key = bx * 65536 + by
+          local b = idx.at[key]
+          if not b then
+            b = {}
+            idx.at[key] = b
+          end
+          b[#b + 1] = p
+        end
+      end
+    end
+    G.interiorBuckets[list] = idx
+  end
+  return idx.at[math.floor(x / B) * 65536 + math.floor(y / B)]
+end
 function G.InteriorUnder(x, y, cont)
   local list = ns.Interiors and ns.Interiors[cont]
   if not list then return nil end
+  list = G.InteriorBucket(list, x, y)
+  if not list then return nil, nil, nil end -- (three values, as below)
   local cityWmo = G.ZoomSkips()
   local best, bestW, bestG, bestZ, bestA
   for _, p in ipairs(list) do
@@ -17243,8 +17272,12 @@ end
 -- objects, 1.4.5, item 178, Kooki3z 2026-12-01: "add locations of cooking fires, anvils, etc to the search database for
 -- professions"): { name (the kind in the game's language), sub (the object's own name), cont, x, y, z, kind (the
 -- generic word, English), kinds (the object's name, lower case), station }. Made once.
-G.CRAFT_KINDS = { a = "anvil", f = "forge", c = "cooking fire", m = "moonwell" }
-G.CRAFT_LABELS = { anvil = L["Anvil"], forge = L["Forge"], ["cooking fire"] = L["Cooking Fire"], moonwell = L["Moonwell"] }
+-- (and the places WoW Forever added, 1.4.6, Kooki3z 2026-12-03: "find libraries too": a library, where its library
+-- books are turned in; a barber; a guild vault; from `agps craft-stations` with the data volunteers' accepted finds)
+G.CRAFT_KINDS = { a = "anvil", f = "forge", c = "cooking fire", m = "moonwell", l = "library", b = "barber",
+  g = "guild vault" }
+G.CRAFT_LABELS = { anvil = L["Anvil"], forge = L["Forge"], ["cooking fire"] = L["Cooking Fire"], moonwell = L["Moonwell"],
+  library = L["Library"], barber = L["Barber"], ["guild vault"] = L["Guild Vault"] }
 function G.CraftStationEntries()
   if G.craftEntries then return G.craftEntries end
   local out, names = {}, ns.CraftStationNames or {}
@@ -17396,7 +17429,7 @@ end
 G.GENERIC_KINDS = { "class trainer", "profession trainer", "weapon trainer", "flight master", "repair", "vendor",
   "innkeeper", "banker", "auctioneer", "stable master", "quest giver", "ammo", "arrows", "bullets" }
 G.KIND_OTHER_WORDS = { repair = { "repair vendor", "armorer" }, vendor = { "merchant" }, banker = { "bank" },
-  auctioneer = { "auction house" }, ammo = { "ammunition" } }
+  auctioneer = { "auction house" }, ammo = { "ammunition" }, library = { "libraries" } }
 -- Ammo vendors (asked 2026-11-14, Quick Find's Ammo): the data has no flag for what a vendor sells, so by its title's
 -- words ("Bowyer", "Gun Merchant", "Fletcher", "Ammunition Vendor"): "arrows" a bow/arrow/fletch word's, "bullets" a
 -- gun word's, "ammo"/"ammunition" both; "ammo" any of them. Each a word's start: "Gunsmith", "Bowyer".
@@ -17596,6 +17629,60 @@ function G.ShippedNpcEntries(class)
     end
   end
   G.shippedSearch = { list = list, fac = fac, class = class, entries = out, vi = vi, names = ns.npcNamesVer }
+  return out
+end
+-- Questie's NPCs found by the search (1.4.6, option `useQuestieData`; QuestieData.lua): with Questie installed and
+-- started, the NPCs of its database whose name has `q` in it (its name index, made once, a slice a frame: none till
+-- it's made) that our data hasn't: no shipped NPC of that id (Data/Npcs.lua, the volunteers' and stand-ins' too), none
+-- talked to, and no NPC of ours of that name already found (`found`). The player's faction's and both's only; at the
+-- spot nearest the player (no height: `noHeight`, the stop's height guessed as any spot's), "<title>, <place>
+-- (Questie)" in grey. At most `max`, the best matches by `tier`'s measure (G.SEARCH_TIER, set for each here).
+G.questieSearch = nil -- ({ src = Questie's name index, lower, at }: G.JoinLower of its names, made once)
+function G.QuestieEntries(q, max, found, tier, px, py, pc)
+  local QZ = ns.QuestieData
+  if not (QZ and QZ.Ready()) then return {} end
+  local ix = QZ.NameIndex()
+  if not ix then return {} end
+  local c = G.questieSearch
+  if not c or c.src ~= ix then
+    c = { src = ix }
+    c.lower, c.at = G.JoinLower(ix.names)
+    G.questieSearch = c
+  end
+  local ks, tiers = G.MobsMatching(c, q)
+  if #ks == 0 then return {} end
+  local names = ix.names
+  ks = G.TopN(ks, max * 4, function(a, b) -- (more than wanted: some are ours, or the other faction's)
+    if tiers[a] ~= tiers[b] then return tiers[a] < tiers[b] end
+    if #names[a] ~= #names[b] then return #names[a] < #names[b] end
+    return names[a] < names[b]
+  end)
+  local Lay = ns.Layers
+  local byId = Lay and Lay.ShippedNpcs and select(2, Lay.ShippedNpcs()) or {}
+  local talked = ns.db and ns.db.npcs or {}
+  local ours = {}
+  for _, e in ipairs(found) do
+    if e.npc then ours[e.lower] = true end
+  end
+  local fac = ns.Nav.Faction and ns.Nav.Faction() or nil
+  local out = {}
+  for _, k in ipairs(ks) do
+    if #out >= max then break end
+    local id = ix.ids[k]
+    local n = not byId[id] and not talked[id] and QZ.Npc(id)
+    local lower = n and G.SearchLower(n.name)
+    if n and n.side and (n.side == "B" or not fac or n.side == fac) and #n.spots > 0 and not ours[lower] then
+      local s = QZ.Nearest(n.spots, pc, px, py) or n.spots[1] -- (none on the player's continent: its first)
+      local place = G.NpcPlaceName(s.cont, s.x, s.y)
+      local sub = (n.title and place) and (n.title .. ", " .. place) or n.title or place or L["NPC"]
+      local e = { name = n.name, lower = lower, title = n.title, sub = Format(L["%s (Questie)"], sub), npc = true,
+        id = id, cont = s.cont, x = s.x, y = s.y, z = nil, fromQuestie = true, noHeight = true }
+      e.tex = ns.Pins and ns.Pins.NpcIcon and ns.Pins.NpcIcon(e) or nil
+      tier[e] = tiers[k]
+      ours[lower] = true -- (each name once)
+      out[#out + 1] = e
+    end
+  end
   return out
 end
 -- Search entry `e` of a shipped NPC, found: at its spawn nearest the player (px, py on level `pc`), its floor the one
@@ -18187,6 +18274,11 @@ function G.SearchPlacesPlain(text, max)
   -- match first, then the nearer on the world map: a world map's fractions are too coarse to put "Advisor to Thrall"
   -- over Thrall a few yards away. Inside a word only ("Brinna" for "inn") after all the rest. The player's spot unknown
   -- (a dungeon): best match first, as before.
+  -- (Questie's NPCs our data hasn't, with Questie installed: G.QuestieEntries, after ours were found)
+  for _, e in ipairs(G.QuestieEntries(q, max or 8, found, tier, px, py, pc)) do
+    e.yd = (px and e.cont and Geo.Base(e.cont) == base) and math.sqrt((e.x - px) ^ 2 + (e.y - py) ^ 2) or nil
+    found[#found + 1] = e
+  end
   local pu, pv
   if px and pc then pu, pv = Geo.WorldFraction(pc, px, py) end
   local key, est, land = {}, {}, {}
@@ -18550,7 +18642,8 @@ function G.NpcAtSpot(level, x, y, z)
   return best and { id = best.id, name = ns.NpcName and ns.NpcName(best.id, best.name) or best.name } or nil
 end
 -- (`npcId`, `npcName`: an NPC's stop, its creature id and name: the Target button's, G.TargetNpcStop)
-function G.AddStopAt(x, y, name, stopCont, tex, z, exact, questID, npcId, npcName)
+-- (`noHeight`: a spot with no height of its own, Questie's data: QuestieData.lua; its z never set here)
+function G.AddStopAt(x, y, name, stopCont, tex, z, exact, questID, npcId, npcName, noHeight)
   local px, py, cont = Geo.PlayerWorld()
   if not px then return false end
   if ns.Nav.DungeonLocked() then ns.Nav.SayLocked() return false end
@@ -18590,7 +18683,8 @@ function G.AddStopAt(x, y, name, stopCont, tex, z, exact, questID, npcId, npcNam
     sc = ns.Nav.StopLevel and ns.Nav.StopLevel(via.cont, x, y) or via.cont
   end
   -- (`z`: its height, the game's, when known: a city place's, its floor where floors lie over each other)
-  local stop = { x = x, y = y, cont = sc, name = name, icon = ns.Nav.NextMarker(ns.Nav.stops, pending), tex = tex, z = z }
+  local stop = { x = x, y = y, cont = sc, name = name, icon = ns.Nav.NextMarker(ns.Nav.stops, pending), tex = tex, z = z,
+    noHeight = noHeight or nil }
   -- (a named stop with no NPC given, right at a shipped NPC's spawn (a city place, an icon): that NPC's, G.NpcAtSpot)
   if not tonumber(npcId) and name and not questID and not inst and not via then
     -- (a city place (a guard's spot near its NPC, often on another floor): at its NPC, the one nearest the player
@@ -18609,7 +18703,7 @@ function G.AddStopAt(x, y, name, stopCont, tex, z, exact, questID, npcId, npcNam
   if tonumber(npcId) and not inst and not via then
     stop.npcId, stop.npcName = tonumber(npcId), npcName
     -- (no height given: its NPC's spawn there, Layers.NpcSpawnNear)
-    if stop.z == nil and ns.Layers and ns.Layers.NpcSpawnNear then
+    if stop.z == nil and not noHeight and ns.Layers and ns.Layers.NpcSpawnNear then
       local sp = ns.Layers.NpcSpawnNear(stop.npcId, stop.cont, stop.x, stop.y)
       if sp then stop.z = sp.z end
     end
@@ -18926,7 +19020,7 @@ function G.AreaTooltip(dt)
       x, y = G.ScreenToWorld(view.x, view.y, mx / sc - ccx, my / sc - ccy, view.rot, view.s)
     end
     local _, _, pc = Geo.PlayerWorld()
-    quests = ns.Layers.QuestsAt(browse and browseCont or pc, x, y)
+    quests = ns.Layers.QuestsAt(browse and browseCont or pc, x, y) -- (a hidden area's not: no tooltip for it, item 215)
   end
   if #quests == 0 then
     if owned and hoverKey then GameTooltip:Hide() end -- (only its own: the zone hover's stays)
@@ -21297,7 +21391,9 @@ function G.Init()
     end
     if e.pin or e.npc or e.mob then -- (on the pin's level, at its height: as a double-click on it; an NPC's where it was talked to)
       -- (an NPC's, or a pin of one: its creature id and name, the Target button's)
-      G.AddStopAt(e.x, e.y, e.name, e.cont, e.tex, e.z, true, nil, e.npc and e.id or e.npcId, e.npc and e.name or e.npcName)
+      -- (one of Questie's: no height of its own, `noHeight`; G.QuestieEntries)
+      G.AddStopAt(e.x, e.y, e.name, e.cont, e.tex, e.z, true, nil, e.npc and e.id or e.npcId, e.npc and e.name or e.npcName,
+        e.noHeight)
     elseif e.place then -- (a city place: its full name, icon and floor, as a double-click on it)
       G.AddStopAt(e.x, e.y, e.place, e.cont, e.tex, e.z)
     else
@@ -21709,6 +21805,15 @@ function G.Init()
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
         ns.Nav.TogglePaused()
+      end },
+    -- (1.4.6, item 200 B: the "?" Report button, volunteers only: Volunteers.lua's V.OpenReport. Not `steady`: it comes
+    -- and goes only with the Data volunteer option, so a player who picked Neither gets its room back)
+    { id = "report", icon = "Interface\\Icons\\INV_Misc_QuestionMark", label = L["Report a Problem"],
+      tip = L["Tell us what went wrong here: the route, the map and the settings go along (never names or chat)."],
+      when = function() return ns.Volunteers ~= nil and ns.Volunteers.On() end,
+      action = function()
+        if G.mapMenu then G.mapMenu:Hide() end
+        ns.Volunteers.OpenReport()
       end },
     { id = "farm", icon = "Interface\\Icons\\INV_Misc_Shovel_01", label = L["Draw a Farming Area"],
       tip = L["Drag a loop around nodes on the map: the route visits every known node inside that's shown (herbs, ore or both), round and round (the nearest 60 at most). Right-click cancels."],
@@ -23401,7 +23506,10 @@ function G.Init()
     lastFull = now
     G.idlePanelAt = now
     local t0 = ns.PerfStart()
+    local c0 = debugprofilestop and debugprofilestop()
     local ok, err = pcall(G.Update)
+    -- (this frame's redraw and its time: the arrow's text waits a frame after a heavy one, Arrow.lua's BUSY_REDRAW_MS)
+    G.redrawAt, G.redrawMs = GetTime(), c0 and debugprofilestop() - c0 or 0
     ns.PerfEnd("redraw", t0)
     if not ok then G.LogError("redraw", err) end
     -- (the game's map to the view just drawn, in this same frame: from its own ticker alone it could be a frame

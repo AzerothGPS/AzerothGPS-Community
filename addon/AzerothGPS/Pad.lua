@@ -212,7 +212,7 @@ function Pad.Wanted()
   -- (Options open: the pad is its, PadOptions.lua)
   -- (the first-run setup showing: the pad is its, Setup.lua)
   return Pad.Active() and Pad.MapOpen() and not InCombat() and not (Pad.Opt and Pad.Opt.Open())
-    and not (ns.Setup and ns.Setup.padBound)
+    and not (ns.Setup and (ns.Setup.padBound or (ns.Setup.Shown and ns.Setup.Shown()))) -- (its own, or none: Setup.lua)
     and not (ns.Choices and ns.Choices.padBound) -- (a companion's choice menu with the focus: the pad is its, Choices.lua)
     and not (ns.NewMap and ns.NewMap.padBound) -- (a companion's own map with its controller on: the pad is its, NewMap.lua)
 end
@@ -374,6 +374,7 @@ function Pad.Clear()
   if ns.Setup and ns.Setup.PadClear then ns.Setup.PadClear() end
   if ns.Choices and ns.Choices.PadClear then ns.Choices.PadClear() end
   if ns.NewMap and ns.NewMap.PadClear then ns.NewMap.PadClear() end
+  if ns.Arrow and ns.Arrow.SvPadClear then ns.Arrow.SvPadClear() end -- (a flight's Is This Elwynn? offer: Arrow.lua)
   if owner and not Locked() then pcall(ClearOverrideBindings, owner) end
   Pad.bound, Pad.held, Pad.holds = false, {}, {}
   if Pad.pick then Pad.EndPick(true) end
@@ -397,6 +398,39 @@ function Pad.SawInput(used)
   if ns.Choices and ns.Choices.OnPadUsed then pcall(ns.Choices.OnPadUsed, used) end -- (a choice menu's ring too)
   local g = G()
   if g and g.RefreshDrawHint then g.RefreshDrawHint() end -- (drawing an area: its hint in the pad's or the mouse's words)
+  -- (a flight's Is This Elwynn? offer: its Play button's A, and A itself, with the controller only; Arrow.lua)
+  if ns.Arrow and ns.Arrow.SvPadApply and ns.Arrow.svOffer then pcall(ns.Arrow.SvPadApply) end
+  -- (the first-run setup's hints and its A / B: the controller detected only; Setup.lua)
+  if ns.Setup and ns.Setup.PadApply and ns.Setup.Shown and ns.Setup.Shown() and not ns.Setup.inPadApply then
+    pcall(ns.Setup.PadApply)
+  end
+end
+-- A controller detected: a device there and its input seen (the mouse not used since), as the map's marks show.
+function Pad.Detected()
+  return (Pad.used and Pad.Device() ~= nil) and true or false
+end
+-- A button going down on the pad, read from its state (C_GamePad), counts as its input seen: a press the game kept
+-- (nothing of ours bound then: the setup's and the offer's A wait for the controller detected) still finds it. Looked
+-- at with the bindings' check (CHECK_SECONDS) while a device is there and no input seen; a button down already as it's
+-- first looked at (or held since) is not a press.
+Pad.pollDown = nil
+function Pad.DetectPoll()
+  if Pad.used or Pad.Device() == nil then
+    Pad.pollDown = nil
+    return false
+  end
+  local downs = Pad.KeysDown()
+  local before = Pad.pollDown
+  Pad.pollDown = downs
+  if not before then return false end
+  for k in pairs(downs) do
+    if not before[k] then
+      Pad.pollDown = nil
+      Pad.SawInput(true)
+      return true
+    end
+  end
+  return false
 end
 
 -- The reticle (the map's middle, where A acts) and the legend, both of ours.
@@ -1291,6 +1325,8 @@ function Pad.Run(acts, down)
   if has.yes then
     local q = Pad.Question()
     if q then return Click(q.yes) end
+    -- (a flight's Is This Elwynn? offer up, its Play button shown: A plays; Arrow.lua)
+    if ns.Arrow and ns.Arrow.SvPadPlay and ns.Arrow.SvPadPlay() then return true end
     if jumpAsk then return Pad.TakeAsk(jumpAsk) end
     -- (a stop's "Remove?" is a yes too, wherever the crosshair is; asked 2026-11-16: "if player removes a stop and
     -- doesn't move crosshair to the remove? button but presses the "Yes on a question" key consider that still a yes")
@@ -2891,6 +2927,7 @@ do
     since = since + (dt or 0)
     if since >= Pad.CHECK_SECONDS then
       since = 0
+      if not Pad.used then pcall(Pad.DetectPoll) end -- (a controller's press the game kept: Pad.DetectPoll)
       local ok, err = pcall(Pad.Apply)
       if not ok and ns.GPS and ns.GPS.LogError then ns.GPS.LogError("controller", err) end
       if ns.GPS and ns.GPS.SyncRouteHere then pcall(ns.GPS.SyncRouteHere) end -- (the controller UI on: Route Here hidden)

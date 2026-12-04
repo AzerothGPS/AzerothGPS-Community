@@ -73,7 +73,7 @@ def test_the_setup_shows_on_a_first_install_once():
     # test_map_redraw's test_a_popup_window_has_the_map_windows_frame_and_a_small_logo), a popup lifted over the map
     assert lua.eval("AGPS_NS.popups[AzerothGPSSetup] ~= nil") and f.SetWindowTitle is not None
     assert [str(b.title._text) for b in _cards(ns)] == ["GPS minimap", "The game's minimap"]
-    assert str(f.step._text) == "Step 1 of 9" and str(f.heading._text) == "Your minimap"
+    assert str(f.step._text) == "Step 1 of 10" and str(f.heading._text) == "Your minimap"
     assert [str(b._text) for b in (f.skip, f.back, f.next)] == ["Skip", "Back", "Next"]
     lua.globals().AGPS_CLICK(f.skip)
     assert S.Shown() is False and ns.db.setup.shown == S.VERSION
@@ -228,22 +228,22 @@ def test_finish_keeps_every_pick():
     assert [str(b.title._text) for b in _cards(ns)] == ["GPS map window", "In the world map"]
     click(_cards(ns)[1])
     # (two pages since 2026-11-19: the route directions and icon size pages taken out; What's New the third, item 34)
-    assert str(f.next._text) == "Next" and str(f.step._text) == "Step 2 of 9"
+    assert str(f.next._text) == "Next" and str(f.step._text) == "Step 2 of 10"
     click(f.back)
     assert str(f.heading._text) == "Your minimap" and _cards(ns)[0].lit._shown  # (Back shows what's picked)
     assert f.sizes[2].lit._shown
     click(f.next)
     assert _cards(ns)[1].lit._shown
-    for _ in range(7):  # (1.4.5, items 167/172/180: the options guide's pages, the last "change all of this in Options")
+    for _ in range(8):  # (1.4.6: the volunteers page too; 1.4.5, items 167/172/180: the options guide's pages, the last "change all of this in Options")
         click(f.next)
-    assert str(f.next._text) == "Done" and str(f.step._text) == "Step 9 of 9" and not _cards(ns)  # (item 64: Done)
+    assert str(f.next._text) == "Done" and str(f.step._text) == "Step 10 of 10" and not _cards(ns)  # (item 64: Done)
     assert f.finalText._shown and "Options" in str(f.finalText._text)
     click(f.next)  # Finish
     assert S.Shown() is False and ns.db.setup.shown == S.VERSION and ns.db.setup.done
     assert (st.replaceMinimap, st.replaceMinimapSize, st.useWorldMap) == (True, "medium", True)
     assert G.mmState.on is True
     assert [str(p.id) for p in S.PAGES.values()] == ["minimap", "map", "directions", "centerMap", "swimming", "jumping",
-                                                     "guides", "quests", "performance", "done"]
+                                                     "guides", "quests", "performance", "volunteers", "done"]
     assert "Setup done." in str(lua.eval("AGPS_PRINTS[#AGPS_PRINTS]"))
 
 
@@ -403,6 +403,16 @@ def test_a_player_updating_gets_whats_new_alone(saved):
     assert popups(lua) == [] and T.run is None
     lua, ns = _relog(lua)
     enter_world(lua, ns)
+    # (1.4.6, item 194: the next login with no other popup, the volunteers' page alone, once ever)
+    S = ns.Setup
+    assert popups(lua) == ["AzerothGPSSetup"] and S.only == "volunteers" and ns.Tutorial.run is None
+    assert [str(p.id) for p in S.Pages().values()] == ["volunteers", "done"]
+    # (Scanner by default since Kooki3z 2026-12-02: picked on the page, the updating player's "none" moved to it)
+    assert ns.settings.gps.volunteerRole == "scanner" and ns.db.volunteerAsked is True
+    S.Close(True)
+    assert S.only is None and [str(p.id) for p in S.Pages().values()][-2:] == ["volunteers", "done"]
+    lua, ns = _relog(lua)
+    enter_world(lua, ns)
     assert popups(lua) == [] and ns.Tutorial.run is None
 
 
@@ -508,9 +518,20 @@ PAD = """
 """
 
 
+def _pad(lua, used=True):
+    """A controller connected (PAD); `used`: its input seen (the game's GAME_PAD_ACTIVE_CHANGED), as a player on it."""
+    lua.execute(PAD)
+    if used:
+        _pad_event(lua, "GAME_PAD_ACTIVE_CHANGED", "true")
+
+
+def _pad_event(lua, event, arg="nil"):
+    lua.execute(f"AzerothGPSPadOwner._scripts.OnEvent(AzerothGPSPadOwner, '{event}', {arg})")
+
+
 def test_the_cards_are_picked_with_a_controller():
     lua, ns = _start()
-    lua.execute(PAD)
+    _pad(lua)
     S = ns.Setup
     st = ns.settings.gps
     press = lua.eval("AGPS_PRESS")
@@ -521,7 +542,7 @@ def test_the_cards_are_picked_with_a_controller():
     assert binds["PAD1"] == "AzerothGPSSetupPad_PAD1" and binds["PADDRIGHT"] == "AzerothGPSSetupPad_PADDRIGHT"
     assert ns.Pad.bound is False  # (the map's own off meanwhile)
     # (no controller page: item 172, "there is no harm in having controller support on")
-    assert str(f.step._text) == "Step 1 of 9"
+    assert str(f.step._text) == "Step 1 of 10"
     assert same(S.focus, _cards(ns)[1]) and f.focus._shown  # (the card picked: the game's minimap)
     press("PADDLEFT")
     assert same(S.focus, _cards(ns)[0])
@@ -548,7 +569,7 @@ def test_the_cards_are_picked_with_a_controller():
     press("PADDRIGHT")  # (from the map window, lit as it opened)
     press("PAD1")
     assert st.useWorldMap is True and S.padBound is True
-    for _ in range(8):  # (the guide's other seven pages, then Finish)
+    for _ in range(9):  # (the guide's other eight pages, the volunteers' with them since 1.4.6, then Finish)
         press("PADRSHOULDER")
     assert S.Shown() is False and st.useWorldMap is True and st.replaceMinimap is True
     assert not any(str(v.button).startswith("AzerothGPSSetupPad_") for v in lua.eval("AGPS_BINDS").values())
@@ -556,7 +577,7 @@ def test_the_cards_are_picked_with_a_controller():
 
 def test_the_controller_is_let_go_before_combat_and_b_on_the_first_page_closes():
     lua, ns = _start()
-    lua.execute(PAD)
+    _pad(lua)
     S = ns.Setup
     S.Open()
     assert S.padBound is True
@@ -566,6 +587,54 @@ def test_the_controller_is_let_go_before_combat_and_b_on_the_first_page_closes()
     assert S.padBound is True
     lua.eval("AGPS_PRESS")("PAD2")
     assert S.Shown() is False and S.padBound is False
+
+
+# The controller's hints ("D-pad: Move   A: Pick   B: Back"), its focus box and its A / B only with a controller detected
+# (Kooki3z 2026-12-03, the setup showing them with no controller in use; as the map's own pad hints): a device there and
+# its input seen, the mouse not used since (Pad.Detected). A client reporting a device with none in use: none of them.
+HINT = "D-pad: Move   A: Pick   B: Back"
+
+
+def test_a_device_reported_with_no_controller_in_use_shows_no_controller_hints():
+    lua, ns = _start()
+    _pad(lua, used=False)
+    S = ns.Setup
+    S.Open()
+    assert str(S.window.hint._text) == "" and S.padBound is False
+    assert not S.window.focus._shown
+    assert not any(str(v.button).startswith("AzerothGPSSetupPad_") for v in lua.eval("AGPS_BINDS").values())
+
+
+def test_the_controller_s_hints_follow_the_input_live():
+    lua, ns = _start()
+    _pad(lua, used=False)
+    S = ns.Setup
+    S.Open()
+    assert str(S.window.hint._text) == ""
+    _pad_event(lua, "GAME_PAD_ACTIVE_CHANGED", "true")  # (the controller picked up)
+    assert S.padBound is True and str(S.window.hint._text) == HINT
+    assert str(lua.eval("AGPS_BINDS.PAD1.button")) == "AzerothGPSSetupPad_PAD1"
+    _pad_event(lua, "GLOBAL_MOUSE_DOWN")  # (the mouse used)
+    assert S.padBound is False and str(S.window.hint._text) == ""
+    assert not list(lua.eval("AGPS_BINDS").values()) and ns.Pad.bound is False  # (none: the map's not while it shows)
+    _pad_event(lua, "GAME_PAD_ACTIVE_CHANGED", "true")
+    assert S.padBound is True
+    _pad_event(lua, "GAME_PAD_DISCONNECTED")
+    assert S.padBound is False and str(S.window.hint._text) == ""
+
+
+def test_a_button_pressed_on_the_pad_counts_as_the_controller_in_use():
+    # (a press the game kept, no event of its own: read from the pad's state, Pad.DetectPoll, as a button goes down)
+    lua, ns = _start()
+    _pad(lua, used=False)
+    lua.execute("C_GamePad.ButtonIndexToBinding = function(i) return i == 0 and 'PAD1' or nil end")
+    S = ns.Setup
+    S.Open()
+    ns.Pad.DetectPoll()
+    assert S.padBound is False
+    lua.execute("C_GamePad.GetDeviceMappedState = function() return { labelStyle = 'Letters', sticks = {}, buttons = { true } } end")
+    ns.Pad.DetectPoll()
+    assert ns.Pad.used is True and S.padBound is True and str(S.window.hint._text) == HINT
 
 
 # ---------------------------------------------------------------- 1.4.5, item 167: the options guide
@@ -620,7 +689,7 @@ def test_every_page_s_choice_sets_its_option():
     S.Open()
     ids = [str(p.id) for p in S.pages.values()]
     assert ids == ["minimap", "map", "directions", "centerMap", "swimming", "jumping", "guides", "quests", "performance",
-                   "done"]
+                   "volunteers", "done"]
     f = _page(lua, ns, "directions")
     for i, want in enumerate(((True, True, True), (True, True, False), (True, False, True), (False, None, None))):
         click(_cards(ns)[i])
@@ -702,7 +771,7 @@ def test_no_what_s_new_page_no_controller_page_and_the_guide_page_only_with_one(
     S = ns.Setup
     S.Open()
     ids = [str(p.id) for p in S.pages.values()]
-    assert ids == ["minimap", "map", "directions", "centerMap", "swimming", "jumping", "quests", "performance", "done"]
+    assert ids == ["minimap", "map", "directions", "centerMap", "swimming", "jumping", "quests", "performance", "volunteers", "done"]
     assert not any("What's new" in str(p.title) for p in S.PAGES.values())
     assert not any(p.whatsNew for p in S.PAGES.values())
     S.Close(False)

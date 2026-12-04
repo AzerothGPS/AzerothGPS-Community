@@ -276,7 +276,8 @@ end
 -- HasRestrictions in this client's API docs, OsDocumentation, forbidden to addons). Escape or the close button too.
 I.COPIED_CLOSE = 0.7 -- seconds "Copied!" shows before the window closes
 local copyLine
-function I.ShowCopyLine(text)
+-- `title`: the window's (a link's "Copy Link", Options' O.CopyLink); else "Copy /way Line".
+function I.ShowCopyLine(text, title)
   if not copyLine then
     local f = ns.Window("AzerothGPSCopyLine", 440, 104, L["Copy /way Line"], "FULLSCREEN_DIALOG")
     local edit = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
@@ -311,6 +312,7 @@ function I.ShowCopyLine(text)
   end
   copyLine.text = text
   copyLine.copiedAt = nil
+  if copyLine.SetWindowTitle then copyLine:SetWindowTitle(title or L["Copy /way Line"]) end
   copyLine.hint:Show()
   copyLine.copied:Hide()
   copyLine:Show()
@@ -1389,6 +1391,7 @@ local function Build()
   end
 
   f:SetScript("OnShow", function()
+    ns.LiftPopup(f) -- (over the map popped out of the minimap at once; this script replaced RegisterPopup's hook)
     status:SetText(L["|cff9d9d9dTip: Shift+click a player's name in chat to put it in \"Link to\".|r"])
     add:SetChecked(false)
     add:SetEnabled(#ns.Nav.stops > 0)

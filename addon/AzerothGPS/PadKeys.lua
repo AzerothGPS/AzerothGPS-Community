@@ -222,6 +222,9 @@ function K.Candidates()
   -- the keyboard function to the search bar in Options to when controller is detected")
   local po = ns.Pad and ns.Pad.Opt
   if po and po.keysTarget then out[#out + 1] = po.keysTarget end
+  -- (the Report a Problem panel's line, 1.4.6 item 200 B: a small window over the map, Volunteers.lua)
+  local vt = ns.Volunteers and ns.Volunteers.keysTarget
+  if vt then out[#out + 1] = vt end
   local lay = ns.Layers
   if lay and lay.finder and lay.finder.PadCount then out[#out + 1] = lay.finder end -- (a window over the map: first)
   local g = G()

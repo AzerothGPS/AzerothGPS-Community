@@ -8,7 +8,9 @@ kept <= KEPT_MB, live (after the background's work) <= LIVE_MB (his game read 37
 from test_common_trips_settle import settle
 from test_map_redraw import game  # noqa: F401
 
-KEPT_MB, LIVE_MB = 120, 220  # (live: when the collector last ran varies by machine, 152-178 over 98 kept seen in CI)
+KEPT_MB, LIVE_MB = 122, 220  # (live: when the collector last ran varies by machine, 152-178 over 98 kept seen in CI)
+# (kept 120 to 122, item 193, 2026-12-03: 1.4.5's data kept 119.2 at most here, its thin fences' 1,950 more model wall
+# outlines 1.0 more on each trip alike, 120.2: data, not a cache growing)
 TRIPS = [("Horde", 1, (1550.8, -4411.4), (-5454.0, -2446.0)), ("Horde", 1, (313.0, -4746.0), (-3680.0, -4388.0)),
          ("Horde", 1, (1550.8, -4411.4), (2286.0, -2565.0)), ("Horde", 1, (-441.8, -2596.1), (936.0, 911.0)),
          ("Horde", 1, (1550.8, -4411.4), (2720.0, -382.0))]

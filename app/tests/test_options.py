@@ -80,11 +80,15 @@ NEW = ["showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Rout
        "heightProfile", "floorPicker",  # (1.4.1, item 114: the route's height profile strip, the floor picker)
        "texturedInteriors",  # (1.4.3, Kooki3z: the cell-drawn interior maps in the game's own art)
        "buildingGrid",  # (1.4.2, item 119: building routing, being tested in a few towns)
+       "volunteerRole",  # (1.4.6: NPC data volunteers)
+       "helloShare", "playerIcons",  # (1.4.6, items 217/212: the "uses AzerothGPS" hello, the players' icons)
+       "useQuestieData",  # (1.4.6: Questie's NPC data, QuestieData.lua)
        "waypointUI",  # (1.4.2: the next stop as the Waypoint UI addon's waypoint)
        "waypointUIPins",  # (1.4.2: the player's Waypoint UI pins added as stops)
        "dirTextStyle",  # (1.4.2, Kooki3z: the directions in a supported UI's text style, UIFont.lua)
        "layerRoute", "layerStops", "layerDocks", "layerNpcs",  # (1.4.2: Map Layers' four with no switch before)
        "companionsInMenu",  # (1.4.2: companions' map buttons in the map menu's column)
+       "svFlightOffer",  # (1.4.6, item 218: Is This Elwynn? offered on a flight)
        # (1.4.3, Kooki3z: the center map, a see-through map in the middle of the screen while its key is held)
        "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapRotate", "centerMapArt", "centerMapOutlines",
        "centerMapShape", "centerMapShapeAuto", "centerMapFade", "centerMapKeep", "centerMapUnlocked",
@@ -92,7 +96,7 @@ NEW = ["showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Rout
        "centerMapToggle", "centerMapToggleCombat"]  # (1.4.4, Kooki3z: its key tapped toggles it; hidden as combat starts)
 # Where each setting's control is: the page a player would look on.
 HOME = {
-    "General": "shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies",
+    "General": "helloShare playerIcons volunteerRole shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
     # (asked 2026-11-16: "add a new Controller section and make a keybinding list for each map control")
     "Controller": "padControl padLegend",
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)
@@ -115,7 +119,7 @@ HOME = {
                "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf",
     "Directions": "arrowShown arrowLocked arrowEase arrowStyle arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
-    "Quick buttons": "companionsInMenu keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
+    "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
     "Performance": "hz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause gentleBackground arrowHz",
     "Tools": "showRoads showWalls pinning",
     "Help": "copyRoads copyWalls copyRoutes copyPins",

@@ -7,7 +7,7 @@
 ## X-Copyright: Copyright (c) 2026 AzerothGPS
 ## Version: 1.4.5
 ## IconTexture: Interface\AddOns\AzerothGPS\Media\Device
-## SavedVariables: AzerothGPSDB
+## SavedVariables: AzerothGPSDB, AzerothGPS_Collected
 ## LoadSavedVariablesFirst: 1
 
 Locales\Locales.lua
@@ -64,6 +64,7 @@ Data\GuideFloors.lua
 Data\NpcFloors.lua
 Data\Npcs.lua
 Data\Mobs.lua
+Data\NpcRoam.lua
 Data\Elites.lua
 Data\VendorItems.lua
 Data\QuestNpcs.lua
@@ -113,6 +114,7 @@ FlowUp.lua
 WaypointUI.lua
 UIFont.lua
 Layers.lua
+QuestieData.lua
 MapExtras.lua
 CenterMap.lua
 GPSFrame.lua
@@ -128,6 +130,12 @@ Record.lua
 Ground.lua
 Pins.lua
 Feedback.lua
+Volunteers.lua
+VolunteersComm.lua
+VolunteersPlaces.lua
+VolunteersFlips.lua
+VolunteersRange.lua
+VolunteersHello.lua
 Searches.lua
 Pad.lua
 PadKeys.lua

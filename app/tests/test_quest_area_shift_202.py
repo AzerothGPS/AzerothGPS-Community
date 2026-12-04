@@ -1,6 +1,7 @@
 """Shift-click a quest's objective icon: that one quest's area hidden or shown (item 202, Kooki3z 2026-12-01: "allow
-shift-left click to disable/enable the quest area just for that one quest"). Only the drawing (EachArea's fillFn
-callers): Lay.Areas, the quest-area hold's and Arrived's, still has it. Saved per character by quest, let go once the
+shift-left click to disable/enable the quest area just for that one quest"). Not drawn (EachArea's fillFn callers);
+Lay.Areas still has it traced, and since 1.4.6 (item 215, test_hidden_area_146.py) it doesn't count for "in the quest
+area" (AreaContains / QuestsAt). Saved per character by quest, let go once the
 quest leaves the log; Options > Map's "Shift-click a quest icon to hide its area" (on by default) turns it off."""
 
 import pytest
@@ -62,7 +63,7 @@ def test_shift_click_hides_and_shows_that_quests_area_only_in_the_drawing(game):
     assert G.QuestAreaShiftClick(b) and L.QuestAreaHidden(QUEST)
     segs2, fills2, kept2 = _drawn(lua, ns)
     assert segs2 == 0 and fills2 == 0  # (not drawn)
-    assert kept2 == kept  # (still there for the hold, Arrived and the routes)
+    assert kept2 == kept  # (still traced: shown again at once)
     assert ns.CharDB().hiddenQuestAreas[QUEST] is True  # (saved per character)
     assert G.QuestAreaClickLine(b) == "Shift-click: show this quest's area"
     assert G.QuestAreaShiftClick(b) and not L.QuestAreaHidden(QUEST)
