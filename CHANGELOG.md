@@ -6,6 +6,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- Smoother frame rate while you move with the world map open and zoomed out.
 - Routes into and out of buildings like Goldshire's inn say "Go into the building" and "Leave the building" again.
 
 ## 1.4.6.2
