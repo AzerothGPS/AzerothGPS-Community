@@ -19,7 +19,11 @@ serves every placement of the model (an inn placed in six towns is baked once):
 4. **Grid** (`build`, Recast and the grid: no client needed): navbuild.exe over the triangles, citygrid's surfaces
    (CELL yards) and links. Kept: the model's own floors (a surface within FLOOR_Z of the model's walkable faces there, not
    the land's) reached from a door (their piece of the grid also holds the land round the model) or an NPC's spot (Data/
-   Npcs.lua's spawns in it), and the land's surfaces linked to them (each door's step, F_DOOR). Pieces smaller than
+   Npcs.lua's spawns in it), and the land's surfaces linked to them (each door's step, F_DOOR: over dry land at
+   most DOOR_LAND_Z over the terrain; over the terrain's water (`liquid`, extracted with the triangles) or a hole in it,
+   none of the model's own floors under it; never a roof's edge or a WMO doodad's top, #1066; a piece counts as the
+   land's by such a surface only).
+   Pieces smaller than
    MIN_PIECE no NPC stands on are left out (a roof's ledge).
 5. **Encoding** (`encode`): the world grid's (worldbake.encode_tiles) over the variant's box, one string: cell counts |
    records (flags, point) | heights against their prediction | links against those the heights imply; run-length coded.
@@ -57,6 +61,9 @@ GROUND_STEP = 1.0  # yards between the land's samples ...
 GROUND_STEP_BIG = 2.0  # ... round a model bigger than BIG_SIDE yards across
 BIG_SIDE = 120.0
 FLOOR_Z = 1.5  # yards: a surface this near a model walkable face's height there (and nearer it than the land) is the model's
+DOOR_LAND_Z = 1.25  # yards: a door's step is on the land, this near the terrain's height there (#1066: real ones measured
+# up to 1.15; a roof's edge or a bed's, table's or canopy's top linked to a floor was taken as a door 9-17 yd up)
+DOOR_RULE = 4  # (#1066: `build`'s on_land, one way over dry land, the water's and the holes' by the own floors; then the outside)
 MIN_PIECE = 6  # surfaces: smaller pieces no NPC stands on are left out
 NPC_PAD = 2.0  # yards round a model's box an NPC's spawn is taken as standing in it
 NPC_Z = 3.0  # yards: an NPC's spawn is on a surface this near its height
@@ -361,7 +368,60 @@ def variant_triangles(cd, v: dict, ground=None, cache=None, spawns=None) -> dict
         if level == r["cont"] and b[0] - NPC_PAD <= x <= b[2] + NPC_PAD and b[1] - NPC_PAD <= y <= b[3] + NPC_PAD:
             npcs.append((x, y, z, nid))
     N = np.array([to_frame(np.array([n[:3]]), r)[0].tolist() + [n[3]] for n in npcs], float).reshape(-1, 4)
-    return {"T": Tf.astype(np.float32), "walk": walk, "nm": nm, "floors": Ff.astype(np.float32), "npcs": N}
+    return {"T": Tf.astype(np.float32), "walk": walk, "nm": nm, "floors": Ff.astype(np.float32), "npcs": N,
+            "liquid": variant_liquid(cd, r, (x0, y0, x1, y1), step)}
+
+
+def variant_liquid(cd, r: dict, box, step: float) -> np.ndarray:
+    """(K, 3) points in placement r's frame: the terrain's water surface (the ADTs' MH2O, capitals.terrain_liquids)
+    every `step` yards over world box (x0, y0, x1, y1), where there is water (#1066: a dock's edge over the sea is a door
+    as a step on the land is)."""
+    from . import capitals
+    from .extract import adt
+    x0, y0, x1, y1 = box
+    Q = adt.TILE_YD / 128
+    top = {}
+    for poly, z in capitals.terrain_liquids(cd, r["cont"], (x0 - Q, y0 - Q, x1 + Q, y1 + Q)):
+        k = (math.floor(poly[1][0] / Q + 0.5), math.floor(poly[2][1] / Q + 0.5))  # (its low corner, in quads)
+        top[k] = max(top.get(k, -math.inf), z)
+    pts = []
+    if top:
+        for x in np.arange(x0, x1 + step, step):
+            for y in np.arange(y0, y1 + step, step):
+                z = top.get((math.floor(x / Q), math.floor(y / Q)))
+                if z is not None:
+                    pts.append((x, y, z))
+    if not pts:
+        return np.zeros((0, 3), np.float32)
+    return to_frame(np.array(pts, float), r).astype(np.float32)
+
+
+def add_liquids(cd, log=print) -> int:
+    """The terrain's water into every extracted variant's triangles (data/buildinggrid/tris/<id>.npz, `liquid`) that
+    hasn't it: the extract's last step alone, for triangles extracted before it had it."""
+    idx = load_index()
+    rows = {r["uid"]: r for r in idx["rows"]}
+    n = 0
+    for v in idx["variants"]:
+        p = tris_dir() / f"{v['id']}.npz"
+        if not p.exists():
+            continue
+        with np.load(p) as d:
+            src = {k: d[k] for k in d.files}
+        if "liquid" in src:
+            continue
+        r = rows[v["ref"]]
+        if v.get("flat"):
+            r = dict(r, rx=0.0, rz=0.0, tilt=0.0)
+        W = to_world(np.asarray(src["T"], float).reshape(-1, 3), r)
+        x0, y0 = W[:, 0].min(), W[:, 1].min()
+        x1, y1 = W[:, 0].max(), W[:, 1].max()
+        step = GROUND_STEP if max(x1 - x0, y1 - y0) <= BIG_SIDE + 2 * GROUND_PAD else GROUND_STEP_BIG
+        src["liquid"] = variant_liquid(cd, r, (x0, y0, x1, y1), step)
+        np.savez_compressed(p, **src)
+        n += 1
+    log(f"  the water added to {n} variants' triangles")
+    return n
 
 
 def extract(cd, only=None, log=print) -> dict:
@@ -389,7 +449,7 @@ def extract(cd, only=None, log=print) -> dict:
             log(f"  variant {v['id']} ({r['path']}): {e}")
             continue
         np.savez_compressed(d / f"{v['id']}.npz", T=src["T"], walk=src["walk"], nm=src["nm"], floors=src["floors"],
-                            npcs=src["npcs"], npc_only=r["kind"] == "npc")
+                            npcs=src["npcs"], npc_only=r["kind"] == "npc", liquid=src["liquid"])
         n += 1
     log(f"  {n} variants' triangles in {d}")
     return index
@@ -459,8 +519,34 @@ def build(src: dict, cell: float = CELL, log=print):
             d = min(abs(z - s[0]) for z in fz)
             if d <= FLOOR_Z and (lz is None or d <= abs(lz - s[0])):
                 own.add((i, j, k))
+    tops = _land_tops(T[nm:], x0, y0, cell)
+    wet = _land_heights_pts(np.asarray(src.get("liquid", np.zeros((0, 3))), float), x0, y0, cell)
+    own_z = defaultdict(list)
+    for i, j, k in own:
+        own_z[(i, j)].append(surf[(i, j)][k][0])
+
+    def on_land(n):
+        """A step a door can be on (#1066; the land's, not a roof's edge or a bed's or table's top): over dry land at
+        most DOOR_LAND_Z over its highest in the cell (on a slope the middle's is yards under the upper side; at or
+        under it is an overhang, a cut into a cliff); over the water, or over a hole in the terrain, none of the model's
+        own floors under it (a dock's edge over the sea, a cellar's mouth)."""
+        c = (n[0], n[1])
+        z = surf[c][n[2]][0]
+        lz, wz = land.get(c), wet.get(c)
+        if lz is not None and (wz is None or wz <= lz):
+            return z - tops[c] <= DOOR_LAND_Z
+        return not any(f < z for f in own_z.get(c, ()))
     piece, sizes = CGP.pieces(g)
-    landp = {piece[n] for n in piece if n not in own}
+    # (the outside: the land's steps and what's walked to from them without crossing the model's own floors, its
+    # doodads' steps up onto a raised walkway: Booty Bay's)
+    outside = {n for n in piece if n not in own and on_land(n)}
+    todo = list(outside)
+    while todo:
+        for m, _c in CGP.neighbors(g, todo.pop()):
+            if m not in own and m not in outside:
+                outside.add(m)
+                todo.append(m)
+    landp = {piece[n] for n in outside}
     npc_nodes = set()
     for x, y, z, _nid in np.asarray(src["npcs"], float).reshape(-1, 4):
         n = CGP.surface_at(g, x, y, z, NPC_Z)
@@ -477,11 +563,11 @@ def build(src: dict, cell: float = CELL, log=print):
             continue
         if p in npcp or (not npc_only and p in landp and sizes[p] >= MIN_PIECE):
             keep.add(n)
-    # (each door's step: the land's surfaces linked to a kept floor)
+    # (each door's step: the outside's surfaces linked to a kept floor: not a roof's edge, nor a WMO doodad's top)
     door = set()
     for n in keep:
         for m, _c in CGP.neighbors(g, n):
-            if m not in own:
+            if m in outside:
                 door.add(m)
     reach = {n for n in keep if piece.get(n) not in landp}
     CGP._prune(g, lambda n: n in keep or n in door)
@@ -506,10 +592,29 @@ def _remap(surf: dict, kept: set) -> dict:
 
 def _land_heights(L: np.ndarray, x0, y0, w, h, cell) -> dict:
     """{(i, j): the land's height at the cell's middle} from the land's triangles (two a GROUND_STEP square)."""
-    out = {}
     if not len(L):
-        return out
+        return {}
+    return _land_heights_pts(L.mean(axis=1), x0, y0, cell)
+
+
+def _land_tops(L: np.ndarray, x0, y0, cell) -> dict:
+    """{(i, j): the highest corner of the land's triangles whose middle is in the cell}."""
+    if not len(L):
+        return {}
     c = L.mean(axis=1)
+    i = ((c[:, 0] - x0) // cell).astype(int)
+    j = ((c[:, 1] - y0) // cell).astype(int)
+    out = {}
+    for a, b, z in zip(i.tolist(), j.tolist(), L[:, :, 2].max(axis=1).tolist()):
+        if z > out.get((a, b), -math.inf):
+            out[(a, b)] = z
+    return out
+
+
+def _land_heights_pts(c: np.ndarray, x0, y0, cell) -> dict:
+    """{(i, j): the median height of points c (K, 3) in the cell}."""
+    if not len(c):
+        return {}
     i = ((c[:, 0] - x0) // cell).astype(int)
     j = ((c[:, 1] - y0) // cell).astype(int)
     acc = defaultdict(list)
@@ -587,7 +692,8 @@ def city_bytes(g) -> int:
     return len(e["cells"]) + len(e["s"]) + len(e["links"]) + 6 * len(e["base"])
 
 
-BAKE_PARAMS = ("CELL", "ZQ", "Z0", "IMPLIED_Q", "MIN_SIDE", "MAX_SIDE", "GROUND_PAD", "GROUND_STEP", "GROUND_STEP_BIG", "BIG_SIDE", "FLOOR_Z", "MIN_PIECE",
+BAKE_PARAMS = ("CELL", "ZQ", "Z0", "IMPLIED_Q", "MIN_SIDE", "MAX_SIDE", "GROUND_PAD", "GROUND_STEP", "GROUND_STEP_BIG", "BIG_SIDE", "FLOOR_Z", "DOOR_LAND_Z", "DOOR_RULE",
+               "MIN_PIECE",
                "NPC_PAD", "NPC_Z", "SIG_Z", "SIG_STEP", "SIG_CLIP", "TILT_DEG", "SHARE_ERR")
 
 

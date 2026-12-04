@@ -856,11 +856,12 @@ def test_the_world_grids_floors_in_an_inn_and_none_on_a_steep_hillside(mx):
         fl, kind = MX.FloorsAt(0, -9468.0, 17.0)  # (Goldshire's inn, the Lion's Pride: three stories)
         floors = [fl[i] for i in range(1, len(fl) + 1)]
         assert kind == "world" and len(floors) == 3 and floors == sorted(floors)
-        # (1.4.2's building grids on: the inn's own floors, BuildingGrid.lua)
+        # (1.4.2's building grids on: the inn's own floors, BuildingGrid.lua. Its top story isn't joined to the floors
+        # under it in the inn's Recast mesh: kept till #1066 only by fake doors, a roof's edge and furniture tops)
         ns.settings.gps.buildingGrid = True
-        fl, kind = MX.FloorsAt(0, -9468.0, 17.0)
-        floors = [fl[i] for i in range(1, len(fl) + 1)]
-        assert kind == "building" and len(floors) >= 2 and floors == sorted(floors)
+        hs, _cell = ns.BuildingGrid.HeightsAt(0, -9468.0, 17.0)
+        hs = [hs[i] for i in range(1, len(hs) + 1)]
+        assert any(abs(h - 57.3) < 1.5 for h in hs), hs
         ns.settings.gps.buildingGrid = False
         # (a hillside west of the Ruins of Lordaeron whose steep cells hold two surfaces 4.5 yd apart: one floor)
         _wg_loaded(ns, 0, 1683.0, -92.0)
