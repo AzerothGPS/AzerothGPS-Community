@@ -230,6 +230,7 @@ def build(data_dir: Path, ft: dict[int, dict] | None = None, undercity=None):
             report["kept"] += 1
     _add_server(npcs, report, ft, alliance, horde, undercity=undercity)
     _add_logged(npcs, report)
+    _add_volunteers(npcs, report)
     _add_standin(npcs, report)
     _drop_camp(npcs, report)
     return npcs, dict(report)
@@ -263,6 +264,15 @@ def _add_logged(npcs, report, doc=None):
     for nid in npcspots.add_logged(npcs, doc if doc is not None else npcspots.load_logged(), dump_ids=set(npcs),
                                    log=print):
         report["logged"] += 1
+
+
+def _add_volunteers(npcs, report, doc=None):
+    """The data volunteers' NPCs and spots that `agps volunteers review` shipped (overrides/volunteer_finds.json:
+    npcspots.add_volunteer_npcs)."""
+    from . import npcspots
+
+    for _ in npcspots.add_volunteer_npcs(npcs, doc if doc is not None else npcspots.load_volunteers()):
+        report["volunteers"] += 1
 
 
 def server_rows(path: Path = SERVER_FILE) -> list[dict]:

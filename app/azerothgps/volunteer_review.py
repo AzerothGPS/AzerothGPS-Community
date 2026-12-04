@@ -1,0 +1,642 @@
+"""The data volunteers' daily review into the data (`agps volunteers review`; docs/volunteers.md section 11).
+
+Kooki3z 2026-12-04: "a daily process to go through collected data for upcoming releases". Until now the accepted
+finds of `agps volunteers import` went into the data by hand. The review:
+
+1. syncs the bucket's submissions into the cache (the dashboard's `sync`), reads them (`volunteer_dashboard.load`),
+   and finds what's new against the shipped data (the dashboard's `find_groups`: a new id, a known NPC farther from
+   its shipped spots than it roams, a station farther than NEW_YD from the shipped ones of its kind);
+2. sorts each accepted find (MIN_REPORTERS, `--min-reporters`) into one of:
+   - **ship**: a friendly or neutral NPC (a new one, or one more spot of a shipped one) into Data/Npcs.lua, and the
+     kinds Data/CraftStations.lua holds (anvils, forges, cooking fires, moonwells, libraries, barbers, guild vaults)
+     into it. What ships is kept in overrides/volunteer_finds.json (no dates, no reporters), which `agps npcs --write`
+     and `agps craft-stations` read too, so a regeneration keeps it; the files are written by their generators' own
+     writers (npcs.lua_text, craftstations.write), sorted, so a second run changes nothing;
+   - **hold for Kooki3z**: only outside players reported it and fewer than HOLD_BELOW of them; a name that fails
+     `name_problem`; a spot outside its map's bounds (Data/Maps.lua) or zone; a new NPC whose reaction is unknown.
+     Rares and bosses are listed for a look (no shipped home);
+   - **listed, never shipped**: guards (hostile.py's FOREVER_GUARDS are hand-made circles, not NPC spots), enemy
+     NPCs (Data/Mobs.lua is the dump's), objects with no shipped home (mailboxes, meeting stones, portals, braziers),
+     links, and anything on a map the data has no level for. Pins, herbs and ore never ship (Data/Pins.lua stays
+     empty: test_shipped_data); route flips are listed as possible floor issues; new problem reports become issues
+     (`volunteers.file_reports`, deduped by its filed list).
+3. writes a short Markdown summary (`--out`), a CHANGELOG bullet under the release in progress when anything ships,
+   and its state (review_state.json beside the cache): every find seen, its key and status, so a held find isn't
+   listed as new again, `--approve KEY` ships a held one and `--reject KEY` keeps it out for good.
+
+Kooki3z's own uploads (the dashboard's `me_matcher`: his Collector's install id and sent ids, `--me-install`,
+`--me-tag`) are trusted: one of his sightings is enough. Nothing personal is written: no player or credit names, no
+install ids or tags, no local paths.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import math
+import re
+from collections import Counter
+from pathlib import Path
+
+from . import craftstations as CS
+from . import npcspots
+from . import volunteer_dashboard as VD
+from . import volunteers as VO
+from .npcs import lua_text
+from .paths import ADDON_DIR, REPO
+
+STATE_FILE = "review_state.json"
+FILED_FILE = "volunteer_reports_filed.json"
+HOLD_BELOW = 2  # (an outside-only find needs this many independent reporters to ship)
+BOUNDS_MARGIN = 25.0  # (yards past a map's bounds still counted in, plus the find's precision)
+UNDERCITY_MAP = 1458  # (Data/Maps.lua's Undercity: its NPCs' level is 10001, npcs.UNDERCITY)
+LEVELS = (0, 1, 2991)  # (the shipped NPC levels besides Undercity's: npcspots.LEVELS)
+# the addon's object kinds (VolunteersPlaces.lua's V.OBJECT_WORDS) -> craftstations.CODES' kinds
+STATIONS = {"anvil": "anvil", "forge": "forge", "fire": "cooking fire", "moonwell": "moonwell", "library": "library",
+            "barber": "barber", "guildvault": "guild vault"}
+# an NPC line of these kinds is a place too (a librarian takes library books: craftstations.SEEDS' names)
+NOTABLE_STATIONS = {"library": "{} (library books)", "barber": "{}", "guildvault": "{}"}
+NEVER_KINDS = {"pin", "herb", "ore", "node", "vein", "treasure", "chest"}
+NEVER_NAME = re.compile(r"\b(vein|deposit|lode|herb|bloom|weed|lotus|thistle|root|leaf|chest)\b", re.I)
+STATION_SAME_YD = 4.0  # (craftstations.MERGE_YD)
+
+# ---- names ---------------------------------------------------------------------------------------------------------
+
+_NAME_CHARS = re.compile(r"^[A-Za-zÀ-ɏ0-9' .\-\"()!&:]+$")
+_URL = re.compile(r"https?:|www\.|\.(com|net|org|gg|io|tv|ru|cn)\b|discord", re.I)
+_RUDE = ("fuck", "shit", "cunt", "bitch", "nigg", "fag", "cock", "pussy", "whore", "slut", "rape", "nazi", "porn",
+         "penis", "anal", "dildo", "retard")
+_PLAYERISH = re.compile(r"^[A-ZÀ-Þ][a-zß-ÿ]{1,11}$|^[a-z]{2,12}$")
+
+
+def name_problem(name: str, new_id: bool = True) -> str | None:
+    """Why a find's name doesn't look like a game's NPC or object name, or None. `new_id`: an NPC we don't ship (a
+    single capitalized word, as a player's name is, is held for a look)."""
+    n = (name or "").strip()
+    if not 3 <= len(n) <= 48:
+        return "name length"
+    if _URL.search(n):
+        return "name has a link"
+    if not _NAME_CHARS.match(n):
+        return "name has characters game names don't use"
+    if any(ord(ch) > 127 for ch in n):
+        return "name isn't in English letters (another client's language?)"
+    digits = sum(c.isdigit() for c in n)
+    if digits > 3 or digits * 4 > len(n):
+        return "name is mostly digits"
+    low = n.lower()
+    if any(w in low for w in _RUDE):
+        return "name looks rude"
+    if new_id and _PLAYERISH.match(n):
+        return "name looks like a player's (one word)"
+    return None
+
+
+# ---- where ---------------------------------------------------------------------------------------------------------
+
+def map_bounds(data: Path) -> dict[int, tuple]:
+    """Data/Maps.lua's maps: {uiMap: (continent, (minX, minY, maxX, maxY) or None)}."""
+    p = Path(data) / "Maps.lua"
+    out: dict[int, tuple] = {}
+    if not p.exists():
+        return out
+    cur = None
+    for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"^\s*\[(\d+)\] = \{ name = \"[^\"]*\", type = \d+, parent = -?\d+, continent = (-?\d+)", ln)
+        if m:
+            cur = int(m[1])
+            out[cur] = (int(m[2]), None)
+            continue
+        m = re.match(r"^\s*bounds = \{ (-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (-?[\d.]+) \}", ln)
+        if m and cur is not None:
+            out[cur] = (out[cur][0], tuple(float(v) for v in m.groups()))
+    return out
+
+
+def place_problem(cont, mapid, x, y, prec, maps: dict, shipped) -> str | None:
+    """Why a find's spot can't be right, or None: off its map's bounds, a map on another continent, a map the data
+    doesn't know, or (no map: an older build) on a continent spot in no zone."""
+    if x is None or y is None:
+        return "no spot"
+    if mapid is not None:
+        if mapid not in maps:
+            return f"map {mapid} isn't in our data"
+        mcont, b = maps[mapid]
+        if mcont != cont:
+            return f"map {mapid} is on another continent"
+        if b:
+            pad = BOUNDS_MARGIN + (prec or 0)
+            if not (b[0] - pad <= x <= b[2] + pad and b[1] - pad <= y <= b[3] + pad):
+                return "outside its zone's map"
+        return None
+    if cont in getattr(shipped, "zone_rows", {}) and not shipped.zone(cont, x, y):
+        return "outside every zone"
+    return None
+
+
+def level_of(cont, mapid) -> int | None:
+    """The shipped NPC level a find is on (Data/Npcs.lua's spawns), or None (an instance, a map we don't ship)."""
+    if cont == 0 and mapid == UNDERCITY_MAP:
+        return 10001
+    return cont if cont in LEVELS else None
+
+
+# ---- the state ----------------------------------------------------------------------------------------------------
+
+def _num(v) -> str:
+    return "na" if v is None else f"{v:.0f}"
+
+
+class State:
+    """review_state.json: {"finds": {key: {...}}, "flips": {key: {...}}}, each with its first and last day seen."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        doc = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+        self.finds: dict[str, dict] = doc.get("finds") or {}
+        self.flips: dict[str, dict] = doc.get("flips") or {}
+
+    def match(self, table: dict, ident: list, cont, x, y, yd: float) -> str | None:
+        best, bd = None, math.inf
+        for k, e in table.items():
+            if e.get("ident") != ident or e.get("cont") != cont:
+                continue
+            if x is None or e.get("x") is None:
+                d = 0.0 if x is None and e.get("x") is None else math.inf
+            else:
+                d = math.hypot(e["x"] - x, e["y"] - y)
+            if d <= yd and d < bd:
+                best, bd = k, d
+        return best
+
+    def key_for(self, table: dict, ident: list, cont, x, y, yd: float) -> tuple[str, bool]:
+        """(the find's key, whether it was seen before)."""
+        k = self.match(table, ident, cont, x, y, yd)
+        if k:
+            return k, True
+        k = ":".join(str(v) for v in ident) + f":{cont}:{_num(x)}:{_num(y)}"
+        while k in table:
+            k += "+"
+        return k, False
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        doc = {"finds": dict(sorted(self.finds.items())), "flips": dict(sorted(self.flips.items()))}
+        self.path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+# ---- the finds ----------------------------------------------------------------------------------------------------
+
+def station_items(items: list[dict]) -> list[dict]:
+    """An NPC line that is a place (a librarian, a barber) as an object item too, so it's judged as a station."""
+    out = []
+    for it in items:
+        r = it["r"]
+        if it["t"] == "u" and r.get("kind") in NOTABLE_STATIONS:
+            r2 = dict(r, name=NOTABLE_STATIONS[r["kind"]].format(r.get("name") or ""))
+            out.append(dict(it, kind="object", key=("obj", r["kind"], it["cont"]), r=r2))
+    return out
+
+
+def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> dict:
+    """One find: {cat: ship_npc|ship_station|held|look|listed|never|pending, why: [...], ident, payload}."""
+    cont = g[0]["cont"]
+    maps_seen = Counter(i["r"].get("map") for i in g if i["r"].get("map") is not None)
+    mapid = maps_seen.most_common(1)[0][0] if maps_seen else None
+    prec = min((i["r"].get("prec") or 100) for i in g)
+    key0 = g[0]["key"]
+    sub = row.get("subkind") or ""
+    d = {"cont": cont, "map": mapid, "why": [], "payload": None}
+    if key0[0] == "obj":
+        d["ident"] = ["obj", key0[1]]
+    elif key0[0] in ("npc", "kill"):
+        d["ident"] = [key0[0], row["id"]]
+    else:
+        d["ident"] = [key0[0], key0[1]]
+    if row["status"] != "accepted":
+        return dict(d, cat="pending")
+    if key0[0] == "obj" and (key0[1] in NEVER_KINDS or NEVER_NAME.search(row["name"] or "")):
+        return dict(d, cat="never", why=["pins, herbs and ore are the players' own finds"])
+    if row["kind"] in ("boss", "rare") or key0[0] == "kill":
+        return dict(d, cat="look", why=[row["kind"] if row["kind"] in ("boss", "rare") else "boss"])
+    me = any(i["me"] for i in g)
+    outside = set().union(*(i["reporters"] for i in g if not i["me"])) if any(not i["me"] for i in g) else set()
+    trust = None if me or len(outside) >= HOLD_BELOW else "only one outside reporter"
+    x, y, z = row["x"], row["y"], row["height"]
+    if key0[0] == "npc":
+        if sub == "guard":
+            return dict(d, cat="listed", why=["guard (FOREVER_GUARDS are hand-made circles)"])
+        if row["why_new"] == "new height":
+            return dict(d, cat="listed", why=["a height for a shipped spot"])
+        reacts = [i["r"]["react"] for i in g if i["r"].get("react") is not None]
+        if reacts and max(reacts) <= 3:
+            return dict(d, cat="listed", why=["enemy NPC (Data/Mobs.lua is the dump's)"])
+        level = level_of(cont, mapid)
+        if level is None:
+            return dict(d, cat="listed", why=["not on a map the NPC data has"])
+        new_id = row["why_new"] == "new id"
+        if new_id and row["id"] < VD.CUSTOM_ID:
+            # (the dump's ids: npcs.py ships every one with something to offer, the server snapshot the rest; one
+            # not shipped is left out on purpose: a critter, a beast, townsfolk, a guard with nothing to offer)
+            return dict(d, cat="listed", why=["a classic id the NPC data leaves out (critters, beasts, townsfolk)"])
+        name = row["name"] if new_id else (shipped_name(shipped, row["id"]) or row["name"])
+        why = [w for w in (trust, name_problem(name, new_id) if new_id else None,
+                           place_problem(cont, mapid, x, y, prec, maps, shipped),
+                           "reaction unknown" if not reacts and new_id else None,
+                           "neutral (what it offers isn't known)" if reacts and max(reacts) == 4 and new_id
+                           else None) if w]
+        d["payload"] = {"id": row["id"], "name": name, "spawn": [level, x, y, z], "new_id": new_id}
+        if why and not approved:
+            return dict(d, cat="held", why=why)
+        return dict(d, cat="ship_npc", why=why)
+    if key0[0] == "obj" and key0[1] in STATIONS:
+        if cont not in (0, 1):
+            return dict(d, cat="listed", why=["a station off the two continents"])
+        if z is None:
+            return dict(d, cat="listed", why=["no height yet"])
+        why = [w for w in (trust, name_problem(row["name"], False),
+                           place_problem(cont, mapid, x, y, prec, maps, shipped)) if w]
+        d["payload"] = {"kind": STATIONS[key0[1]], "name": row["name"], "cont": cont, "x": x, "y": y, "z": z}
+        if why and not approved:
+            return dict(d, cat="held", why=why)
+        return dict(d, cat="ship_station", why=why)
+    return dict(d, cat="listed", why=[f"no shipped home ({sub or row['kind']})"])
+
+
+def shipped_name(shipped, nid) -> str | None:
+    return getattr(shipped, "names", {}).get(nid)
+
+
+def _npc_names(data: Path) -> dict[int, str]:
+    out = {}
+    for name in ("Npcs.lua", "Mobs.lua"):
+        p = Path(data) / name
+        if p.exists():
+            for ln in VD._packed(p.read_text(encoding="utf-8", errors="replace")):
+                f = ln.split("|")
+                if len(f) > 1 and f[0].isdigit():
+                    out.setdefault(int(f[0]), f[1])
+    return out
+
+
+# ---- writing ------------------------------------------------------------------------------------------------------
+
+def add_to_doc(doc: dict, d: dict) -> bool:
+    """A shipped find into the volunteers' file's doc; False when it's in already."""
+    p = d["payload"]
+    if d["cat"] == "ship_npc":
+        n = doc["npcs"].setdefault(str(p["id"]), {"name": p["name"], "spawns": []})
+        lv, x, y, z = p["spawn"]
+        if any(s[0] == lv and math.hypot(s[1] - x, s[2] - y) <= npcspots.VOLUNTEER_SAME_YD for s in n["spawns"]):
+            return False
+        n["spawns"].append([lv, x, y, z])
+        return True
+    if any(s["kind"] == p["kind"] and s["cont"] == p["cont"] and math.hypot(s["x"] - p["x"], s["y"] - p["y"])
+           <= STATION_SAME_YD for s in doc["stations"]):
+        return False
+    doc["stations"].append({k: p[k] for k in ("kind", "name", "cont", "x", "y", "z")})
+    return True
+
+
+def write_npcs(addon: Path, doc: dict) -> bool:
+    """Data/Npcs.lua with the volunteers' NPCs (npcspots.add_volunteer_npcs, npcs.lua_text); whether it changed."""
+    p = Path(addon) / "Data" / "Npcs.lua"
+    old = p.read_text(encoding="utf-8").replace("\r\n", "\n")
+    _, npcs = npcspots.parse_lua(old)
+    npcspots.add_volunteer_npcs(npcs, doc)
+    new = lua_text(npcs)
+    if new == old:
+        return False
+    p.write_text(new, encoding="utf-8", newline="\n")
+    return True
+
+
+def write_stations(addon: Path, volunteer_file: Path, tsv: Path, log) -> bool:
+    """Data/CraftStations.lua from its generator (craftstations.write: the server's, the seeds, the volunteers');
+    whether it changed."""
+    p = Path(addon) / "Data" / CS.FILE
+    old = p.read_text(encoding="utf-8").replace("\r\n", "\n") if p.exists() else ""
+    CS.write(tsv, Path(addon), log=lambda *_: None, volunteer_file=volunteer_file)
+    return p.read_text(encoding="utf-8") != old
+
+
+_BULLET = re.compile(r"^- Search knows .* found by data volunteers\.$", re.M)
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} more {one if n == 1 else many}"
+
+
+def bullet_text(npcs: int, spots: int, places: int) -> str:
+    parts = [p for n, p in ((npcs, _plural(npcs, "NPC", "NPCs")), (spots, _plural(spots, "spot of a known NPC",
+                                                                                       "spots of known NPCs")),
+                            (places, _plural(places, "place", "places"))) if n]
+    text = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return f"- Search knows {text} found by data volunteers."
+
+
+def changelog(path: Path, npcs: int, spots: int, places: int) -> str | None:
+    """The release in progress' bullet, its counts added to the ones there; the bullet, or None (no release in
+    progress)."""
+    p = Path(path)
+    text = p.read_text(encoding="utf-8").replace("\r\n", "\n")
+    m = re.search(r"^## [^\n]*\(in progress\)\n", text, re.M)
+    if not m:
+        return None
+    end = text.find("\n## ", m.end())
+    end = len(text) if end < 0 else end + 1
+    sec = text[m.end():end]
+    old = _BULLET.search(sec)
+    if old:
+        line = old.group(0)
+        def count(pat):
+            got = re.search(pat, line)
+            return int(got.group(1)) if got else 0
+        npcs += count(r"(\d+) more NPCs?\b(?! spot)")
+        spots += count(r"(\d+) more spots? of (?:a )?known NPCs?")
+        places += count(r"(\d+) more places?\b")
+        bullet = bullet_text(npcs, spots, places)
+        sec = sec.replace(line, bullet, 1)
+    else:
+        bullet = bullet_text(npcs, spots, places)
+        a = re.search(r"^### Added\n\n", sec, re.M)
+        if a:
+            sec = sec[:a.end()] + bullet + "\n" + sec[a.end():]
+        else:
+            sec = "\n### Added\n\n" + bullet + "\n" + (sec if sec.startswith("\n") else "\n" + sec)
+    p.write_text(text[:m.end()] + sec + text[end:], encoding="utf-8", newline="\n")
+    return bullet
+
+
+# ---- the review ---------------------------------------------------------------------------------------------------
+
+def _where(row: dict) -> str:
+    zone = row.get("zone") or ""
+    sub = row.get("subzone")
+    at = f"{row['x']}, {row['y']}" if row.get("x") is not None else "no spot"
+    return f"{zone}{' / ' + sub if sub and sub != zone else ''} ({at})"
+
+
+def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, state_dir: Path | None = None,
+           volunteer_file: Path | None = None, changelog_file: Path | None = None, tsv: Path | None = None,
+           need: int | None = None, me_installs=(), me_subs=(), me_tags=(), approve=(), reject=(),
+           dry_run: bool = False, file_issues: bool = True, filer=None, s3: str = "not asked",
+           today: str | None = None, log=print) -> dict:
+    """The review of the cached submissions; its result (counts, the finds by category, the summary's text)."""
+    need = VO.MIN_REPORTERS if need is None else need
+    today = today or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    cache = Path(cache)
+    state_dir = Path(state_dir) if state_dir else cache.parent
+    volunteer_file = Path(volunteer_file) if volunteer_file else npcspots.VOLUNTEER_FILE
+    changelog_file = Path(changelog_file) if changelog_file else REPO / "CHANGELOG.md"
+    addon = Path(addon)
+    data = addon / "Data"
+    state = State(state_dir / STATE_FILE)
+    notes = []
+    for k in approve:
+        if k in state.finds:
+            state.finds[k]["approved"], state.finds[k]["rejected"] = True, False
+        else:
+            notes.append(f"--approve {k}: no such find")
+    for k in reject:
+        if k in state.finds:
+            state.finds[k]["rejected"], state.finds[k]["approved"] = True, False
+        else:
+            notes.append(f"--reject {k}: no such find")
+
+    subs = VD.load(cache)
+    mine, is_me = VD.me_matcher(subs, me_installs, me_subs, me_tags)
+    shipped = VD.Shipped(data)
+    shipped.names = _npc_names(data)
+    maps = map_bounds(data)
+    items = VD._items(subs, is_me)
+    items += station_items(items)
+    pairs = VD.find_groups(items, shipped, need)
+
+    doc = npcspots.load_volunteers(volunteer_file)
+    finds = []
+    seen_keys = set()
+    for row, g in pairs:
+        d0 = _decide(row, g, shipped, maps, False)
+        key, before = state.key_for(state.finds, d0["ident"], d0["cont"], row["x"], row["y"], VO.CLUSTER_YD)
+        if key in seen_keys:  # (two finds this run near one recorded: the second its own)
+            key, before = state.key_for({k: v for k, v in state.finds.items() if k not in seen_keys}, d0["ident"],
+                                        d0["cont"], row["x"], row["y"], VO.CLUSTER_YD)
+            if key in seen_keys:
+                key += "+"
+                before = False
+        seen_keys.add(key)
+        e = state.finds.get(key, {})
+        d = d0
+        if e.get("approved") and d0["cat"] == "held":
+            d = _decide(row, g, shipped, maps, True)
+        if e.get("rejected") and d0["cat"] in ("held", "ship_npc", "ship_station"):
+            d = dict(d0, cat="rejected", why=["rejected by Kooki3z"])
+        if d["map"] in shipped.map_names and row.get("zone") in VD.CONTINENTS.values():
+            row["zone"] = shipped.map_names[d["map"]]  # (no zone from Data/Zones.lua there: its map's name)
+        d.update(key=key, before=before, prior=e.get("status"), row=row)
+        finds.append(d)
+        state.finds[key] = {"ident": d["ident"], "cont": d["cont"], "x": row["x"], "y": row["y"],
+                            "name": row["name"], "kind": row["kind"], "status": d["cat"], "why": d["why"],
+                            "first": e.get("first", today), "last": today,
+                            **({"approved": True} if e.get("approved") else {}),
+                            **({"rejected": True} if e.get("rejected") else {})}
+
+    # ship
+    shipped_now = {"npcs": 0, "spots": 0, "places": 0}
+    for d in finds:
+        if d["cat"] in ("ship_npc", "ship_station") and add_to_doc(doc, d):
+            d["new_in_data"] = True
+            if d["cat"] == "ship_station":
+                shipped_now["places"] += 1
+            elif d["payload"]["new_id"] and len(doc["npcs"][str(d["payload"]["id"])]["spawns"]) == 1:
+                shipped_now["npcs"] += 1
+            else:
+                shipped_now["spots"] += 1
+    changed = []
+    bullet = None
+    if not dry_run:
+        if any(shipped_now.values()):
+            npcspots.save_volunteers(doc, volunteer_file)
+            changed.append("overrides/volunteer_finds.json")
+        if write_npcs(addon, doc):
+            changed.append("addon/AzerothGPS/Data/Npcs.lua")
+        if shipped_now["places"] and write_stations(addon, volunteer_file, tsv or CS.TSV, log):
+            changed.append("addon/AzerothGPS/Data/CraftStations.lua")
+        if any(shipped_now.values()):
+            bullet = changelog(changelog_file, **shipped_now)
+            if bullet:
+                changed.append("CHANGELOG.md")
+
+    # flips
+    flip_rows = VD.flips(items, shipped, need)
+    for f in flip_rows:
+        ident = ["flip", f.get("map"), f.get("zone") or ""]
+        key, before = state.key_for(state.flips, ident, f["continent"], f["x"], f["y"], VO.FLIP_GROUP_YD)
+        e = state.flips.get(key, {})
+        f["key"], f["before"] = key, before
+        state.flips[key] = {"ident": ident, "cont": f["continent"], "x": f["x"], "y": f["y"],
+                            "first": e.get("first", today), "last": today}
+
+    # problem reports
+    paths = [str(p) for p in sorted(cache.rglob("*.json"))]
+    filed_path = state_dir / FILED_FILE
+    do_file = file_issues and not dry_run
+    filer = filer or VO.file_reports
+    new_reports = filer(paths, filed_path, do_file, log=log) if paths else []
+    filed = json.loads(filed_path.read_text(encoding="utf-8")) if filed_path.exists() else {}
+    issues = [filed[r["key"]] for r in new_reports if r["key"] in filed]
+
+    if not dry_run:
+        state.save()
+
+    res = {"today": today, "dry_run": dry_run, "submissions": len(subs), "records": len(items), "s3": s3,
+           "need": need, "finds": finds, "flips": flip_rows, "reports": new_reports, "issues": issues,
+           "shipped": shipped_now, "changed": changed, "bullet": bullet, "notes": notes}
+    res["text"] = summary(res)
+    if out:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(res["text"], encoding="utf-8")
+    log(f"{len(subs)} submissions: " + ", ".join(f"{k} {v}" for k, v in counts(finds).items())
+        + f"; {len(flip_rows)} flip places, {len(new_reports)} new reports"
+        + (" (dry run: nothing written)" if dry_run else f"; changed: {', '.join(changed) or 'nothing'}"))
+    return res
+
+
+MAX_LINES = 40  # (a section's list in the summary; the rest counted)
+
+
+def _capped(lines: list[str], what: str) -> list[str]:
+    if len(lines) <= MAX_LINES:
+        return lines
+    return lines[:MAX_LINES] + [f"- ... and {len(lines) - MAX_LINES} more {what}"]
+
+
+CATS = (("ship_npc", "NPCs shipped"), ("ship_station", "places shipped"), ("held", "held for Kooki3z"),
+        ("look", "rares and bosses (a look)"), ("listed", "listed, not shipped"), ("never", "never shipped"),
+        ("rejected", "rejected"), ("pending", "pending (too few reporters)"))
+
+
+def counts(finds: list[dict]) -> dict[str, int]:
+    c = Counter(d["cat"] for d in finds)
+    return {name: c.get(cat, 0) for cat, name in CATS}
+
+
+def summary(res: dict) -> str:
+    finds = res["finds"]
+    dry = res["dry_run"]
+    L = [f"# Data volunteers' review, {res['today']}", ""]
+    if dry:
+        L += ["Dry run: nothing was written (Data/, the volunteers' file, CHANGELOG, the state, issues).", ""]
+    L += [f"{res['submissions']} submissions, {res['records']} records; S3: {res['s3']}; accepted at "
+          f"{res['need']}+ reporters.", "", "## Counts", "", "| | new today | all |", "|---|---|---|"]
+    for cat, name in CATS:
+        all_ = sum(d["cat"] == cat for d in finds)
+        new = sum(d["cat"] == cat and not d["before"] for d in finds)
+        L.append(f"| {name} | {new} | {all_} |")
+    L.append(f"| possible floor issues | {sum(not f['before'] for f in res['flips'])} | {len(res['flips'])} |")
+    L.append(f"| new problem reports | {len(res['reports'])} | |")
+    L.append("")
+
+    ships = [d for d in finds if d["cat"] in ("ship_npc", "ship_station") and d.get("new_in_data")]
+    L += ["## " + ("Would ship" if dry else "Shipped"), ""]
+    if ships:
+        lines = []
+        for d in ships:
+            r, p = d["row"], d["payload"]
+            if d["cat"] == "ship_npc":
+                what = f"NPC {p['name']} ({p['id']}, {'new' if p['new_id'] else 'one more spot'})"
+            else:
+                what = f"{p['kind']} \"{p['name']}\""
+            lines.append(f"- {what}: {_where(r)}" + (" (approved)" if d["why"] else ""))
+        L += _capped(lines, "(overrides/volunteer_finds.json has them all)")
+    else:
+        L.append("Nothing new.")
+    if res.get("bullet"):
+        L += ["", f"CHANGELOG: `{res['bullet'][2:]}`"]
+    L.append("")
+
+    held = [d for d in finds if d["cat"] == "held"]
+    new_held = [d for d in held if not d["before"] or d["prior"] != "held"]
+    L += ["## Held for Kooki3z", ""]
+    if new_held:
+        lines = []
+        for d in sorted(new_held, key=lambda d: (d["why"], d["key"])):
+            r = d["row"]
+            what = f"NPC {r['name']} ({r['id']})" if d["ident"][0] == "npc" else f"{r.get('subkind')} \"{r['name']}\""
+            lines.append(f"- `{d['key']}` {what}, {_where(r)}: {'; '.join(d['why'])}")
+        by = Counter("; ".join(d["why"]) for d in new_held)
+        L += ["By reason: " + ", ".join(f"{w} {n}" for w, n in by.most_common()) + ".", ""]
+        L += _capped(lines, "(review_state.json, status \"held\")")
+        L += ["", "Ship one with `agps volunteers review --approve KEY`, or keep it out with `--reject KEY`."]
+    else:
+        L.append("Nothing new.")
+    older = len(held) - len(new_held)
+    if older:
+        L += ["", f"Still held from earlier days: {older} (`review_state.json`, status \"held\")."]
+    L.append("")
+
+    look = [d for d in finds if d["cat"] == "look" and not d["before"]]
+    if look:
+        L += ["## Rares and bosses (no shipped home: for a look)", ""]
+        for d in look:
+            r = d["row"]
+            L.append(f"- {r['kind']} {r['name']} ({r['id']}), {_where(r)}"
+                     + (f", level {r['level']}" if r.get("level") else ""))
+        L.append("")
+
+    listed = [d for d in finds if d["cat"] == "listed"]
+    if listed:
+        L += ["## Listed, not shipped", ""]
+        for why, n in sorted(Counter(d["why"][0] for d in listed).items()):
+            L.append(f"- {why}: {n}")
+        guards = [d for d in listed if d["why"][0].startswith("guard") and not d["before"]]
+        for d in guards:
+            r = d["row"]
+            L.append(f"  - guard {r['name']} ({r['id']}), {_where(r)}")
+        L.append("")
+
+    never = [d for d in finds if d["cat"] == "never"]
+    L += ["## Never shipped", "", f"Pins, herbs and ore: {len(never)} seen, none written (Data/Pins.lua stays empty).",
+          ""]
+
+    new_flips = [f for f in res["flips"] if not f["before"]]
+    L += ["## Possible floor issues (route flips)", ""]
+    if new_flips:
+        for f in new_flips:
+            where = f["zone"] + (f" / {f['subzone']}" if f.get("subzone") and f["subzone"] != f["zone"] else "")
+            L.append(f"- {where} (map {f.get('map')}, {f['x']}, {f['y']}): floor {f['floor_before']} -> "
+                     f"{f['floor_after']} ({f['floors']}), {f['count']}x by {f['reporters']}"
+                     + (f", {f['rebuilt']} rebuilt" if f.get("rebuilt") else ""))
+    else:
+        L.append("Nothing new.")
+    if len(res["flips"]) > len(new_flips):
+        L += ["", f"Seen before: {len(res['flips']) - len(new_flips)}."]
+    L.append("")
+
+    L += ["## Problem reports", ""]
+    if res["reports"]:
+        by = Counter(VO.KIND_TITLES.get(r["kind"], r["kind"]) for r in res["reports"])
+        L.append(f"{len(res['reports'])} new: " + ", ".join(f"{k} {n}" for k, n in sorted(by.items())) + ".")
+        if res["issues"]:
+            L.append("Filed: " + ", ".join(res["issues"]))
+        elif dry:
+            L.append("Not filed (dry run).")
+    else:
+        L.append("Nothing new.")
+    if res["notes"]:
+        L += ["", "## Notes", ""] + [f"- {n}" for n in res["notes"]]
+    return "\n".join(L).rstrip() + "\n"
+
+
+def run(cache: str, out: str | None, *, do_sync: bool = True, need: int | None = None, me_installs=(), me_tags=(),
+        approve=(), reject=(), dry_run: bool = False, file_issues: bool = True, state_dir: str | None = None,
+        log=print) -> dict:
+    """The CLI's: sync, then review with Kooki3z's own installs (his Collector's files, read only)."""
+    cache_p = Path(cache)
+    cache_p.mkdir(parents=True, exist_ok=True)
+    s3 = VD.sync(cache_p, log) if do_sync else "skipped"
+    installs, sent = VD.me_from_collector(VD.collector_dir())
+    return review(cache_p, Path(out) if out else None, state_dir=Path(state_dir) if state_dir else None, need=need,
+                  me_installs=installs | set(me_installs), me_subs=sent, me_tags=me_tags, approve=approve,
+                  reject=reject, dry_run=dry_run, file_issues=file_issues, s3=s3, log=log)
