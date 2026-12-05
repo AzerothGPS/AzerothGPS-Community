@@ -7830,6 +7830,81 @@ def test_zeppelin_cycles_match_the_ones_timed_in_game(env):
     assert dep == pytest.approx(20750 - 20400, abs=2.0) and arr == pytest.approx(20687 - 20400, abs=2.0)
 
 
+def _taxi_env(env):
+    lua, ns = env
+    lua.execute("GetRealmName = function() return 'Test' end")
+    lua.execute("CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end } end")
+    ns.db = lua.eval("{}")
+    load(lua, ns, "Data/Transports.lua", "Taxi.lua")
+
+    def row(a, b):
+        return next(k for k in range(1, len(ns.Transports) + 1)
+                    if ns.Transports[k][9] == a and ns.Transports[k][10] == b)
+    return lua, ns, ns.Taxi, row
+
+
+def test_a_round_trip_keeps_each_docks_departure_and_sharpens_the_cycle(env):
+    # (issue #1096, a player: "The timer is off by 20 seconds") a ride back the other way replaced the dock's last
+    # departure, so the cycle was never sharpened, and a timetable 3 s a cycle off the server's was 20 s off within
+    # 40 min. Each dock keeps its own last departure: riding the boat there, back, and there again sharpens it.
+    lua, ns, T, row = _taxi_env(env)
+    i = row("Ratchet, The Barrens", "Booty Bay, Stranglethorn Vale")
+    t = ns.Transports[i]
+    real = t.cycle + 3.0  # (the server's cycle: 3 s longer than the data's)
+    T.Departed(i, 1, 10000)  # Ratchet to Booty Bay
+    T.Departed(i, 2, 10000 + t.ride1 + t.wait2 + 2 * real)  # back a while later
+    seen = T.Sightings()[f"{t[9]} | {t[10]}"]
+    assert seen.dep1 == 10000 and seen.cycle is None
+    T.Departed(i, 1, 10000 + 6 * real)  # and there again
+    seen = T.Sightings()[f"{t[9]} | {t[10]}"]
+    assert seen.cycle == pytest.approx(real, abs=0.01) and seen.dep1 == 10000 + 6 * real
+    assert seen.dep2 == pytest.approx(10000 + t.ride1 + t.wait2 + 2 * real)
+    # an hour on, Ratchet's timer still right to the second (with the data's cycle: 36 s off)
+    later = 10000 + 18 * real
+    _, dep, _ = T.TransportTimes(i, 1, later - 10)
+    assert dep == pytest.approx(10, abs=0.5)
+
+
+def test_a_departure_before_a_restart_doesnt_bend_the_cycle_after_a_ride_back(env):
+    # the same dock's departure from before a server restart (the timetable shifted) is set against the new one, and
+    # rejected the same way as before (CYCLE_SHARPEN); an old sighting with no `dep1` / `dep2` (saved before #1096)
+    # still counts as its dock's
+    lua, ns, T, row = _taxi_env(env)
+    i = row("Ratchet, The Barrens", "Booty Bay, Stranglethorn Vale")
+    t = ns.Transports[i]
+    key = f"{t[9]} | {t[10]}"
+    T.Sightings()[key] = lua.eval("{ side = 1, at = 10000 }")  # (saved by an older version)
+    T.Departed(i, 2, 10500)
+    assert T.Sightings()[key].dep1 == 10000 and T.Sightings()[key].dep2 == 10500
+    T.Departed(i, 1, 10000 + 4 * t.cycle + 0.3 * t.cycle)  # (four cycles on, shifted by a restart)
+    assert T.Sightings()[key].cycle is None
+
+
+def test_a_guessed_timetable_learns_its_cycle_from_the_rides(env):
+    # the WoW Forever boats with no server timetable (worked out from the path at a set speed, no slowing down at the
+    # docks) learn their rides even far off the guess, and those rides make the cycle
+    lua, ns, T, row = _taxi_env(env)
+    i = row("The Long Wash, Darkshore", "Stormwind Harbor, Stormwind City")
+    t = ns.Transports[i]
+    assert not t.server
+    T.Departed(i, 1, 20000)
+    T.Arrived(i, 1, 20000, 20000 + t.ride1 + 25)  # (25 s longer than the guess: past RIDE_LEARN's 40%)
+    T.Departed(i, 2, 20300)
+    T.Arrived(i, 2, 20300, 20300 + t.ride2 + 20)
+    seen = T.Sightings()[f"{t[9]} | {t[10]}"]
+    assert seen.ride1 == pytest.approx(t.ride1 + 25) and seen.ride2 == pytest.approx(t.ride2 + 20)
+    assert T.Cycle(i) == pytest.approx(t.cycle + 45, abs=0.01)
+    _, dep, _ = T.TransportTimes(i, 2, 20300 + 2 * (t.cycle + 45) - 5)
+    assert dep == pytest.approx(5, abs=0.01)
+    # a server timetable's ride far off its data's is still not taken (a ride cut short, or a missed arrival)
+    j = row("Ratchet, The Barrens", "Booty Bay, Stranglethorn Vale")
+    tj = ns.Transports[j]
+    T.Departed(j, 1, 30000)
+    T.Arrived(j, 1, 30000, 30000 + tj.ride1 * 1.6)
+    assert T.Sightings()[f"{tj[9]} | {tj[10]}"].ride1 is None
+    assert T.Cycle(j) == tj.cycle
+
+
 def test_a_town_guard_shows_all_its_towns_places(nav_env):
     # (asked 2026-10-04: "some places have guards outside of major cities for directions to trainers, for example in
     # Dolanaar") the starting zones' town guards: their menu (the inn, the stable master, trainers: no bank) is a

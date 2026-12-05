@@ -373,7 +373,10 @@ function V.ExportText()
   local t = rawget(_G, "AzerothGPS_Collected")
   if type(t) ~= "table" then return V.HEADER2 end
   local list = {}
-  for _, r in pairs(type(t.records) == "table" and t.records or {}) do list[#list + 1] = r end
+  -- (1.4.7: a regular-game NPC's old records, kept but not sent: Volunteers.lua's V.SkipRecord)
+  for _, r in pairs(type(t.records) == "table" and t.records or {}) do
+    if not V.SkipRecord(r) then list[#list + 1] = r end
+  end
   for _, code in ipairs(V.TYPE_ORDER) do
     for _, r in pairs(type(t[V.TYPES[code].tbl]) == "table" and t[V.TYPES[code].tbl] or {}) do
       if type(r) == "table" and V.TypedOk(code, r) then
@@ -669,7 +672,7 @@ function V.HandOff(to)
   end
   for _, tt in ipairs(tables) do
     for k, r in pairs(tt[2]) do
-      if V.ShareOk(r, tt[3], tag, up) then -- (the player's own and, a Collector's, what it merged)
+      if V.ShareOk(r, tt[3], tag, up) and not V.SkipRecord(r, tt[3]) then -- (the player's own and, a Collector's, what it merged; 1.4.7: never a skipped NPC's)
         if tt[3] then r.t = r.t or tt[3] end
         -- (the player's own gets their tag as it goes: a Collector's upload then counts them once, by it)
         if not r.tags and me then r.tags = { me } end

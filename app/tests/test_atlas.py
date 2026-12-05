@@ -120,7 +120,7 @@ def test_no_blizzard_art_outside_the_atlas_folder():
         own = own or rel.parent == Path("Media/WhatsNew") and p.name in ("centerMap.tga", "centerMapArt.tga")
         # (the direction arrow's 3D look, 1.4.3: our own faceted arrowhead drawn from numbers by arrow3d.py;
         # test_arrow_3d.py checks it's what it makes)
-        own = own or rel.parent == Path("Media/Arrow3D") and p.name == "Arrow3D.tga"
+        own = own or rel.parent == Path("Media/Arrow3D") and p.name in ("Arrow3D.tga", "Arrow3DSteep.tga")
         # (the center map's soft-edge masks, 1.4.3: white gradients drawn from numbers by centerfade.py;
         # test_center_map.py checks they're what it makes)
         own = own or rel.parent == Path("Media/CenterFade") and re.fullmatch(r"(Round|Square|TL|TR|BL|BR)\d+\.tga", p.name)
@@ -1168,8 +1168,9 @@ def test_a_held_map_draws_its_style_as_before(style, zoom):
     ("settings = { gps = { style = 'minimap', seamlessZoom = false } }", "seamless"),  # (off before #60: on since)
     ("settings = { gps = { style = 'minimap', seamlessZoom = false } }, seamlessDefault60 = true", "minimap"),
     ("settings = { gps = { seamlessZoom = false } }, seamlessDefault60 = true", "minimap"),  # (turned off: Terrain)
-    ("settings = { gps = { style = 'zone' } }, seamlessDefault60 = true", "zone"),
-    ("settings = { gps = { style = 'nospoiler', seamlessZoom = false } }, seamlessDefault60 = true", "nospoiler"),
+    # (1.4.7: World Map and No Spoiler Map gone, a saved one OpenMap's, "seamless": test_saved_old_map_styles_...)
+    ("settings = { gps = { style = 'zone' } }, seamlessDefault60 = true", "seamless"),
+    ("settings = { gps = { style = 'nospoiler', seamlessZoom = false } }, seamlessDefault60 = true", "seamless"),
     ("settings = { gps = { style = 'minimap' } }, seamlessDefault60 = true, mapStyles75 = true", "minimap"),  # (picked)
 ])
 def test_saved_profiles_take_the_four_map_styles(saved, style):
@@ -1186,27 +1187,51 @@ def test_saved_profiles_take_the_four_map_styles(saved, style):
         assert ns.AtlasChunks is None  # (nothing of the stitched map kept)
 
 
+def test_saved_old_map_styles_move_to_openmap_once_in_every_profile():
+    """1.4.7 (Kooki3z 2026-12-04: "probably drop the no spoiler and world map"): a saved World Map ("zone") or No Spoiler
+    Map ("nospoiler"), and the style No Change stands in for (styleBeforeNone), are the default "seamless" once at
+    login, in every profile; No Change ("none") and Terrain are kept."""
+    pytest.importorskip("lupa.lua51")
+    from azerothgps.gameharness import start
+    saved = ("AzerothGPSDB = { seamlessDefault60 = true, mapStyles75 = true, "
+             "settings = { gps = { style = 'none', styleBeforeNone = 'nospoiler' } }, "
+             "profiles = { Alt = { gps = { style = 'zone', styleBeforeNone = 'zone' } }, "
+             "Keep = { gps = { style = 'minimap', styleBeforeNone = 'minimap' } } } }")
+    lua, ns = start(saved=saved)
+    gps, db = ns.settings.gps, ns.db
+    assert gps.style == "none" and gps.styleBeforeNone == "seamless" and db.mapStyles147
+    assert ns.GPS.NoMapFallback() == "seamless"
+    alt, keep = db.profiles.Alt.gps, db.profiles.Keep.gps
+    assert (alt.style, alt.styleBeforeNone) == ("seamless", "seamless")
+    assert (keep.style, keep.styleBeforeNone) == ("minimap", "minimap")
+    assert gps.noMapInsides is True  # (No Change's Show building insides: on by default)
+    # (once: done, a style saved since isn't touched again)
+    lua, ns = start(saved=saved.replace("mapStyles75 = true", "mapStyles75 = true, mapStyles147 = true"))
+    assert ns.settings.gps.styleBeforeNone == "nospoiler" and ns.db.profiles.Alt.gps.style == "zone"
+
+
 def test_the_map_style_buttons_switch_between_the_four_live():
-    """Issue #75: the Map Style buttons (and /agps style) switch between Seamless, Terrain, World Map and No Spoiler
-    Map at once, no reload: the seamless zoom in Seamless only, the old limits in the others (zoomed out past them:
-    back to their furthest), and Seamless again goes on out to the world with no prompt (loaded at login)."""
+    """Issue #75: the Map Style buttons (and /agps style) switch between Seamless and Terrain at once, no reload: the
+    seamless zoom in Seamless only, the old limits in Terrain (zoomed out past them: back to their furthest), and
+    Seamless again goes on out to the world with no prompt (loaded at login). 1.4.7 (Kooki3z 2026-12-04): World Map
+    and No Spoiler Map gone from the buttons and /agps style, No Map named No Change."""
     lua, ns = _seamless(on=True)
     G, A, gps = ns.GPS, ns.Atlas, ns.settings.gps
     lua.globals().DEFAULT_CHAT_FRAME = lua.eval("{ AddMessage = function() end }")
     G.ApplySettings()
     buttons = {t.style: t for t in G.QUICK.values() if t.style}
     # (and No Map, Kooki3z 2026-11-20: only with the map in the game's world map, refused here; test_no_map_style.py)
-    assert set(buttons) == {"seamless", "minimap", "zone", "nospoiler", "none"}
-    assert [buttons[k].label for k in ("seamless", "minimap", "zone", "nospoiler", "none")] ==         ["OpenMap", "Terrain", "World Map", "No Spoiler Map", "No Map"]
+    assert set(buttons) == {"seamless", "minimap", "none"}
+    assert [buttons[k].label for k in ("seamless", "minimap", "none")] == ["OpenMap", "Terrain", "No Change"]
     group = next(g for g in G.QUICK_GROUPS.values() if g.id == "styles")
-    assert list(group.members.values()) == ["style_seamless", "style_minimap", "style_zone", "style_nospoiler",
-                                            "style_none"]
+    assert list(group.members.values()) == ["style_seamless", "style_minimap", "style_none"]
+    assert set(G.STYLES.keys()) == {"seamless", "minimap", "none"}
     was = gps.style
     buttons["none"].button._scripts.OnClick(buttons["none"].button)
     assert gps.style == was and buttons["none"].needs == "useWorldMap"
     buttons.pop("none")
     terrain_max = 2500 * G.ZoomScale()
-    for i, style in enumerate(["seamless", "minimap", "zone", "nospoiler", "seamless", "minimap"]):
+    for i, style in enumerate(["seamless", "minimap", "seamless", "minimap"]):
         if style == "minimap" and i == 1:
             G.SetZoom(G.WorldZoom())  # (out on the world, then Terrain: back to the land's furthest)
             G.Update()
@@ -1223,18 +1248,21 @@ def test_the_map_style_buttons_switch_between_the_four_live():
         G.Update()
     assert lua.globals().AzerothGPSAtlasReload is None  # (never a reload prompt: loaded at login)
     slash = lua.globals().SlashCmdList.AZEROTHGPS
-    for cmd, style in (("style nospoiler", "nospoiler"), ("style seamless", "seamless"), ("style zone", "zone"),
-                       ("style terrain", "minimap"), ("style bogus", "minimap"), ("seamless on", "seamless"),
-                       ("seamless off", "minimap"), ("style minimap", "minimap")):
+    for cmd, style in (("style seamless", "seamless"), ("style nospoiler", "seamless"), ("style zone", "seamless"),
+                       ("style world", "seamless"), ("style terrain", "minimap"), ("style bogus", "minimap"),
+                       ("style openmap", "seamless"), ("seamless off", "minimap"), ("seamless on", "seamless"),
+                       ("style minimap", "minimap")):
         slash(cmd)
         assert gps.style == style, cmd
+    assert G.SetStyle("zone") is False and G.SetStyle("nospoiler") is False and gps.style == "minimap"
 
 
-@pytest.mark.parametrize("held", ["minimap", "zone", "unrevealed"])
-@pytest.mark.parametrize("mine", ["seamless", "minimap", "zone", "nospoiler"])
+@pytest.mark.parametrize("held", ["minimap", "zone", "nospoiler", "unrevealed"])
+@pytest.mark.parametrize("mine", ["seamless", "minimap"])
 def test_a_held_style_over_each_of_the_four(mine, held):
     """Issue #75: StreetView's Normal (terrain), Heroic (world map) and Mythic (unrevealed) over each of the player's
-    four styles: the held one draws, never the seamless zoom; the player's own is untouched and back on release."""
+    styles: the held one draws, never the seamless zoom; the player's own is untouched and back on release. (1.4.7:
+    "zone" and "nospoiler" no longer the player's to pick, still held styles: API.HoldMap unchanged.)"""
     lua, ns = _seamless(on=True)
     G, gps = ns.GPS, ns.settings.gps
     lua.globals().DEFAULT_CHAT_FRAME = lua.eval("{ AddMessage = function() end }")
@@ -1242,11 +1270,27 @@ def test_a_held_style_over_each_of_the_four(mine, held):
     assert G.SetStyle(mine)
     lua.globals().AzerothGPS.HoldMap("StreetGuess", True, None, lua.eval(f"{{ style = '{held}' }}"))
     assert G.Style() == held and not G.Seamless() and gps.style == mine
-    assert G.SetStyle("zone") is False and gps.style == mine  # (the game on the map set it)
+    assert G.SetStyle("minimap" if mine == "seamless" else "seamless") is False and gps.style == mine  # (the game set it)
     G.Update()
     lua.globals().AzerothGPS.HoldMap("StreetGuess", False)
     assert G.Style() == mine and gps.style == mine and G.Seamless() == (mine == "seamless")
     G.Update()
+
+
+@pytest.mark.parametrize("held", ["zone", "nospoiler", "unrevealed"])
+def test_the_held_world_map_styles_still_draw_their_art(held):
+    """1.4.7: World Map and No Spoiler Map are no longer the player's, but StreetView's game (Is This Elwynn?) still
+    holds the map with "zone", "nospoiler" and "unrevealed" (API.HoldMap, G.HOLD_STYLES): each draws the world map's
+    art, and on release the player's own style is back."""
+    lua, ns = _seamless(on=False)
+    G, gps = ns.GPS, ns.settings.gps
+    assert set(G.HOLD_STYLES.keys()) == {"minimap", "zone", "nospoiler", "unrevealed"}
+    lua.globals().AzerothGPS.HoldMap("StreetGuess", True, None, lua.eval(f"{{ style = '{held}' }}"))
+    assert G.Style() == held and G.IsMapStyle(G.Style()) and gps.style == "minimap"
+    G.Update()
+    assert len(G.laidTiles.quads) > 0
+    lua.globals().AzerothGPS.HoldMap("StreetGuess", False)
+    assert G.Style() == "minimap" and G.HeldStyle() is None
 
 
 def test_off_the_map_is_as_it_was():

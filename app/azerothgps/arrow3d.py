@@ -24,9 +24,19 @@ import numpy as np
 
 ADDON_DIR = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS"
 ATLAS_FILE = ADDON_DIR / "Media" / "Arrow3D" / "Arrow3D.tga"
+STEEP_FILE = ADDON_DIR / "Media" / "Arrow3D" / "Arrow3DSteep.tga"
 
 YAWS = 36  # (every 10 degrees; Arrow.lua's A.ARROW3D_YAWS)
 TILTS = (30.0, 0.0, -30.0)  # (the atlas' tilt rows: nose up, level, nose down; Arrow.lua's tilt 1, 0, -1)
+# The steep tilts (1.4.7, Kooki3z: "lets add more angles to the arrow instead, like if the location is above but behind
+# me I should see the bottom of the arrow but pointing up"): a floor up or down (Arrow.lua's tilt 2 and -2, A.FloorTilt),
+# every turn, in a second atlas, STEEP_FILE (loaded only when a floor tilt shows). Steeper than the camera's
+# CAMERA_ELEV_DEG, so pointing back at the viewer and up the arrow's underside shows, and pointing back and down its top
+# tips toward the viewer; at 30 degrees, under the camera's 45, the top shows from every side. 70, not 60: at 60 the
+# belly behind was a sliver (15 degrees off edge-on). And each steep frame rolled round its own nose (_facing_roll) to
+# open its face to the camera, the side it already shows kept (top or underside): turned to the side, a steep flat
+# arrowhead is otherwise seen edge-on.
+STEEP_TILTS = (70.0, -70.0)
 CELL_PX = 128
 COLS, ROWS = 16, 8  # (128 cells; 108 used)
 ATLAS_W, ATLAS_H = COLS * CELL_PX, ROWS * CELL_PX
@@ -82,11 +92,32 @@ OUTLINE_ALPHA = 0.85
 
 
 def _rot(yaw_deg: float, tilt_deg: float) -> np.ndarray:
-    """Model to world: the nose tilted up by tilt, then turned counterclockwise (seen from above) by yaw."""
+    """Model to world: the nose tilted up by tilt, then turned counterclockwise (seen from above) by yaw; a steep tilt's
+    (STEEP_TILTS) first rolled round the nose to face the camera (_facing_roll)."""
     t, y = math.radians(tilt_deg), math.radians(yaw_deg)
     pitch = np.array(((1, 0, 0), (0, math.cos(t), -math.sin(t)), (0, math.sin(t), math.cos(t))))
     turn = np.array(((math.cos(y), -math.sin(y), 0), (math.sin(y), math.cos(y), 0), (0, 0, 1)))
-    return turn @ pitch
+    m = turn @ pitch
+    if tilt_deg in STEEP_TILTS:
+        m = m @ _facing_roll(m)
+    return m
+
+
+ROLL_OPEN = 1.0  # (the roll times how far off edge-on, sin: none at it, all of it face on; 2.0 left 37-degree steps)
+
+
+def _facing_roll(m: np.ndarray) -> np.ndarray:
+    """A roll round the model's nose (y) turning its face (z) as far toward the camera as it goes, keeping the side seen."""
+    e = math.radians(CAMERA_ELEV_DEG)
+    to_cam = np.array((0.0, -math.cos(e), math.sin(e)))  # (from the arrow toward the camera)
+    vm = m.T @ to_cam
+    phi = math.atan2(vm[0], vm[2]) if vm[2] >= 0 else math.atan2(-vm[0], -vm[2])
+    # (only part of the way near edge-on, none at it: rolled all the way, the frames either side of the turn where the
+    # side seen changes were a top and an underside, a flip from one 10-degree frame to the next; Kooki3z's 1.4.7 test
+    # video, "reduce the jitteryness of the arrow")
+    s = abs(vm[2]) / max(1e-9, math.hypot(vm[0], vm[2]))
+    phi *= min(1.0, ROLL_OPEN * s)
+    return np.array(((math.cos(phi), 0, math.sin(phi)), (0, 1, 0), (-math.sin(phi), 0, math.cos(phi))))
 
 
 def _camera() -> tuple[np.ndarray, np.ndarray]:
@@ -176,8 +207,9 @@ def render(yaw_deg: float, tilt_deg: float, scale: float | None = None) -> np.nd
         k = max(max(0.0, float(f @ KEY)) for f in faces)
         bright = min(1.0, (GLINT[0] + GLINT[1] * max(g ** 6, k)) * BRIGHTNESS)
         _line(color, zbuf, (sx[a], sy[a], depth[a]), (sx[b], sy[b], depth[b]), GLINT_PX * SS / 2, bright)
-    # a small four-pointed sparkle at the ridge's peak
-    _sparkle(color, cover, sx[4], sy[4], SPARKLE_PX * SS)
+    # a small four-pointed sparkle at the ridge's peak (where the top is seen: not on a steep frame's underside)
+    if any(lit[i] is not None for i, (poly, part) in enumerate(FACES) if part == 0 and 4 in poly):
+        _sparkle(color, cover, sx[4], sy[4], SPARKLE_PX * SS)
     # down to pixels (the coverage the alpha), then the outline under it
     a = cover.reshape(CELL_PX, SS, CELL_PX, SS).mean(axis=(1, 3))
     c = (color * cover).reshape(CELL_PX, SS, CELL_PX, SS).mean(axis=(1, 3))
@@ -259,6 +291,11 @@ def frame_index(yaw_k: int, tilt: int) -> int:
     return row * YAWS + yaw_k % YAWS
 
 
+def steep_index(yaw_k: int, tilt: int) -> int:
+    """The steep atlas' frame of yaw step `yaw_k` and tilt 2 (a floor up) or -2 (a floor down)."""
+    return {2: 0, -2: 1}[tilt] * YAWS + yaw_k % YAWS
+
+
 def frame_box(i: int) -> tuple[int, int]:
     """(x, y) of frame i's cell in the atlas, top left."""
     return (i % COLS) * CELL_PX, (i // COLS) * CELL_PX
@@ -272,6 +309,17 @@ def atlas() -> np.ndarray:
         for k in range(YAWS):
             i = t_i * YAWS + k
             x, y = frame_box(i)
+            out[y:y + CELL_PX, x:x + CELL_PX] = render(k * 360.0 / YAWS, tilt, scale)
+    return out
+
+
+def steep_atlas() -> np.ndarray:
+    """The steep tilts' frames, at the same scale as the first atlas' (ATLAS_H, ATLAS_W, 4): up 0..35, down 36..71."""
+    scale = fit_scale()
+    out = np.zeros((ATLAS_H, ATLAS_W, 4), np.uint8)
+    for t_i, tilt in enumerate(STEEP_TILTS):
+        for k in range(YAWS):
+            x, y = frame_box(t_i * YAWS + k)
             out[y:y + CELL_PX, x:x + CELL_PX] = render(k * 360.0 / YAWS, tilt, scale)
     return out
 
@@ -332,13 +380,15 @@ def read_tga(path_or_bytes) -> np.ndarray:
     return px if data[17] & 0x20 else px[::-1]
 
 
-def write(path: Path | None = None) -> Path:
-    """Media/Arrow3D/Arrow3D.tga (rewritten only when it changed)."""
+def write(path: Path | None = None, steep_path: Path | None = None) -> Path:
+    """Media/Arrow3D/Arrow3D.tga and Arrow3DSteep.tga (each rewritten only when it changed)."""
     path = path or ATLAS_FILE
+    steep_path = steep_path or STEEP_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = tga_rle(atlas())
-    if not path.exists() or path.read_bytes() != data:
-        path.write_bytes(data)
+    for f, px in ((path, atlas()), (steep_path, steep_atlas())):
+        data = tga_rle(px)
+        if not f.exists() or f.read_bytes() != data:
+            f.write_bytes(data)
     return path
 
 

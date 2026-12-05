@@ -438,6 +438,16 @@ def mark_roaming(ps: list[dict], spots: dict[int, list[tuple]], table: dict[int,
             p["roaming"], p["accepted"] = True, False
 
 
+def mark_known(ps: list[dict], shipped_ids: set[int], runs: list[tuple[int, int]]) -> None:
+    """A place of one of the regular game's NPCs the server snapshot knows and we don't ship (1.4.7, Kooki3z 2026-12-04:
+    "skip known NPCs entirely"; npc_known.skipped, the addon's V.SkipId): an older build's, marked "known", never
+    accepted (known, skipped)."""
+    from .npc_known import skipped
+    for p in ps:
+        if skipped(p["id"], shipped_ids, runs):
+            p["known"], p["accepted"] = True, False
+
+
 def run(paths: list[str], out: str | None = None, log=print, addon: Path | None = None,
         min_reporters: int | None = None) -> dict:
     need = MIN_REPORTERS if min_reporters is None else min_reporters
@@ -446,16 +456,21 @@ def run(paths: list[str], out: str | None = None, log=print, addon: Path | None 
     typed = typed_places([read_typed(Path(p)) for p in paths], need)
     ps = places(subs, need)
     addon_dir = Path(addon) if addon else ROAM_FILE.parent.parent
-    mark_roaming(ps, shipped_spots(addon_dir), roam_table(addon_dir / "Data" / "NpcRoam.lua"))
+    from .npc_known import known_table
+    spots = shipped_spots(addon_dir)
+    mark_roaming(ps, spots, roam_table(addon_dir / "Data" / "NpcRoam.lua"))
+    mark_known(ps, {i for i, v in spots.items() if v}, known_table(addon_dir / "Data" / "NpcKnown.lua"))
     report = {"submissions": len(subs), "records": sum(len(r) for _, r in subs),
               "accepted": [p for p in ps if p["accepted"]],
-              "pending": [p for p in ps if not p["accepted"] and not p.get("roaming")],
+              "pending": [p for p in ps if not p["accepted"] and not p.get("roaming") and not p.get("known")],
               "roaming": [p for p in ps if p.get("roaming")],
+              "known": [p for p in ps if p.get("known")],
               "objects": typed["objects"], "notable": typed["notable"], "links": typed["links"],
               "possible_floor_issues": typed["flips"]}
     log(f"{report['submissions']} submissions, {report['records']} records: {len(report['accepted'])} places accepted "
         f"({need}+ reporters), {len(report['pending'])} pending, {len(report['roaming'])} shipped NPCs "
-        f"roaming about their own spots (left out)")
+        f"roaming about their own spots (left out), {len(report['known'])} known, skipped (the regular game's NPCs "
+        f"we don't ship: {sum(p['sightings'] for p in report['known'])} records)")
     for name in ("objects", "notable", "links"):
         rows = report[name]
         log(f"{name}: {sum(1 for r in rows if r['accepted'])} accepted, {sum(1 for r in rows if not r['accepted'])} pending")

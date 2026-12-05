@@ -77,7 +77,7 @@ def test_the_3d_style_is_listed_and_its_atlas_loads(game):
 ])
 def test_the_frame_is_the_nearest_turn_and_the_rest_within_five_degrees(game, deg, tilt, frame, rest):
     lua, ns = game
-    i, r = ns.Arrow.Arrow3DFrame(math.radians(deg), tilt)
+    i, r = ns.Arrow.Arrow3DFrame(math.radians(deg), tilt)[:2]
     assert i == frame
     assert math.degrees(r) == pytest.approx(rest, abs=1e-6)
     assert i == arrow3d.frame_index(i % 36, tilt)  # (the same frame numbering as the art's)
@@ -89,7 +89,7 @@ def test_every_way_round_turns_at_most_half_a_step(game):
     for d10 in range(-3600, 3601, 7):
         rel = math.radians(d10 / 10)
         for tilt in (1, 0, -1):
-            i, r = A.Arrow3DFrame(rel, tilt)
+            i, r = A.Arrow3DFrame(rel, tilt)[:2]
             assert abs(r) <= STEP / 2 + 1e-9
             k = i % 36
             assert math.isclose(math.remainder(rel - (k * STEP + r), 2 * math.pi), 0, abs_tol=1e-9)
@@ -129,12 +129,15 @@ def test_the_color_states_tint_the_3d_arrow_as_the_classic_one(game):
                     facing = math.atan2(ty - py, tx - px)
                 lua.execute(f"GetPlayerFacing = function() return {facing} end")
                 af._scripts.OnUpdate(af, 0.3)
+                for _ in range(10):  # (a new color shown once it's lasted Arrow.COLOR_DWELL: A.Hold)
+                    lua.execute("AGPS_T = AGPS_T + 0.1")
+                    af._scripts.OnUpdate(af, 0.1)
                 af._scripts.OnUpdate(af, 0.016)
                 got.append(str(tex._vc))
                 if style == "3d":
                     # the frame shown is the nearest turn of the way, its cell's coordinates
                     rel = A.easeState.shown
-                    i, _ = A.Arrow3DFrame(rel, A.tilt)
+                    i, _ = A.Arrow3DFrame(rel, A.tilt)[:2]
                     assert list(tex._coords.values()) == pytest.approx(list(A.Arrow3DCoords(i)))
                     assert tex._tex == A.ARROW3D_FILE
             seen[style] = got

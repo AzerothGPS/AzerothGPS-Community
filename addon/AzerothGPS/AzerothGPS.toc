@@ -5,7 +5,7 @@
 ## Author: AzerothGPS
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 AzerothGPS
-## Version: 1.4.6.2
+## Version: 1.4.7
 ## IconTexture: Interface\AddOns\AzerothGPS\Media\Device
 ## SavedVariables: AzerothGPSDB, AzerothGPS_Collected
 ## LoadSavedVariablesFirst: 1
@@ -65,6 +65,7 @@ Data\NpcFloors.lua
 Data\Npcs.lua
 Data\Mobs.lua
 Data\NpcRoam.lua
+Data\NpcKnown.lua
 Data\Elites.lua
 Data\VendorItems.lua
 Data\QuestNpcs.lua

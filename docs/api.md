@@ -68,8 +68,9 @@ center, +x right and +y up.
   don't change it (they say the game on the map sets it). No `opts`, or no style: as before.
   An older AzerothGPS ignores the 4th argument: check `AzerothGPS.version >= 9`.
   The player's own styles (the `style` setting, since 1.1.9): `"seamless"` (OpenMap, as the player sees it named; the default: the terrain,
-  and the wheel on out past the land onto a stitched world map), `"minimap"` (Terrain), `"zone"`
-  (World Map) and `"nospoiler"` (No Spoiler Map); `"seamless"` isn't a held style.
+  and the wheel on out past the land onto a stitched world map), `"minimap"` (Terrain) and `"none"` (No Change, in the
+  game's world map only); `"seamless"` isn't a held style. `"zone"` and `"nospoiler"` were the player's World Map and
+  No Spoiler Map till 1.4.7; they're held styles only now, unchanged here.
   While any owner holds the map, the seamless map is set aside: the held style (or the player's) draws as it
   always did, with the zoom limits it always had, and the player's setting is back on release. Nothing changed in the API (still version 17).
 - `LookAt(cont, x, y, zoom)`: centers the map on that spot, north up, `zoom` yards from the

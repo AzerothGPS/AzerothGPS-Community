@@ -87,13 +87,17 @@ ns.DEFAULTS = {
     -- performance (Options > Performance; its "Use Low-End Settings" sets these lighter)
     arrowHz = 0, -- the direction arrow turned this many times a second (0: every frame)
     arrowEase = true, -- its big turns eased, slow, fast, slow (Arrow.lua A.EaseStep; asked 2026-11-20)
+    arrowToStop = false, -- the arrow straight at the stop, not along the route (Arrow.lua A.StopAim; 1.4.7)
+    arrowTilt = true, -- the arrow tilted up or down for stairs and floors ahead (Arrow.lua A.FloorTilt; 1.4.7)
     rerouteSeconds = 2, -- a route the player left is worked out again at most this often
     gentleBackground = false, -- background searches in smaller slices of each frame (GPS.PumpBudget)
     -- map
     style = "seamless", -- "seamless" (the terrain, the wheel on out to the whole world on the stitched art: Atlas/Atlas.lua,
     -- GPSFrame's G.Seamless; the default since issue #75), "minimap" (Terrain: the terrain tiles alone, as before the
-    -- seamless map), "zone" (world map art) or "nospoiler" (explored parts only). Not "seamless", the stitched map's
-    -- files are dropped at login
+    -- seamless map) or "none" (No Change, No Map before 1.4.7: only in the game's world map, GPSFrame's G.NoMapOn). "zone"
+    -- (world map art) and "nospoiler" (explored parts only) were styles till 1.4.7, held ones only now (API.HoldMap).
+    -- Not "seamless", the stitched map's files are dropped at login
+    noMapInsides = true, -- No Change still draws the inside map the player is in and the route's cave (G.NoMapInsides)
     rotate = false, -- heading-up; false = north-up
     zoom = 524.288, -- yards from center to edge
     interiors = true, -- switch to building interior maps indoors (cities, inns, caves)
@@ -954,6 +958,22 @@ local function InitDB()
   end
   if gps then gps.seamlessZoom = nil end
   db.mapStyles75 = true
+  -- (1.4.7, Kooki3z 2026-12-04: "probably drop the no spoiler and world map": a saved World Map ("zone") or No Spoiler
+  -- Map ("nospoiler"), and the style No Change stands in for (styleBeforeNone), to the default style ("seamless") once, in
+  -- every profile)
+  if not db.mapStyles147 then
+    db.mapStyles147 = true
+    local gone = { zone = true, nospoiler = true }
+    local function Drop(t)
+      if type(t) ~= "table" then return end
+      if gone[t.style] then t.style = "seamless" end
+      if gone[t.styleBeforeNone] then t.styleBeforeNone = "seamless" end
+    end
+    Drop(gps)
+    for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
+      if type(t) == "table" then Drop(t.gps) end
+    end
+  end
   if gps then gps.atlas, gps.atlasView = nil, nil end
   if gps then gps.seamWorldYd = nil end -- (2026-11-14: the first world slider's, only the icons' stage; seamWorldAt)
   for _, c in pairs(db.chars or {}) do

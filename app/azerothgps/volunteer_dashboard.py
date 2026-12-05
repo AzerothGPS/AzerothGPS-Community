@@ -7,7 +7,9 @@ Dashboard, each {"rows": [...], "meta": {...}} (meta: the script and its inputs;
 
 - totals.json: one row a day (the day the website stored the submission, UTC): submissions, uploaders (distinct
   install ids, else credit names, else submissions: counted, never listed), records received, records new (in a new
-  find), reports, and the records by kind (npc, object, portal, boss, rare, flip).
+  find), records known (1.4.7: the regular game's NPCs the server snapshot knows and we don't ship, Data/NpcKnown.lua:
+  known, skipped, never a new find; new_finds.json's meta counts their places), reports, and the records by kind
+  (npc, object, portal, boss, rare, flip).
 - new_finds.json: every find not in the shipped data, newest first: a new id, a known id farther from every shipped
   spot of it than it roams (npc_roam.new_spot, item 214: Data/NpcRoam.lua's distance, else 40 yd, plus the sighting's
   precision; the addon's and `volunteers import`'s rule), or a shipped spot without height that now has one. Shipped: Data/Npcs.lua, Mobs.lua,
@@ -41,7 +43,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import npc_roam
+from . import npc_known, npc_roam
 from . import volunteers as VO
 from .paths import ADDON_DIR
 
@@ -258,6 +260,10 @@ class Shipped:
         # (how far each shipped NPC roams, Data/NpcRoam.lua: item 214's rule, the addon's V.Roaming and `volunteers
         # import`'s; none read, every NPC the default 40 yd)
         self.roam: dict[int, float] = npc_roam.roam_table(self.data / "NpcRoam.lua")
+        # (1.4.7, "skip known NPCs entirely": the regular game's NPC ids the server snapshot knows, Data/NpcKnown.lua;
+        # one we don't ship (Npcs.lua, Mobs.lua: `spotted`, the addon's V.KnownSpots) is "known", skipped)
+        self.known: list[tuple[int, int]] = npc_known.known_table(self.data / "NpcKnown.lua")
+        self.spotted: set[int] = set()
         self._npcs()
         self._mobs()
         self._quest_npcs()
@@ -281,6 +287,7 @@ class Shipped:
                 continue
             nid = int(f[0])
             self.ids.add(nid)
+            self.spotted.add(nid)
             self.info[nid] = {"title": f[2], "services": f[3], "side": f[5]}
             for sp in f[6].split(";"):
                 p = sp.split()
@@ -294,6 +301,7 @@ class Shipped:
                 continue
             nid = int(f[0])
             self.ids.add(nid)
+            self.spotted.add(nid)
             self.info.setdefault(nid, {"title": "", "services": "", "side": f[4]})
             for camp in f[6].split(";"):
                 p = camp.split()
@@ -408,9 +416,16 @@ class Shipped:
         self._zone_cache[key] = name
         return name
 
-    def why_new_npc(self, nid: int, cont, x, y, z, prec=None) -> str:
-        """"" when shipped; else "new id" / "new spot" / "new height". A "new spot" only farther from every shipped
-        spot than the NPC roams, plus the sighting's precision `prec` (npc_roam.new_spot, item 214)."""
+    def is_skipped(self, nid) -> bool:
+        """One of the regular game's NPCs the server snapshot knows that we don't ship: a volunteer skips it (1.4.7)."""
+        return npc_known.skipped(nid, self.spotted, self.known)
+
+    def why_new_npc(self, nid: int, cont, x, y, z, prec=None, skip_known: bool = True) -> str:
+        """"" when shipped; else "new id" / "new spot" / "new height"; "known" (`skip_known`) for one of the regular
+        game's NPCs we don't ship (is_skipped: known, skipped, never a new find). A "new spot" only farther from every
+        shipped spot than the NPC roams, plus the sighting's precision `prec` (npc_roam.new_spot, item 214)."""
+        if skip_known and self.is_skipped(nid):
+            return "known"
         if nid not in self.ids:
             return "new id"
         spots = self.spots.get(nid) or []
@@ -545,14 +560,17 @@ def _place(g: list[dict]) -> dict:
             "received": min(i["sub"]["day"] for i in g), "me": any(i["me"] for i in g)}
 
 
-def finds(items: list[dict], shipped: Shipped, need: int) -> tuple[list[dict], set]:
-    """The new finds (rows) and the ids of the items in them."""
-    pairs = find_groups(items, shipped, need)
+def finds(items: list[dict], shipped: Shipped, need: int, known: list | None = None) -> tuple[list[dict], set]:
+    """The new finds (rows) and the ids of the items in them (`known`: find_groups')."""
+    pairs = find_groups(items, shipped, need, known)
     return [r for r, _ in pairs], {id(i) for _, g in pairs for i in g}
 
 
-def find_groups(items: list[dict], shipped: Shipped, need: int) -> list[tuple[dict, list[dict]]]:
-    """The new finds, each (its row, its items), newest first (`volunteers review` reads the items too)."""
+def find_groups(items: list[dict], shipped: Shipped, need: int,
+                known: list | None = None) -> list[tuple[dict, list[dict]]]:
+    """The new finds, each (its row, its items), newest first (`volunteers review` reads the items too). The places of
+    the regular game's NPCs we don't ship (1.4.7: Shipped.is_skipped) are no finds: each one's items go into `known`
+    (a list, when given), "known, skipped". A rare's or a boss's own line ("u") keeps its place a find as before."""
     rows = []
     for g in _group([i for i in items if i["kind"] != "flip"], VO.CLUSTER_YD):
         p = _place(g)
@@ -561,6 +579,12 @@ def find_groups(items: list[dict], shipped: Shipped, need: int) -> list[tuple[di
         nid = key[1] if key[0] in ("npc", "kill") else None
         if key[0] == "npc":
             why = shipped.why_new_npc(nid, cont, p["x"], p["y"], p["z"], p.get("prec"))
+            if why == "known":
+                if not any(i["t"] == "u" for i in g):
+                    if known is not None:
+                        known.append(g)
+                    continue
+                why = shipped.why_new_npc(nid, cont, p["x"], p["y"], p["z"], p.get("prec"), skip_known=False)
         elif key[0] == "kill":
             why = "" if nid in shipped.encounters else "new id"
         elif key[0] == "obj":
@@ -717,7 +741,9 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     subs = load(cache)
     mine, is_me = me_matcher(subs, me_installs, me_subs, me_tags)
     items = _items(subs, is_me)
-    new_rows, new_ids = finds(items, shipped, need)
+    known_groups: list[list[dict]] = []
+    new_rows, new_ids = finds(items, shipped, need, known_groups)
+    known_ids = {id(i) for g in known_groups for i in g}
     base = {"script": SCRIPT, "generated_at": now.replace(microsecond=0).isoformat(),
             "min_reporters": need, "s3": s3}
     inputs_subs = f"s3://{BUCKET}/{PREFIX} cached in {_shown(cache)} ({len(subs)} submissions)"
@@ -727,7 +753,7 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     days: dict[str, dict] = {}
     for s in subs:
         d = days.setdefault(s["day"], {"date": s["day"], "submissions": 0, "uploaders": set(), "records_received": 0,
-                                        "records_new": 0, "reports": 0, "you_submissions": 0,
+                                        "records_new": 0, "records_known": 0, "reports": 0, "you_submissions": 0,
                                         **{k: 0 for k in KINDS}})
         d["submissions"] += 1
         d["uploaders"].add(s["who"])
@@ -738,6 +764,7 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
         d["records_received"] += 1
         d[it["kind"]] += 1
         d["records_new"] += id(it) in new_ids
+        d["records_known"] += id(it) in known_ids
     total_rows = [dict(d, uploaders=len(d["uploaders"])) for d in sorted(days.values(), key=lambda d: d["date"])]
     _write(out, "totals.json", total_rows, dict(base, inputs=[inputs_subs] + shipped.files + [CONFIG_NOTE],
            uploaders_all_days=len({s["who"] for s in subs}),
@@ -748,7 +775,10 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     _write(out, "new_finds.json", new_rows, dict(base, inputs=[inputs_subs] + shipped.files + [CONFIG_NOTE],
            new_yd=NEW_YD, custom_id_from=CUSTOM_ID,
            accepted=sum(r["status"] == "accepted" for r in new_rows),
-           pending=sum(r["status"] == "pending" for r in new_rows)))
+           pending=sum(r["status"] == "pending" for r in new_rows),
+           known_skipped=len(known_groups), known_skipped_records=len(known_ids),
+           known_note="the regular game's NPCs the server snapshot knows and we don't ship (Data/NpcKnown.lua): "
+                      "known, skipped since 1.4.7, never a new find"))
     written["new_finds.json"] = len(new_rows)
 
     # zones

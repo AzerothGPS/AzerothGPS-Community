@@ -118,7 +118,9 @@ def _replay(lua, ns, cont, start, stop, grid, step=2.0):
 
 
 @pytest.mark.parametrize("cont,start,stop,grid,most", [
-    (1, (-2917.0, -257.0), (-2324.0, -395.0), True, 8),  # (Camp Narache, down off Red Cloud Mesa to Bloodhoof Village)
+    # (Camp Narache, down off Red Cloud Mesa to Bloodhoof Village. 9 since 1.4.7: the left turn at the foot of a small
+    # drop on the way down says "Turn left now" too; held at that drop's top before, the line skipped it)
+    (1, (-2917.0, -257.0), (-2324.0, -395.0), True, 9),
     (1, (328.0, -4710.0), (-440.0, -2600.0), False, 12),  # (Razor Hill to the Crossroads, the roads)
 ], ids=["narache_bloodhoof_grid", "razorhill_crossroads_roads"])
 def test_walking_a_route_the_directions_line_changes_far_less(game, cont, start, stop, grid, most):  # noqa: F811

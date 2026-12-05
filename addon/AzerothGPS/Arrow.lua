@@ -671,8 +671,17 @@ local function UpdateText(px, py, cont)
   else
     path, maneuvers = ns.Turns.Ahead(r, StopLabel(d, #N.stops)) -- (the next ones, once per route as it is now)
   end
-  -- (the 3D arrow's tilt: the route's slope just ahead, A.SlopeAhead; level on a ride)
-  A.tilt = (path and A.styleShown == "3d") and A.TiltFor(A.SlopeAhead(r), A.tilt) or 0
+  -- (the 3D arrow's tilt: a floor change ahead first (A.FloorTilt), else the route's slope just ahead, A.SlopeAhead;
+  -- level on a ride, or with Tilt the arrow for stairs and floors off; and pointing straight at the stop, the route's
+  -- slope isn't the arrow's way: the floors alone)
+  A.floorTilt = path and A.FloorTilt(path, px, py, cont, A.floorTilt) or 0
+  A.slopeTilt = (path and A.styleShown == "3d" and S().arrowTilt ~= false and not A.StopAim(px, py, cont))
+    and A.TiltFor(A.SlopeAhead(r), A.slopeTilt) or 0
+  -- (a floor's steeply, 2 or -2, where the game knows the steep frames: A.SteepKnown; each tilt held A.TILT_HOLD at
+  -- least, a new one taken once it's lasted A.TILT_DWELL: no blink between level and steep frames)
+  local want = A.styleShown == "3d" and (A.floorTilt ~= 0 and A.floorTilt * (A.SteepKnown() and 2 or 1) or A.slopeTilt) or 0
+  if S().arrowTilt == false then A.tiltHold = {} end -- (off: level at once)
+  A.tilt = A.Hold(A.tiltHold, want, GetTime(), A.TILT_DWELL, A.TILT_HOLD)
   local m = maneuvers[1]
   local stopsOnly = S().dirStopsOnly
   local cur, walk, mount, mounted = N.Speeds()
@@ -862,6 +871,15 @@ function A.Easing() return A.easeState.ease ~= nil end
 A.ARROW3D_FILE = "Interface\\AddOns\\AzerothGPS\\Media\\Arrow3D\\Arrow3D"
 A.ARROW3D_YAWS, A.ARROW3D_COLS, A.ARROW3D_ROWS = 36, 16, 8
 A.ARROW3D_STEP = 2 * math.pi / A.ARROW3D_YAWS
+-- The steep tilts (1.4.7, tilt 2 and -2: a floor up or down, A.FloorTilt): the nose 70 degrees up or down, every turn,
+-- in their own atlas (arrow3d.py's STEEP_TILTS; up frames 0..35, down 36..71, the same cells), so a stop above and
+-- behind shows the arrow's underside pointing up. Loaded only when shown; until the game knows the file (a relog after
+-- updating) the 30-degree frames stand in.
+A.ARROW3D_STEEP_FILE = "Interface\\AddOns\\AzerothGPS\\Media\\Arrow3D\\Arrow3DSteep"
+function A.SteepKnown()
+  local G = ns.GPS
+  return not (G and G.ArtFileKnown) or G.ArtFileKnown(A.ARROW3D_STEEP_FILE) == true
+end
 function A.Style()
   return S().arrowStyle == "3d" and "3d" or "classic"
 end
@@ -872,15 +890,16 @@ function A.Showing3D()
   return not (G and G.ArtFileKnown) or G.ArtFileKnown(A.ARROW3D_FILE) == true
 end
 -- The atlas frame (0-based) for the way `rel` (radians, counterclockwise from straight ahead) and tilt (1 up, 0 level,
--- -1 down), and the rest of the turn for SetRotation (within half a step). Halfway between two turns: the one
--- counterclockwise.
+-- -1 down; 2 and -2 steeply, a floor's: in the steep atlas), the rest of the turn for SetRotation (within half a step),
+-- and whether it's the steep atlas'. Halfway between two turns: the one counterclockwise.
 function A.Arrow3DFrame(rel, tilt)
   local step = A.ARROW3D_STEP
   local k = math.floor((rel or 0) / step + 0.5)
   local rest = (rel or 0) - k * step
   k = k % A.ARROW3D_YAWS
+  if tilt == 2 or tilt == -2 then return (tilt == 2 and 0 or 1) * A.ARROW3D_YAWS + k, rest, true end
   local row = tilt == 1 and 0 or tilt == -1 and 2 or 1
-  return row * A.ARROW3D_YAWS + k, rest
+  return row * A.ARROW3D_YAWS + k, rest, false
 end
 -- Frame i's texture coordinates: left, right, top, bottom.
 function A.Arrow3DCoords(i)
@@ -892,7 +911,7 @@ function A.ApplyStyle()
   if not arrow then return end
   local want = A.Showing3D() and "3d" or "classic"
   if A.styleShown == want then return end
-  A.styleShown, A.frame3D = want, nil
+  A.styleShown, A.frame3D, A.steepShown = want, nil, false
   if want == "3d" then
     arrow:SetTexture(A.ARROW3D_FILE, nil, nil, "LINEAR")
   else
@@ -904,7 +923,11 @@ end
 -- nearest frame at `tilt` (else the slope's, A.tilt) and SetRotation for the rest.
 function A.Turn(rot, tilt)
   if A.styleShown == "3d" then
-    local i, rest = A.Arrow3DFrame(rot, tilt or A.tilt)
+    local i, rest, steep = A.Arrow3DFrame(rot, tilt or A.tilt)
+    if (A.steepShown or false) ~= steep then -- (the steep atlas or back: A.ARROW3D_STEEP_FILE)
+      arrow:SetTexture(steep and A.ARROW3D_STEEP_FILE or A.ARROW3D_FILE, nil, nil, "LINEAR")
+      A.steepShown, A.frame3D = steep, nil
+    end
     if A.frame3D ~= i then
       arrow:SetTexCoord(A.Arrow3DCoords(i))
       A.frame3D = i
@@ -979,6 +1002,93 @@ end
 
 A.TARGET_STILL_YD = 0.5
 A.targetMemo = {}
+-- Tilt the arrow for stairs and floors (`arrowTilt`, on by default; Kooki3z for 1.4.7, "floor tilt"). The game gives
+-- no player height, so it's the addon's own floors: following the route, stairs or a ramp to another floor starting
+-- within FLOOR_TILT_AHEAD_YD (or under the player), the way the directions say "Stairs up" (Turns.Stairs: the route's
+-- floors and heights, a capital's stairs roads, a building's grid); with Arrow points straight at the next stop, the
+-- stop's height (`d.z`) against the floor the player is followed on (Nav's N.PlayerFloorZ), FLOOR_TILT_Z apart. 1 up,
+-- -1 down, 0 level: also wherever either floor is unknown (never a guess), on a ride, or with the option off. Shown as
+-- the 3D arrow's nose steeply up or down (A.tilt 2 and -2: the steep atlas, its underside seen pointing back up at a stop
+-- above and behind); no badge (Kooki3z: "lets remove the stairs icon"); the classic arrow stays flat.
+-- With a margin (`last`, the tilt shown; Kooki3z's 1.4.7 test video, "reduce the jitteryness of the arrow"): stairs
+-- tilt it from FLOOR_TILT_AHEAD_YD, and it stays till they're FLOOR_TILT_LEAVE_YD off or passed; a stop's floor from
+-- FLOOR_TILT_Z apart, staying till under FLOOR_TILT_LEAVE_Z.
+A.FLOOR_TILT_AHEAD_YD, A.FLOOR_TILT_LEAVE_YD = 20, 25
+A.FLOOR_TILT_Z, A.FLOOR_TILT_LEAVE_Z = 3, 2
+A.floorTilt, A.slopeTilt = 0, 0
+function A.FloorTilt(fpath, px, py, cont, last)
+  if S().arrowTilt == false or not px then return 0 end
+  local N = ns.Nav
+  if A.StopAim(px, py, cont) then
+    local d = N.dest
+    local level = N.PlayerLevel and N.PlayerLevel(cont) or cont
+    local pz = N.PlayerFloorZ and N.PlayerFloorZ(level)
+    if type(d.z) ~= "number" or type(pz) ~= "number" then return 0 end
+    local dz = d.z - pz
+    local way = dz > 0 and 1 or -1
+    if math.abs(dz) < (last == way and A.FLOOR_TILT_LEAVE_Z or A.FLOOR_TILT_Z) then return 0 end
+    return way
+  end
+  if not (fpath and fpath.pts and ns.Turns and ns.Turns.Stairs) then return 0 end
+  local f = ns.Turns.Stairs(fpath, A.FLOOR_TILT_LEAVE_YD)[1]
+  if not (f and (f.dir == 1 or f.dir == -1) and f.s1 >= 0) then return 0 end
+  if f.s0 <= (last == f.dir and A.FLOOR_TILT_LEAVE_YD or A.FLOOR_TILT_AHEAD_YD) then return f.dir end
+  return 0
+end
+-- A state that changes only once the new one has lasted `dwell` seconds and the old one was shown `hold` at least
+-- (state in `st`: v, at, pend, pendAt). The first value is taken at once.
+A.TILT_DWELL, A.TILT_HOLD = 0.3, 0.6
+A.COLOR_DWELL, A.COLOR_HOLD_S = 0.2, 0.3
+A.tiltHold, A.colorHold = {}, {}
+function A.Hold(st, want, now, dwell, hold)
+  if st.v == nil or not now then
+    st.v, st.at, st.pend = want, now or 0, nil
+    return want
+  end
+  if want == st.v then
+    st.pend = nil
+    return st.v
+  end
+  if st.pend ~= want then st.pend, st.pendAt = want, now end
+  if now - st.pendAt >= dwell and now - st.at >= hold then st.v, st.at, st.pend = want, now, nil end
+  return st.v
+end
+-- The way to the aim point (radians, as Turns.RelativeAngle at facing 0) smoothed (state in `st`): small jumps of the
+-- aim (near stairs, a corner of the path a few yards off) eased out over AIM_TAU, at most AIM_RATE a second; a new way
+-- AIM_SNAP or more off (a real turn) taken at once, for A.EaseStep's swing. The player's own turning isn't in it: the
+-- arrow follows that at once.
+A.AIM_TAU, A.AIM_RATE, A.AIM_SNAP = 0.18, math.rad(400), math.rad(60)
+A.aimState = {}
+function A.AimStep(st, b, dt)
+  if st.b == nil or not dt or dt <= 0 then
+    st.b = b
+    return b
+  end
+  local d = Wrap(b - st.b)
+  if math.abs(d) >= A.AIM_SNAP then
+    st.b = b
+    return b
+  end
+  local step = d * (1 - math.exp(-dt / A.AIM_TAU))
+  local lim = A.AIM_RATE * dt
+  step = math.max(-lim, math.min(lim, step))
+  st.b = Wrap(st.b + step)
+  return st.b
+end
+-- Arrow points straight at the next stop (`arrowToStop`, off by default; Kooki3z for 1.4.7: "an option for the arrow
+-- to point to the destination instead of following the route"): the spot of the stop being headed to (Nav's N.dest),
+-- as the crow flies, ignoring the route's turns. Nil (the arrow along the route, as without it) with the option off, no
+-- stop, or the stop on another map (a boat or zeppelin between). The distance text and the map's route are unchanged.
+-- (`cont` the game's; the player's level of it, Nav's N.PlayerLevel: down in Undercity a stop there is on 10001)
+function A.StopAim(px, py, cont)
+  if not S().arrowToStop then return nil end
+  local N = ns.Nav
+  local d = N and N.dest
+  if not (d and d.x and d.y and px and cont) then return nil end
+  if d.cont ~= cont and not (N.PlayerLevel and N.PlayerLevel(cont) == d.cont) then return nil end
+  return d.x, d.y
+end
+
 local function Update(dt)
   -- (the mouse let go where the corner didn't hear it: hidden meanwhile)
   if A.sizing and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then EndSizing() end
@@ -1072,18 +1182,34 @@ local function Update(dt)
   -- path is new (each text update), the turn toward it every frame; issue #1048: a search along the path every frame
   -- was most of the arrow's cost walking)
   local tm = A.targetMemo
-  local tx, ty
-  if tm.path == path and tm.x and (px - tm.x) ^ 2 + (py - tm.y) ^ 2 < A.TARGET_STILL_YD ^ 2 then
+  local tx, ty = A.StopAim(px, py, cont)
+  if tx then -- (Arrow points straight at the next stop: the stop itself, no search along the path)
+  elseif tm.path == path and tm.x and (px - tm.x) ^ 2 + (py - tm.y) ^ 2 < A.TARGET_STILL_YD ^ 2 then
     tx, ty = tm.tx, tm.ty
   else
     tx, ty = ns.Turns.Target(path, px, py)
     tm.path, tm.x, tm.y, tm.tx, tm.ty = path, px, py, tx, ty
   end
   if not tx then return end
-  local rel = ns.Turns.RelativeAngle(px, py, Geo.Facing(), tx, ty)
+  -- (a new stop's way taken at once, not eased from the last stop's: AimStep smooths the aim's small jumps along one
+  -- way, and a still player's arrow went on easing toward a new stop's aim for a second, no idle rate meanwhile)
+  local dest = ns.Nav and ns.Nav.dest
+  if dest ~= A.aimDest then A.aimState, A.aimDest = {}, dest end
+  local aim = A.AimStep(A.aimState, ns.Turns.RelativeAngle(px, py, 0, tx, ty), dt)
+  if math.abs(Wrap(ns.Turns.RelativeAngle(px, py, 0, tx, ty) - aim)) > 1e-3 then A.still = false end
+  local rel = Wrap(aim - Geo.Facing())
   local shown = A.EaseStep(A.easeState, rel, dt)
   if A.Easing() then A.still = false end -- (turning: every frame till it's there)
-  local color, jump = A.ColorFor(maneuvers and maneuvers[1], rel, lastSet.color)
+  -- (the color held too: a new one once it's lasted A.COLOR_DWELL, an orange jump at once; another look's color set
+  -- meanwhile (gray, blue: lastSet.color cleared) starts it afresh)
+  if lastSet.color == nil then A.colorHold = {} end
+  local color, jump = A.ColorFor(maneuvers and maneuvers[1], rel, A.colorHold.v)
+  if color ~= 4 then
+    color = A.Hold(A.colorHold, color, GetTime(), A.COLOR_DWELL, A.COLOR_HOLD_S)
+    if A.colorHold.pend then A.still = false end
+  else
+    A.colorHold.v, A.colorHold.at, A.colorHold.pend = 4, GetTime(), nil
+  end
   -- (running straight, nothing changes: the rotation, color and jump icon aren't set again every
   -- frame — they were most of the arrow's cost with arrowHz 0, the 2026-10-07 idle profile)
   if math.abs(shown - (lastSet.rot or 99)) > A.SET_ROT or color ~= lastSet.color or jump ~= lastSet.jump

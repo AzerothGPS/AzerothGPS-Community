@@ -33,11 +33,6 @@ included), quests on the map, and TomTom `/way` import and sharing.
   <br><em>A three-stop trip: each leg in its stop's color, the steps with times, and the direction arrow (top left). The map is enlarged here; size and opacity are adjustable.</em>
 </p>
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/4493cdc1-c3fe-4176-9bf4-b974e36e31b9" alt="The same spot near Razor Hill in Terrain, World Map and No Spoiler" width="700">
-  <br><em>Map styles: Terrain, World Map, and No Spoiler (only what you've explored); Seamless, the default, zooms on out from the terrain to the whole world.</em>
-</p>
-
 | Direction arrow | Quest areas |
 |---|---|
 | <img src="https://github.com/user-attachments/assets/e3062cea-ce82-410f-b8ef-11eb23ae4431" alt="The direction arrow above the map in Mulgore: the next turn, the stop's distance and ETA, the stops after it" width="400"> | <img src="https://github.com/user-attachments/assets/ee5e73a8-0b70-4f17-8f6a-9d57b5fa2dd2" alt="Quest area outlines with a quest tooltip" width="400"> |

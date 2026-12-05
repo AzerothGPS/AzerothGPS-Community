@@ -5787,6 +5787,15 @@ local function JumpKind(k)
   local R = ns.Router
   return k ~= nil and R and (k == R.KIND_DROP or k == R.KIND_JUMP)
 end
+-- (only a jump the directions call out: a small drop, under Router.JUMP_CALLOUT_YD, is part of the walk, no step said
+-- and nothing to hold at. 1.4.7, Kooki3z's walk down Durotar's zeppelin tower: the world grid's way down its spiral
+-- stepped from turn to turn by small drops; held at the first one's top, the route stayed there the whole way down,
+-- "Stairs down in 6 yd" never counting, the arrow aiming past the drop's foot as he circled round it)
+function N.HeldJump(pts, kinds, i)
+  local R = ns.Router
+  if not (JumpKind(kinds[i]) and not JumpKind(kinds[i - 1])) then return false end
+  return not (R.JumpCalledOut and kinds[i] == R.KIND_DROP) or R.JumpCalledOut(pts, kinds, i)
+end
 local function Falling()
   if not IsFalling then return false end
   local ok, v = pcall(IsFalling)
@@ -5801,7 +5810,7 @@ function N.JumpHold(r, px, py, upTo)
   r.jumpsPassed = r.jumpsPassed or {}
   for i = r.followIdx or 1, #pts / 2 - 1 do
     if upTo and cum[i] > upTo then return nil end
-    if JumpKind(kinds[i]) and not JumpKind(kinds[i - 1]) and not r.jumpsPassed[i] then
+    if N.HeldJump(pts, kinds, i) and not r.jumpsPassed[i] then
       local tx, ty = pts[2 * i - 1], pts[2 * i]
       local d = math.sqrt((px - tx) ^ 2 + (py - ty) ^ 2)
       -- (its foot: the end of the jump's pieces)
@@ -6263,6 +6272,22 @@ function N.HoldWay(old, new, px, py)
   return old
 end
 
+-- The route's own height where the player was matched last (route `r` followed to its piece `i`, `r.consumed` yards
+-- on), where its turns lie over or under each other (N.FC.OverPieces): { over = those pieces, z, at = the yards on,
+-- lz = how far off in height another turn is }. Nil where none stack, nothing was followed yet, or the player fell
+-- since (the turn under them may be theirs now).
+N.FOLLOW_TURN_YD = 10 -- (the route's next yards from the match are always theirs: another turn is TRACK_OVER_ALONG on)
+function N.WayBand(r, i)
+  local full, cum, c = r.fullFirst, r.cum, r.consumed
+  if not (full and cum and c and i and cum[i + 1]) then return nil end
+  if N.FellSince(r.followAt) then return nil end
+  local over = N.FC.OverPieces(full, cum)
+  if not next(over) then return nil end
+  local len = cum[i + 1] - cum[i]
+  local z = N.FC.WayZ(full, i, len > 0 and math.max(0, math.min(1, (c - cum[i]) / len)) or 0)
+  if not z then return nil end
+  return { over = over, z = z, at = c, lz = ns.Router.LAYER_Z or 5 }
+end
 function Follow(r, px, py, ahead)
   local full = r.fullFirst
   if not full then return false end
@@ -6305,6 +6330,12 @@ function Follow(r, px, py, ahead)
       while from > 1 and cum[from] > back do from = from - 1 end
     end
   end
+  -- (no floor followed, where the route's own turns lie over or under each other (a zeppelin tower's spiral stairs, a
+  -- switchback): the player is on the turn they were matched on last, not one over or under it. Its height there, the
+  -- way's own (N.WayBand); a stacked piece more than LAYER_Z off it, past FOLLOW_TURN_YD on, isn't theirs. 1.4.7,
+  -- Kooki3z's walk down Durotar's zeppelin tower: matched by x/y alone, a step by the turn under him took the follow a
+  -- whole turn on, "arrive in 138 yd" from the top. A fall lets it go: the lower turn may be theirs then)
+  local band = floors and not tz and N.WayBand(r, from)
   for i = from, #pts / 2 - 1 do
     if upTo and cum[i] > upTo then break end -- (trimming only: the stretch just ahead)
     if cmUpTo and cum[i] > cmUpTo then break end
@@ -6313,6 +6344,9 @@ function Follow(r, px, py, ahead)
     if hold and i == hold then bx, by = ax, ay end -- (on the jump: at its top)
     local off = tz and floors[i] and floors[i + 1]
       and (tz < math.min(floors[i], floors[i + 1]) - N.SAME_FLOOR_Z or tz > math.max(floors[i], floors[i + 1]) + N.SAME_FLOOR_Z)
+    if not off and band and band.over[i] and cum[i] > band.at + N.FOLLOW_TURN_YD and floors[i] and floors[i + 1] then
+      off = band.z < math.min(floors[i], floors[i + 1]) - band.lz or band.z > math.max(floors[i], floors[i + 1]) + band.lz
+    end
     if not off then
       local vx, vy = bx - ax, by - ay
       local L2 = vx * vx + vy * vy
@@ -6390,6 +6424,7 @@ function Follow(r, px, py, ahead)
   r.swimYards = math.max(0, (b.swimYards or 0) - swum)
   r.totalSwim = math.max(0, (b.totalSwim or 0) - swum)
   if floors and N.FLOOR_COMMIT then N.NoteWay(r, cm, bi, bt, consumed, px, py, followedZ) end
+  r.followAt = GetTime() -- (N.WayBand: a fall since)
   return true
 end
 -- After following route `r` at its piece bi (bt along, `consumed` yards on), the player at (px, py): the commit kept up

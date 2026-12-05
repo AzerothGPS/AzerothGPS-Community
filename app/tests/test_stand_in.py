@@ -295,7 +295,9 @@ def test_from_the_oasis_the_wailing_caverns_portal_is_never_routed_over_the_grou
 # hilltop, "Jump down here", 84 yd down. And once landed, "Working out the route..." for ~45 s for the 209 yd left.
 # Now: the grid's walk only (no Router's own, no spell jump of its own), its climbs its walked links, the fall off the
 # ridge one of its falls (WorldGrid.FarDrops, one way down); once landed, the walk left in a second or two
-NW_START, NW_HILLTOP, NW_LANDING, BLUEFEN = (-2002.0, -3457.0), (-2327.0, -3217.0), (-2466.0, -3180.0), (-2674.0, -3125.0)
+# (the hilltop on the hill's top, ground ~165, its own cell's surface: 1.4.7's WorldGrid.StartEnds no longer starts a walk
+# from the face under it, -2327, -3217 with the ground at 116, up on the top 48 yd over it; test_sunrock_slope_147.py)
+NW_START, NW_HILLTOP, NW_LANDING, BLUEFEN =(-2002.0, -3457.0), (-2305.0, -3235.0), (-2466.0, -3180.0), (-2674.0, -3125.0)
 
 
 def _settle_at(lua, ns, spots, stop, now):
