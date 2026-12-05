@@ -12,6 +12,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Fixed
 
 - The Reload UI, Target and hearthstone/teleport buttons no longer fail with "Cannot anchor protected frames to regions" on the current client.
+- Routes such as Thunder Bluff to Thousand Needles no longer flip between walking and taking boats at each update.
 
 ## 1.4.7.1
 
