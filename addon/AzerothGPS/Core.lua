@@ -126,6 +126,11 @@ ns.DEFAULTS = {
     showDungeonPaths = true, -- a dungeon's dotted way through on its map (the map menu's Show Routes; GPS.DungeonPathsOn)
     dungeonPathColor = "gold", -- a dungeon's dotted usual way: a key of GPS.DUNGEON_PATH_COLORS (the map's picker)
     layerCaves = true, -- cave and mine entrances (double-click one for a stop)
+    -- (1.4.8, Kooki3z: "toggle the tower icons that mark cities on the map and adjust their size, as well as the size of
+    -- the flight master icons": GPSFrame's POI kinds 5 and 1, G.ICON_PCT_RANGE; 100 is the size they always had)
+    layerCityIcons = true, -- the capitals' tower icons (click one for the city)
+    cityIconSize = 100, -- ... their size, percent of their usual
+    taxiIconSize = 100, -- the flight masters' icons' size, percent of their usual
     -- (1.4.2, Kooki3z 2026-11-27: the map's elements shown or hidden one by one from the Map Layers button, GPSFrame's
     -- G.MAP_LAYERS; these four had no switch of their own before)
     layerRoute = true, -- the route's line on the map (off: still routed, the directions as ever; only not drawn)

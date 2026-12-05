@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.8 (in progress)
 
+### New
+
+- Options > Map icons: show or hide the city icons, and set the size of the city and flight master icons.
+
 ### Fixed
 
 - The Reload UI, Target and hearthstone/teleport buttons no longer fail with "Cannot anchor protected frames to regions" on the current client.

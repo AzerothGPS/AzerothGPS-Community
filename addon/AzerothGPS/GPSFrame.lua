@@ -5814,6 +5814,9 @@ G.MAP_LAYERS = {
     tip = L["Cave and mine entrances on the map (not on a continent's map). Double-click one for a stop there."] },
   { id = "labels", key = "poiLabels", truthy = true, label = L["Place names"] },
   { id = "poi", key = "poiPoi", truthy = true, label = L["Points of interest"] },
+  -- (1.4.8, Kooki3z: the tower icons that mark the capitals, to click for the city; POI kind 5)
+  { id = "cityIcons", key = "layerCityIcons", label = L["City icons"],
+    tip = L["The tower icons that mark the capitals on the map. Click one to show the city."] },
   { id = "city", key = "layerCity", label = L["City locations"] },
   { id = "npcs", key = "layerNpcs", label = L["NPCs in buildings"] },
   { id = "pins", key = "showCustomPins", label = L["Pins"] },
@@ -5832,7 +5835,7 @@ G.LAYER_GROUPS = {
   { id = "travel", label = L["Travel"], icon = "Interface\\Icons\\Ability_Mount_Wyvern_01",
     layers = { "taxi", "docks", "instances", "dungeonPaths", "caves" } },
   { id = "places", label = L["Places"], icon = "Interface\\Icons\\INV_Misc_Map_01",
-    layers = { "labels", "poi", "city", "npcs", "pins", "otherPins", "party" } },
+    layers = { "labels", "poi", "cityIcons", "city", "npcs", "pins", "otherPins", "party" } },
   { id = "questsGather", label = L["Quests and gathering"], icon = "Interface\\Icons\\Trade_Herbalism",
     layers = { "quests", "questAreas", "herbs", "ore" } },
 }
@@ -5845,7 +5848,8 @@ G.LAYER_QUICK_ICONS = {
   avoided = "Interface\\Icons\\Ability_Warrior_ShieldWall", taxi = "Interface\\Icons\\Ability_Mount_Wyvern_01",
   docks = "Interface\\AddOns\\AzerothGPS\\Media\\Ship", instances = INSTANCE_ICON,
   dungeonPaths = "Interface\\Icons\\Ability_DualWield", caves = CAVE_ICON, labels = "Interface\\Icons\\INV_Letter_15",
-  poi = "Interface\\Icons\\INV_Misc_Map03", city = "Interface\\Icons\\INV_Helmet_03",
+  poi = "Interface\\Icons\\INV_Misc_Map03", cityIcons = "Interface\\Icons\\INV_Misc_Map02",
+  city = "Interface\\Icons\\INV_Helmet_03",
   npcs = "Interface\\Icons\\INV_Misc_Head_Human_01", pins = "Interface\\Icons\\INV_Jewelry_Talisman_03",
   otherPins = "Interface\\Icons\\Trade_Engineering", party = "atlas:classicon-priest",
   quests = "atlas:SideInProgressQuestIcon", questAreas = "atlas:SideInProgressQuestIcon",
@@ -6061,6 +6065,31 @@ function G.PoiSize(b, w, h)
   local k = G.poiScaleNow or 1
   b:SetSize(w * k, h * k)
 end
+-- The city icons' and the flight masters' own size (1.4.8, Kooki3z: "adjust their size, as well as the size of the
+-- flight master icons"; Options > Map icons, `cityIconSize`, `taxiIconSize`): percent of their usual size, on top of
+-- Icon size. 100: exactly as before (G.PoiSize). Any other: square, an even number of whole screen pixels across, so
+-- its middle snapped to a whole pixel (G.SnapPoint) puts its edges on whole pixels too and the art stays sharp (the
+-- client's own filter, nothing above LINEAR). The button is the icon's hover and click area, so that scales with it.
+G.ICON_PCT_RANGE = { 50, 200, 10 } -- (lowest, highest, step)
+function G.IconPct(key)
+  local st = ns.settings and ns.settings.gps
+  local v = tonumber(st and st[key]) or 100
+  v = math.floor(v + 0.5)
+  return math.max(G.ICON_PCT_RANGE[1], math.min(G.ICON_PCT_RANGE[2], v))
+end
+-- `b` sized `w` UI units (times Icon size, G.poiScaleNow) times `pct` percent, on `layer`; true when on whole pixels
+-- (its point to be snapped then), false at 100 (as before)
+function G.PoiSizePct(b, w, pct, layer)
+  if pct == 100 or not layer then
+    G.PoiSize(b, w, w)
+    return false
+  end
+  local ppu = ns.PixelsPerUnit(layer:GetEffectiveScale())
+  local px = w * (G.poiScaleNow or 1) * pct / 100 * ppu
+  px = math.max(2, 2 * math.floor(px / 2 + 0.5))
+  b:SetSize(px / ppu, px / ppu)
+  return true
+end
 -- an inside map's NPC (POI kind 16): a dot NPC_DOT_PX across, or its service's game icon NPC_ICON_PX across instead
 -- (asked 2026-11-14: "make the npc dots a little bigger, if the npc can have a icon, use the icon instead")
 G.NPC_DOT_PX = 10
@@ -6123,6 +6152,7 @@ local function DrawPois(pois, zoom)
     else
       nb = nb + 1
       local b = PoiButton(nb)
+      local snap = false -- (sized on whole pixels: G.PoiSizePct)
       G.poiScaleNow = p[1] == 16 and 1 or G.PoiScale()
       b.name, b.wx, b.wy = p[4], p[5], p[6]
       b.level = p.level -- (a flight master down in a city: its stop is on the city's level)
@@ -6192,14 +6222,14 @@ local function DrawPois(pois, zoom)
         b.stopTex, b.questID = nil, nil
         b.note = L["Click: show the city"]
         b.cityMap = p.cityMap
-        G.PoiSize(b, 20, 20)
+        snap = G.PoiSizePct(b, 20, G.IconPct("cityIconSize"), poiLayer)
       elseif p[1] == 1 then
         local state = not seen and "unknown" or (known[p[7]] and "known" or "unlearned")
         ns.SetIcon(b.icon, TAXI_ICON[state])
         b.stopTex = TAXI_ICON[state]
         b.note = state == "known" and L["Flight master (known)"] or state == "unlearned" and L["Flight master (not learned)"]
           or L["Flight master (open a flight map once to see which you know)"]
-        G.PoiSize(b, 16, 16)
+        snap = G.PoiSizePct(b, 16, G.IconPct("taxiIconSize"), poiLayer)
       elseif p[1] == 12 then -- a pin (Pins.lua): its icon; double-click for a stop, right-click to remove it
         local tex = ns.Pins.IconTexture(p.icon)
         ns.SetIcon(b.icon, tex)
@@ -6262,6 +6292,8 @@ local function DrawPois(pois, zoom)
       if exact then
         local u = G.PxUnits(poiLayer, G.ICON_PX)
         G.PoiSize(b, u, u)
+        b:SetPoint("CENTER", poiLayer, "CENTER", G.SnapPoint(poiLayer, p[2], p[3]))
+      elseif snap then
         b:SetPoint("CENTER", poiLayer, "CENTER", G.SnapPoint(poiLayer, p[2], p[3]))
       else
         b:SetPoint("CENTER", poiLayer, "CENTER", p[2], p[3])
@@ -13891,7 +13923,7 @@ function G.Update()
       end
     end
     -- a continent's map: its capitals, to click for the city (none since 1.4.7: a zone's view only, G.ZoneView)
-    if zv and bm and bm.type == 2 then
+    if zv and bm and bm.type == 2 and G.LayerOn("cityIcons", st) then
       for id, m in pairs(ns.Maps) do
         if m.zoneParent and m.continent == bm.continent and m.bounds then
           local x, y = (m.bounds[1] + m.bounds[3]) / 2, (m.bounds[2] + m.bounds[4]) / 2
@@ -13955,7 +13987,7 @@ function G.Update()
     end
     -- the terrain view: the cities with an inside map of their own (Undercity, Ironforge),
     -- to click for it
-    if zv and not browse and not G.IsMapStyle(G.Style()) then
+    if zv and not browse and not G.IsMapStyle(G.Style()) and G.LayerOn("cityIcons", st) then
       for _, c in ipairs(G.InteriorCities(viewCont)) do
         local dx, dy = Geo.ScreenOffset(cx, cy, c.x, c.y)
         dx, dy = Geo.Rotate(dx * s, dy * s, rot)

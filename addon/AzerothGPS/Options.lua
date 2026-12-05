@@ -390,6 +390,9 @@ O.NEW_TAGS = {
   noMapInsides = "1.4.7", -- (Map: Show building insides, with No change)
   arrowToStop = "1.4.7", -- (Directions: Arrow points straight at the next stop)
   arrowTilt = "1.4.7", -- (Directions: Tilt the arrow for stairs and floors)
+  -- 1.4.8
+  layerCityIcons = "1.4.8", -- (Map icons: Show city icons, the capitals' tower icons; Kooki3z)
+  cityIconSize = "1.4.8", taxiIconSize = "1.4.8", -- (Map icons: City icon size, Flight master icon size)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -2702,9 +2705,27 @@ local function BuildWindow()
   Key("poiTaxi")
   check(L["Flight masters"], L["Green: known. Gray: not learned. Yellow: open a flight map once so the addon can tell."],
     function() return GPS().poiTaxi end, function(v) GPS().poiTaxi = v end)
+  -- (1.4.8, Kooki3z: "adjust their size, as well as the size of the flight master icons": percent of their usual size,
+  -- on top of Icon size; GPSFrame's G.IconPct, G.PoiSizePct)
+  local PCT = ns.GPS.ICON_PCT_RANGE
+  Key("taxiIconSize")
+  slider(L["Flight master icon size"], PCT[1], PCT[2], PCT[3], "%d%%",
+    function() return ns.GPS.IconPct("taxiIconSize") end, function(v) GPS().taxiIconSize = v end,
+    function() return GPS().poiTaxi and true or false end,
+    L["The flight masters' icons' size on the map, in the GPS window and in the game's world map, against their usual size."])
   Key("poiPoi")
   check(L["Points of interest"], L["Places marked on the world map."],
     function() return GPS().poiPoi end, function(v) GPS().poiPoi = v end)
+  -- (1.4.8, Kooki3z: "toggle the tower icons that mark cities on the map and adjust their size"; GPSFrame's POI kind 5,
+  -- Map Layers' City icons too)
+  Key("layerCityIcons")
+  check(L["Show city icons"], L["The tower icons that mark the capitals on the map. Click one to show the city."],
+    function() return GPS().layerCityIcons ~= false end, function(v) GPS().layerCityIcons = v end)
+  Key("cityIconSize")
+  slider(L["City icon size"], PCT[1], PCT[2], PCT[3], "%d%%",
+    function() return ns.GPS.IconPct("cityIconSize") end, function(v) GPS().cityIconSize = v end,
+    function() return GPS().layerCityIcons ~= false end,
+    L["The city icons' size on the map, in the GPS window and in the game's world map, against their usual size."])
   Key("layerDocks")
   check(L["Boats, zeppelins and the tram"], L["Their docks on the map, with the next departure. Double-click one for a stop there."],
     function() return GPS().layerDocks ~= false end, function(v) GPS().layerDocks = v end)

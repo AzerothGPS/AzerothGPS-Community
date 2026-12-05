@@ -21,11 +21,11 @@ from test_world_map_host import SETUP as WM_SETUP
 
 # Each layer and what of it the map draws near the harness's player (Brill, zoomed out to ZOOM yd): the poi buttons'
 # kind (GPSFrame's DrawPois `p[1]`), or "route" (its lines) or "stops" (the stops' markers).
-DRAWN = {"taxi": 1, "poi": 2, "docks": 10, "instances": 6, "caves": 11, "route": "route", "stops": "stops"}
+DRAWN = {"taxi": 1, "poi": 2, "cityIcons": 5, "docks": 10, "instances": 6, "caves": 11, "route": "route", "stops": "stops"}
 ZOOM = 2400
 FAR = "{ { x = 2254, y = 900, cont = 0, name = 'Far' } }"  # (a stop south of Brill: a route with a line)
 LAYERS = ["route", "stops", "heightProfile", "floorPicker", "avoided", "taxi", "docks", "instances", "dungeonPaths",
-          "caves", "labels", "poi", "city", "npcs", "pins", "otherPins", "party", "quests", "questAreas", "herbs", "ore"]
+          "caves", "labels", "poi", "cityIcons", "city", "npcs", "pins", "otherPins", "party", "quests", "questAreas", "herbs", "ore"]
 # The layers that are an option's setting: the Options window's own control for it (Options > Map icons, Map, Routing).
 OPTION_BACKED = set(LAYERS) - {"dungeonPaths"}
 # ... and those that are a map menu quick button's (G.QUICK's `key`): its icon the layer's button's too
