@@ -3034,7 +3034,9 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
           if u == 1 and v == 2 and direct then cost = math.max(cost, direct) end
           relax(v, cost, nil)
         end
-        if a.t and b.t == a.t and a.side ~= b.side and not N.skipRides[N.RideKey(ns.Transports[a.t])] then
+        -- (a one-way row, `oneway`: from its first end only; a data volunteers' portal, Data/VolunteerPlaces.lua)
+        if a.t and b.t == a.t and a.side ~= b.side and not (ns.Transports[a.t].oneway and a.side ~= 1)
+          and not N.skipRides[N.RideKey(ns.Transports[a.t])] then
           relax(v, ns.Transports[a.t][7] + N.LiftRideExtra(ns.Transports[a.t], a.side, dist[k]),
             { ns.Transports[a.t], a.side })
         end

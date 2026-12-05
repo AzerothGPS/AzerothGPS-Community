@@ -44,6 +44,7 @@ from pathlib import Path
 from . import craftstations as CS
 from . import npcspots
 from . import volunteer_dashboard as VD
+from . import volunteer_homes as VH
 from . import volunteers as VO
 from .npcs import camp_npc, lua_text
 from .paths import ADDON_DIR, REPO
@@ -149,7 +150,8 @@ def place_problem(cont, mapid, x, y, prec, maps: dict, shipped) -> str | None:
 
 
 def level_of(cont, mapid) -> int | None:
-    """The shipped NPC level a find is on (Data/Npcs.lua's spawns), or None (an instance, a map we don't ship)."""
+    """The shipped NPC level a find is on (Data/Npcs.lua's spawns), or None (an instance, a map we don't ship). Dalaran
+    is Eastern Kingdoms' (VD.level_key: its spots are the continent's own)."""
     if cont == 0 and mapid == UNDERCITY_MAP:
         return 10001
     return cont if cont in LEVELS else None
@@ -208,7 +210,7 @@ def station_items(items: list[dict]) -> list[dict]:
         r = it["r"]
         if it["t"] == "u" and r.get("kind") in NOTABLE_STATIONS:
             r2 = dict(r, name=NOTABLE_STATIONS[r["kind"]].format(r.get("name") or ""))
-            out.append(dict(it, kind="object", key=("obj", r["kind"], it["cont"]), r=r2))
+            out.append(dict(it, kind="object", key=("obj", r["kind"], it["cont"], it["key"][-1]), r=r2))
     return out
 
 
@@ -248,7 +250,9 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
             return dict(d, cat="listed", why=["a height for a shipped spot"])
         reacts = [i["r"]["react"] for i in g if i["r"].get("react") is not None]
         if reacts and max(reacts) <= 3:
-            return dict(d, cat="listed", why=["enemy NPC (Data/Mobs.lua is the dump's)"])
+            # (WoW Forever's own enemies into Data/Mobs.lua, 1.4.8: volunteer_homes)
+            return VH.decide_mob(d, row, g, trust, cont, mapid, prec, maps, shipped, approved, name_problem,
+                                 place_problem) or dict(d, cat="listed", why=["enemy NPC (Data/Mobs.lua is the dump's)"])
         level = level_of(cont, mapid)
         if level is None:
             return dict(d, cat="listed", why=["not on a map the NPC data has"])
@@ -283,8 +287,8 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
             return dict(d, cat="held", why=why)
         return dict(d, cat="ship_npc", why=why)
     if key0[0] == "obj" and key0[1] in STATIONS:
-        if cont not in (0, 1):
-            return dict(d, cat="listed", why=["a station off the two continents"])
+        if level_of(cont, mapid) is None:  # (Zephras Isle's too since 1.4.8: Data/CraftStations.lua's per instance)
+            return dict(d, cat="listed", why=["a station off the shipped maps"])
         if z is None:
             return dict(d, cat="listed", why=["no height yet"])
         off = floor_problem(cont, x, y, z) if not approved else None
@@ -298,7 +302,10 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
         if why and not approved:
             return dict(d, cat="held", why=why)
         return dict(d, cat="ship_station", why=why)
-    return dict(d, cat="listed", why=[f"no shipped home ({sub or row['kind']})"])
+    # (portals and dungeons' ways in, 1.4.8: volunteer_homes)
+    got = VH.decide_link(d, row, g, trust, maps, shipped, approved, name_problem, place_problem,
+                         getattr(shipped, "entrances", {}))
+    return got or dict(d, cat="listed", why=[f"no shipped home ({sub or row['kind']})"])
 
 
 def floor_problem(level: int, x: float, y: float, z: float) -> str | None:
@@ -509,6 +516,7 @@ def _where(row: dict) -> str:
 
 def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, state_dir: Path | None = None,
            volunteer_file: Path | None = None, changelog_file: Path | None = None, tsv: Path | None = None,
+           homes_file: Path | None = None,
            need: int | None = None, me_installs=(), me_subs=(), me_tags=(), approve=(), reject=(),
            dry_run: bool = False, file_issues: bool = True, filer=None, s3: str = "not asked",
            today: str | None = None, log=print) -> dict:
@@ -541,15 +549,30 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     maps = map_bounds(data)
     items = VD._items(subs, is_me)
     items += station_items(items)
+    shipped.entrances = VH.instance_entrances(data)  # (the dungeons' ways in: volunteer_homes.decide_link)
     shipped.factions = reporter_factions(items, _npc_sides(data))  # (a new NPC's side: proven_side)
     known_groups: list[list[dict]] = []  # (1.4.7: the regular game's NPCs we don't ship: known, skipped)
     pairs = VD.find_groups(items, shipped, need, known_groups)
 
     doc = npcspots.load_volunteers(volunteer_file)
+    # (beside the volunteers' file: overrides/volunteer_homes.json, VH.HOMES_FILE, for the real one)
+    homes_file = Path(homes_file) if homes_file else volunteer_file.parent / VH.HOMES_FILE.name
+    hdoc = VH.load(homes_file)
     finds = []
     seen_keys = set()
-    for row, g in pairs:
-        d0 = _decide(row, g, shipped, maps, False)
+
+    def flight(row, g):  # (a flight master's node the client lacks, volunteer_homes)
+        def decide(_row, _g, _shipped, _maps, ok):
+            me = any(i["me"] for i in g)
+            outside = set().union(*(i["reporters"] for i in g if not i["me"])) if not all(i["me"] for i in g) else set()
+            trust = None if me or len(outside) >= HOLD_BELOW else "only one outside reporter"
+            return VH.decide_flight(row, g, trust, maps, shipped, ok, name_problem, place_problem)
+        return decide
+
+    todo = [(row, g, _decide) for row, g in pairs]
+    todo += [(row, g, flight(row, g)) for row, g in VH.flight_finds(items, data, shipped, need)]
+    for row, g, decide in todo:
+        d0 = decide(row, g, shipped, maps, False)
         key, before = state.key_for(state.finds, d0["ident"], d0["cont"], row["x"], row["y"], VO.CLUSTER_YD)
         if key in seen_keys:  # (two finds this run near one recorded: the second its own)
             key, before = state.key_for({k: v for k, v in state.finds.items() if k not in seen_keys}, d0["ident"],
@@ -561,8 +584,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
         e = state.finds.get(key, {})
         d = d0
         if e.get("approved") and d0["cat"] == "held":
-            d = _decide(row, g, shipped, maps, True)
-        if e.get("rejected") and d0["cat"] in ("held", "ship_npc", "ship_station"):
+            d = decide(row, g, shipped, maps, True)
+        if e.get("rejected") and (d0["cat"] == "held" or d0["cat"].startswith("ship_")):
             d = dict(d0, cat="rejected", why=["rejected by Kooki3z"])
         elif e.get("failed_check") and d["cat"] in ("ship_npc", "ship_station") and not e.get("approved"):
             # (a spot the shipped data's route tests can't walk to: listed till a better sighting moves it; set by
@@ -581,6 +604,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
 
     # ship
     shipped_now = {"npcs": 0, "spots": 0, "places": 0}
+    homes_now = {"mobs": 0, "portals": 0, "entrances": 0, "flights": 0}  # (volunteer_homes)
     for d in finds:
         if d["cat"] in ("ship_npc", "ship_station") and add_to_doc(doc, d):
             d["new_in_data"] = True
@@ -590,6 +614,9 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
                 shipped_now["npcs"] += 1
             else:
                 shipped_now["spots"] += 1
+        elif d["cat"] in VH.SHIP and VH.add_to_doc(hdoc, d):
+            d["new_in_data"] = True
+            homes_now[VH.COUNT_KEY[d["cat"]]] += 1
     changed = []
     bullet = None
     if not dry_run:
@@ -606,6 +633,17 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             bullet = changelog(changelog_file, **shipped_now)
             if bullet:
                 changed.append("CHANGELOG.md")
+        if any(homes_now.values()):
+            VH.save(hdoc, homes_file)
+            changed.append("overrides/volunteer_homes.json")
+            homes_bullet = VH.changelog(changelog_file, homes_now)
+            if homes_bullet and "CHANGELOG.md" not in changed:
+                changed.append("CHANGELOG.md")
+            bullet = "\n".join(b for b in (bullet, homes_bullet) if b) or None
+        if VH.write_mobs(addon, hdoc):
+            changed.append("addon/AzerothGPS/Data/Mobs.lua")
+        if VH.write_places(addon, hdoc):
+            changed.append("addon/AzerothGPS/Data/" + VH.PLACES_FILE)
 
     # flips
     flip_rows = VD.flips(items, shipped, need)
@@ -632,7 +670,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     res = {"today": today, "dry_run": dry_run, "submissions": len(subs), "records": len(items), "s3": s3,
            "need": need, "finds": finds, "flips": flip_rows, "known": len(known_groups),
            "known_records": sum(len(g) for g in known_groups), "reports": new_reports, "issues": issues,
-           "shipped": shipped_now, "changed": changed, "bullet": bullet, "notes": notes}
+           "shipped": shipped_now, "shipped_homes": homes_now, "changed": changed, "bullet": bullet, "notes": notes}
     res["text"] = summary(res)
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -653,7 +691,7 @@ def _capped(lines: list[str], what: str) -> list[str]:
     return lines[:MAX_LINES] + [f"- ... and {len(lines) - MAX_LINES} more {what}"]
 
 
-CATS = (("ship_npc", "NPCs shipped"), ("ship_station", "places shipped"), ("held", "held for Kooki3z"),
+CATS = (("ship_npc", "NPCs shipped"), ("ship_station", "places shipped"), *VH.CATS, ("held", "held for Kooki3z"),
         ("look", "rares and bosses (a look)"), ("listed", "listed, not shipped"), ("never", "never shipped"),
         ("rejected", "rejected"), ("pending", "pending (too few reporters)"))
 
@@ -682,7 +720,7 @@ def summary(res: dict) -> str:
                  f"| {res['known']} |")
     L.append("")
 
-    ships = [d for d in finds if d["cat"] in ("ship_npc", "ship_station") and d.get("new_in_data")]
+    ships = [d for d in finds if d["cat"].startswith("ship_") and d.get("new_in_data")]
     L += ["## " + ("Would ship" if dry else "Shipped"), ""]
     if ships:
         lines = []
@@ -690,6 +728,8 @@ def summary(res: dict) -> str:
             r, p = d["row"], d["payload"]
             if d["cat"] == "ship_npc":
                 what = f"NPC {p['name']} ({p['id']}, {'new' if p['new_id'] else 'one more spot'})"
+            elif d["cat"] in VH.SHIP:
+                what = VH.describe(d)
             else:
                 what = f"{p['kind']} \"{p['name']}\""
             lines.append(f"- {what}: {_where(r)}" + (" (approved)" if d["why"] else ""))
@@ -697,7 +737,7 @@ def summary(res: dict) -> str:
     else:
         L.append("Nothing new.")
     if res.get("bullet"):
-        L += ["", f"CHANGELOG: `{res['bullet'][2:]}`"]
+        L += [""] + [f"CHANGELOG: `{b[2:]}`" for b in res["bullet"].split("\n")]
     L.append("")
 
     held = [d for d in finds if d["cat"] == "held"]

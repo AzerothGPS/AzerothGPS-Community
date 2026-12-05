@@ -51,6 +51,7 @@ Data\WorldGrid1.lua
 Data\WorldGrid2991.lua
 Data\Instances.lua
 Data\Transit.lua
+Data\VolunteerPlaces.lua
 Data\DungeonMaps.lua
 Data\InteriorMaps.lua
 Data\AutoMaps.lua

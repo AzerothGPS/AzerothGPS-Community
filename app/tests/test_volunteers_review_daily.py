@@ -124,7 +124,7 @@ def world(tmp_path, monkeypatch):
         npc(300503, -9010, 520, name="Bob"),                            # a player's name: held
         npc(300504, -9020, 540, name="www.gold-shop.com"),              # a link: held
         npc(300505, -12000, 500, name="Lost Wanderer"),                 # off Elwynn's map: held
-        npc(300506, -9030, 560, name="Angry Gnoll", react=2),           # an enemy: listed
+        npc(300506, -9030, 560, name="Angry Gnoll", react=2),           # WoW Forever's own enemy: Data/Mobs.lua
         npc(300507, -9040, 580, name="Wandering Pack Kodo", react=4),    # neutral, services unknown: held
         npc(300508, -9050, 600, name="Jirafa de Los Baldíos"),     # another client's language: held
         npc(3248, -9060, 620, name="Barrens Giraffe", react=4),          # a classic id left out on purpose: listed
@@ -178,7 +178,7 @@ def test_ship_hold_and_never(world):
     assert by[300503]["cat"] == "held" and any("player" in w for w in by[300503]["why"])
     assert by[300504]["cat"] == "held" and any("link" in w for w in by[300504]["why"])
     assert by[300505]["cat"] == "held" and "outside its zone's map" in by[300505]["why"]
-    assert by[300506]["cat"] == "listed" and by[300506]["why"][0].startswith("enemy")
+    assert by[300506]["cat"] == "ship_mob"  # (WoW Forever's own: volunteer_homes, test_volunteer_homes_148)
     assert by[300507]["cat"] == "held" and any("neutral" in w for w in by[300507]["why"])
     assert by[300508]["cat"] == "held" and any("English" in w for w in by[300508]["why"])
     assert by[3248]["cat"] == "listed" and by[3248]["why"][0].startswith("a classic id")

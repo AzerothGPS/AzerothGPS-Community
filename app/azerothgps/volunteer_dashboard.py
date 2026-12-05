@@ -68,6 +68,40 @@ CONTINENTS = {0: "Eastern Kingdoms", 1: "Kalimdor"}
 STATION_KIND = {"anvil": "a", "forge": "f", "fire": "c", "cooking": "c", "brazier": "c", "moonwell": "m",
                 "library": "l", "barber": "b", "guildvault": "g"}
 CONFIG_NOTE = "%LOCALAPPDATA%\\AzerothGPS Collector\\config.json (install, read only) and sent.json (sent ids)"
+# Each record's place is keyed by its level too (1.4.8, the 2026-12-05 audit's gap 14): `volunteers import` keys by NPC,
+# instance and map, and the review and these files by NPC and instance only, so a map with its own level mixed with the
+# continent's. The level a map is on: Undercity's map its own (10001, Data/Npcs.lua's), every other map its instance's.
+# WoW Forever's Dalaran is on Eastern Kingdoms (Kooki3z 2026-12-05: "that's where Dalaran is"): the game reports its
+# spots in the continent's own coordinates (instance 0, map 1416 Alterac Mountains: the city's streets over the old
+# crater, inside finepatch.WALLED's "Dalaran" box), the same frame the addon routes Dalaran in (FinePatch.lua's fence),
+# so they need no moving; only its zone name (CITY_FENCES).
+UNDERCITY_MAP = 1458
+UNDERCITY_LEVEL = 10001
+# (a town's fence in Data/FinePatches.lua, FinePatch.lua's FP.FenceAt: the cells the town's platform covers; a spot in
+# one is in that city, whatever Data/Zones.lua says under it: Dalaran's streets read "Alterac Mountains" there)
+CITY_FENCES = {"Dalaran": "Dalaran"}
+FENCE_CELL = 533.3333333 / 64  # (FinePatch.lua's FP.WALL_CELL: the world grid's cell)
+
+
+def level_key(cont, mapid):
+    """The level a record with instance `cont` and map `mapid` is on: Undercity's map its own, else the instance."""
+    if cont == 0 and mapid == UNDERCITY_MAP:
+        return UNDERCITY_LEVEL
+    return cont
+
+
+def fence_cells(text: str) -> set:
+    """A fence's cells (finepatch.fence_cells_of, without its imports): "gx0,gy0,w,h|" then each row's runs."""
+    if not text or "|" not in text:
+        return set()
+    head, body = text.split("|", 1)
+    gx0, gy0 = (int(v) for v in head.split(",")[:2])
+    out = set()
+    for i, row in enumerate(body.split(";")):
+        for run in filter(None, row.split(",")):
+            a, b = (int(v) for v in run.split("-"))
+            out.update((gx0 + i, gy0 + q) for q in range(a, b + 1))
+    return out
 
 
 # ---- the typed records (AGPSC2): volunteers.py's own once feat/data-volunteer-146 is in, else read here as it does --
@@ -399,6 +433,16 @@ class Shipped:
             if m and cont is not None:
                 rows[int(m[1])] = [int(v) for v in m[2].split(",") if v.strip()]
         self._zone_cache: dict[tuple, str] = {}
+        self.towns: list[tuple[int, set, str]] = []  # (cont, fence cells, city name): CITY_FENCES'
+        text = self._read("FinePatches.lua")
+        fences = text.split("ns.FinePatchFences = {", 1)[1] if "ns.FinePatchFences = {" in text else ""
+        for ln in fences.split("\n"):
+            m = re.match(r"^\s*\[(-?\d+)\] = \{", ln)
+            if not m:
+                continue
+            for name, cells in re.findall(r'name = "([^"]+)", cells = "([^"]*)"', ln):
+                if name in CITY_FENCES:
+                    self.towns.append((int(m[1]), fence_cells(cells), CITY_FENCES[name]))
 
     # (Router.ZoneAt: row = floor((32 - x / 533.33) * 16), column the same of y; runs of uiMap from column 0)
     def zone(self, cont, x, y) -> str:
@@ -410,6 +454,8 @@ class Shipped:
         if key in self._zone_cache:
             return self._zone_cache[key]
         name = self.level_names.get(cont, "")
+        cell = (math.floor(x / FENCE_CELL), math.floor(y / FENCE_CELL))
+        name = name or next((n for c, cells, n in self.towns if c == cont and cell in cells), "")
         if not name and cont in self.zone_rows:
             chunk, rows = self.zone_rows[cont]
             row, col = math.floor(512 - x / chunk), math.floor(512 - y / chunk)
@@ -537,8 +583,9 @@ def _items(subs: list[dict], is_me, copies: list | None = None) -> list[dict]:
     out = []
     for s in subs:
         for r in s["npcs"]:
-            out.append({"kind": "npc", "t": "npc", "key": ("npc", r["id"], r["cont"]), "cont": r["cont"], "x": r["x"],
-                        "y": r["y"], "z": r["z"], "r": r, "sub": s})
+            # (no map in a plain record: its instance's level, level_key)
+            out.append({"kind": "npc", "t": "npc", "key": ("npc", r["id"], r["cont"], r["cont"]), "cont": r["cont"],
+                        "x": r["x"], "y": r["y"], "z": r["z"], "r": r, "sub": s})
         for t, rs in s["typed"].items():
             for r in rs:
                 if t == "o" and VO.placed(r):
@@ -558,6 +605,8 @@ def _items(subs: list[dict], is_me, copies: list | None = None) -> list[dict]:
                 elif t == "f":
                     key, xyz, cont = ("flip", r["cont"], r.get("map"), r.get("sub") or ""), \
                         (r.get("x"), r.get("y"), r.get("z")), r["cont"]
+                if t != "f":  # (and the level its map is on, level_key; a flip's key has its map already)
+                    key += (level_key(cont, r.get("m1") if t == "l" else r.get("map")),)
                 out.append({"kind": k, "t": t, "key": key, "cont": cont, "x": xyz[0], "y": xyz[1], "z": xyz[2],
                             "r": r, "sub": s})
     # (one record through several Collectors counts its reporters once: volunteers.reporters_of)
