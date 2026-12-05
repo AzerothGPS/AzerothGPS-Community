@@ -329,9 +329,10 @@ def save_volunteers(doc: dict, path: Path = VOLUNTEER_FILE) -> None:
     """Sorted, so writing the same finds again gives the same file."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    npcs = {k: {"name": n["name"], "spawns": sorted(([int(s[0]), round(float(s[1]), 1), round(float(s[2]), 1),
-                                                      None if s[3] is None else round(float(s[3]), 1)]
-                                                     for s in n["spawns"]), key=lambda s: (s[0], s[1], s[2]))}
+    npcs = {k: {"name": n["name"], **({"side": n["side"]} if n.get("side") else {}),  # (volunteer_review.proven_side)
+                "spawns": sorted(([int(s[0]), round(float(s[1]), 1), round(float(s[2]), 1),
+                                   None if s[3] is None else round(float(s[3]), 1)]
+                                  for s in n["spawns"]), key=lambda s: (s[0], s[1], s[2]))}
             for k, n in sorted(doc.get("npcs", {}).items(), key=lambda kv: int(kv[0]))}
     stations = sorted(doc.get("stations", []), key=lambda r: (r["cont"], r["kind"], r["x"], r["y"], r["name"]))
 
@@ -357,11 +358,13 @@ def add_volunteer_npcs(npcs: dict, doc: dict) -> list[int]:
     out = []
     for key, v in sorted(doc.get("npcs", {}).items(), key=lambda kv: int(kv[0])):
         nid = int(key)
-        spawns = [(int(s[0]), float(s[1]), float(s[2]), 0.0 if s[3] is None else float(s[3])) for s in v["spawns"]]
+        # (a spawn with no height is left out: written as 0.0 it'd be taken for the NPC's real height, Nav.SpawnZ)
+        spawns = [(int(s[0]), float(s[1]), float(s[2]), float(s[3])) for s in v["spawns"] if s[3] is not None]
         n = npcs.get(nid)
         if n is None:
             if spawns:
-                npcs[nid] = {"name": v["name"], "sub": "", "svc": "", "trainer": "", "side": "B",
+                # (the side its reporters' factions proved: volunteer_review.proven_side; an older entry "B")
+                npcs[nid] = {"name": v["name"], "sub": "", "svc": "", "trainer": "", "side": v.get("side") or "B",
                              "spawns": sorted(set(spawns))}
                 out.append(nid)
             continue

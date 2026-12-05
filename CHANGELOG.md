@@ -7,6 +7,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### New
 
 - Options > Map icons: show or hide the city icons, and set the size of the city and flight master icons.
+- Search knows 325 more spots of known NPCs and 88 more places found by data volunteers.
 
 ### Fixed
 

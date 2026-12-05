@@ -94,6 +94,14 @@ KNOWN_GAPS: dict = {
     ('Haleh', 6110, -4189): "noway: its floor is reached; no walk from the starts round it",
     ('Halaan Hawk-Eye', 4065, 1795): "foot: the grid's cell has another floor than the spot's",
     ('Myriaal Mistwake', 4065, 1804): "foot: the grid's cell has another floor than the spot's",
+    # (shipped before 1.4.8, drawn into the tests' sample when the data volunteers' spots lengthened the stop list)
+    ('Innkeeper Thulbek', -12434, 212): "overhead: under Grom'gol's inn roof, the grid's cell has the roof",
+    ('Landro', -14398, 426): "foot: Booty Bay's docks, the grid's 8.33 yd cells miss the stairs",
+    ('Wren Darkspring', -6049, 384): "noway: its floor is reached; no walk from the starts round it",
+    ('Cenarion Caretaker', 2366, 1796): "noway: its floor is reached; no walk from the starts round it",
+    # (1.4.8, drawn when the new volunteer NPCs were taken back out: Northshire Abbey's ground floor, the cell has the
+    # floor above at 98.8)
+    ('Marshal McBride', -8903, -163): "overhead: in Northshire Abbey, the grid's cell has the floor above",
 }
 
 

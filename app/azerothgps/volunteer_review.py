@@ -15,7 +15,8 @@ finds of `agps volunteers import` went into the data by hand. The review:
      and `agps craft-stations` read too, so a regeneration keeps it; the files are written by their generators' own
      writers (npcs.lua_text, craftstations.write), sorted, so a second run changes nothing;
    - **hold for Kooki3z**: only outside players reported it and fewer than HOLD_BELOW of them; a name that fails
-     `name_problem`; a spot outside its map's bounds (Data/Maps.lua) or zone; a new NPC whose reaction is unknown.
+     `name_problem`; a spot outside its map's bounds (Data/Maps.lua) or zone; a new NPC whose reaction is unknown,
+     or whose side no reporter of a known faction proved (`proven_side`: a new NPC ships "A", "H" or "B" by it).
      Rares and bosses are listed for a look (no shipped home);
    - **listed, never shipped**: guards (hostile.py's FOREVER_GUARDS are hand-made circles, not NPC spots), enemy
      NPCs (Data/Mobs.lua is the dump's), objects with no shipped home (mailboxes, meeting stones, portals, braziers),
@@ -44,12 +45,18 @@ from . import craftstations as CS
 from . import npcspots
 from . import volunteer_dashboard as VD
 from . import volunteers as VO
-from .npcs import lua_text
+from .npcs import camp_npc, lua_text
 from .paths import ADDON_DIR, REPO
 
 STATE_FILE = "review_state.json"
 FILED_FILE = "volunteer_reports_filed.json"
 HOLD_BELOW = 2  # (an outside-only find needs this many independent reporters to ship)
+# A reporter's faction, from how they saw the shipped one-faction NPCs (Data/Npcs.lua's side "A" or "H"): friendly to
+# one side's NPCs, hostile to the other's. Uploads carry no faction (2026-12-05 audit), and a sighting's reaction is
+# the reporter's: an NPC friendly to Horde reporters only is proven Horde's, not both sides' (FACTION_MIN sightings,
+# FACTION_SHARE of them agreeing).
+FACTION_MIN = 3
+FACTION_SHARE = 0.9
 BOUNDS_MARGIN = 25.0  # (yards past a map's bounds still counted in, plus the find's precision)
 UNDERCITY_MAP = 1458  # (Data/Maps.lua's Undercity: its NPCs' level is 10001, npcs.UNDERCITY)
 LEVELS = (0, 1, 2991)  # (the shipped NPC levels besides Undercity's: npcspots.LEVELS)
@@ -61,6 +68,11 @@ NOTABLE_STATIONS = {"library": "{} (library books)", "barber": "{}", "guildvault
 NEVER_KINDS = {"pin", "herb", "ore", "node", "vein", "treasure", "chest"}
 NEVER_NAME = re.compile(r"\b(vein|deposit|lode|herb|bloom|weed|lotus|thistle|root|leaf|chest)\b", re.I)
 STATION_SAME_YD = 4.0  # (craftstations.MERGE_YD)
+# Kooki3z 2026-12-05: a new NPC (an id Data/Npcs.lua doesn't ship) waits for 1.4.8's NPC info records: the sightings
+# so far carry no title, faction or services, so it would ship with none. Listed till then, approved or not; spots
+# of the NPCs we already ship and the places still ship.
+NEW_NPCS_WAIT_FOR_INFO = True
+NO_NPC_INFO = "a new NPC: no title, faction or services yet (waits for 1.4.8's NPC info records)"
 
 # ---- names ---------------------------------------------------------------------------------------------------------
 
@@ -224,10 +236,14 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
     me = any(i["me"] for i in g)
     outside = set().union(*(i["reporters"] for i in g if not i["me"])) if any(not i["me"] for i in g) else set()
     trust = None if me or len(outside) >= HOLD_BELOW else "only one outside reporter"
+    side = None
     x, y, z = row["x"], row["y"], row["height"]
     if key0[0] == "npc":
         if sub == "guard":
             return dict(d, cat="listed", why=["guard (FOREVER_GUARDS are hand-made circles)"])
+        if camp_npc(row["id"], row["name"] or "", row.get("title") or ""):
+            # (npcs.py leaves a player's camp NPC out of Data/Npcs.lua from every source: the Reagent Bot, a minion)
+            return dict(d, cat="listed", why=["a camp NPC players put down (npcs.camp_npc)"])
         if row["why_new"] == "new height":
             return dict(d, cat="listed", why=["a height for a shipped spot"])
         reacts = [i["r"]["react"] for i in g if i["r"].get("react") is not None]
@@ -237,17 +253,32 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
         if level is None:
             return dict(d, cat="listed", why=["not on a map the NPC data has"])
         new_id = row["why_new"] == "new id"
+        if z is None:
+            # (Data/Npcs.lua's spawns always carry a height, and the addon takes it as the NPC's (Nav.SpawnZ): a find
+            # with none would have shipped as 0.0. It ships once a sighting with a height comes in, as a station does)
+            return dict(d, cat="listed", why=["no height yet"])
         if new_id and row["id"] < VD.CUSTOM_ID:
             # (the dump's ids: npcs.py ships every one with something to offer, the server snapshot the rest; one
             # not shipped is left out on purpose: a critter, a beast, townsfolk, a guard with nothing to offer)
             return dict(d, cat="listed", why=["a classic id the NPC data leaves out (critters, beasts, townsfolk)"])
+        if new_id and NEW_NPCS_WAIT_FOR_INFO:
+            return dict(d, cat="listed", why=[NO_NPC_INFO])
         name = row["name"] if new_id else (shipped_name(shipped, row["id"]) or row["name"])
+        if z is not None and not approved:
+            off = floor_problem(level, x, y, z)
+            if off:
+                return dict(d, cat="listed", why=[off])
+        if new_id:
+            side = proven_side(g, getattr(shipped, "factions", {}))
         why = [w for w in (trust, name_problem(name, new_id) if new_id else None,
+                           "side not proven (no reporter of a known faction saw it friendly)"
+                           if new_id and reacts and max(reacts) >= 5 and not side else None,
                            place_problem(cont, mapid, x, y, prec, maps, shipped),
                            "reaction unknown" if not reacts and new_id else None,
                            "neutral (what it offers isn't known)" if reacts and max(reacts) == 4 and new_id
                            else None) if w]
-        d["payload"] = {"id": row["id"], "name": name, "spawn": [level, x, y, z], "new_id": new_id}
+        d["payload"] = {"id": row["id"], "name": name, "spawn": [level, x, y, z], "new_id": new_id,
+                        **({"side": side or "B"} if new_id else {})}
         if why and not approved:
             return dict(d, cat="held", why=why)
         return dict(d, cat="ship_npc", why=why)
@@ -256,6 +287,11 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
             return dict(d, cat="listed", why=["a station off the two continents"])
         if z is None:
             return dict(d, cat="listed", why=["no height yet"])
+        off = floor_problem(cont, x, y, z) if not approved else None
+        if off:
+            return dict(d, cat="listed", why=[off])
+        if STATIONS[key0[1]] == "library":
+            trust = "a new librarian (Kooki3z 2026-12-03: only the library books' two, craftstations.SEEDS)"
         why = [w for w in (trust, name_problem(row["name"], False),
                            place_problem(cont, mapid, x, y, prec, maps, shipped)) if w]
         d["payload"] = {"kind": STATIONS[key0[1]], "name": row["name"], "cont": cont, "x": x, "y": y, "z": z}
@@ -263,6 +299,69 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
             return dict(d, cat="held", why=why)
         return dict(d, cat="ship_station", why=why)
     return dict(d, cat="listed", why=[f"no shipped home ({sub or row['kind']})"])
+
+
+def floor_problem(level: int, x: float, y: float, z: float) -> str | None:
+    """Why a spot's height is off every floor the walk grids have round it (gridcheck.check_spawn, the shipped data's
+    own check: test_grid_data_checks), else None. A volunteer's height is the player's (2026-12-05: Undercity's came in
+    over 100 yd above its floors); one off the floors would send the route to the wrong floor. Listed till a sighting
+    on a floor comes in."""
+    from . import gridcheck as G
+    bad = G.check_spawn(level, x, y, z)
+    if not bad:
+        return None
+    return f"height off the walk grid's floors ({bad['kind']} by {abs(bad['dz']):.0f} yd, agps grid-check)"
+
+
+def reporter_factions(items: list[dict], sides: dict[int, str]) -> dict[str, str]:
+    """Each reporter's faction ("A" or "H") where their sightings of the shipped one-faction NPCs (`sides`: id ->
+    Data/Npcs.lua's side) show it: friendly (5 and up) to one side's NPCs, hostile (2 and under) to the other's."""
+    votes: dict[str, Counter] = {}
+    for it in items:
+        r = it["r"]
+        side = sides.get(r.get("id")) if it["t"] in ("npc", "n", "u") else None
+        react = r.get("react")
+        if side not in ("A", "H") or react is None or 2 < react < 5:
+            continue
+        said = side if react >= 5 else ("H" if side == "A" else "A")
+        for rep in it["reporters"]:
+            votes.setdefault(rep, Counter())[said] += 1
+    out = {}
+    for rep, c in votes.items():
+        n = c["A"] + c["H"]
+        top, k = c.most_common(1)[0]
+        if n >= FACTION_MIN and k >= FACTION_SHARE * n:
+            out[rep] = top
+    return out
+
+
+def proven_side(g: list[dict], factions: dict[str, str]) -> str | None:
+    """The side a new NPC ships with: "B" when reporters of both factions saw it friendly, "A" or "H" when only one
+    faction's did (and none of that faction saw it hostile), else None (not proven: held)."""
+    friendly, hostile = set(), set()
+    for it in g:
+        react = it["r"].get("react")
+        if react is None:
+            continue
+        for rep in it["reporters"]:
+            f = factions.get(rep)
+            if f and react >= 5:
+                friendly.add(f)
+            elif f and react <= 3:
+                hostile.add(f)
+    if friendly >= {"A", "H"}:
+        return "B"
+    if len(friendly) == 1 and not friendly & hostile:
+        return next(iter(friendly))
+    return None
+
+
+def _npc_sides(data: Path) -> dict[int, str]:
+    p = Path(data) / "Npcs.lua"
+    if not p.exists():
+        return {}
+    _, npcs = npcspots.parse_lua(p.read_text(encoding="utf-8").replace("\r\n", "\n"))
+    return {i: n["side"] for i, n in npcs.items()}
 
 
 def shipped_name(shipped, nid) -> str | None:
@@ -287,7 +386,8 @@ def add_to_doc(doc: dict, d: dict) -> bool:
     """A shipped find into the volunteers' file's doc; False when it's in already."""
     p = d["payload"]
     if d["cat"] == "ship_npc":
-        n = doc["npcs"].setdefault(str(p["id"]), {"name": p["name"], "spawns": []})
+        n = doc["npcs"].setdefault(str(p["id"]), {"name": p["name"], **({"side": p["side"]} if p.get("side") else {}),
+                                                  "spawns": []})
         lv, x, y, z = p["spawn"]
         if any(s[0] == lv and math.hypot(s[1] - x, s[2] - y) <= npcspots.VOLUNTEER_SAME_YD for s in n["spawns"]):
             return False
@@ -307,6 +407,34 @@ def write_npcs(addon: Path, doc: dict) -> bool:
     _, npcs = npcspots.parse_lua(old)
     npcspots.add_volunteer_npcs(npcs, doc)
     new = lua_text(npcs)
+    if new == old:
+        return False
+    p.write_text(new, encoding="utf-8", newline="\n")
+    return True
+
+
+def mark_failed_checks(state_dir: Path, keys_why: dict[str, str]) -> list[str]:
+    """Mark finds (review_state.json's keys) that fail a shipped-data test (the grids' walk to every stop, a town's
+    walls): the review lists them, with `why`, instead of shipping them, till Kooki3z approves one. The keys not
+    found."""
+    state = State(Path(state_dir) / STATE_FILE)
+    missing = []
+    for k, why in keys_why.items():
+        if k in state.finds:
+            state.finds[k]["failed_check"] = why
+        else:
+            missing.append(k)
+    state.save()
+    return missing
+
+
+def write_roam(addon: Path) -> bool:
+    """Data/NpcRoam.lua for the NPCs Data/Npcs.lua now ships (npc_roam.lua_text, `agps npc-roam --write`); whether it
+    changed. Data/VendorItems.lua needs the dump (`agps vendors --write`), not here."""
+    from . import npc_roam as NR
+    p = Path(addon) / "Data" / "NpcRoam.lua"
+    old = p.read_text(encoding="utf-8").replace("\r\n", "\n") if p.exists() else ""
+    new = NR.lua_text(NR.read_snapshot(), NR.shipped_ids(Path(addon)))
     if new == old:
         return False
     p.write_text(new, encoding="utf-8", newline="\n")
@@ -413,6 +541,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     maps = map_bounds(data)
     items = VD._items(subs, is_me)
     items += station_items(items)
+    shipped.factions = reporter_factions(items, _npc_sides(data))  # (a new NPC's side: proven_side)
     known_groups: list[list[dict]] = []  # (1.4.7: the regular game's NPCs we don't ship: known, skipped)
     pairs = VD.find_groups(items, shipped, need, known_groups)
 
@@ -435,6 +564,10 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             d = _decide(row, g, shipped, maps, True)
         if e.get("rejected") and d0["cat"] in ("held", "ship_npc", "ship_station"):
             d = dict(d0, cat="rejected", why=["rejected by Kooki3z"])
+        elif e.get("failed_check") and d["cat"] in ("ship_npc", "ship_station") and not e.get("approved"):
+            # (a spot the shipped data's route tests can't walk to: listed till a better sighting moves it; set by
+            # mark_failed_checks, 2026-12-05's first roll-in)
+            d = dict(d0, cat="listed", why=[e["failed_check"]])
         if d["map"] in shipped.map_names and row.get("zone") in VD.CONTINENTS.values():
             row["zone"] = shipped.map_names[d["map"]]  # (no zone from Data/Zones.lua there: its map's name)
         d.update(key=key, before=before, prior=e.get("status"), row=row)
@@ -443,7 +576,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
                             "name": row["name"], "kind": row["kind"], "status": d["cat"], "why": d["why"],
                             "first": e.get("first", today), "last": today,
                             **({"approved": True} if e.get("approved") else {}),
-                            **({"rejected": True} if e.get("rejected") else {})}
+                            **({"rejected": True} if e.get("rejected") else {}),
+                            **({"failed_check": e["failed_check"]} if e.get("failed_check") else {})}
 
     # ship
     shipped_now = {"npcs": 0, "spots": 0, "places": 0}
@@ -464,6 +598,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             changed.append("overrides/volunteer_finds.json")
         if write_npcs(addon, doc):
             changed.append("addon/AzerothGPS/Data/Npcs.lua")
+            if write_roam(addon):  # (the new ids' roam, else a client keeps sending sightings about their spots)
+                changed.append("addon/AzerothGPS/Data/NpcRoam.lua")
         if shipped_now["places"] and write_stations(addon, volunteer_file, tsv or CS.TSV, log):
             changed.append("addon/AzerothGPS/Data/CraftStations.lua")
         if any(shipped_now.values()):
