@@ -6,6 +6,7 @@ local _, ns = ...
 ns.VolunteerPortals = {
 }
 ns.VolunteerEntrances = {
+  [22959] = { { 0, 339.5, 425.0 } },
 }
 ns.VolunteerFlightMasters = {
 }

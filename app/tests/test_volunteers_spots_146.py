@@ -64,7 +64,9 @@ def test_the_arcane_sentry_gets_no_title_and_its_zone_subzone_and_map(game):
       GetMinimapZoneText = function() return "Krasus' Landing" end
       AGPS_MAP = 125
     """)
-    _at(lua, -10, 70, 0)
+    # (Data/Mobs.lua ships an Arcane Sentry camp at (-56, 33) since 1.4.8's data volunteers, #1124: a sighting that
+    # near it is the shipped one roaming (V.Roaming) and keeps no row, so this one is well away from it)
+    _at(lua, -10, 270, 0)
     _unit(lua, "target", 275164, "Arcane Sentry", cls="elite")
     assert V.Note("target")
     n = V.Store().npcs[275164]
