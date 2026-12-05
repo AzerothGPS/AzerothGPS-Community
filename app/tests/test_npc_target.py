@@ -43,6 +43,19 @@ def game():
     from azerothgps.gameharness import start
     lua, ns = start()
     ns.Nav.FUN = False
+    # (the secure button is anchored to UIParent, following its region (ns.AnchorSecure: a protected frame can't be
+    # anchored to the panel): its anchor as the region-relative SetPoint's { point, region, relPoint, x, y })
+    lua.execute("""
+      function AGPS_REL(b)
+        local a = b.secureAnchor
+        local p = a[1]
+        return { p[1], a.region, p[2], p[3] or 0, p[4] or 0 }
+      end
+      function AGPS_ON(b, region)  -- (on UIParent, at and following `region`)
+        local p = b._pt
+        return p ~= nil and p[2] == UIParent and b.secureAnchor ~= nil and b.secureAnchor.region == region
+      end
+    """)
     return lua, ns
 
 
@@ -95,7 +108,7 @@ def test_the_target_button_shows_near_an_npc_stop_and_targets_it_by_name(clean):
     # (this client's secure buttons act on the key's down; an up-only one does nothing)
     assert set(b._clicks.values()) == {"AnyUp", "AnyDown"}
     # (in the map's directions panel: its bottom right corner)
-    assert lua.eval("AzerothGPSTargetButton._pts.BOTTOMRIGHT[2] == AGPS_NS.GPS.navPanel")
+    assert lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.GPS.navPanel)")
     # (the stop saved with the route keeps its NPC: the button again after a /reload)
     saved = ns.CharDB().stops[1]
     assert saved.npcId == NPC_ID and saved.npcName == "Innkeeper Renee"
@@ -142,7 +155,7 @@ def test_the_target_button_hides_with_the_npc_targeted_the_panel_hidden_or_the_o
     A = ns.Arrow
     A.dir.Show(A.dir)
     G.UpdateTargetButton()
-    assert G.targetBtn._shown and lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == AGPS_NS.Arrow.dir")
+    assert G.targetBtn._shown and lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.Arrow.dir)")
     A.dir.Hide(A.dir)  # (neither shows: hidden, its key still set)
     G.UpdateTargetButton()
     assert not G.targetBtn._shown and G.targetBtn._attr["type"] == "macro"
@@ -322,14 +335,14 @@ def test_with_the_map_as_the_minimap_the_button_hangs_under_the_arrows_direction
     try:
         A.dir.Show(A.dir)
         b = _update(lua, ns, 1800, arrow=True)
-        assert b._shown and lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == AGPS_NS.Arrow.dir")
+        assert b._shown and lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.Arrow.dir)")
         A.dir.Hide(A.dir)
         G.UpdateTargetButton()
         assert not b._shown
     finally:
         lua.execute("AGPS_NS.GPS.MinimapMode = AGPS_OLD_MM")
     b = _update(lua, ns, 1801)  # (the map's panel showing again, the arrow's closed: in it)
-    assert b._shown and lua.eval("AzerothGPSTargetButton._pts.BOTTOMRIGHT[2] == AGPS_NS.GPS.navPanel")
+    assert b._shown and lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.GPS.navPanel)")
 
 
 def test_in_the_arrows_directions_it_goes_left_of_the_quest_route_icon_or_in_its_spot(clean):
@@ -340,17 +353,17 @@ def test_in_the_arrows_directions_it_goes_left_of_the_quest_route_icon_or_in_its
     A.dir.Show(A.dir)
     A.stale.Hide(A.stale)
     b = _update(lua, ns, 1900, arrow=True)
-    pt = lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT")
+    pt = lua.eval("AGPS_REL(AzerothGPSTargetButton)")
     own = lua.eval("AGPS_NS.Arrow.stale._pts.TOPRIGHT")
-    assert b._shown and lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == AGPS_NS.Arrow.dir")
+    assert b._shown and lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.Arrow.dir)")
     assert (pt[4], pt[5]) == (own[2], own[3])  # (the Sprint icon's own spot)
     A.stale.Show(A.stale)  # (the quest route's Sprint icon up: just left of it)
     _update(lua, ns, 1901, arrow=True)
-    pt = lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT")
-    assert lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == AGPS_NS.Arrow.stale") and pt[3] == "TOPLEFT"
+    pt = lua.eval("AGPS_REL(AzerothGPSTargetButton)")
+    assert lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.Arrow.stale)") and pt[3] == "TOPLEFT"
     A.stale.Hide(A.stale)
     _update(lua, ns, 1902, arrow=True)
-    assert lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == AGPS_NS.Arrow.dir")
+    assert lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.Arrow.dir)")
 
 
 def test_in_the_maps_panel_it_stays_in_the_column_the_text_keeps_clear(clean):
@@ -363,10 +376,10 @@ def test_in_the_maps_panel_it_stays_in_the_column_the_text_keeps_clear(clean):
         (G.useBtn.Show if use else G.useBtn.Hide)(G.useBtn)
         try:
             b = _update(lua, ns, 1950 + use)
-            pt = lua.eval("AzerothGPSTargetButton._pts.BOTTOMRIGHT")
+            pt = lua.eval("AGPS_REL(AzerothGPSTargetButton)")
         finally:
             G.useBtn.Hide(G.useBtn)
-        assert b._shown and lua.eval("AzerothGPSTargetButton._pts.BOTTOMRIGHT[2] == AGPS_NS.GPS.navPanel")
+        assert b._shown and lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.GPS.navPanel)")
         left = pt[4] - G.TARGET_NPC_PX
         assert left >= -steps_r and pt[4] <= 0
         assert pt[5] >= (5 + 24 if use else 0)  # (over the use button, never on it)
@@ -375,8 +388,8 @@ def test_in_the_maps_panel_it_stays_in_the_column_the_text_keeps_clear(clean):
 def _icon_left(lua, ns):
     # (the icon's left edge, from the panel's right: the arrow's directions' top right corner)
     G, A = ns.GPS, ns.Arrow
-    pt = lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT")
-    if lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == AGPS_NS.Arrow.stale"):
+    pt = lua.eval("AGPS_REL(AzerothGPSTargetButton)")
+    if lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.Arrow.stale)"):
         sp = lua.eval("AGPS_NS.Arrow.stale._pts.TOPRIGHT")
         return sp[2] - A.stale._w + pt[4] - G.TARGET_NPC_PX
     return pt[4] - G.TARGET_NPC_PX

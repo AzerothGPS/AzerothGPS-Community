@@ -19396,9 +19396,10 @@ function G.NewUseButton(name, panel, size)
     if e == "PLAYER_REGEN_DISABLED" then
       -- (off its window too, not only hidden: a protected button anchored to the directions panel makes the panel and
       -- the whole map window protected in combat, so it couldn't be sized or moved mid-fight: out from the minimap
-      -- square it stayed the square's size, back into it the window's, seen in game 2026-11-12. Placed again after.)
+      -- square it stayed the square's size, back into it the window's, seen in game 2026-11-12. Placed again after.
+      -- It's anchored to UIParent now (ns.AnchorSecure), but a secure button can't follow its panel in a fight.)
       b:Hide()
-      b:ClearAllPoints()
+      if ns.UnanchorSecure then ns.UnanchorSecure(b) else b:ClearAllPoints() end
       b.key = nil
     else
       elapsed = 1 -- (set again on the next redraw)
@@ -19588,7 +19589,11 @@ function G.UseWaitClick(b)
 end
 -- The directions panel's: at its corner.
 -- (detached: left of its corner grip)
-local function PlaceUse(b) b:SetPoint("BOTTOMRIGHT", b.panel, "BOTTOMRIGHT", G.navDetached and -20 or -5, 5) end
+-- (anchored to UIParent at the panel's corner, following it: a protected frame can't be anchored to the panel,
+-- ns.AnchorSecure)
+local function PlaceUse(b)
+  ns.AnchorSecure(b, b.panel, { { "BOTTOMRIGHT", "BOTTOMRIGHT", G.navDetached and -20 or -5, 5 } })
+end
 -- (not on the minimap square: the directions it belongs to aren't shown there. Asked 2026-11-10: "when route is
 -- suggesting hearthstone its on the minimap as well, don't show that". The arrow window's own stays.)
 function G.UpdateUseButton(t)
@@ -19742,9 +19747,10 @@ function G.MakeTargetButton(panel)
   ev:RegisterEvent("PARTY_LEADER_CHANGED")
   ev:SetScript("OnEvent", function(_, event)
     if event ~= "PLAYER_REGEN_DISABLED" then return G.UpdateTargetButton() end
-    -- (off the directions panel too: a protected button anchored to it makes the map window protected in combat)
+    -- (off the directions panel too: a protected button anchored to it makes the map window protected in combat; on
+    -- UIParent now, ns.AnchorSecure, but it can't follow the panel in a fight)
     b:Hide()
-    b:ClearAllPoints()
+    if ns.UnanchorSecure then ns.UnanchorSecure(b) else b:ClearAllPoints() end
     b.placed, b.spot = nil, nil
   end)
   local wait = 0
@@ -19814,16 +19820,17 @@ function G.TargetNpcSpot(panel)
   local u = G.useBtn
   return (u and G.UseShown(u)) and "use" or "map"
 end
+-- (anchored to UIParent at that spot, following it: a protected frame can't be anchored to the panel, ns.AnchorSecure)
 function G.PlaceTargetButton(b, panel, spot)
   if spot == "sprint" then
-    b:SetPoint("TOPRIGHT", ns.Arrow.stale, "TOPLEFT", -2, 0)
+    ns.AnchorSecure(b, ns.Arrow.stale, { { "TOPRIGHT", "TOPLEFT", -2, 0 } })
   elseif spot == "corner" then
-    b:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -3, -3)
+    ns.AnchorSecure(b, panel, { { "TOPRIGHT", "TOPRIGHT", -3, -3 } })
   else -- (the map's panel: in the column its steps' text keeps clear on the right, G.NavTextInsets' second; over the
     -- use button while that shows)
     local _, stepsR = G.NavTextInsets()
     local x = -math.max(2, stepsR - G.TARGET_NPC_PX - 4)
-    b:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", x, spot == "use" and 5 + 24 + 4 or 5)
+    ns.AnchorSecure(b, panel, { { "BOTTOMRIGHT", "BOTTOMRIGHT", x, spot == "use" and 5 + 24 + 4 or 5 } })
   end
 end
 -- The directions panel it's in: the arrow's (Arrow.lua's AzerothGPSDirections, where the Quest Route icon is) while

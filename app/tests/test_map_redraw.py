@@ -433,7 +433,9 @@ def test_a_route_starting_with_the_hearthstone_says_so_in_both_windows(game):
         btn.key = None
         arrowWin._scripts.OnUpdate(arrowWin, 1)
         assert btn._shown and btn._attr["item"] == "item:6948"
-        assert lua.eval("AGPS_ANCHOR")._name == "AzerothGPSArrow" and btn._parent._name == "UIParent"
+        # (on UIParent at the window's middle, following it: a protected frame can't be anchored to the window itself)
+        assert lua.eval("AGPS_ANCHOR")._name == "UIParent" and btn.secureAnchor.region._name == "AzerothGPSArrow"
+        assert btn._parent._name == "UIParent"
         # (asked: the item's icon where the arrow was, glowing like the quest route's remake button; the
         # window's own texture, the clear button over it)
         tex = G.UseTexture(hearth)
@@ -11084,11 +11086,14 @@ def test_the_use_button_lets_go_of_the_map_as_a_fight_starts(game):
     G = ns.GPS
     b = G.useBtn
     assert b is not None
-    lua.execute("AzerothGPSUseButton:SetPoint('BOTTOMRIGHT', AzerothGPSUseButton.panel, 'BOTTOMRIGHT', -5, 5)")
+    # (placed as it is on the panel: anchored to UIParent, following the panel, ns.AnchorSecure)
+    ns.AnchorSecure(b, b.panel, lua.eval("{ { 'BOTTOMRIGHT', 'BOTTOMRIGHT', -5, 5 } }"))
+    assert b.secureAnchor is not None
     b.key = "x"
     lua.eval("AGPS_FIRE")("PLAYER_REGEN_DISABLED")
     assert not b._shown and b.key is None
     assert not lua.eval("next(AzerothGPSUseButton._pts)")  # (anchored to nothing of ours in the fight)
+    assert b.secureAnchor is None  # (and not following the panel)
     lua.eval("AGPS_FIRE")("PLAYER_REGEN_ENABLED")
 
 

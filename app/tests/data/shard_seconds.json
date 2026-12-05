@@ -235,6 +235,7 @@
  "tests/test_search_keys.py": 2.0,
  "tests/test_search_nearest.py": 1.1,
  "tests/test_search_npc_kinds.py": 2.3,
+ "tests/test_secure_anchors.py": 3.0,
  "tests/test_set_heights.py": 0.2,
  "tests/test_setup.py": 22.7,
  "tests/test_shipped_data.py": 9.9,

@@ -2128,6 +2128,81 @@ function ns.ResetUnsaved() -- (as just saved: the tests)
   changes, ns.unsavedOwners = {}, {}
   ns.CountUnsaved()
 end
+-- A secure (protected) button placed by one of our insecure frames. WoW Forever 1.60.1 refuses to anchor a protected
+-- frame to an insecure region ("Action[SetPoint] failed because[Cannot anchor protected frames to regions]"), so it's
+-- anchored to UIParent only, at the spot worked out from the region's edges (times its scale over
+-- the button's), and follows it while shown (its OnUpdate: the region dragged, sized or scaled). Out of combat only (a
+-- secure button: our callers hide it as combat starts and place it again after). `pts`: { point, relPoint, x, y } each,
+-- x and y in the button's own units as SetPoint's. An insecure look-alike (`b.insecure`, the tutorial's demo twin) is
+-- anchored to the region as before. True when placed.
+local function Locked() return InCombatLockdown and InCombatLockdown() and true or false end
+local function EdgeOf(region, rel)
+  local l, r, t, bo = region:GetLeft(), region:GetRight(), region:GetTop(), region:GetBottom()
+  if not (l and r and t and bo) then return nil end
+  local x = rel:find("LEFT") and l or rel:find("RIGHT") and r or (l + r) / 2
+  local y = rel:find("TOP") and t or rel:find("BOTTOM") and bo or (t + bo) / 2
+  return x, y
+end
+function ns.PlaceSecure(b)
+  local a = b and b.secureAnchor
+  if not a or Locked() then return false end
+  local region = a.region
+  local k = (region:GetEffectiveScale() or 1) / math.max(b:GetEffectiveScale() or 1, 0.01)
+  local at, key = {}, ""
+  for i, p in ipairs(a) do
+    local x, y = EdgeOf(region, p[2])
+    if not x then -- (not laid out yet: off the screen, its OnUpdate tries again)
+      at = nil
+      break
+    end
+    x, y = x * k + (p[3] or 0), y * k + (p[4] or 0)
+    at[i] = { x, y }
+    key = key .. string.format("%.2f,%.2f;", x, y)
+  end
+  if not at then
+    if b.secureAt ~= "off" then
+      b.secureAt = "off"
+      b:ClearAllPoints()
+      b:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", -1000, -1000)
+    end
+    return false
+  end
+  if key == b.secureAt then return true end
+  b.secureAt = key
+  b:ClearAllPoints()
+  for i, p in ipairs(a) do b:SetPoint(p[1], UIParent, "BOTTOMLEFT", at[i][1], at[i][2]) end
+  return true
+end
+function ns.AnchorSecure(b, region, pts)
+  if not (b and region) then return false end
+  if b.insecure then
+    b:ClearAllPoints()
+    for _, p in ipairs(pts) do b:SetPoint(p[1], region, p[2], p[3] or 0, p[4] or 0) end
+    return true
+  end
+  if Locked() then return false end
+  local a = { region = region }
+  for i, p in ipairs(pts) do a[i] = p end
+  b.secureAnchor, b.secureAt = a, nil
+  if not b.secureFollows then
+    b.secureFollows = true
+    b:HookScript("OnUpdate", function(self)
+      if self:IsShown() then ns.PlaceSecure(self) end
+    end)
+  end
+  return ns.PlaceSecure(b)
+end
+-- Anchored to nothing (as combat starts: placed again by AnchorSecure after it), no longer following its region.
+function ns.UnanchorSecure(b)
+  if not b then return end
+  b:ClearAllPoints()
+  b.secureAnchor, b.secureAt = nil, nil
+end
+-- (b:SetAllPoints(region)'s stand-in)
+function ns.SecureAllPoints(b, region)
+  return ns.AnchorSecure(b, region, { { "TOPLEFT", "TOPLEFT" }, { "BOTTOMRIGHT", "BOTTOMRIGHT" } })
+end
+
 -- A Reload UI button the player clicks: a secure button with the macro "/reload" (ReloadUI() from an addon's own
 -- click is blocked in this client, ADDON_ACTION_BLOCKED "Reload()", seen in game 2026-10-16, issue #56), laid over the
 -- plain button `over` (its size and text) in the window `win`. On UIParent (a secure child would make its window
@@ -2149,8 +2224,7 @@ function ns.SecureReloadButton(over, win, name)
     if InCombatLockdown and InCombatLockdown() then return end
     local shown = over:IsVisible() and (not win or win:IsVisible()) and true or false
     if shown then
-      b:ClearAllPoints()
-      b:SetAllPoints(over)
+      ns.SecureAllPoints(b, over) -- (not b:SetAllPoints(over): "Cannot anchor protected frames to regions")
       b:SetFrameStrata(ns.STRATA_ABOVE[over:GetFrameStrata()] or "TOOLTIP")
       b:SetText(over:GetText())
     end
