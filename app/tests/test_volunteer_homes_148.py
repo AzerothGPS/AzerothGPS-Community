@@ -226,6 +226,21 @@ def test_forever_enemies_ship_into_mobs_lua(world):
             in sec)
 
 
+def test_new_enemies_get_their_roam_too(world, monkeypatch):
+    # (Data/NpcRoam.lua lists the ids Npcs.lua and Mobs.lua ship: a run that only adds enemies rewrites it too, else
+    # test_volunteer_roam_146 goes red on the data PR, #1124)
+    from azerothgps import npc_roam as NR
+    monkeypatch.setattr(NR, "read_snapshot", lambda *a, **k: {300601: 25.0, 6: 10.0})
+    monkeypatch.setattr(VR, "write_npcs", lambda *a: False)  # (the NPC finds wait, as on 2026-12-05)
+    res = world["go"]()
+    assert "addon/AzerothGPS/Data/Npcs.lua" not in res["changed"]  # (a homes-only run)
+    assert "addon/AzerothGPS/Data/NpcRoam.lua" in res["changed"]
+    roam = (world["data"] / "NpcRoam.lua").read_text(encoding="utf-8")
+    assert roam == NR.lua_text(NR.read_snapshot(), NR.shipped_ids(world["addon"]))
+    assert "\n25:300601\n" in roam
+    assert "addon/AzerothGPS/Data/NpcRoam.lua" not in world["go"]()["changed"]  # (a second run changes nothing)
+
+
 def test_approving_a_held_enemy_ships_it(world):
     res = world["go"]()
     key = _one(res, id=300602)["key"]

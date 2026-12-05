@@ -625,8 +625,6 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             changed.append("overrides/volunteer_finds.json")
         if write_npcs(addon, doc):
             changed.append("addon/AzerothGPS/Data/Npcs.lua")
-            if write_roam(addon):  # (the new ids' roam, else a client keeps sending sightings about their spots)
-                changed.append("addon/AzerothGPS/Data/NpcRoam.lua")
         if shipped_now["places"] and write_stations(addon, volunteer_file, tsv or CS.TSV, log):
             changed.append("addon/AzerothGPS/Data/CraftStations.lua")
         if any(shipped_now.values()):
@@ -644,6 +642,11 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             changed.append("addon/AzerothGPS/Data/Mobs.lua")
         if VH.write_places(addon, hdoc):
             changed.append("addon/AzerothGPS/Data/" + VH.PLACES_FILE)
+        # (the new ids' roam, else a client keeps sending sightings about their spots: npc_roam.shipped_ids reads
+        # Npcs.lua and Mobs.lua, so a homes-only run's new enemies need it too: #1124)
+        if any(f in changed for f in ("addon/AzerothGPS/Data/Npcs.lua", "addon/AzerothGPS/Data/Mobs.lua")) \
+                and write_roam(addon):
+            changed.append("addon/AzerothGPS/Data/NpcRoam.lua")
 
     # flips
     flip_rows = VD.flips(items, shipped, need)
