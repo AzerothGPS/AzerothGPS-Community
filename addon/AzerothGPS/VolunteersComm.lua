@@ -449,9 +449,9 @@ function V.Chunks(batch, packed, zone, role)
   return out
 end
 
-local function Send(msg, channel, target)
+local function Send(msg, channel, target, onSent)
   local I = ns.Import
-  if I and I.Queue then return I.Queue(V.PREFIX, msg, channel, target) end
+  if I and I.Queue then return I.Queue(V.PREFIX, msg, channel, target, onSent) end
 end
 
 -- A volunteer who logged off (1.4.7, Kooki3z 2026-12-04: his chat filled with "No player named '...' is currently
@@ -460,6 +460,8 @@ end
 -- waiting for an answer, their chunks not sent yet) and nothing whispers it for OFFLINE_FOR, or until it's heard
 -- again. That answer is hidden from the chat when it's about a name we whispered within WHISPERED_FOR; the player's
 -- own whispers' answers still show. A batch's first chunk goes alone and the rest CHUNK_WAIT later, unless it's gone.
+-- The minute counts from when the whisper went to the game (issue #1089): one held in the send queue (the game's
+-- throttle) past WHISPERED_FOR is still ours when its answer comes.
 V.OFFLINE_FOR = 600
 V.WHISPERED_FOR = 60
 V.CHUNK_WAIT = 1
@@ -477,7 +479,7 @@ end
 function V.Whisper(msg, to)
   if not to or V.Offline(to) then return false end
   whispered[to] = GetTime()
-  Send(msg, "WHISPER", to)
+  Send(msg, "WHISPER", to, function() whispered[to] = GetTime() end)
   return true
 end
 -- The name we whispered within WHISPERED_FOR that the game's `name` is (as we whispered it, or its short name), or nil.

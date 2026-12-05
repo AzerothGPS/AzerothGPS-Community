@@ -149,3 +149,29 @@ def test_the_sweep_lets_go_of_what_the_session_is_done_with(game):
     assert V.heard["Scan-Realm"] is None and V.heard["Quiet-Realm"] is None
     # (the saved store: never touched)
     assert len(list(V.Store().records.keys())) == 3
+
+
+def test_a_whisper_held_in_the_send_queue_is_ours_from_when_it_went(game):
+    # (issue #1089, "No player named '...' is currently playing" in a Scanner's chat: the minute counted from when the
+    # whisper was queued, so one the game's throttle held back past it had its answer shown)
+    lua, ns = game
+    V = ns.Volunteers
+    f = _filter(lua)
+    lua.execute("""
+      AGPS_HOLD = true
+      local send = AGPS_NS.Import.io.send
+      AGPS_NS.Import.io.send = function(...)
+        if AGPS_HOLD then return 8 end -- (the server's throttle: tried again a moment later)
+        return send(...)
+      end
+    """)
+    V.Whisper("A\tb1", "Late-Realm")
+    assert [s for s in _sent(lua) if s[0] == "WHISPER"] == []
+    lua.execute(f"AGPS_T = AGPS_T + {int(V.WHISPERED_FOR) + 30}")
+    lua.execute("AGPS_HOLD = false")
+    _later(lua)
+    assert [s[1] for s in _sent(lua) if s[0] == "WHISPER"] == ["Late-Realm"]
+    ours = NOT_FOUND.replace("%s", "Late-Realm")
+    assert f(None, "CHAT_MSG_SYSTEM", ours)[0] is True
+    lua.eval("AGPS_FIRE")("CHAT_MSG_SYSTEM", ours)
+    assert V.Offline("Late-Realm")
