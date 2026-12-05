@@ -447,6 +447,7 @@ function I.Pump()
     end
     table.remove(sendQueue, 1)
     if paced then sendTokens = sendTokens - 1 end
+    if q[5] then pcall(q[5]) end -- (its sender told it went: a volunteer's whisper, VolunteersComm.lua)
   end
   if sendQueue[1] and not pumping and C_Timer and C_Timer.After then
     pumping = true
@@ -458,8 +459,9 @@ function I.Pump()
   return #sendQueue
 end
 
-function I.Queue(prefix, msg, channel, target)
-  sendQueue[#sendQueue + 1] = { prefix, msg, channel, target }
+-- `onSent` (optional): called once the message has gone to the game, not when queued.
+function I.Queue(prefix, msg, channel, target, onSent)
+  sendQueue[#sendQueue + 1] = { prefix, msg, channel, target, onSent }
   return I.Pump()
 end
 -- The messages still waiting under `prefix` on `channel` to `target` dropped (a volunteer's hand-off to a player the
