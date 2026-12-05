@@ -146,6 +146,8 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     assert not _tab(O, "Directions")
     assert _tab(O, "Routing")
     _hover(_control(items["questAreaShiftClick"]))  # (1.4.5, Map Layers: item 202)
+    for key in ("layerCityIcons", "cityIconSize", "taxiIconSize"):  # (1.4.8, Map icons: city icons, their sizes)
+        _hover(_control(items[key]))
     vr = next(c.control for c in O.settingControls.values() if str(c.key) == "volunteerRole")
     _hover(vr[1])  # (1.4.6, General)
     _hover(_control(items["useQuestieData"]))  # (1.4.6, General: Questie's NPC data)
