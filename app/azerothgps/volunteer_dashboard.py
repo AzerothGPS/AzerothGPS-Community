@@ -6,7 +6,8 @@ line and the files already in DIR are used), then writes six small JSON files fo
 Dashboard, each {"rows": [...], "meta": {...}} (meta: the script and its inputs; JSON only, never NaN):
 
 - totals.json: one row a day (the day the website stored the submission, UTC): submissions, uploaders (distinct
-  install ids, else credit names, else submissions: counted, never listed), records received, records new (in a new
+  install ids, else credit names, else submissions: counted, never listed), records received (each record once:
+  dedupe, its copies sent again counted apart as records_copies), records new (in a new
   find), records known (1.4.7: the regular game's NPCs the server snapshot knows and we don't ship, Data/NpcKnown.lua:
   known, skipped, never a new find; new_finds.json's meta counts their places), reports, and the records by kind
   (npc, object, portal, boss, rare, flip).
@@ -482,8 +483,49 @@ def _date(ts) -> str | None:
         return None
 
 
-def _items(subs: list[dict], is_me) -> list[dict]:
-    """Every record as one item: {kind, key, cont, x, y, z, rec, sub, reporters, me}."""
+COPY_YD = 20.0  # (a copy of one record: VolunteersComm's record cell, V.CELL_YD; its spot can move as it gets better)
+
+
+def dedupe(items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The copies of one record taken out (2026-12-05: "drop anything from the dashboard considered duplicate data"):
+    the Collector sends a record again whenever its last-seen time or count changes, and a record handed between
+    Collectors is uploaded by each, so one sighting arrived up to a dozen times and was counted each time. A copy: the
+    same type and key (NPC id or object kind, instance; a flip's map), the same first-seen second, a spot within
+    COPY_YD (or none on both), a reporter in common (a copy keeps its tags; two players seeing one NPC in the same
+    second are two sightings) and another submission (one upload never holds a record twice). The newest copy is kept (its count and last-seen time the latest), with every copy's
+    reporters and the day the first one arrived (`received`). (kept, copies)."""
+    groups: dict[tuple, list[list[dict]]] = {}
+    for it in items:
+        r = it["r"]
+        k = (it["t"] if it["t"] != "npc" else "n", it["key"], r.get("first"))
+        for g in groups.setdefault(k, []):
+            o = g[0]
+            if all(m["sub"] is not it["sub"] for m in g) and it["reporters"] & o["reporters"] and (
+                    it["x"] is None) == (o["x"] is None) and (
+                    it["x"] is None or math.hypot(it["x"] - o["x"], it["y"] - o["y"]) <= COPY_YD):
+                g.append(it)
+                break
+        else:
+            groups[k].append([it])
+    kept, copies = [], []
+    for gs in groups.values():
+        for g in gs:
+            best = max(g, key=lambda i: (i["r"].get("last") or 0, i["r"].get("n") or 1, i["sub"].get("day") or ""))
+            arrived = sorted(i["sub"].get("day") or "" for i in g)
+            best["received"], best["copy_days"] = arrived[0], arrived[1:]  # (the copies: every arrival after the first)
+            if len(g) > 1:
+                best["reporters"] = set().union(*(i["reporters"] for i in g))
+                best["me"] = any(i["me"] for i in g)
+            kept.append(best)
+            copies += [i for i in g if i is not best]
+    order = {id(it): n for n, it in enumerate(items)}
+    kept.sort(key=lambda i: order[id(i)])
+    return kept, copies
+
+
+def _items(subs: list[dict], is_me, copies: list | None = None) -> list[dict]:
+    """Every record as one item: {kind, key, cont, x, y, z, rec, sub, reporters, me, received}, copies of one record
+    made one (dedupe; the copies into `copies` when it's given)."""
     out = []
     for s in subs:
         for r in s["npcs"]:
@@ -518,6 +560,9 @@ def _items(subs: list[dict], is_me) -> list[dict]:
         tags = it["r"].get("tags") or []
         it["reporters"] = rep
         it["me"] = is_me(it["sub"], tags)
+    out, dup = dedupe(out)
+    if copies is not None:
+        copies += dup
     return out
 
 
@@ -557,7 +602,7 @@ def _place(g: list[dict]) -> dict:
             "reporters": len(set().union(*(i["reporters"] for i in g))),
             "sightings": len(g), "seen": sum(r.get("n") or 1 for r in rs),
             "first": min((r.get("first") or 0) for r in rs) or None, "last": max((r.get("last") or 0) for r in rs) or None,
-            "received": min(i["sub"]["day"] for i in g), "me": any(i["me"] for i in g)}
+            "received": min(i.get("received") or i["sub"]["day"] for i in g), "me": any(i["me"] for i in g)}
 
 
 def finds(items: list[dict], shipped: Shipped, need: int, known: list | None = None) -> tuple[list[dict], set]:
@@ -740,7 +785,8 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     shipped = Shipped(data_dir or ADDON_DIR / "Data")
     subs = load(cache)
     mine, is_me = me_matcher(subs, me_installs, me_subs, me_tags)
-    items = _items(subs, is_me)
+    copies: list[dict] = []
+    items = _items(subs, is_me, copies)
     known_groups: list[list[dict]] = []
     new_rows, new_ids = finds(items, shipped, need, known_groups)
     known_ids = {id(i) for g in known_groups for i in g}
@@ -753,14 +799,18 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     days: dict[str, dict] = {}
     for s in subs:
         d = days.setdefault(s["day"], {"date": s["day"], "submissions": 0, "uploaders": set(), "records_received": 0,
-                                        "records_new": 0, "records_known": 0, "reports": 0, "you_submissions": 0,
+                                        "records_new": 0, "records_known": 0, "records_copies": 0, "reports": 0,
+                                        "you_submissions": 0,
                                         **{k: 0 for k in KINDS}})
         d["submissions"] += 1
         d["uploaders"].add(s["who"])
         d["reports"] += len(s["reports"])
         d["you_submissions"] += s["id"] in mine
     for it in items:
-        d = days[it["sub"]["day"]]
+        for day in it.get("copy_days", ()):
+            days[day]["records_copies"] += 1
+    for it in items:
+        d = days[it.get("received") or it["sub"]["day"]]  # (the day its first copy came)
         d["records_received"] += 1
         d[it["kind"]] += 1
         d["records_new"] += id(it) in new_ids
@@ -769,7 +819,11 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     _write(out, "totals.json", total_rows, dict(base, inputs=[inputs_subs] + shipped.files + [CONFIG_NOTE],
            uploaders_all_days=len({s["who"] for s in subs}),
            credit_names=len({s["credit"].lower() for s in subs if s["credit"]}),
-           note="days are the UTC day the website stored each submission; uploaders and credit names counted only"))
+           records_copies_all_days=len(copies),
+           note="days are the UTC day the website stored each submission; uploaders and credit names counted only; "
+                "records_received counts each record once, on the day its first copy came; records_copies are the "
+                "same records sent again (dedupe: same type, key, first-seen second and spot), left out of every "
+                "count"))
     written["totals.json"] = len(total_rows)
 
     _write(out, "new_finds.json", new_rows, dict(base, inputs=[inputs_subs] + shipped.files + [CONFIG_NOTE],
