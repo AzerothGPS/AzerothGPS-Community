@@ -407,8 +407,8 @@ def test_a_player_updating_gets_whats_new_alone(saved):
     S = ns.Setup
     assert popups(lua) == ["AzerothGPSSetup"] and S.only == "volunteers" and ns.Tutorial.run is None
     assert [str(p.id) for p in S.Pages().values()] == ["volunteers", "done"]
-    # (Scanner by default since Kooki3z 2026-12-02: picked on the page, the updating player's "none" moved to it)
-    assert ns.settings.gps.volunteerRole == "scanner" and ns.db.volunteerAsked is True
+    # (1.4.7.1, opt-in: Neither until the player picks; nothing picked on the page)
+    assert ns.settings.gps.volunteerRole == "none" and ns.db.volunteerAsked is True
     S.Close(True)
     assert S.only is None and [str(p.id) for p in S.Pages().values()][-2:] == ["volunteers", "done"]
     lua, ns = _relog(lua)

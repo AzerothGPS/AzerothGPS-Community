@@ -230,8 +230,8 @@ function S.BuildPages()
     -- (1.4.6, items 187/194: the data volunteers, Neither picked; what's collected said word for word, as
     -- docs/volunteers.md section 1. A player updating gets this page alone once at a login: S.VolunteerDue)
     -- (1.4.6, items 187/194: the data volunteers. A player updating gets this page alone once at a login:
-    -- S.VolunteerDue. Kooki3z 2026-12-02: a radio list in place of the three cards, Scanner picked unless they chose
-    -- otherwise, and what volunteering gives with the Copy Links, all wrapped in the window: S.BuildVolunteerPanel)
+    -- S.VolunteerDue. Kooki3z 2026-12-02: a radio list in place of the three cards, none picked until they choose (opt-in
+    -- since 1.4.7.1), and what volunteering gives with the Copy Links, all wrapped in the window: S.BuildVolunteerPanel)
     { id = "volunteers", title = L["Help improve AzerothGPS"], noArt = true, cards = {},
       panel = function(f) return S.BuildVolunteerPanel(f) end },
     { id = "done", title = L["You're set"], final = true, cards = {},
@@ -1152,7 +1152,7 @@ function S.VolunteerChoices()
     collector = { L["Collector"], L["Also keeps nearby Scanners' notes, to send to us from the website or the Collector app."] },
   }
 end
--- A role picked (here or in Options): the player's own choice from now on (Core's default-to-Scanner leaves it be).
+-- A role picked (here or in Options): the player's own choice from now on (Core's 1.4.7.1 move to Neither leaves it be).
 function S.PickVolunteer(role)
   GPS().volunteerRole = role
   local db = DB()
@@ -1215,7 +1215,7 @@ function S.BuildVolunteerPanel(f)
   end
   if copies[1] then pn.focusRows[#pn.focusRows + 1] = copies end
   Text(L["Collected: the NPCs you see (rares and bosses too), crafting stations, mailboxes, meeting stones, portals and where they take you, and spots where your route suddenly turned back: what, where and when, and what an NPC's windows show when you open them. Never players, chat, your names, guild, realm, your items or finds."], 8)
-  Text(L["Scanner is on unless you pick Neither. Change it any time in Options > General."], 6)
+  Text(L["Nothing is scanned or sent unless you pick Scanner or Collector. Change it any time in Options > General."], 6)
   -- (stacked, each under the one before; the panel as tall as they are, measured as they wrap)
   local function Lay()
     local y = 0
@@ -1235,6 +1235,9 @@ function S.BuildVolunteerPanel(f)
   end
   pn.Sync = function()
     local role = ns.Volunteers and ns.Volunteers.Role() or GPS().volunteerRole or "none"
+    -- (1.4.7.1, opt-in: the page asks; nothing is picked on it until the player picks, db.volunteerPicked)
+    local db = DB()
+    if not (db and db.volunteerPicked) then role = nil end
     for _, b in ipairs(pn.radios) do
       local on = b.role == role
       b.dot:SetChecked(on)

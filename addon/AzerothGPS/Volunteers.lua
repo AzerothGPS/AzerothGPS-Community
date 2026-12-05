@@ -2,9 +2,9 @@
 -- 2026-12-02: "Just say data volunteer", the objects, the NPCs worth their own line, the links and the route flips of
 -- VolunteersPlaces.lua and VolunteersFlips.lua joining the NPCs): a player can choose to help fill
 -- in what our data lacks (WoW Forever's own NPCs: Dalaran's Kirin Tor Guards, item 186, are on no server dump). Three
--- roles, `volunteerRole`: "scanner" (the default since Kooki3z 2026-12-02: notes the NPCs it sees and hands them to a
--- Collector nearby), "collector" (a Scanner that also keeps everyone's notes to submit) and "none" (Neither: nothing is
--- scanned, sent or kept).
+-- roles, `volunteerRole`: "scanner" (notes the NPCs it sees and hands them to a Collector nearby), "collector" (a
+-- Scanner that also keeps everyone's notes to submit) and "none" (Neither, the default: nothing is scanned, sent or
+-- kept, and no channel joined. Opt-in since 1.4.7.1; Scanner was the default from 1.4.6 to 1.4.7).
 --
 -- This part: the scanning. Passive only: an NPC is noted when the player looks at it (under the mouse, targeted, its
 -- nameplate shown, a window opened with it); nothing is clicked, targeted or moved by the addon. Out of combat only, and

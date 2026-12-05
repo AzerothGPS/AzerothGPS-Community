@@ -76,9 +76,8 @@ def test_the_setup_volunteers_page_is_a_radio_list_picked_with_the_controller(ga
     assert [str(b.name._text) for b in radios] == ["Neither", "Scanner", "Collector"]
     assert str(radios[0].desc._text) == "Nothing is scanned, sent or kept."
     assert str(radios[1].desc._text).startswith("Notes the NPCs and places you see")
-    assert [b.dot.GetChecked(b.dot) for b in radios] == [False, True, False]  # (Scanner, the default, picked)
-    assert _same(lua, S.focus, radios[1])  # (the controller's focus on the one picked)
-    S.PadDo("up")
+    # (1.4.7.1, opt-in: the page asks, nothing picked on it; the controller's focus on the first)
+    assert [b.dot.GetChecked(b.dot) for b in radios] == [False, False, False]
     assert _same(lua, S.focus, radios[0])
     S.PadDo("a")
     assert str(ns.settings.gps.volunteerRole) == "none" and ns.db.volunteerPicked is True
@@ -99,7 +98,8 @@ def test_the_setup_volunteers_page_has_the_same_lines_and_copy_links(game):
     assert any("Report a Problem button sends us debug information" in t for t in texts)
     assert any(t.startswith("Collectors send their collected data") for t in texts)
     assert any(t.startswith("Collected:") and "Never players, chat" in t for t in texts)
-    assert texts[-1] == "Scanner is on unless you pick Neither. Change it any time in Options > General."
+    assert texts[-1] == ("Nothing is scanned or sent unless you pick Scanner or Collector. Change it any time in "
+                         "Options > General.")
     for lid, url in LINKS.items():
         b = pn["copy_" + lid]
         assert str(b.GetText(b)) == "Copy Link"
