@@ -1,5 +1,5 @@
 {
- "next": "1.4.7",
+ "next": "1.4.8",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -88,6 +88,14 @@
    "choices": "classic|3d",
    "control": true,
    "default": "3d"
+  },
+  "arrowTilt": {
+   "control": true,
+   "default": true
+  },
+  "arrowToStop": {
+   "control": true,
+   "default": false
   },
   "autoPauseRouting": {
    "control": true,
@@ -340,10 +348,6 @@
    "control": true,
    "default": true
   },
-  "helloShare": {
-   "control": true,
-   "default": true
-  },
   "hz": {
    "choices": "5|10|15|20|30",
    "control": true,
@@ -564,6 +568,10 @@
    "control": true,
    "default": false
   },
+  "noMapInsides": {
+   "control": true,
+   "default": true
+  },
   "nodeAvailable": {
    "default": false
   },
@@ -583,10 +591,6 @@
    "default": true
   },
   "pinning": {
-   "control": true,
-   "default": true
-  },
-  "playerIcons": {
    "control": true,
    "default": true
   },
@@ -846,7 +850,7 @@
    "default": true
   },
   "style": {
-   "choices": "seamless|minimap|zone|nospoiler",
+   "choices": "seamless|minimap",
    "control": true,
    "default": "seamless"
   },
@@ -950,5 +954,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.6"
+ "release": "1.4.7"
 }
