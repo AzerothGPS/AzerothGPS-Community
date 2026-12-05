@@ -4,8 +4,15 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.7 (in progress)
 
+### Changed
+
+- Data volunteers: Collectors share what they collect with each other, so it reaches one who sends it in.
+
 ### Fixed
 
+- No more stutters while a Collector takes in other volunteers' notes.
+- Data volunteers nearby are heard within seconds of a login or reload, not minutes later.
+- Data volunteers: long play sessions no longer use more and more memory.
 - Smoother frame rate while you move with the world map open and zoomed out.
 - Routes into and out of buildings like Goldshire's inn say "Go into the building" and "Leave the building" again.
 

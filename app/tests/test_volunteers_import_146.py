@@ -49,9 +49,12 @@ def test_one_reporter_accepts_a_place_by_default(tmp_path):
 
 def test_three_independent_reporters_accept_a_place(game, tmp_path):
     lua, ns = game
-    # one collector's own sighting (no tags: the submission counts), and two scanners' handed over (tagged)
+    # one collector's own sighting (no tags: the submission counts), and two scanners' handed over (tagged); its own
+    # first sight is its own time (the very same record untagged here and under one tag elsewhere would be that
+    # volunteer's own, shared on: volunteers.reporters_of counts it once)
     f1 = tmp_path / "s1.json"
-    f1.write_text(json.dumps({"meta": {"install": "0123456789abcdef"}, "data": _pack(lua, ns, [REC])}))
+    f1.write_text(json.dumps({"meta": {"install": "0123456789abcdef"},
+                              "data": _pack(lua, ns, [dict(REC, first=REC["first"] + 40)])}))
     f2 = tmp_path / "scout.txt"
     f2.write_text(VO.HEADER + _pack(lua, ns, [dict(REC, x=5810.0, prec=10, tags=["t1", "t2"])]))
     p, = VO.places([VO.read(f1), VO.read(f2)], 3)

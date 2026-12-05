@@ -7,7 +7,10 @@
    queued are not sent, and it gets no whisper for 10 minutes.
 2. Telling other AzerothGPS players apart is taken out: no hello, no player icons, no options for them, no newer-version
    notice. The volunteers' own protocol (the "C" / "S" announcements, the hand-offs and their "A" answers) is as it was;
-   a hello ("H") from an older build is ignored."""
+   a hello ("H") from an older build is ignored.
+
+In 1.4.7 the offline handling of 1 is 1.4.7's own (V.WentOffline, V.NotFoundFilter; the rest of a batch's chunks a
+moment after the first): its tests are test_volunteers_offline_147.py. The tests here are 2's."""
 
 import pathlib
 import re
@@ -70,15 +73,6 @@ def _records(lua, ns, n):
     return ns.Volunteers.Store().records
 
 
-def _system(lua, msg):
-    """The game's system line through our filter: (hidden, the message passed on)."""
-    return tuple(lua.eval("""function(msg)
-      local fn = AGPS_NS.Volunteers.OfflineFilter
-      local hide, out = fn(DEFAULT_CHAT_FRAME, "CHAT_MSG_SYSTEM", msg, "", "", "")
-      return hide, out
-    end""")(msg))
-
-
 def _scanner_handing_to(lua, ns, who, records=1):
     V = ns.Volunteers
     ns.settings.gps.volunteerRole = "scanner"
@@ -87,90 +81,6 @@ def _scanner_handing_to(lua, ns, who, records=1):
     lua.execute("AGPS_T = AGPS_T + 1")
     V.OnMessage("AGPSv1", "C\t1420", "CHANNEL", who)
     return V.HandOff(who)
-
-
-def test_the_filter_is_on_chat_msg_system_and_built_from_the_games_own_text(game):
-    lua, ns = game
-    V = ns.Volunteers
-    V.Refresh()
-    V.Refresh()
-    # (the harness keeps the chat filters added: ours once, on the game's system lines)
-    assert lua.eval("""(function()
-      local n = 0
-      for _, f in ipairs(AGPS_CHAT_FILTERS.CHAT_MSG_SYSTEM or {}) do
-        if f == AGPS_NS.Volunteers.OfflineFilter then n = n + 1 end
-      end
-      return n
-    end)()""") == 1
-    assert V.NotPlayingName("No player named 'Col-Realm' is currently playing.") == "Col-Realm"
-    assert V.NotPlayingName("No player named 'Ab.c' is currently playing.") == "Ab.c"
-    assert V.NotPlayingName("Col-Realm has gone offline.") is None
-    # (another language's text: the pattern is the game's string, whatever it says)
-    lua.execute("ERR_CHAT_PLAYER_NOT_FOUND_S = \"Kein Spieler namens '%s' ist momentan online.\"")
-    assert V.NotPlayingName("Kein Spieler namens 'Col' ist momentan online.") == "Col"
-    lua.execute("ERR_CHAT_PLAYER_NOT_FOUND_S = nil")
-    assert V.NotPlayingName("No player named 'Col' is currently playing.") is None  # (no text: nothing hidden)
-
-
-def test_the_filter_hides_only_our_own_whispers_failures(game):
-    lua, ns = game
-    assert _scanner_handing_to(lua, ns, "Col-Realm")
-    hide, out = _system(lua, "No player named 'Col-Realm' is currently playing.")
-    assert hide is True
-    # (the player's own whisper to someone else, and any other system line: shown, untouched)
-    msg = "No player named 'Friend' is currently playing."
-    hide, out = _system(lua, msg)
-    assert hide is False and str(out) == msg
-    hide, out = _system(lua, "You are now Away.")
-    assert hide is False and str(out) == "You are now Away."
-    # (our whisper more than a minute ago: the error is no longer ours to hide)
-    assert _scanner_handing_to(lua, ns, "Old-Realm")
-    lua.execute("AGPS_T = AGPS_T + 61")
-    hide, _ = _system(lua, "No player named 'Old-Realm' is currently playing.")
-    assert hide is False
-
-
-def test_the_error_without_a_realm_matches_the_name_we_whispered(game):
-    lua, ns = game
-    assert _scanner_handing_to(lua, ns, "Col-Realm")
-    hide, _ = _system(lua, "No player named 'col' is currently playing.")
-    assert hide is True and ns.Volunteers.IsOffline("Col-Realm")
-    # (an error naming another realm's player is not ours)
-    assert _scanner_handing_to(lua, ns, "Two-Realm")
-    hide, _ = _system(lua, "No player named 'Two-Elsewhere' is currently playing.")
-    assert hide is False and not ns.Volunteers.IsOffline("Two-Realm")
-
-
-def test_no_more_whispers_to_an_offline_name_and_its_records_stay_unsent(game):
-    lua, ns = game
-    V = ns.Volunteers
-    # (a big batch, the game's own count full after 3: the rest waiting in the send queue)
-    lua.execute("AGPS_SEND_LIMIT = 3")
-    batch = _scanner_handing_to(lua, ns, "Col-Realm", records=V.BATCH)
-    assert batch
-    assert len([m for m in _sent(lua) if m[1] == "Col-Realm"]) == 3 and ns.Import.Pump() > 0
-    hide, _ = _system(lua, "No player named 'Col-Realm' is currently playing.")
-    assert hide is True
-    assert V.pending()[batch] is None and V.collectors["Col-Realm"] is None
-    # (the queue drained over time: nothing more to that name)
-    _clear(lua)
-    lua.execute("AGPS_SEND_LIMIT = nil AGPS_T = AGPS_T + 120")
-    assert ns.Import.Pump() == 0
-    assert [m for m in _sent(lua) if m[1] == "Col-Realm"] == []
-    # (its answer can't mark them now; they go again later)
-    V.OnMessage("AGPSv1", "A\t" + str(batch), "WHISPER", "Col-Realm")
-    assert all(r.sent is None for r in V.Store().records.values())
-    # (heard again within 10 minutes: no hand-off to it)
-    lua.execute("AGPS_T = AGPS_T + 60")
-    V.OnMessage("AGPSv1", "C\t1420", "CHANNEL", "Col-Realm")
-    assert V.CollectorNear(lua.eval("GetTime()")) is None and V.HandOff("Col-Realm") is None
-    lua.execute("AGPS_T = AGPS_T + 100 AGPS_NS.Volunteers.Tick()")
-    assert [m for m in _sent(lua) if m[1] == "Col-Realm"] == []
-    # (after 10 minutes, heard again: hand-offs resume)
-    lua.execute("AGPS_T = AGPS_T + 600")
-    V.OnMessage("AGPSv1", "C\t1420", "CHANNEL", "Col-Realm")
-    assert V.CollectorNear(lua.eval("GetTime()")) == "Col-Realm"
-    assert V.HandOff("Col-Realm")
 
 
 def test_the_volunteer_protocol_still_works(game):

@@ -309,7 +309,8 @@ def test_typed_records_pack_hand_off_and_read_back(game):
     assert VO.unpack_typed("!f,0,1,2,,,,,,,,,r,1,1,1,,,Bob") is None  # (never a name for a tag)
     # a Scanner hands them all on; a Collector keeps them tagged and answers; marked handed on then
     lua.execute("""AGPS_SENT = {}
-      AGPS_NS.Import.io.send = function(prefix, msg, channel, target) AGPS_SENT[#AGPS_SENT + 1] = msg return 0 end""")
+      AGPS_NS.Import.io.send = function(prefix, msg, channel, target) AGPS_SENT[#AGPS_SENT + 1] = msg return 0 end
+      C_Timer.After = function(_, fn) fn() end -- (1.4.7: a batch's chunks after its first a moment later; at once here)""")
     batch = V.HandOff("Col-Realm")
     msgs = [str(m) for m in lua.eval("AGPS_SENT").values()]
     saved = lua.eval("AzerothGPS_Collected")

@@ -189,6 +189,78 @@ def read_typed(path: Path) -> tuple[str, dict[str, list[dict]]]:
     return who, unpack_typed_all(data)
 
 
+# Who reported a record (AzerothGPS 1.4.7: Collectors share with each other, so one record can come in through several
+# submissions). A tagged record counts its tags, a set, so the same record arriving via several Collectors counts its
+# reporters once. An untagged one is its own uploader's ("who"), unless the same record turns up elsewhere carrying
+# exactly one tag: then that tag is its reporter's (a volunteer's own record gets their tag as it's handed on, while
+# their own app may have uploaded it untagged before), so one player isn't counted twice, by install and by tag.
+_SIG_FIELDS = {"n": ("id",), "o": ("kind",), "u": ("kind", "id"), "l": ("kind", "c1", "c2"), "f": ()}
+
+
+def _sig(t: str, r: dict) -> tuple:
+    return (t, *(r.get(k) for k in _SIG_FIELDS.get(t, ())), r.get("cont", r.get("c1")), r.get("first"))
+
+
+def self_tags(pairs) -> dict[tuple, str]:
+    """{signature: tag} of the records (`pairs`: (type letter, record), an NPC sighting's "n") carrying one tag, where
+    that signature has only the one."""
+    seen: dict[tuple, set] = {}
+    for t, r in pairs:
+        tags = r.get("tags") or []
+        if len(tags) == 1 and r.get("first") is not None:
+            seen.setdefault(_sig(t, r), set()).add(tags[0])
+    return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+
+
+def reporters_of(t: str, r: dict, who: str, alias: dict[tuple, str]) -> set:
+    """The reporters of record `r` (type `t`) in submission `who`."""
+    if r.get("tags"):
+        return set(r["tags"])
+    tag = alias.get(_sig(t, r)) if r.get("first") is not None else None
+    return {tag} if tag else {who}
+
+
+def _copy_key(t: str, r: dict) -> tuple | None:
+    """What makes two records copies of one sighting: type, id/kind, place's 20 yd cell, level, first and last seen."""
+    if r.get("first") is None or r.get("last") is None:
+        return None
+    x, y = (r.get("x1"), r.get("y1")) if t == "l" else (r.get("x"), r.get("y"))
+    cell = (math.floor(x / 20), math.floor(y / 20)) if x is not None and y is not None else None
+    return (*_sig(t, r), cell, r.get("level"), r.get("last"))
+
+
+def same_reporters(entries: list[tuple[str, dict, set]]) -> list[set]:
+    """`entries` (type letter, record, its reporters) with the reporters of copies of one sighting made one: two copies
+    (_copy_key: same NPC or kind, cell, level, first and last seen) each with a single reporter are the same player
+    under two names. One player's records can carry two tags (1.4.7 test builds tagged their own "First-Realm" while
+    Collectors hearing them tag "First Surname"), which counted as two independent reporters. A record with several
+    tags is a Collector's merge of several players and stays as it is; an untagged record is its uploader's own
+    (two uploaders' are two players, and self_tags already joins one to its tagged copies)."""
+    parent: dict[str, str] = {}
+
+    def find(a: str) -> str:
+        while parent.get(a, a) != a:
+            parent[a] = parent.get(parent[a], parent[a])
+            a = parent[a]
+        return a
+
+    first_of: dict[tuple, str] = {}
+    for t, r, rep in entries:
+        k = _copy_key(t, r) if len(rep) == 1 and len(r.get("tags") or ()) == 1 else None
+        if k is None:
+            continue
+        (one,) = rep
+        if k in first_of:
+            a, b = find(first_of[k]), find(one)
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+        else:
+            first_of[k] = one
+    if not parent:
+        return [rep for _, _, rep in entries]
+    return [{find(x) for x in rep} for _, _, rep in entries]
+
+
 def _cluster(items: list[tuple[dict, set]], xy, yd: float) -> list[list[tuple[dict, set]]]:
     groups: list[list[tuple[dict, set]]] = []
     for s in items:
@@ -208,6 +280,9 @@ def typed_places(subs: list[tuple[str, dict[str, list[dict]]]],
     """Objects, NPC lines and links as places (CLUSTER_YD; MIN_REPORTERS independent reporters accept one); the flips
     grouped by place (their map and subzone, then FLIP_GROUP_YD), most reports first."""
     out: dict[str, list[dict]] = {}
+    alias = self_tags((t, r) for _, recs in subs for t, rs in recs.items() for r in rs)
+    every = [(t, r, reporters_of(t, r, who, alias)) for who, recs in subs for t, rs in recs.items() for r in rs]
+    reps = {id(r): rep for (_, r, _), rep in zip(every, same_reporters(every))}
     for t, (name, _) in TYPES.items():
         if t == "n":
             continue  # (the NPC sightings: places())
@@ -216,7 +291,7 @@ def typed_places(subs: list[tuple[str, dict[str, list[dict]]]],
             for r in recs.get(t, []):
                 if t == "o" and placed(r):
                     continue  # (a camp's: an older build noted them)
-                rep = set(r["tags"]) if r["tags"] else {who}
+                rep = reps[id(r)]
                 if t == "o":
                     key = (r["kind"], r["cont"])
                 elif t == "u":
@@ -310,9 +385,12 @@ def places(subs: list[tuple[str, list[dict]]], min_reporters: int | None = None)
     are its own map's, never Eastern Kingdoms'); an older build's record has no map."""
     need = MIN_REPORTERS if min_reporters is None else min_reporters
     by_npc: dict[tuple, list[tuple[dict, set]]] = {}
+    alias = self_tags(("n", r) for _, recs in subs for r in recs)
+    every = [("n", r, reporters_of("n", r, who, alias)) for who, recs in subs for r in recs]
+    reps = {id(r): rep for (_, r, _), rep in zip(every, same_reporters(every))}
     for who, recs in subs:
         for r in recs:
-            reporters = set(r["tags"]) if r["tags"] else {who}
+            reporters = reps[id(r)]
             by_npc.setdefault((r["id"], r["cont"], r.get("map")), []).append((r, reporters))
     out = []
     for (nid, cont, mapid), sights in sorted(by_npc.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or 0)):
