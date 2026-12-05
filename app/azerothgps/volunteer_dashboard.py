@@ -1,4 +1,4 @@
-"""The data volunteers' dashboard files (AzerothGPS 1.4.6, item 203 A; docs/volunteers.md section 11).
+"""The data volunteers' dashboard files (AzerothGPS 1.4.6, item 203 A; docs/volunteers.md section 10).
 
 `agps volunteers dashboard --cache DIR --out DIR [--no-sync] [--min-reporters N]`: brings the website's stored
 submissions down into DIR (`aws s3 sync` of the private bucket's collect/ folder; a missing read grant is said in one
@@ -495,9 +495,13 @@ def _items(subs: list[dict], is_me) -> list[dict]:
                         (r.get("x"), r.get("y"), r.get("z")), r["cont"]
                 out.append({"kind": k, "t": t, "key": key, "cont": cont, "x": xyz[0], "y": xyz[1], "z": xyz[2],
                             "r": r, "sub": s})
-    for it in out:
+    # (one record through several Collectors counts its reporters once: volunteers.reporters_of)
+    alias = VO.self_tags(("n" if it["t"] == "npc" else it["t"], it["r"]) for it in out)
+    every = [("n" if it["t"] == "npc" else it["t"], it["r"],
+              VO.reporters_of("n" if it["t"] == "npc" else it["t"], it["r"], it["sub"]["who"], alias)) for it in out]
+    for it, rep in zip(out, VO.same_reporters(every)):  # (copies of one sighting under two tags: one player)
         tags = it["r"].get("tags") or []
-        it["reporters"] = set(tags) if tags else {it["sub"]["who"]}
+        it["reporters"] = rep
         it["me"] = is_me(it["sub"], tags)
     return out
 

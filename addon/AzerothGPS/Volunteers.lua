@@ -32,7 +32,10 @@ V.CAPS = { objects = 2000, notable = 3000, links = 500, flips = 300 }
 -- tightest first: V.Precision. VolunteersRange.lua's rings, walked past, do better still)
 V.PRECISION = { window = 5, interact = 10, trade = 11, near = 28, plate = 40 }
 
-local lastLook = {}
+-- (when each NPC, by GUID, was last looked at: a respawn is a new GUID, so the ones older than THROTTLE are let go
+-- every LOOK_SWEEP looks; it stays a few hundred however long the session, test_volunteers_soak.py)
+local lastLook, looks = {}, 0
+V.LOOK_SWEEP = 500
 
 function V.Role()
   local st = ns.settings and ns.settings.gps
@@ -203,6 +206,7 @@ end
 -- Records are typed ("n": VolunteersComm's V.TYPES) since 1.4.6's spots: the map, zone, floor height and its source.
 function V.Sight(id, name, level, react, prec, w, x, y, extra)
   if V.Roaming(id, w.cont, x, y, prec) then return nil end -- (a shipped NPC about its own spots: nothing new)
+  V.changed = (V.changed or 0) + 1 -- (something new to hand on: VolunteersComm.lua's V.HandOff looks again)
   local recs = V.Store().records
   local key = V.SightKey(id, w.cont, x, y, level)
   local stamp = time and time() or 0
@@ -240,6 +244,13 @@ function V.Note(unit, window)
   local now = GetTime()
   if lastLook[guid] and now - lastLook[guid] < V.THROTTLE and not window then return false end
   lastLook[guid] = now
+  looks = looks + 1
+  if looks >= V.LOOK_SWEEP then
+    looks = 0
+    for g, at in pairs(lastLook) do
+      if now - at >= V.THROTTLE then lastLook[g] = nil end
+    end
+  end
   local name = Safe(UnitName, unit)
   if type(name) ~= "string" or name == "" then return false end
   local w = V.Here()

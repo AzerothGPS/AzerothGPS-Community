@@ -1,7 +1,7 @@
 -- Data volunteers, the hand-offs (1.4.6, items 187/194; docs/volunteers.md section 3). Addon messages only, under
 -- our own prefix V.PREFIX, through Import.lua's paced queue (the client's limits). Nothing while Neither.
 --
--- Collectors announce themselves every ANNOUNCE_EVERY seconds: "C\t<zone>" (Scanners "S\t<zone>", for the icons) on the hidden volunteers' channel (joined by
+-- Collectors announce themselves every ANNOUNCE_EVERY seconds: "C\t<zone>" (Scanners "S\t<zone>", so other volunteers know) on the hidden volunteers' channel (joined by
 -- volunteers only, Kooki3z 2026-12-01 "Yes: volunteers auto-join the hidden addon channel"), and on GUILD / PARTY /
 -- RAID when in one. A Scanner (a Collector too, its own notes) that heard a Collector in its zone within HEARD_FOR
 -- whispers it its notes not yet handed on: out of combat, never in an instance, never while AFK; at most BATCH records
@@ -11,6 +11,18 @@
 -- the cap needs room). A Collector takes at most PER_SENDER_HOUR records an hour from one sender; anything malformed
 -- or out of range is dropped. Senders are never kept: each record keeps short tags of who reported it (V.Tag, a hash),
 -- so the pipeline can count independent reports (3 before an NPC ships) without anyone's name.
+--
+-- Collectors share with each other (1.4.7, Kooki3z 2026-12-04: "we can't depend on all collectors to actually send the
+-- data so it probably should be shared between collectors"). Only a Collector whose player runs the AzerothGPS
+-- Collector app uploads, so a Collector hands on its own notes AND what it merged (their tags kept) to the other
+-- Collectors it hears, as a Scanner does. Each record keeps `to`: the tags (V.Tag hashes, never names) of the
+-- Collectors that have it, the one it came from among them, so nothing goes back where it came from or twice to the
+-- same one; a record goes to at most SHARE_MAX Collectors from each holder, and stops once an uploading one has it
+-- (`up`). A record that gains a new reporter's tag starts over (`to` and `up` cleared): bounded, as tags only grow
+-- (TAGS_MAX). A Scanner's note, once with a Collector, goes again only to one that uploads. A Collector that uploads
+-- (the setting `volunteerUploads`: the addon itself can't tell) says so,
+-- "C\t<zone>\tu", and is handed to first. The hand-off's chunks carry the sender's zone and role at their end,
+-- "R\t<batch>\t<i>/<n>\t<chunk>\t<zone>\t<s|c[u]>": 1.4.6 clients read the first four fields only.
 local _, ns = ...
 local V = ns.Volunteers
 if not V then return end
@@ -24,24 +36,24 @@ V.BATCH = 50
 V.CHUNK = 220 -- (characters of a message's packed part: the whole message under 255 bytes)
 V.PER_SENDER_HOUR = 500
 V.TAGS_MAX = 8
+V.SHARE_MAX = 4 -- (Collectors one holder hands a record to, at most: an uploading one besides)
+V.MERGE_PER_FRAME = 20 -- (records merged from hand-offs a frame: the rest the frames after)
+V.changed = V.changed or 0 -- (bumped whenever the store changes: a hand-off with nothing new isn't looked for again)
+V.CHANNEL_WAIT = 6 -- (tries, a few seconds apart, for the volunteers' channel's join before saying it without it)
 -- Every volunteer heard this session, for a viewer addon to show:
 -- [sender] = { role = "collector" / "scanner", zone, at, records (handed to us) }. Names stay in memory only, never
 -- saved and never in what's submitted.
 V.heard = {}
 
-V.collectors = {} -- [sender] = { zone, at } heard
+V.collectors = {} -- [sender] = { zone, at, u (it uploads), last (handed to) } heard
+local sentHour = {} -- [recipient] = { hour, count }: never more than its PER_SENDER_HOUR to one
+local announceWait = 0
 local incoming = {} -- [sender .. batch] = { n, got, parts, at }
+local mergeQ, draining = {}, false -- (hand-offs received, merged a few records a frame: V.DrainIncoming)
+local emptyAt = {} -- [recipient] = { v, up, role }: the store's V.changed when it last had nothing for it
 local perSender = {} -- [sender] = { hour, count }
-local lastAnnounce, lastHandoff = -math.huge, -math.huge
-local pending = {} -- [batch] = { keys } sent, waiting for its answer
-local pendingTo = {} -- [batch] = the name it was whispered to
--- A Collector logged off (1.4.6.2, Kooki3z 2026-12-04: "No player named 'X' is currently playing." filled his chat, 11
--- lines and more): whispered names kept WHISPERED_FOR seconds, the game's error for one of them hidden, and that name
--- left alone OFFLINE_FOR seconds (no hand-off, not a Collector near; its batch waiting for an answer dropped, its
--- records left to go again).
-V.WHISPERED_FOR, V.OFFLINE_FOR = 60, 600
-local whispered = {} -- [name as whispered] = when
-V.offline = {} -- [name as whispered] = till when
+local lastAnnounce, lastHandoff, lastSweep = -math.huge, -math.huge, -math.huge
+local pending = {} -- [batch] = { keys, who, tag, up, at } sent, waiting for its answer
 
 local B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
 local function To36(n)
@@ -71,6 +83,67 @@ function V.Tag(name)
   local h = 5381
   for i = 1, #tostring(name or "") do h = (h * 33 + tostring(name):byte(i)) % 4294967296 end
   return To36(h % 2176782336) -- (6 base-36 characters)
+end
+-- The player's own tag, as a Collector hearing them tags them: the sender it's told, "First Surname" on WoW Forever
+-- (UnitName's second value is a surname there, not a realm: ns.PlayerName), else "Name-Realm"; nil while unknown.
+function V.MyTag()
+  local name, second = nil, nil
+  if UnitName then name, second = UnitName("player") end
+  if type(name) ~= "string" or name == "" then return nil end
+  if type(second) == "string" and second ~= "" and ns.PlayerName then return V.Tag(ns.PlayerName()) end
+  local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+  if type(realm) ~= "string" or realm == "" then return nil end
+  return V.Tag(name .. "-" .. realm)
+end
+-- Whether `sender` (an addon message's, a Collector's name) is the player: "Name-Realm", "First Surname" (WoW
+-- Forever), or the first name alone.
+function V.IsMe(sender)
+  if type(sender) ~= "string" then return false end
+  local first = UnitName and UnitName("player")
+  local whole = ns.PlayerName and ns.PlayerName() or first
+  local short = sender:match("^([^-]+)") or sender
+  return short == whole or short == first or sender == whole
+end
+-- A record's `to` (the Collectors that have it): { [tag] = true } (looked up without making anything).
+local function Has(set, tag)
+  return type(set) == "table" and tag ~= nil and set[tag] == true
+end
+local function AddTo(set, tag)
+  if not tag then return set end
+  set = type(set) == "table" and set or {}
+  set[tag] = true
+  return set
+end
+local function CountTo(set)
+  if type(set) ~= "table" then return 0 end
+  local n = 0
+  for _ in pairs(set) do n = n + 1 end
+  return n
+end
+V.HasTo, V.AddTo, V.CountTo = Has, AddTo, CountTo
+-- Whether every tag in `from` is in `have` already (the same reports, come round again: their count isn't added).
+local function Known(from, have)
+  if type(have) ~= "table" then return false end
+  for _, t in ipairs(from) do
+    local seen = false
+    for _, x in ipairs(have) do if x == t then seen = true end end
+    if not seen then return false end
+  end
+  return true
+end
+-- Tags `from` into record `have`'s; a new one starts its sharing over (`to`, `up`). True when one was new.
+local function MergeTags(have, from)
+  have.tags = have.tags or {}
+  local new = false
+  for _, t in ipairs(from) do
+    if t and #have.tags < V.TAGS_MAX then
+      local seen = false
+      for _, x in ipairs(have.tags) do if x == t then seen = true end end
+      if not seen then have.tags[#have.tags + 1], new = t, true end
+    end
+  end
+  if new then have.to, have.up = nil, nil end
+  return new
 end
 
 -- Records packed: per record "id,cont,x,y,z,prec,react,level,first,last,n,name[,tags]" in base 36 (x, y, z in tenths
@@ -257,6 +330,7 @@ end
 -- A typed record into its table: a new one, or its count, times, best spot and tags into the one there. The record kept.
 -- `noTrim`: the caller trims the table once after many (V.Merge: a trim per record was a hand-off's stutter, 1.4.6.1).
 function V.MergeTyped(r, tags, noTrim)
+  V.changed = V.changed + 1
   local ty = V.TYPES[r.t]
   local store = V.Store()
   store[ty.tbl] = type(store[ty.tbl]) == "table" and store[ty.tbl] or {}
@@ -264,7 +338,14 @@ function V.MergeTyped(r, tags, noTrim)
   local key = V.KeyOf(r.t, r)
   local have = tbl[key]
   if have then
-    have.n = (have.n or 1) + (r.n or 1)
+    -- (the same reports come round again from another Collector: their count isn't added twice)
+    local known = tags and Known(tags, have.tags)
+    -- (the player's own record, untagged, gets their own tag before others' come in: they reported it too)
+    if tags and not have.tags then
+      local me = V.MyTag()
+      if me then have.tags = { me } end
+    end
+    have.n = known and math.max(have.n or 1, r.n or 1) or ((have.n or 1) + (r.n or 1))
     if (r.last or 0) > (have.last or 0) then have.last = r.last end
     if (r.first or math.huge) < (have.first or math.huge) then have.first = r.first end
     if r.prec and r.prec < (have.prec or math.huge) then
@@ -282,14 +363,7 @@ function V.MergeTyped(r, tags, noTrim)
     have.t = r.t
     tbl[key] = have
   end
-  if tags then
-    have.tags = have.tags or {}
-    for _, tg in ipairs(tags) do
-      local seen = false
-      for _, x in ipairs(have.tags) do if x == tg then seen = true end end
-      if tg and not seen and #have.tags < V.TAGS_MAX then have.tags[#have.tags + 1] = tg end
-    end
-  end
+  if tags then MergeTags(have, tags) end
   if not noTrim then V.TrimTable(tbl, V.CAPS and V.CAPS[ty.tbl] or V.MAX_RECORDS) end
   return have
 end
@@ -311,21 +385,30 @@ function V.ExportText()
   return V.HEADER2 .. V.Pack(list)
 end
 
--- Records from `tag` into the store (a Collector's): one per NPC, cell and level, as V.Note keeps them.
+-- Records from `tag` into the store (a Collector's): one per NPC, cell and level, as V.Note keeps them. How many, and
+-- the records kept (for their `to`).
 function V.Merge(list, tag)
   local recs = V.Store().records
-  local n, touched = 0, {}
+  local n, kept, touched = 0, {}, {}
+  V.changed = V.changed + 1
   for _, r in ipairs(list) do
+    -- (who reported it: the tags it came with (a Collector's merged ones), else the sender's own)
+    local from = (type(r.tags) == "table" and r.tags[1]) and r.tags or { tag }
     if r.t then
-      V.MergeTyped(r, (type(r.tags) == "table" and r.tags[1]) and r.tags or { tag }, true)
-      touched[r.t] = true
+      kept[#kept + 1] = V.MergeTyped(r, from, true) -- (each table trimmed once, below)
+      touched[V.TYPES[r.t].tbl] = true
       n = n + 1
     else
     local key = string.format("%d:%d:%d:%d:%s", r.id, r.cont, math.floor(r.x / V.CELL_YD), math.floor(r.y / V.CELL_YD),
       tostring(r.level or "?"))
     local have = recs[key]
     if have then
-      have.n = (have.n or 1) + r.n
+      local known = Known(from, have.tags)
+      if not have.tags then -- (the player's own: their tag first)
+        local me = V.MyTag()
+        have.tags = me and { me } or {}
+      end
+      have.n = known and math.max(have.n or 1, r.n) or ((have.n or 1) + r.n)
       if r.last > (have.last or 0) then have.last = r.last end
       if r.first < (have.first or math.huge) then have.first = r.first end
       if r.prec < (have.prec or math.huge) then have.x, have.y, have.z, have.prec = r.x, r.y, r.z, r.prec end
@@ -334,46 +417,92 @@ function V.Merge(list, tag)
         level = r.level, first = r.first, last = r.last, n = r.n }
       recs[key] = have
     end
-    have.tags = have.tags or {}
-    -- (who reported it: the tags it came with (a Collector's merged ones), else the sender's own)
-    local from = (type(r.tags) == "table" and r.tags[1]) and r.tags or { tag }
-    for _, t in ipairs(from) do
-      if t and #have.tags < V.TAGS_MAX then
-        local seen = false
-        for _, x in ipairs(have.tags) do if x == t then seen = true end end
-        if not seen then have.tags[#have.tags + 1] = t end
-      end
-    end
+    MergeTags(have, from)
+    kept[#kept + 1] = have
     n = n + 1
     end
   end
   -- (each table trimmed once for the whole batch)
   V.Trim(recs)
   local store = V.Store()
-  for t in pairs(touched) do
-    local ty = V.TYPES[t]
-    if ty and ty.tbl ~= "records" and type(store[ty.tbl]) == "table" then
-      V.TrimTable(store[ty.tbl], V.CAPS and V.CAPS[ty.tbl] or V.MAX_RECORDS)
+  for name in pairs(touched) do
+    if name ~= "records" and type(store[name]) == "table" then
+      V.TrimTable(store[name], V.CAPS and V.CAPS[name] or V.MAX_RECORDS)
     end
   end
-  return n
+  return n, kept
 end
 
--- The messages of a batch: "R\t<batch>\t<i>/<n>\t<chunk>".
-function V.Chunks(batch, packed)
+-- The messages of a batch: "R\t<batch>\t<i>/<n>\t<chunk>", and since 1.4.7 "\t<zone>\t<role>" after (`zone` and
+-- `role` given: the sender's map and "s" a Scanner, "c" a Collector, "cu" one that uploads; 1.4.6 reads up to <chunk>).
+function V.Chunks(batch, packed, zone, role)
   local parts = {}
   for i = 1, math.max(1, math.ceil(#packed / V.CHUNK)) do
     parts[i] = packed:sub((i - 1) * V.CHUNK + 1, i * V.CHUNK)
   end
+  local tail = zone and string.format("\t%d\t%s", math.floor(tonumber(zone) or 0), tostring(role or "s")) or ""
   local out = {}
-  for i, p in ipairs(parts) do out[i] = string.format("R\t%s\t%d/%d\t%s", batch, i, #parts, p) end
+  for i, p in ipairs(parts) do out[i] = string.format("R\t%s\t%d/%d\t%s", batch, i, #parts, p) .. tail end
   return out
 end
 
 local function Send(msg, channel, target)
   local I = ns.Import
-  if channel == "WHISPER" and target then whispered[target] = GetTime() end
   if I and I.Queue then return I.Queue(V.PREFIX, msg, channel, target) end
+end
+
+-- A volunteer who logged off (1.4.7, Kooki3z 2026-12-04: his chat filled with "No player named '...' is currently
+-- playing.", a Collector gone but still heard within HEARD_FOR, whispered every HANDOFF_EVERY): the game's
+-- not-found answer to one of our whispers drops that name at once (V.WentOffline: from the Collectors, its batches
+-- waiting for an answer, their chunks not sent yet) and nothing whispers it for OFFLINE_FOR, or until it's heard
+-- again. That answer is hidden from the chat when it's about a name we whispered within WHISPERED_FOR; the player's
+-- own whispers' answers still show. A batch's first chunk goes alone and the rest CHUNK_WAIT later, unless it's gone.
+V.OFFLINE_FOR = 600
+V.WHISPERED_FOR = 60
+V.CHUNK_WAIT = 1
+V.offline = {} -- [name] = when the game said it isn't online
+local whispered = {} -- [name] = when we last whispered it
+local function Lower(name) return string.lower(tostring(name):match("^([^-]+)") or tostring(name)) end
+-- Whether `name` is offline as far as we know.
+function V.Offline(name)
+  local t = name and V.offline[name]
+  if t and GetTime() - t < V.OFFLINE_FOR then return true end
+  if t then V.offline[name] = nil end
+  return false
+end
+-- Our whisper to `to`, unless it's offline: true when queued.
+function V.Whisper(msg, to)
+  if not to or V.Offline(to) then return false end
+  whispered[to] = GetTime()
+  Send(msg, "WHISPER", to)
+  return true
+end
+-- The name we whispered within WHISPERED_FOR that the game's `name` is (as we whispered it, or its short name), or nil.
+function V.OurWhisper(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  local now = GetTime()
+  if whispered[name] and now - whispered[name] <= V.WHISPERED_FOR then return name end
+  local short = Lower(name)
+  for who, at in pairs(whispered) do
+    if now - at <= V.WHISPERED_FOR and Lower(who) == short then return who end
+  end
+  return nil
+end
+-- The game's not-found answer's pattern, from its own (translated) text: nil when it has none.
+function V.NotFoundPattern()
+  local s = _G.ERR_CHAT_PLAYER_NOT_FOUND_S
+  if type(s) ~= "string" or s == "" then return nil end
+  s = s:gsub("%%%d%$s", "%%s") -- ("%1$s" in some languages)
+  local i = s:find("%s", 1, true)
+  if not i then return nil end
+  local function Esc(t) return (t:gsub("([%^%$%(%)%.%[%]%*%+%-%?%%])", "%%%1")) end
+  return "^" .. Esc(s:sub(1, i - 1)) .. "(.+)" .. Esc(s:sub(i + 2)) .. "$"
+end
+-- The name a system message `msg` says isn't online, when it's one we whispered: else nil.
+function V.NotFoundOurs(msg)
+  local pat = type(msg) == "string" and V.NotFoundPattern()
+  local name = pat and msg:match(pat)
+  return name and V.OurWhisper(name) or nil
 end
 
 -- The volunteers' channel's number, joined (hidden from the chat frames) when not yet; nil when it can't be.
@@ -394,6 +523,16 @@ local function Zone()
   local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
   return m or 0
 end
+-- Whether the player's Collector uploads (the setting `volunteerUploads`, for a player known to run the AzerothGPS
+-- Collector app; the addon can't see the app, which never writes into the game's folder).
+function V.Uploads()
+  local st = ns.settings and ns.settings.gps
+  return V.Role() == "collector" and st and st.volunteerUploads == true or false
+end
+local function RoleFlag()
+  if V.Role() ~= "collector" then return "s" end
+  return V.Uploads() and "cu" or "c"
+end
 local function Quiet()
   if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) then return true end
   if IsInInstance and IsInInstance() then return true end
@@ -401,42 +540,127 @@ local function Quiet()
   return false
 end
 
--- Every few seconds while a volunteer (V.Tick): a Collector's announcement, a Scanner's hand-off.
+-- The session's own tables let go of what's done with (in memory only; the saved store is never touched): a batch
+-- never answered within HEARD_FOR (its records stay not handed on: they go again), a batch never finished, a past
+-- hour's counts, old whispers, an offline mark run out, a Collector not heard for HEARD_FOR (and what was noted
+-- about handing to it), a volunteer not heard for HEARD_KEEP. Without it a long session's tables only grew
+-- (test_volunteers_soak.py).
+V.SWEEP_EVERY, V.HEARD_KEEP, V.INCOMING_FOR = 60, 3600, 120
+function V.Sweep(now)
+  now = now or GetTime()
+  for b, p in pairs(pending) do
+    if now - (p.at or 0) > V.HEARD_FOR then pending[b] = nil end
+  end
+  for k, inc in pairs(incoming) do
+    if now - inc.at > V.INCOMING_FOR then incoming[k] = nil end
+  end
+  local hour = math.floor(now / 3600)
+  for who, ps in pairs(perSender) do
+    if ps.hour ~= hour then perSender[who] = nil end
+  end
+  for who, sh in pairs(sentHour) do
+    if sh.hour ~= hour then sentHour[who] = nil end
+  end
+  for who, at in pairs(whispered) do
+    if now - at > V.WHISPERED_FOR then whispered[who] = nil end
+  end
+  for who, at in pairs(V.offline) do
+    if now - at >= V.OFFLINE_FOR then V.offline[who] = nil end
+  end
+  for who, c in pairs(V.collectors) do
+    if now - (c.at or 0) > V.HEARD_FOR then V.collectors[who] = nil end
+  end
+  for who in pairs(emptyAt) do
+    if not V.collectors[who] then emptyAt[who] = nil end
+  end
+  for who, h in pairs(V.heard) do
+    if now - (h.at or 0) > V.HEARD_KEEP then V.heard[who] = nil end
+  end
+end
+
+-- Every few seconds while a volunteer (V.Tick): a Collector's announcement, a Scanner's hand-off; the sweep, every
+-- SWEEP_EVERY, in combat and instances too.
 function V.Tick()
-  if not V.On() or Quiet() then return end
+  if not V.On() then return end
   local now = GetTime()
-  -- (a Scanner announces too, "S": no hand-offs come to it)
+  if now - lastSweep >= V.SWEEP_EVERY then
+    lastSweep = now
+    V.Sweep(now)
+  end
+  if Quiet() then return end
+  -- (a Scanner announces too, "S": no hand-offs come to it, but other volunteers know it's there)
   if now - lastAnnounce >= V.ANNOUNCE_EVERY then
-    lastAnnounce = now
-    local msg = (V.Role() == "collector" and "C\t" or "S\t") .. Zone()
+    -- (the channel's join answers a moment later, at login most of all: the announcement waits for it a few ticks,
+    -- else the first one went nowhere and nobody heard the player for ANNOUNCE_EVERY)
     local ch = V.ChannelId()
-    if ch then Send(msg, "CHANNEL", ch) end
-    if IsInGuild and IsInGuild() then Send(msg, "GUILD") end
-    if IsInRaid and IsInRaid() then Send(msg, "RAID") elseif IsInGroup and IsInGroup() then Send(msg, "PARTY") end
+    if ch or announceWait >= V.CHANNEL_WAIT then
+      lastAnnounce, announceWait = now, 0
+      local msg = (V.Role() == "collector" and ("C\t" .. Zone() .. (V.Uploads() and "\tu" or ""))) or ("S\t" .. Zone())
+      if ch then
+        Send(msg, "CHANNEL", ch)
+        if V.AskWho then V.AskWho(ch) end -- (who's here, once a session: VolunteersWho.lua)
+      end
+      if IsInGuild and IsInGuild() then Send(msg, "GUILD") end
+      if IsInRaid and IsInRaid() then Send(msg, "RAID") elseif IsInGroup and IsInGroup() then Send(msg, "PARTY") end
+    else
+      announceWait = announceWait + 1
+    end
   end
   if now - lastHandoff >= V.HANDOFF_EVERY then
-    local to = V.CollectorNear(now)
-    if to then
-      lastHandoff = now
-      V.HandOff(to)
+    local list = V.CollectorsNear(now)
+    if list[1] then lastHandoff = now end
+    for _, to in ipairs(list) do
+      if V.HandOff(to) then break end
     end
   end
 end
 
--- A Collector heard in the player's zone within HEARD_FOR, other than the player: its name, or nil.
-function V.CollectorNear(now)
-  local zone, me = Zone(), UnitName and UnitName("player")
+-- The Collectors heard in the player's zone within HEARD_FOR, other than the player: the ones that upload first, then
+-- the one handed to longest ago.
+function V.CollectorsNear(now)
+  local zone = Zone()
+  local list = {}
   for who, c in pairs(V.collectors) do
-    if who ~= me and c.zone == zone and now - c.at <= V.HEARD_FOR and not V.IsOffline(who, now) then return who end
+    if not V.IsMe(who) and c.zone == zone and now - c.at <= V.HEARD_FOR and not V.Offline(who) then
+      list[#list + 1] = who
+    end
   end
-  return nil
+  table.sort(list, function(a, b)
+    local ca, cb = V.collectors[a], V.collectors[b]
+    if (ca.u and 1 or 0) ~= (cb.u and 1 or 0) then return ca.u and true or false end
+    if (ca.last or 0) ~= (cb.last or 0) then return (ca.last or 0) < (cb.last or 0) end
+    return a < b
+  end)
+  return list
+end
+-- The best of them: its name, or nil.
+function V.CollectorNear(now) return V.CollectorsNear(now)[1] end
+
+-- Whether record `r` (of typed table `code`, nil the NPC records) goes to the Collector tagged `tag` (`up`: it uploads).
+function V.ShareOk(r, code, tag, up)
+  if type(r) ~= "table" or (code and not V.TypedOk(code, r)) then return false end
+  if r.up or Has(r.to, tag) then return false end -- (an uploading Collector has it; this one has it, or gave it us)
+  if V.Role() ~= "collector" then return not r.sent or up and true or false end -- (a Scanner's: then to an uploader)
+  return up and true or CountTo(r.to) < V.SHARE_MAX
 end
 
--- The player's notes not handed on yet, up to BATCH, whispered to `to`. The batch's id, or nil (nothing to send).
+-- The records `to` (a Collector's name) hasn't had yet (V.ShareOk), up to BATCH and its hour's PER_SENDER_HOUR,
+-- whispered to it. The batch's id, or nil (nothing to send).
 function V.HandOff(to)
-  if V.IsOffline(to) then return nil end
   local list, keys = {}, {}
   local store = V.Store()
+  local tag, c = V.Tag(to), V.collectors[to]
+  local up = c and c.u or false
+  local now = GetTime()
+  local hour = math.floor(now / 3600)
+  local sh = sentHour[to]
+  if not sh or sh.hour ~= hour then sh = { hour = hour, count = 0 } sentHour[to] = sh end
+  local most = math.min(V.BATCH, V.PER_SENDER_HOUR - sh.count)
+  if most <= 0 then return nil end
+  -- (nothing changed since it last had nothing for this one: not looked through again)
+  local e = emptyAt[to]
+  if e and e.v == V.changed and e.up == up and e.role == V.Role() then return nil end
+  local me = V.MyTag()
   -- (the NPC records, then the typed ones: objects, NPCs worth their own line, links, flips)
   local tables = { { "records", store.records } }
   for _, code in ipairs(V.TYPE_ORDER) do
@@ -445,72 +669,193 @@ function V.HandOff(to)
   end
   for _, tt in ipairs(tables) do
     for k, r in pairs(tt[2]) do
-      if type(r) == "table" and not r.sent and not r.tags and (not tt[3] or V.TypedOk(tt[3], r)) then -- (the player's own: a Collector's merged ones are its to submit)
+      if V.ShareOk(r, tt[3], tag, up) then -- (the player's own and, a Collector's, what it merged)
         if tt[3] then r.t = r.t or tt[3] end
+        -- (the player's own gets their tag as it goes: a Collector's upload then counts them once, by it)
+        if not r.tags and me then r.tags = { me } end
         list[#list + 1], keys[#keys + 1] = r, { tt[1], k }
-        if #list >= V.BATCH then break end
+        if #list >= most then break end
       end
     end
-    if #list >= V.BATCH then break end
+    if #list >= most then break end
   end
-  if not list[1] then return nil end
-  local batch = To36(math.floor(GetTime() * 1000) % 2176782336)
-  pending[batch], pendingTo[batch] = keys, to
-  for _, msg in ipairs(V.Chunks(batch, V.Pack(list))) do Send(msg, "WHISPER", to) end
+  if c then c.last = now end
+  if not list[1] then
+    emptyAt[to] = { v = V.changed, up = up, role = V.Role() }
+    return nil
+  end
+  sh.count = sh.count + #list
+  local batch = To36(math.floor(now * 1000) % 2176782336)
+  pending[batch] = { keys = keys, who = to, tag = tag, up = up, at = now }
+  local chunks = V.Chunks(batch, V.Pack(list), Zone(), RoleFlag())
+  V.Whisper(chunks[1], to)
+  if chunks[2] then
+    -- (the rest a moment later, when the first didn't come back as "not online": V.WentOffline drops the batch)
+    local function Rest()
+      if not pending[batch] or V.Offline(to) then return end
+      for i = 2, #chunks do V.Whisper(chunks[i], to) end
+    end
+    if C_Timer and C_Timer.After then
+      C_Timer.After(V.CHUNK_WAIT, function() pcall(Rest) end)
+    else
+      Rest()
+    end
+  end
   return batch
+end
+
+-- A volunteer heard (an announcement, a hand-off, an answer): in V.heard. `role` "collector" / "scanner"; `zone` its
+-- map, when known.
+-- Each one heard goes to V.OnHeard(sender, kind, zone) too (VolunteersHello.lua): "C" / "S" and its map.
+local function Heard(sender, role, zone, now, uploads)
+  local h = V.heard[sender] or {}
+  h.role, h.at = role, now
+  if zone then h.zone = zone end
+  if uploads ~= nil then h.uploads = uploads or nil end
+  V.heard[sender] = h
+  if V.OnHeard then pcall(V.OnHeard, sender, role == "collector" and "C" or "S", zone) end
+  return h
 end
 
 -- An addon message received.
 function V.OnMessage(prefix, text, channel, sender)
   if prefix ~= V.PREFIX or type(text) ~= "string" then return end
-  local me = UnitName and UnitName("player")
-  local short = sender and tostring(sender):match("^([^-]+)") or sender
-  if short == me then return end
-  local kind, a, b, c = strsplit("\t", text)
-  -- (V.OnHeard: VolunteersHello.lua's hook; an "H" from an older build goes nowhere else)
-  if (kind == "H" or kind == "C" or kind == "S") and V.OnHeard then pcall(V.OnHeard, sender, kind, a) end
+  if V.IsMe(sender) then return end
+  if sender and V.offline[sender] then V.offline[sender] = nil end -- (heard again: online)
+  local kind, a, b, c, d, e = strsplit("\t", text)
+  -- (everything only while a volunteer; 1.4.6's "H" is used for nothing here: passed on to V.OnHeard, else dropped)
   if not V.On() then return end
+  if kind == "Q" then
+    if V.AnswerWho then V.AnswerWho(sender, a) end -- (who's here: VolunteersWho.lua)
+    return
+  end
+  if kind == "H" then
+    if V.OnHeard then pcall(V.OnHeard, sender, kind, a) end
+    return
+  end
   local now = GetTime()
   if kind == "C" then
-    V.collectors[sender] = { zone = tonumber(a) or 0, at = now }
+    local was = V.collectors[sender]
+    V.collectors[sender] = { zone = tonumber(a) or 0, at = now, u = b == "u" or nil, last = was and was.last }
     local h = V.heard[sender] or {}
-    h.role, h.zone, h.at = "collector", tonumber(a) or 0, now
+    h.role, h.zone, h.at, h.uploads = "collector", tonumber(a) or 0, now, b == "u" or nil
     V.heard[sender] = h
+    if V.OnHeard then pcall(V.OnHeard, sender, "C", tonumber(a)) end
+  elseif kind == "S" then -- (a Scanner: listed too, for a viewer; no hand-offs go to it)
+    V.collectors[sender] = nil
+    local h = V.heard[sender] or {}
+    h.role, h.zone, h.at, h.uploads = "scanner", tonumber(a) or 0, now, nil
+    V.heard[sender] = h
+    if V.OnHeard then pcall(V.OnHeard, sender, "S", tonumber(a)) end
   elseif kind == "R" and channel == "WHISPER" and V.Role() == "collector" then
     local i, n = (b or ""):match("^(%d+)/(%d+)$")
     i, n = tonumber(i), tonumber(n)
     if not (a and i and n and n >= 1 and n <= 64 and i >= 1 and i <= n and c) then return end
     local key = sender .. "\t" .. a
     local inc = incoming[key]
-    if not inc or now - inc.at > 120 then
+    if not inc or now - inc.at > V.INCOMING_FOR then
       inc = { n = n, got = 0, parts = {}, at = now }
       incoming[key] = inc
     end
     if not inc.parts[i] then inc.parts[i], inc.got = c, inc.got + 1 end
     if inc.got < inc.n then return end
     incoming[key] = nil
+    -- (who sent it, and as what: its chunks say since 1.4.7; a 1.4.6 sender's only whispers a Collector in its own
+    -- zone, so it's in ours)
+    local role = (e == "c" or e == "cu") and "collector" or (e == "s" and "scanner")
+      or (V.heard[sender] and V.heard[sender].role) or "scanner"
+    local h = Heard(sender, role, tonumber(d) or Zone(), now, e and (e == "cu") or nil)
     local list = V.Unpack(table.concat(inc.parts))
     local hour = math.floor(now / 3600)
     local ps = perSender[sender]
     if not ps or ps.hour ~= hour then ps = { hour = hour, count = 0 } perSender[sender] = ps end
     if ps.count + #list > V.PER_SENDER_HOUR then return end
     ps.count = ps.count + #list
-    V.Merge(list, V.Tag(sender))
-    local h = V.heard[sender] or { role = "scanner" }
-    h.at, h.records = now, (h.records or 0) + #list
-    V.heard[sender] = h
-    Send("A\t" .. a, "WHISPER", sender)
+    -- (merged a few records a frame, answered once all are in: V.DrainIncoming)
+    mergeQ[#mergeQ + 1] = { list = list, i = 1, tag = V.Tag(sender), sender = sender, batch = a, h = h }
+    V.DrainIncoming()
   elseif kind == "A" and channel == "WHISPER" then
-    local keys = pending[a]
-    if not keys then return end
-    pending[a], pendingTo[a] = nil, nil
+    local p = pending[a]
+    if not p or (p.who and p.who ~= sender) then return end
+    pending[a] = nil
+    Heard(sender, "collector", nil, now, p.up and true or nil)
     local store = V.Store()
     local stamp = time and time() or 0
-    for _, k in ipairs(keys) do
+    V.changed = V.changed + 1
+    for _, k in ipairs(p.keys) do
       local tbl = store[k[1]]
-      if type(tbl) == "table" and tbl[k[2]] then tbl[k[2]].sent = stamp end
+      local r = type(tbl) == "table" and tbl[k[2]]
+      if type(r) == "table" then
+        r.sent = r.sent or stamp
+        r.to = AddTo(r.to, p.tag)
+        if p.up then r.up = stamp end
+      end
     end
   end
+end
+
+-- The hand-offs received, merged at most `budget` (MERGE_PER_FRAME) records now and the rest a frame later, each
+-- answered once all of it is in. How many hand-offs are left waiting.
+function V.DrainIncoming(budget)
+  budget = budget or V.MERGE_PER_FRAME
+  while mergeQ[1] and budget > 0 do
+    local job = mergeQ[1]
+    local slice = {}
+    while job.i <= #job.list and #slice < budget do
+      slice[#slice + 1] = job.list[job.i]
+      job.i = job.i + 1
+    end
+    budget = budget - #slice
+    if slice[1] then
+      local _, kept = V.Merge(slice, job.tag)
+      -- (the sender has them: never handed back to it)
+      for _, r in ipairs(kept or {}) do r.to = AddTo(r.to, job.tag) end
+    end
+    if job.i > #job.list then
+      table.remove(mergeQ, 1)
+      job.h.records = (job.h.records or 0) + #job.list
+      V.Whisper("A\t" .. job.batch, job.sender)
+    end
+  end
+  if mergeQ[1] and not draining and C_Timer and C_Timer.After then
+    draining = true
+    C_Timer.After(0, function()
+      draining = false
+      pcall(V.DrainIncoming)
+    end)
+  end
+  return #mergeQ
+end
+
+-- `who` isn't online (the game said so to our whisper): dropped from the Collectors and the hand-offs at once; its
+-- batches waiting for an answer dropped, their records not marked, so they go to another Collector later; nothing
+-- whispered to it for OFFLINE_FOR. True when it was one of ours.
+function V.WentOffline(who)
+  if not who then return false end
+  V.offline[who] = GetTime()
+  V.collectors[who] = nil
+  emptyAt[who] = nil
+  for b, p in pairs(pending) do
+    if p.who == who then pending[b] = nil end
+  end
+  -- (and whatever to it is still waiting in the send queue: Import.lua's, since 1.4.6.2)
+  local I = ns.Import
+  if I and I.Unqueue then I.Unqueue(V.PREFIX, "WHISPER", who) end
+  return true
+end
+
+-- (the game's not-found answer to our whispers: hidden from the chat frames, as each frame would show it)
+local filtered = false
+function V.NotFoundFilter(_, _, msg, ...)
+  if V.NotFoundOurs(msg) then return true end
+  return false, msg, ...
+end
+local function FilterOn()
+  if filtered then return end
+  local add = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+  if not add then return end
+  filtered = true
+  pcall(add, "CHAT_MSG_SYSTEM", V.NotFoundFilter)
 end
 
 -- (the timer and the messages: while a volunteer only, V.Refresh)
@@ -518,18 +863,24 @@ local ticker, listener
 local refresh = V.Refresh
 function V.Refresh()
   refresh()
-  V.WatchOffline() -- (a hand-off's whisper to a player gone: its error hidden, V.OfflineFilter)
-  -- (the messages heard while a volunteer: VolunteersHello.lua's V.Listening)
-  if V.On() or (V.Listening and V.Listening()) then
+  -- (the messages heard while a volunteer only)
+  if V.On() then
     local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
     if register then pcall(register, V.PREFIX) end
     if not listener and CreateFrame then
       listener = CreateFrame("Frame")
       listener:RegisterEvent("CHAT_MSG_ADDON")
-      listener:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
+      pcall(listener.RegisterEvent, listener, "CHAT_MSG_SYSTEM")
+      listener:SetScript("OnEvent", function(_, ev, prefix, text, channel, sender)
+        if ev == "CHAT_MSG_SYSTEM" then -- (a not-found answer to our whisper: that name dropped)
+          local who = V.NotFoundOurs(prefix)
+          if who then pcall(V.WentOffline, who) end
+          return
+        end
         pcall(V.OnMessage, prefix, text, channel, sender)
       end)
     end
+    FilterOn()
   end
   if not V.On() then
     if ticker then ticker:Cancel() ticker = nil end
@@ -540,64 +891,3 @@ function V.Refresh()
   end
 end
 V.pending = function() return pending end
-
--- Whether `name` (as whispered, or heard: "Name-Realm") is marked offline now.
-local function Short(name) return type(name) == "string" and (name:match("^([^-]+)") or name):lower() or nil end
-function V.IsOffline(name, now)
-  local till = V.offline[name]
-  return till ~= nil and (now or GetTime()) < till
-end
--- The names whispered within WHISPERED_FOR that `name` (as the game's error gives it: "Name" or "Name-Realm") is.
-function V.WhisperedAs(name, now)
-  now = now or GetTime()
-  local out, want, full = {}, Short(name), type(name) == "string" and name:find("-", 1, true)
-  for who, at in pairs(whispered) do
-    if now - at > V.WHISPERED_FOR then
-      whispered[who] = nil
-    elseif who == name or (not full and Short(who) == want) then
-      out[#out + 1] = who
-    end
-  end
-  return out
-end
--- The game said `name` isn't playing: left alone OFFLINE_FOR, no longer a Collector near, its batch waiting for an
--- answer dropped (its records go again later) and its chunks still queued not sent. The names it was.
-function V.PlayerOffline(name, now)
-  now = now or GetTime()
-  local list = V.WhisperedAs(name, now)
-  for _, who in ipairs(list) do
-    V.offline[who] = now + V.OFFLINE_FOR
-    V.collectors[who] = nil
-    for batch, to in pairs(pendingTo) do
-      if to == who then pending[batch], pendingTo[batch] = nil, nil end
-    end
-    local I = ns.Import
-    if I and I.Unqueue then I.Unqueue(V.PREFIX, "WHISPER", who) end
-  end
-  return list
-end
--- The game's "No player named '%s' is currently playing." (ERR_CHAT_PLAYER_NOT_FOUND_S, in the game's language) as a
--- pattern: the name, or nil when the text isn't it.
-function V.NotPlayingName(msg)
-  local fmt = rawget(_G, "ERR_CHAT_PLAYER_NOT_FOUND_S")
-  if type(fmt) ~= "string" or type(msg) ~= "string" or not fmt:find("%s", 1, true) then return nil end
-  local pat = (fmt:gsub("([%^%$%(%)%.%[%]%*%+%-%?])", "%%%1"))
-  pat = "^" .. (pat:gsub("%%s", "(.+)", 1)) .. "$"
-  return msg:match(pat)
-end
--- The chat filter: the error hidden only for a name we whispered (a hand-off's) within WHISPERED_FOR.
-function V.OfflineFilter(_, _, msg, ...)
-  local name = V.NotPlayingName(msg)
-  if not name then return false, msg, ... end
-  local ok, list = pcall(V.PlayerOffline, name)
-  if ok and list and list[1] then return true end
-  return false, msg, ...
-end
-local watching = false
-function V.WatchOffline()
-  if watching then return end
-  local add = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or rawget(_G, "ChatFrame_AddMessageEventFilter")
-  if not add then return end
-  watching = true
-  add("CHAT_MSG_SYSTEM", V.OfflineFilter)
-end
