@@ -4000,6 +4000,32 @@ function N.BandFloor(level, px, py, hs, z, band)
   HB.NotePick(keep[1].z, z and "band: not the floor followed" or "band")
   return keep[1].z, keep[1].flat, keep[1].edge
 end
+-- The city's grid's floor (CityGrid.lua, the option on) within TRACK_STEP of `z` in the player's cell at (px, py) on
+-- `level`, nearest `z`, or nil (1.4.8; the data volunteers' route flips, Kooki3z approved 2026-12-05). The capitals'
+-- roads don't run everywhere the player walks: down Orgrimmar's Drag the street (28) goes on under a bridge (44) with
+-- only the bridge's road there, and the Cleft of Shadow's floor has none along it under the walkways over it (28, 51).
+-- With no road at about the floor followed near, N.TrackCityZ took the player as off it, onto the road overhead, or
+-- lost it and started again on the nearest road's floor up there; the route worked out again from up there went back
+-- and round, and turned again further on. The grid has those floors: where it has the floor followed right here, it's
+-- followed on it. (CITY_GRID_UNDER false: as before 1.4.8)
+N.CITY_GRID_UNDER = true
+function N.CityGridFloorAt(level, px, py, z)
+  local CG = ns.CityGrid
+  if not (N.CITY_GRID_UNDER and z and CG and CG.On and CG.On() and CG.GridCityAt and CG.CityNow and CG.SurfacesAt
+      and CG.CellAt) then
+    return nil
+  end
+  local name = CG.GridCityAt(level, px, py)
+  local c = name and CG.CityNow(name)
+  if not c then return nil end
+  local ci = CG.CellAt(c, px, py)
+  local best, bd
+  for _, f in ipairs(ci and CG.SurfacesAt(c, px, py) or {}) do
+    local d = math.abs(f.z - z)
+    if f.ci == ci and d <= N.TRACK_STEP and (not bd or d < bd) then best, bd = f.z, d end
+  end
+  return best
+end
 function N.TrackCityZ(level, px, py)
   -- (on a flight: not walked, nothing followed; started again where it lands. Orgrimmar, 2026-11-15: flown in over the
   -- city, the floor followed was the streets' under the wind rider, kept on landing up on the tower (no road at that
@@ -4074,6 +4100,16 @@ function N.TrackCityZ(level, px, py)
         or N.TRACK_STEP
       if not z and dz <= step and (not indoor or dz <= N.TRACK_SAME_Z or h.d <= N.TRACK_ON_YD) then
         z, flat, edge = h.z, h.flat, h.edge
+      end
+    end
+    -- (no road at about the floor followed near, but the city's grid has that floor right here: followed on the grid's
+    -- floor, not taken as left or lost; N.CityGridFloorAt)
+    if not z and not indoor then
+      local gz = N.CityGridFloorAt(level, px, py, track.z)
+      if gz then
+        z, flat, edge = gz, track.flat, nil
+        N.stats = N.stats or {}
+        N.stats.trackOnCityGrid = (N.stats.trackOnCityGrid or 0) + 1
       end
     end
     -- (in a capital's streets, off the floor followed: no road of it within TRACK_LEFT_YD, the player on another's
@@ -4569,6 +4605,29 @@ function N.TrackRouteZ(level, px, py)
   return z
 end
 function N.ResetRouteTrack() routeTrack = nil end -- (the tests)
+-- The player's floor a route's walk is measured against (Follow, N.OffRouteAt, Rejoin): the floor followed (a
+-- building's, a capital's, a bridge's: N.FollowedZ), else, out on the land where the world grid's surfaces stack, its
+-- floor followed when it's sure (N.GridStartZ). 1.4.8 (the data volunteers' route flips, Kooki3z approved 2026-12-05):
+-- on Grom'gol's beach the route worked out from the zeppelin tower's top ran up its ramp right over the player, and
+-- matched by x and y alone it was "followed" from the sand under it, the way shown the tower's; worked out again at
+-- last, it turned round. Now a stretch more than SAME_FLOOR_Z off the grid's floor followed isn't the player's: the
+-- route is worked out again from their floor. Out of doors only: indoors, as up a zeppelin tower's spiral, the world
+-- grid's 8.33 yd cells don't hold the floors (test_zeppelin_spiral_147). (GRID_FOLLOW_FLOOR false: the floor followed
+-- only, as before 1.4.8)
+N.GRID_FOLLOW_FLOOR = true
+function N.RouteFloorFollowed(level, px, py)
+  local z = N.FollowedZ(level)
+  if z or not N.GRID_FOLLOW_FLOOR or not px or (N.Indoors and N.Indoors()) then return z end
+  return N.GridStartZ(level, px, py)
+end
+-- The route's own heights by the player don't win over the world grid's floor followed (1.4.8; the data volunteers'
+-- route flips, Kooki3z approved 2026-12-05). On Grom'gol's beach under the zeppelin tower the world grid followed the
+-- player on the sand (2.5) and was sure of it (N.GridStartZ), but the route worked out a moment before passed overhead,
+-- up the tower's ramp at 32: N.TrackRouteZ read that, each recalculation started up on the tower, and the way and the
+-- floor flipped as the player walked under it. Where the grid's floors stack and the player's is followed and sure, a
+-- route height more than TRACK_STEP over it is another floor's, overhead: the grid's floor. (true: the route's height first, as
+-- before 1.4.8)
+N.ROUTE_Z_OVER_GRID = false
 -- The player's floor known at (px, py) on `level`: the game height `z` of an NPC whose window just opened (they stand
 -- by it; its shipped spawn's, Layers.OnNpcWindow). Down in a city's level or in a capital, followed from there: the
 -- road near at about that height, else `z` itself. Whether it was taken.
@@ -5916,7 +5975,7 @@ function N.OffRouteAt(r, px, py)
   if not (full and full.pts and #full.pts >= 4 and cum and px and py) then return nil end
   local pts = full.pts
   local floors = full.fz or full.zs
-  local tz = floors and N.FollowedZ(full.cont)
+  local tz = floors and N.RouteFloorFollowed(full.cont, px, py)
   if floors and not tz and N.Swimming() then tz = N.SwimmingZ(full.cont, px, py) end
   local best, bi, bt
   for i = r.followIdx or 1, #pts / 2 - 1 do
@@ -6330,7 +6389,7 @@ function Follow(r, px, py, ahead)
   -- Down in Undercity by the route's own heights, `zs`: a walkway over the ring)
   local fz = full.fz
   local floors = fz or full.zs
-  local tz = floors and N.FollowedZ(full.cont)
+  local tz = floors and N.RouteFloorFollowed(full.cont, px, py)
   -- (swimming: the water's top, the world grid's floor followed; a deck over the water isn't where the player is, and
   -- the route along it overhead was followed from under it, "Make a U-turn onto the road": item 123, Booty Bay)
   if floors and not tz and N.Swimming() then tz = N.SwimmingZ(full.cont, px, py) end
@@ -7182,8 +7241,20 @@ function N.StartFloor(cont, px, py)
   -- (1.4.5: nothing followed yet, the water's surface there or by it, from the first route: under Darkcloud
   -- Pinnacle's rope bridge it started up on the bridge till the floor followed caught up)
   local swimZ = N.Swimming() and N.SwimmingZ(cont, px, py) or nil
-  local z = N.PlayerZ() or N.TrackCityZ(cont, px, py) or swimZ or N.TrackRouteZ(cont, px, py)
-    or N.TrackRaisedZ(cont, px, py) or gridZ or N.GridStartZ(cont, px, py)
+  local z = N.PlayerZ() or N.TrackCityZ(cont, px, py) or swimZ
+  if not z then
+    -- (the route's own heights by the player, but not where they're overhead, over the world grid's floor followed
+    -- where its surfaces stack: N.ROUTE_Z_OVER_GRID. Under it, the route's heights are kept: in Blackrock Mountain the
+    -- grid's floor followed can be a span or a ledge far over the walk the route is on)
+    local rz = N.TrackRouteZ(cont, px, py)
+    local gz = rz and N.ROUTE_Z_OVER_GRID == false and N.GridStartZ(cont, px, py)
+    if gz and rz - gz > N.TRACK_STEP then
+      N.stats = N.stats or {}
+      N.stats.routeZOverGrid = (N.stats.routeZOverGrid or 0) + 1
+      rz = nil
+    end
+    z = rz or N.TrackRaisedZ(cont, px, py) or gridZ or N.GridStartZ(cont, px, py)
+  end
   -- (item 106: no floor known, the world grid's candidates followed (N.TrackGridZ): the walk starts from each of them
   -- and keeps the cheapest, WorldGrid's Ends)
   local zs = not z and N.GridCandidates(cont, px, py) or nil
@@ -7660,7 +7731,7 @@ function Rejoin(old, px, py, cont, offroad, startZ, onCheck)
   local left = f0.leftYards and math.max(0, f0.leftYards - s0) or total - s0
   -- (on the player's floor, as Follow: not a stretch of the walk over or under them)
   local floors = full.fz or full.zs
-  local tz = floors and (startZ or N.FollowedZ(full.cont))
+  local tz = floors and (startZ or N.RouteFloorFollowed(full.cont, px, py))
   if floors and not tz and N.Swimming() then tz = N.SwimmingZ(full.cont, px, py) end
   -- The nearest point to (x, y) on the walk ahead of the player's progress (its pieces from followIdx, those starting
   -- before `upTo` along): its distance, how far along, its piece.
