@@ -11,20 +11,25 @@ Dashboard, each {"rows": [...], "meta": {...}} (meta: the script and its inputs;
   find), records known (1.4.7: the regular game's NPCs the server snapshot knows and we don't ship, Data/NpcKnown.lua:
   known, skipped, never a new find; new_finds.json's meta counts their places), reports, and the records by kind
   (npc, object, portal, boss, rare, flip).
-- new_finds.json: every find not in the shipped data, newest first: a new id, a known id farther from every shipped
+- new_finds.json: every find not in the shipped data, one row per find (an NPC id; an object, portal or link by its
+  kind and name), newest first, its places counted (`places`, `zones`, `zone_count`; 2026-12-05, "too long, compress
+  that": one row a place made 9,578 rows and 5 MB; the places stay in find_groups, `volunteers review`'s), with only the
+  fields the page shows (rollup). A find: a new id, a known id farther from every shipped
   spot of it than it roams (npc_roam.new_spot, item 214: Data/NpcRoam.lua's distance, else 40 yd, plus the sighting's
   precision; the addon's and `volunteers import`'s rule), or a shipped spot without height that now has one. Shipped: Data/Npcs.lua, Mobs.lua,
   QuestNpcs.lua, Hostile.lua's guards, Instances.lua's bosses (and encounters), CraftStations.lua. `custom`: an id
   above the classic range (CUSTOM_ID: the server's own NPCs). Status "accepted" with the threshold's reporters
-  (volunteers.MIN_REPORTERS, or --min-reporters), else "pending"; found_by "You" when any of its records is the
-  maintainer's own (his Collector's install id, its sent ids, his reporter tag), else "Players".
-- zones.json: the zones by records received, with their new finds.
+  (volunteers.MIN_REPORTERS, or --min-reporters) at any of its places, else "pending"; found_by "You" when any of
+  its records is the maintainer's own (his Collector's install id, its sent ids, his reporter tag), else "Players".
+- zones.json: the zones by records received, with their new finds (the finds with a place there).
 - reports.json: the Report a Problem reports (deduped as `volunteers reports`), the line cut at 200; counts by kind in
   meta.
 - app.json: the Collector's release downloads per version (GitHub), the app versions seen in the submissions, the
   installs (distinct install ids).
 - flips.json: the route flips (a route that turned back on a player following it) grouped by place, the floors before
   and after.
+
+The files are written compact (no indent): the page loads them whole.
 
 Read with both upload formats: AGPSC1 (NPC records) and AGPSC2 (typed records beside them, "!o"/"!u"/"!l"/"!f";
 the addon's VolunteersComm.lua V.TYPES). Credit names are public thank-you names, opt-in: counted, never written.
@@ -686,6 +691,52 @@ def flips(items: list[dict], shipped: Shipped, need: int) -> list[dict]:
     return rows
 
 
+WHY_ORDER = ("new id", "new spot", "new height", "not in shipped data")
+KIND_ORDER = ("boss", "rare", "portal", "object", "npc")
+ZONES_LISTED = 5  # (a find's busiest zones named in its row; zone_count counts them all)
+
+
+def find_key(row: dict, g: list[dict]) -> tuple:
+    """Which find a place belongs to: its NPC id (a boss kill's encounter id apart), else its kind and name."""
+    if row["id"] is not None:
+        return ("kill" if g[0]["key"][0] == "kill" else "id", row["id"])
+    return ("thing", row["kind"], row["subkind"], row["name"])
+
+
+def rollup(pairs: list[tuple[dict, list[dict]]]) -> list[dict]:
+    """One row per find from find_groups' places (2026-12-05: one row a place was too long for the dashboard): how
+    many places, zones, sightings and reporters (each reporter once), the busiest zones, every reason it's new; status
+    "accepted" when any place is; newest first (its earliest sighting), then the most places."""
+    by: dict[tuple, list[tuple[dict, list[dict]]]] = {}
+    for row, g in pairs:
+        by.setdefault(find_key(row, g), []).append((row, g))
+    out = []
+    for parts in by.values():
+        rows = [r for r, _ in parts]
+        its = [i for _, g in parts for i in g]
+        top = max(rows, key=lambda r: (r["sightings"], r["reporters"]))
+        zones = sorted(Counter(r["zone"] for r in rows).items(), key=lambda zn: (-zn[1], zn[0]))
+        kinds = {r["kind"] for r in rows}
+        whys = {r["why_new"] for r in rows}
+        levels = sorted({i["r"]["level"] for i in its if i["r"].get("level") is not None})
+        firsts = [r["first_seen"] for r in rows if r["first_seen"]]
+        out.append({
+            "kind": next((k for k in KIND_ORDER if k in kinds), top["kind"]),
+            "subkind": next((r["subkind"] for r in rows if r["subkind"]), ""),
+            "name": top["name"], "id": top["id"], "custom": top["custom"], "title": top["title"],
+            "why_new": ", ".join([w for w in WHY_ORDER if w in whys] + sorted(whys - set(WHY_ORDER))),
+            "zone": zones[0][0], "zones": "; ".join(z for z, _ in zones[:ZONES_LISTED]), "zone_count": len(zones),
+            "places": len(rows), "sightings": sum(r["sightings"] for r in rows),
+            "reporters": len(set().union(*(i["reporters"] for i in its))),
+            "status": "accepted" if any(r["status"] == "accepted" for r in rows) else "pending",
+            "found_by": "You" if any(r["found_by"] == "You" for r in rows) else "Players",
+            "level": (f"{levels[0]}" if len(levels) == 1 else f"{levels[0]}-{levels[-1]}") if levels else "",
+            "reaction": _reaction([i["r"]["react"] for i in its if i["r"].get("react") is not None]),
+            "first_seen": min(firsts) if firsts else None})
+    out.sort(key=lambda r: (r["first_seen"] or "", r["places"], r["name"] or ""), reverse=True)
+    return out
+
+
 # ---- the reports --------------------------------------------------------------------------------------------------
 
 _WHERE = re.compile(r"where:.*?cont\W+(-?\d+).*?\bx\W+(-?[\d.]+).*?\by\W+(-?[\d.]+)(?:.*?\bmap\W+(\d+))?")
@@ -774,7 +825,8 @@ def _shown(path: Path) -> str:
 
 
 def _write(out: Path, name: str, rows: list[dict], meta: dict):
-    text = json.dumps({"rows": rows, "meta": meta}, indent=1, ensure_ascii=False, allow_nan=False)
+    # (compact: the page loads each file whole; 2026-12-05, indent=1 alone was a third of new_finds.json)
+    text = json.dumps({"rows": rows, "meta": meta}, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     (out / name).write_text(text + "\n", encoding="utf-8")
 
 
@@ -791,7 +843,9 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     copies: list[dict] = []
     items = _items(subs, is_me, copies)
     known_groups: list[list[dict]] = []
-    new_rows, new_ids = finds(items, shipped, need, known_groups)
+    pairs = find_groups(items, shipped, need, known_groups)
+    new_ids = {id(i) for _, g in pairs for i in g}
+    new_rows = rollup(pairs)
     known_ids = {id(i) for g in known_groups for i in g}
     base = {"script": SCRIPT, "generated_at": now.replace(microsecond=0).isoformat(),
             "min_reporters": need, "s3": s3}
@@ -833,6 +887,9 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
            new_yd=NEW_YD, custom_id_from=CUSTOM_ID,
            accepted=sum(r["status"] == "accepted" for r in new_rows),
            pending=sum(r["status"] == "pending" for r in new_rows),
+           places=len(pairs), places_accepted=sum(r["status"] == "accepted" for r, _ in pairs),
+           rows_note="one row per find (an NPC id; an object or portal by kind and name), its places counted; "
+                     "status accepted when any place has the threshold's reporters",
            known_skipped=len(known_groups), known_skipped_records=len(known_ids),
            known_note="the regular game's NPCs the server snapshot knows and we don't ship (Data/NpcKnown.lua): "
                       "known, skipped since 1.4.7, never a new find"))
@@ -847,11 +904,16 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
         row["records"] += 1
         row[it["kind"]] += 1
         row["you_records" if it["me"] else "players_records"] += 1
-    for r in new_rows:
-        row = z.setdefault(r["zone"], {"zone": r["zone"], "records": 0, "new_finds": 0, "new_accepted": 0,
-                                       "you_records": 0, "players_records": 0, **{k: 0 for k in KINDS}})
-        row["new_finds"] += 1
-        row["new_accepted"] += r["status"] == "accepted"
+    zone_finds: dict[str, set] = defaultdict(set)
+    zone_accepted: dict[str, set] = defaultdict(set)
+    for r, g in pairs:  # (a find counts once in each zone it has a place in)
+        z.setdefault(r["zone"], {"zone": r["zone"], "records": 0, "new_finds": 0, "new_accepted": 0,
+                                 "you_records": 0, "players_records": 0, **{k: 0 for k in KINDS}})
+        zone_finds[r["zone"]].add(find_key(r, g))
+        if r["status"] == "accepted":
+            zone_accepted[r["zone"]].add(find_key(r, g))
+    for name, row in z.items():
+        row["new_finds"], row["new_accepted"] = len(zone_finds[name]), len(zone_accepted[name])
     zone_rows = sorted(z.values(), key=lambda r: (-r["records"], -r["new_finds"], r["zone"]))
     _write(out, "zones.json", zone_rows, dict(base, inputs=[inputs_subs, "addon/AzerothGPS/Data/Zones.lua",
                                                              "addon/AzerothGPS/Data/Maps.lua"]))
@@ -901,8 +963,9 @@ def build(cache: Path, out: Path, *, data_dir: Path | None = None, need: int | N
     _write(out, "flips.json", flip_rows, dict(base, inputs=[inputs_subs, "addon/AzerothGPS/Data/Zones.lua"]))
     written["flips.json"] = len(flip_rows)
 
-    log(f"{len(subs)} submissions ({len(mine)} yours), {len(items)} records, {len(new_rows)} new finds "
-        f"({sum(r['status'] == 'accepted' for r in new_rows)} accepted at {need}+ reporters), {len(rep_rows)} reports, "
+    log(f"{len(subs)} submissions ({len(mine)} yours), {len(items)} records, {len(new_rows)} new finds in "
+        f"{len(pairs)} places ({sum(r['status'] == 'accepted' for r in new_rows)} accepted at {need}+ reporters), "
+        f"{len(rep_rows)} reports, "
         f"{len(flip_rows)} flip places")
     for name, n in written.items():
         log(f"  {out / name}: {n} rows")

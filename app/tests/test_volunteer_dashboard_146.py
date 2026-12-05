@@ -162,8 +162,12 @@ def test_the_six_files_and_whats_new(cache, data, tmp_path):
     assert broom["reaction"] == "friendly" and broom["level"] == "20"
     fellow = next(r for r in finds if r["id"] == 999)
     assert fellow["reporters"] == 3 and fellow["sightings"] == 2 and fellow["found_by"] == "Players"
-    assert fellow["height"] == 101.5 and fellow["first_seen"] == "2026-12-03" and not fellow["custom"]
-    assert next(r for r in finds if r["kind"] == "object")["subzone"] == "The Sepulcher"
+    assert fellow["first_seen"] == "2026-12-03" and not fellow["custom"] and fellow["places"] == 1
+    # (a place's height and subzone stay in find_groups, `volunteers review`'s; the dashboard's row is one per find)
+    shipped = VD.Shipped(data)
+    places = {r["id"] if r["id"] else r["kind"]: r for r, _ in VD.find_groups(
+        VD._items(VD.load(cache), lambda *a: False), shipped, 1)}
+    assert places[999]["height"] == 101.5 and places["object"]["subzone"] == "The Sepulcher"
     # (newest first)
     assert [r["first_seen"] for r in finds] == sorted((r["first_seen"] for r in finds), reverse=True)
 
@@ -320,3 +324,57 @@ def test_a_typed_npc_record_is_an_npc_not_a_route_flip():
     assert sorted((i["kind"], i["key"][0]) for i in items) == [("flip", "flip"), ("npc", "npc")]
     with pytest.raises(ValueError):
         VD._kind_of("z", {})
+
+
+# ---- one row per find (2026-12-05, Kooki3z: the dashboard data is "too long, compress that"; VD.rollup) -----------
+# (one row a place made 9,578 rows and 5 MB; one row per NPC id, an object or portal by kind and name, with its places
+# counted, only the fields the page shows, compact JSON; the places stay in find_groups for `volunteers review`)
+
+def _rollup_build(tmp_path, need=1):
+    cache, out = tmp_path / "rc", tmp_path / "rout"
+    put(cache, "2026-12-03", "a" * 32, [npc(300001, 0, 100.0, 100.0, level=20, tags=("p1",)),
+                                        npc(300001, 0, 900.0, 100.0, level=22, tags=("p1",)),  # (another place)
+                                        npc(300002, 0, 100.0, 900.0, tags=("p1",))], install="i" * 16)
+    put(cache, "2026-12-04", "b" * 32, [npc(300001, 1, 100.0, 100.0, react=5, tags=("p2",), t=T0 + 86400)],
+        install=ME)  # (Kalimdor, mine)
+    before = {p: p.read_bytes() for p in cache.rglob("*.json")}
+    written = VD.build(cache, out, data_dir=tmp_path / "nodata", me_installs={ME}, need=need, release_list=[],
+                       log=lambda *_: None)
+    assert {p: p.read_bytes() for p in cache.rglob("*.json")} == before  # (the cache is only read)
+    return written, out
+
+
+def _read(out, name):
+    return json.loads((out / name).read_text(encoding="utf-8"))
+
+
+def test_one_row_per_npc_id_with_its_places_counted(tmp_path):
+    written, out = _rollup_build(tmp_path)
+    f = _read(out, "new_finds.json")
+    assert written["new_finds.json"] == 2 and len(f["rows"]) == 2
+    one = next(r for r in f["rows"] if r["id"] == 300001)
+    assert (one["places"], one["zone_count"], one["sightings"], one["reporters"]) == (3, 2, 3, 2)
+    assert one["zone"] == "Eastern Kingdoms" and one["zones"] == "Eastern Kingdoms; Kalimdor"
+    assert one["found_by"] == "You" and one["level"] == "20-22" and one["reaction"] == "hostile/friendly"
+    assert one["custom"] and one["why_new"] == "new id" and one["first_seen"] == "2026-12-03"
+    assert f["meta"]["places"] == 4 and f["meta"]["accepted"] == 2
+    assert [r["id"] for r in f["rows"]] == [300001, 300002]  # (both first seen 12-03: then the most places)
+    assert set(one) == {"kind", "subkind", "name", "id", "custom", "title", "why_new", "zone", "zones", "zone_count",
+                        "places", "sightings", "reporters", "status", "found_by", "level", "reaction", "first_seen"}
+    z = {r["zone"]: r for r in _read(out, "zones.json")["rows"]}
+    assert z["Eastern Kingdoms"]["new_finds"] == 2 and z["Kalimdor"]["new_finds"] == 1  # (a find once per zone)
+    for name in written:  # (compact: one line, no indent)
+        text = (out / name).read_text(encoding="utf-8")
+        assert text.count("\n") == 1 and '": ' not in text
+
+
+def test_a_find_is_accepted_when_any_place_is(tmp_path):
+    _, out = _rollup_build(tmp_path, need=2)
+    assert {r["id"]: r["status"] for r in _read(out, "new_finds.json")["rows"]} == {300001: "pending",
+                                                                                   300002: "pending"}
+    rows = [({"id": 7, "kind": "npc", "subkind": "", "name": "A", "custom": False, "title": "", "why_new": w,
+              "zone": "Z", "sightings": 1, "reporters": 1, "status": s, "found_by": "Players", "first_seen": None},
+             [{"key": ("npc", 7, 0), "r": {}, "reporters": {"x"}}]) for w, s in (("new spot", "pending"),
+                                                                               ("new height", "accepted"))]
+    got, = VD.rollup(rows)
+    assert got["status"] == "accepted" and got["why_new"] == "new spot, new height" and got["places"] == 2
