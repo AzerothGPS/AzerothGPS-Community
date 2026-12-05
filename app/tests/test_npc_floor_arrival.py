@@ -335,7 +335,8 @@ def test_with_the_grids_on_or_off_the_door_is_not_arrived_and_the_button_shows(c
             assert ARRIVED not in _status(lua, ns, px, py) and N.dest is not None and N.dest.npcId == DELLIS
             A.dir.Show(A.dir)
             b = _button(lua, ns, 2500 + i)
-            assert b._shown and lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == AGPS_NS.Arrow.dir")
+            assert b._shown and lua.eval("AzerothGPSTargetButton._pts.TOPRIGHT[2] == UIParent and "
+                                       "AzerothGPSTargetButton.secureAnchor.region == AGPS_NS.Arrow.dir")
         # (by her upstairs: her window opened)
         N.OnNpcWindow(DELLIS)
         assert ARRIVED in _status(lua, ns, x + 1.5, y + 1.5)

@@ -100,7 +100,23 @@ M.SetWidth = function(s, w) s._w = w end -- (recorded)
 M.SetHeight = function(s, h) s._h = h end -- (recorded)
 M.SetVerticalScroll = function(s, v) s._vs = v end
 M.GetVerticalScroll = function(s) return s._vs or 0 end
+-- WoW Forever 1.60.1 refuses to anchor a protected frame (a secure template's, CreateFrame below) to anything but
+-- UIParent or another protected frame: "Action[SetPoint] failed because[Cannot anchor protected frames to regions]"
+-- (AzerothGPS-Scout 0.2.2's error). The stand-in fails the same way, for SetPoint and SetAllPoints alike (no relative
+-- frame, or a number after the point: the parent).
+local function AnchorOK(s, rel)
+  if not s._protected then return end
+  if type(rel) == "string" then rel = _G[rel] end
+  if type(rel) ~= "table" then rel = s:GetParent() end
+  if rel == nil or rel == UIParent or rel._protected then return end
+  error("Action[SetPoint] failed because[Cannot anchor protected frames to regions]", 3)
+end
+M.SetAllPoints = function(s, rel, ...)
+  AnchorOK(s, rel)
+  s._all = rel or true -- (recorded)
+end
 M.SetPoint = function(s, ...) -- (the last one; and each by its point since ClearAllPoints)
+  AnchorOK(s, (select(2, ...)))
   s._pt = { ... }
   s._pts = s._pts or {}
   s._pts[(...)] = { ... }
@@ -223,6 +239,7 @@ function CreateFrame(kind, name, parent, template)
   -- (AGPS_NO_MENUS: a client without Blizzard_Menu's dropdowns, for Options.lua's own)
   if kind == "DropdownButton" and AGPS_NO_MENUS then error("CreateFrame: unknown frame type DropdownButton") end
   local w = NewWidget(kind, name, parent)
+  if type(template) == "string" and template:find("Secure") then w._protected = true end -- (AnchorOK)
   if type(parent) == "table" then
     parent._kids = parent._kids or {}
     parent._kids[#parent._kids + 1] = w

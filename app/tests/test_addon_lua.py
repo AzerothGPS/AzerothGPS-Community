@@ -5700,6 +5700,8 @@ def test_the_use_button_uses_the_routes_first_teleport(nav_env):
       AGPS_COMBAT = false
     """)
     G.useBtn = lua.eval("AGPS_BTN")
+    if ns.AnchorSecure is None:  # (Core.lua's, not loaded here: placed as the stub button takes it)
+        ns.AnchorSecure = lua.eval("function(b) b:ClearAllPoints() b:SetPoint('CENTER') return true end")
     G.UpdateUseButton(hearth)
     assert lua.eval("AGPS_ATTR.type") == "item" and lua.eval("AGPS_ATTR.item") == "item:6948" and lua.eval("AGPS_SHOWN")
     lua.execute("AGPS_COMBAT = true")
@@ -5800,6 +5802,8 @@ def test_the_use_button_on_its_cooldown_uses_nothing_and_says_when(nav_env):
       AGPS_HS_START = AGPS_NOW - 3600 + 270  -- (4:30 left)
     """)
     G.useBtn = lua.eval("AGPS_BTN")
+    if ns.AnchorSecure is None:  # (Core.lua's, not loaded here: placed as the stub button takes it)
+        ns.AnchorSecure = lua.eval("function(b) b:ClearAllPoints() b:SetPoint('CENTER') return true end")
     try:
         G.UpdateUseButton(hearth)
         assert lua.eval("AGPS_SHOWN") and lua.eval("AGPS_ATTR.type") is None and lua.eval("AGPS_GRAY")

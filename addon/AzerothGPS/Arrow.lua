@@ -272,7 +272,8 @@ end
 A.USE_PX = 28
 local function PlaceUse(b)
   b:SetSize(A.USE_PX, A.USE_PX)
-  b:SetPoint("CENTER", frame, "CENTER") -- (the slot's middle)
+  -- (the slot's middle; anchored to UIParent there, following the panel: a protected frame can't be anchored to it)
+  ns.AnchorSecure(b, frame, { { "CENTER", "CENTER" } })
 end
 -- (a fall spell's or item's, FallSpells.CastNow: placed and sized as the hearthstone's and the teleports', the one rule
 -- for every use button (Kooki3z 2026-11-23: "should be rendered at scale and the same size as the hearthstone and portal

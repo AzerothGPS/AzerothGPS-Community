@@ -234,7 +234,10 @@ def test_the_cast_button_shows_at_the_ledge(game, trip):  # noqa: F811
         btn.key = None
         arrowWin._scripts.OnUpdate(arrowWin, 1)
         assert btn._shown and btn.key == "spell:130" and btn._attr["type"] == "spell" and btn._attr["spell"]
-        assert lua.eval("AGPS_ANCHOR")._name == "AzerothGPSArrow" and btn._parent._name == "UIParent"
+        # (on UIParent at the arrow window's middle, following it: a protected frame can't be anchored to the window,
+        # ns.AnchorSecure)
+        assert lua.eval("AGPS_ANCHOR")._name == "UIParent" and btn.secureAnchor.region._name == "AzerothGPSArrow"
+        assert btn._parent._name == "UIParent"
         assert btn.icon._alpha == 1 and not btn.clearIcon
         # (in the arrow's place at the arrow's size, the arrow small and faint above it as in a quest area, A.SmallArrow;
         # Kooki3z 2026-11-23: "replace the arrow with the button and show the arrow tiny above it")
@@ -242,7 +245,8 @@ def test_the_cast_button_shows_at_the_ledge(game, trip):  # noqa: F811
         # "should be rendered at scale and the same size as the hearthstone and portal buttons", "for all these spells")
         A = ns.Arrow
         arrow = A.arrowTex
-        assert btn._w == A.USE_PX and btn._h == A.USE_PX and lua.eval("AGPS_ANCHOR")._name == "AzerothGPSArrow"
+        assert btn._w == A.USE_PX and btn._h == A.USE_PX
+        assert (lua.eval("AGPS_ANCHOR")._name, btn.secureAnchor.region._name) == ("UIParent", "AzerothGPSArrow")
         assert arrow._alpha == A.SMALL_ARROW_ALPHA and arrow._w < A.USE_PX * 2
         assert arrow._pt[1] == "BOTTOM" and arrow._pt[3] == "CENTER" and arrow._pt[5] > A.USE_PX / 2
         # (under the step, the jump's fall, not the slope's few yards before it)
@@ -257,7 +261,8 @@ def test_the_cast_button_shows_at_the_ledge(game, trip):  # noqa: F811
             lua.execute("AGPS_T = AGPS_T + 1")
             arrowWin._scripts.OnUpdate(arrowWin, 1)
             assert btn._shown and btn.key == "item:10518" and btn._w == A.USE_PX
-            assert lua.eval("AGPS_ANCHOR")._name == "AzerothGPSArrow" and btn.icon._alpha == 1
+            assert (lua.eval("AGPS_ANCHOR")._name, btn.secureAnchor.region._name) == ("UIParent", "AzerothGPSArrow")
+            assert btn.icon._alpha == 1
         finally:
             lua.execute("IsPlayerSpell, IsEquippedItem = AGPS_IPS, AGPS_IEI")
             FS.Refresh()
