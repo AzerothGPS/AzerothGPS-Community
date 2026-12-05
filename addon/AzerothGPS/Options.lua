@@ -393,6 +393,7 @@ O.NEW_TAGS = {
   -- 1.4.8
   layerCityIcons = "1.4.8", -- (Map icons: Show city icons, the capitals' tower icons; Kooki3z)
   cityIconSize = "1.4.8", taxiIconSize = "1.4.8", -- (Map icons: City icon size, Flight master icon size)
+  herbIconOpacity = "1.4.8", oreIconOpacity = "1.4.8", -- (Map icons: Herb icon opacity, Ore icon opacity; Kooki3z)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -2748,9 +2749,21 @@ local function BuildWindow()
   Key("layerHerbs")
   check(L["Herbs"], L["Herbs you've gathered, hovered on the game minimap, right-clicked (without Herbalism) or imported. Saved for all your characters. A farming area (map menu) uses the kinds shown."],
     function() return GPS().layerHerbs ~= false end, function(v) GPS().layerHerbs = v end)
+  -- (1.4.8, Kooki3z 2026-12-05: the herb and ore icons fainter, percent opaque; GPSFrame's G.NodeAlpha)
+  local NA = ns.GPS.NODE_ALPHA_RANGE
+  Key("herbIconOpacity")
+  slider(L["Herb icon opacity"], NA[1], NA[2], NA[3], "%d%%",
+    function() return ns.GPS.NodeAlphaPct("herbIconOpacity") end, function(v) GPS().herbIconOpacity = v end,
+    function() return GPS().layerHerbs ~= false end,
+    L["How solid the herb icons are on the map, in the GPS window and in the game's world map. Lower it to see the map through them."])
   Key("layerOre")
   check(L["Ore"], L["Mining nodes you've gathered, hovered on the game minimap, right-clicked (without Mining) or imported. Saved for all your characters. A farming area (map menu) uses the kinds shown."],
     function() return GPS().layerOre ~= false end, function(v) GPS().layerOre = v end)
+  Key("oreIconOpacity")
+  slider(L["Ore icon opacity"], NA[1], NA[2], NA[3], "%d%%",
+    function() return ns.GPS.NodeAlphaPct("oreIconOpacity") end, function(v) GPS().oreIconOpacity = v end,
+    function() return GPS().layerOre ~= false end,
+    L["How solid the ore icons are on the map, in the GPS window and in the game's world map. Lower it to see the map through them."])
   -- (asked 2026-11-19: undo an import, GatherMate2's or a list's; asked first, O.AskRemoveUnconfirmed)
   do
     local tip = L["Removes the herbs and ore you imported (from GatherMate2 or a list) and haven't gathered yet. The ones you gathered stay. You're asked first."]

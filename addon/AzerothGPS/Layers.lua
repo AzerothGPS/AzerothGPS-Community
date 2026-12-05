@@ -1750,9 +1750,10 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   -- floor data under them has a gap: a trainer's booth)
   -- (`z`: its height, the game's: a city place's, from its NPC; the floor, where they lie over each other)
   -- (`exact`: a game icon drawn at its exact size, GPSFrame's G.ICON_PX: the nodes' items)
-  local function put(x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact)
+  -- (`node`: "herb" or "ore", a gathering node's: its own opacity, GPSFrame's G.NodeAlpha)
+  local function put(x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact, node)
     if #out < Lay.MAX_MARKS and near(x, y) then
-      out[#out + 1] = { x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact }
+      out[#out + 1] = { x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact, node }
     end
   end
   if st.layerQuests and shown.quests ~= false then
@@ -1821,17 +1822,18 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
         if n[6] then
           put(n[1], n[2], icon or "Interface\\Icons\\INV_Misc_QuestionMark", n[3],
             note(ore and L["Mining node (imported, not confirmed yet: gather it to confirm)"]
-              or L["Herb (imported, not confirmed yet: gather it to confirm)"]), 16, 0.55, 0.55, 0.55, nil, nil, nil, nil, nil, true)
+              or L["Herb (imported, not confirmed yet: gather it to confirm)"]), 16, 0.55, 0.55, 0.55, nil, nil, nil, nil, nil, true,
+            n[4])
         else
           put(n[1], n[2], icon or "Interface\\Icons\\INV_Misc_QuestionMark", n[3], note(ore and L["Mining node"] or L["Herb"]), 16, nil, nil, nil, nil, nil, nil, nil,
-            nil, true)
+            nil, true, n[4])
         end
       end
     end
     for _, n in ipairs(Lay.demoNodes and Lay.demoNodes[cont] or {}) do -- (the tutorial's examples: in memory only)
       if kinds[n[4]] and near(n[1], n[2]) then
         put(n[1], n[2], Lay.NodeIcon(n[4], n[3]) or "Interface\\Icons\\INV_Misc_QuestionMark", n[3], L["Example for the tutorial"],
-          16, nil, nil, nil, nil, nil, nil, nil, nil, true)
+          16, nil, nil, nil, nil, nil, nil, nil, nil, true, n[4])
       end
     end
   end

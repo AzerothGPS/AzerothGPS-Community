@@ -204,6 +204,7 @@
  "tests/test_no_dock_spur.py": 0.5,
  "tests/test_no_map_style.py": 22.7,
  "tests/test_no_spell_settle.py": 7.0,
+ "tests/test_node_opacity_148.py": 2.8,
  "tests/test_node_skill.py": 0.4,
  "tests/test_npc_floor_arrival.py": 4.4,
  "tests/test_npc_floors.py": 5.4,
