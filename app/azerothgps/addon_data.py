@@ -231,8 +231,13 @@ DOCK_SECONDS = 62.5
 # the deck's height instead, the walks to and from the ship (Nav's EndZ). Item 138b (1.4.2): Auberdine's boat stops 12 yd
 # off the pier's T, the sea's bottom 19 yd under it; the walk off the boat swam 290 yd to the beach instead of walking
 # the pier (the world grid's deck, 6 yd over the water, has no way up out of it). Measured on the world grid's deck.
+# Issue #1088 (1.4.7): Old Dalaran's skycutter hangs 8 yd off the city's dock platform, 107 yd up, over the crater's
+# ground (35); with no height the walk to it ended on that ground under the platform, round the outside of the city.
+# The platform's spot and height instead (80.6, where characters stood waiting for it in the server's GM.log), so the
+# walk goes in by the city's gates to the platform.
 DOCK_SPOTS = {  # the row's name -> (x, y, z)
     "Auberdine, Darkshore": (6587.5, 769.5, 6.0),
+    "Old Dalaran Ruins, Alterac Mountains": (537.0, 421.0, 80.6),
 }
 MEASURED_CYCLES = {  # "dock 1 | dock 2" (the row's names) -> seconds
     "Grom'gol Base Camp, Stranglethorn Vale | Brill, Tirisfal Glades": 336.3,

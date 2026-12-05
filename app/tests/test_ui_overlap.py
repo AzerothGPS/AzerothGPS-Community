@@ -1084,3 +1084,79 @@ def _inside_spot(lua, G):
     b = G.mmButton
     return (b._pt[1] == "BOTTOMLEFT" and lua.eval("rawequal")(b._pt[2], G.mmAnchor) and b._pt[3] == "BOTTOMLEFT"
             and b._pt[4] == G.MINIMAP_LOGO_INSIDE and b._pt[5] == G.MINIMAP_LOGO_INSIDE)
+
+
+BOTTOM_PANEL = """
+  local box = WorldMapFrame.ScrollContainer
+  box.GetWidth = function() return 775 end
+  box.GetHeight = function() return 555 end
+  box.GetLeft = function() return 20 end
+  box.GetRight = function() return 795 end
+  box.GetBottom = function() return 10 end
+  box.GetTop = function() return 565 end
+  function AGPS_RECT(f, l, b, w, h, level)
+    f.GetLeft = function() return l end
+    f.GetBottom = function() return b end
+    f.GetWidth = function() return w end
+    f.GetHeight = function() return h end
+    f.GetFrameLevel = function() return level end
+    return f
+  end
+  -- (a panel across the map's bottom, 120 tall, mostly clear: the world map's own or another addon's, its readout in
+  -- the corner, as in Kooki3z's screenshot over Loch Modan)
+  AGPS_PANEL = AGPS_RECT(CreateFrame("Frame", nil, WorldMapFrame), 20, 10, 775, 120, 9300)
+  AGPS_NS.GPS.mapButtons.import.GetFrameLevel = function() return 4050 end
+"""
+
+
+def test_the_route_button_sits_as_low_in_the_world_map_as_in_the_gps_window(wm):  # noqa: F811
+    """Kooki3z 2026-12-04 for 1.4.7, a screenshot in the world map over Loch Modan: "on the world map, why are these
+    buttons so high?" Clear Route stood some 120 px up the map, over a panel along its bottom taken for a bar to go over
+    (G.RouteButtonY). Confirm Route and Clear Route sit as low in the world map as in the GPS window, just over our
+    coordinates line; only a bar along the map's bottom right under them (OpenMap's coordinates) lifts them over it."""
+    lua, ns = wm
+    G, st = ns.GPS, ns.settings.gps
+    was = st.useWorldMap
+
+    def y_now():
+        lua.execute("AGPS_T = (AGPS_T or 0) + 1")
+        G.Update()
+        return G.routeButtonY
+
+    ns.Nav.Clear()  # (no route: no height profile strip under the button, left by a test before)
+    lua.execute("local mx = AGPS_NS.GPS.mx if mx and mx.strip then mx.strip:Hide() end")
+
+    try:
+        st.useWorldMap = False
+        G.ApplySettings()
+        _layer_size(lua, ns, 775, 555)
+        in_window = y_now()
+        assert in_window == 22
+        st.useWorldMap = True
+        G.ApplySettings()
+        lua.globals().ToggleWorldMap()
+        assert G.WorldMapHosted()
+        lua.execute(BOTTOM_PANEL)
+        _layer_size(lua, ns, 775, 555)
+        G.ApplySettings()
+        assert any(o[3] - o[1] == 120 for o in (tuple(r.values()) for r in G.wmCoverRects.values()))  # (seen)
+        assert y_now() == in_window  # (the panel: not a bar, the button as low as in the window)
+        # (a bar under the button, OpenMap's coordinates' kind: over it, as before)
+        lua.execute("AGPS_RECT(CreateFrame('Frame', nil, WorldMapFrame.ScrollContainer), 300, 14, 200, 24, 9001)")
+        G.ApplySettings()
+        assert y_now() == 14 + 24 - 10 + 3
+    finally:
+        if G.WorldMapHosted():
+            lua.globals().ToggleWorldMap()
+        st.useWorldMap = was
+        lua.execute("if AGPS_PANEL then AGPS_PANEL:Hide() end AGPS_PANEL, AGPS_RECT = nil, nil")
+        lua.execute("AGPS_NS.GPS.mapButtons.import.GetFrameLevel = nil")
+        lua.execute("AGPS_NS.GPS.TopLayer().GetWidth, AGPS_NS.GPS.TopLayer().GetHeight = nil, nil")
+        lua.execute("""
+          local box = WorldMapFrame.ScrollContainer
+          box.GetLeft, box.GetRight, box.GetBottom, box.GetTop = nil, nil, nil, nil
+          box.GetWidth = function() return 700 end
+          box.GetHeight = function() return 460 end
+          box._kids = {}
+          WorldMapFrame._kids = {}
+        """)

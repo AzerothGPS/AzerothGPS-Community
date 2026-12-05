@@ -108,28 +108,32 @@ def test_no_map_only_with_the_map_in_the_world_map(nomap):
     lua, ns = nomap
     G, st = ns.GPS, ns.settings.gps
     lua.globals().DEFAULT_CHAT_FRAME = lua.eval("{ AddMessage = function() end }")
-    G.SetStyle("zone")
+    G.SetStyle("minimap")
     st.useWorldMap = False
     G.ApplySettings()
-    assert G.SetStyle("none") is False and st.style == "zone"  # (refused, said in chat)
+    assert G.SetStyle("none") is False and st.style == "minimap"  # (refused, said in chat)
     slash = lua.globals().SlashCmdList.AZEROTHGPS
     slash("style none")
-    assert st.style == "zone"
+    assert st.style == "minimap"
     st.useWorldMap = True
     G.ApplySettings()
-    assert G.SetStyle("none") is True and st.style == "none" and st.styleBeforeNone == "zone"
+    assert G.SetStyle("none") is True and st.style == "none" and st.styleBeforeNone == "minimap"
     # (the world map closed: the style picked before it, everything as before)
-    assert not G.WorldMapHosted() and not G.NoMapOn() and G.Style() == "zone"
+    assert not G.WorldMapHosted() and not G.NoMapOn() and G.Style() == "minimap"
     lua.globals().ToggleWorldMap()
     assert G.NoMapOn() and G.Style() == "none"
     lua.globals().ToggleWorldMap()
     st.useWorldMap = False  # (the option off: the style before it too, the setting kept)
     G.ApplySettings()
-    assert G.Style() == "zone" and st.style == "none"
+    assert G.Style() == "minimap" and st.style == "none"
     slash("style seamless")
     st.useWorldMap = True
     slash("style nomap")
     assert st.style == "none" and st.styleBeforeNone == "seamless"
+    # (1.4.7: No Change, "nochange" too)
+    slash("style minimap")
+    slash("style nochange")
+    assert st.style == "none" and st.styleBeforeNone == "minimap"
 
 
 def test_no_map_draws_no_ground_but_the_route_and_icons_north_up(nomap):
@@ -179,57 +183,100 @@ def _scales(lua, ns, mid):
     return [base * k for k in (1, 2, 3)]
 
 
-def test_on_the_games_map_the_view_keeps_to_its_zoom_steps_and_range(nomap):
+# The game's own map canvas's view (its scroll container's middle and scale, as G.NoMapCanvas reads it): Tirisfal's map,
+# its art its rectangle's shape.
+GAME_VIEW = """
+  AGPS_GM = { ux = 0.5, uy = 0.5, k = 1.4 }
+  local b = AGPS_NS.Maps[1420].bounds
+  local box = WorldMapFrame.ScrollContainer
+  box.GetCurrentScrollX = function() return AGPS_GM.ux end
+  box.GetCurrentScrollY = function() return AGPS_GM.uy end
+  box.GetCanvasScale = function() return AGPS_GM.k end
+  box.Child.GetHeight = function() return 1002 * (b[3] - b[1]) / (b[4] - b[2]) end
+  AGPS_WMS.map = 1420
+"""
+# Our frame's mouse and wheel as the game keeps them (the stand-in's don't record).
+FRAME_MOUSE = """
+  local f = AzerothGPSFrame
+  f.EnableMouseWheel = function(s, v) s._wheel = v and true or false end
+  f.IsMouseWheelEnabled = function(s) return s._wheel ~= false end
+  f.EnableMouse = function(s, v) s._mouse = v and true or false end
+  f.IsMouseEnabled = function(s) return s._mouse ~= false end
+"""
+FRAME_MOUSE_UNDO = """
+  local f = AzerothGPSFrame
+  f.EnableMouseWheel, f.IsMouseWheelEnabled, f.EnableMouse, f.IsMouseEnabled, f._wheel, f._mouse = nil
+"""
+
+
+def test_on_the_games_map_ours_follows_its_view_and_adds_no_zoom_or_controls(nomap):
+    """Kooki3z 2026-12-04: "scrolling into the zone doesn't work, basically no map zoom/controls work with no change
+    enabled. Just the ability to plot routes, look inside buildings, and our icons." No Change without OpenMap: the
+    game's own map leads (its own wheel zoom, its clicks), ours follows its view exactly, as it follows OpenMap's, and
+    never drives it; our frame lets the wheel through to it; our zoom (the wheel, keys and buttons, the controller) does
+    nothing. On a map ours can't follow (Azeroth's), ours hides and the mouse is the game's. Another style: as ever."""
     lua, ns = nomap
     G, st = ns.GPS, ns.settings.gps
     _open(lua, ns)
-    assert G.SetStyle("none")
-    G.Follow()
+    lua.execute(GAME_VIEW + FRAME_MOUSE)
+    frame = lua.eval("AzerothGPSFrame")
+    cv = G.Canvas()
+    was = st.zoom
+    try:
+        assert G.SetStyle("none")
+        assert G.NoMapPanBlocked()
+        gm = lua.eval("AGPS_GM")
+        b = list(ns.Maps[1420].bounds.values())
+        W, H = b[3] - b[1], b[2] - b[0]
+        child = lua.eval("WorldMapFrame.ScrollContainer.Child")
+        cw, ch = child.GetWidth(child), child.GetHeight(child)
+        maps = lua.eval("#AGPS_WMS.maps")
 
-    def drawn(zoom):
-        st.zoom = zoom
-        lua.execute("AGPS_T = AGPS_T + 1")
-        G.Update()
-        G.WorldMapSync()
-        return lua.eval("AGPS_WMS.map"), lua.eval("AGPS_WMS.zooms[#AGPS_WMS.zooms][1]")
+        def check():
+            _tick(lua, G)
+            x, y, cont, rot, s, _ = G.ViewState()
+            assert cont == 0 and rot == 0
+            for px, py in ((2254.0, 293.0), (1500.0, -900.0), (3600.0, 2800.0)):
+                hx, hy = (b[3] - py) / W, (b[2] - px) / H
+                want = ((hx - gm.ux) * cw * gm.k, (gm.uy - hy) * ch * gm.k)  # (where the game's canvas puts it)
+                east, north = (y - py) * s, (px - x) * s  # (where ours draws it)
+                assert east == pytest.approx(want[0], abs=1e-6) and north == pytest.approx(want[1], abs=1e-6)
+            return s
 
-    # (Brill: Tirisfal's map, one of its three steps; the deepest for a zoom closer than it goes)
-    mid, sc = drawn(60)
-    assert mid == 1420 and sc == pytest.approx(_scales(lua, ns, mid)[2])
-    mid2, sc2 = drawn(900)
-    assert mid2 == 1420 and min(abs(math.log(sc2 / k)) for k in _scales(lua, ns, mid2)) < 1e-9
-    # (zoomed out past the zone: the continent's map, at its own steps; no further out than it fits)
-    mid3, sc3 = drawn(200000)
-    assert ns.Maps[mid3].type == 2 and sc3 == pytest.approx(_scales(lua, ns, mid3)[0])
-    # the view's middle within the game's own scroll limits: never pulled off ours
-    x, y, cont, rot, s, _ = G.ViewState()
-    b = list(ns.Maps[mid3].bounds.values())
-    c = G.Canvas()
-    w, h = c.GetWidth(c), c.GetHeight(c)
-    assert b[1] + w / 2 / s - 1e-6 <= y <= b[3] - w / 2 / s + 1e-6 or y == pytest.approx((b[1] + b[3]) / 2)
-    assert b[0] + h / 2 / s - 1e-6 <= x <= b[2] - h / 2 / s + 1e-6 or x == pytest.approx((b[0] + b[2]) / 2)
-    # the wheel: one step at a time, in and out, and no further than the map goes
-    drawn(60)
-    zooms = []
-    for _ in range(3):
-        assert G.NoMapWheel(-1) is True
-        lua.execute("AGPS_T = AGPS_T + 1")
-        G.Update()
-        zooms.append(G.ViewState()[4])
-    assert zooms[0] > zooms[1] > zooms[2]  # (each notch out: a smaller scale)
-    G.NoMapWheel(1)
-    lua.execute("AGPS_T = AGPS_T + 1")
-    G.Update()
-    assert G.ViewState()[4] == pytest.approx(zooms[1])
-    drawn(60)
-    s0 = G.ViewState()[4]
-    assert G.NoMapWheel(1) is True  # (the closest step: taken, nothing changes)
-    lua.execute("AGPS_T = AGPS_T + 1")
-    G.Update()
-    assert G.ViewState()[4] == pytest.approx(s0)
-    # (another style: the wheel is the map's own again)
-    G.SetStyle("minimap")
-    assert G.NoMapWheel(1) is False
+        s1 = check()
+        assert frame.IsMouseWheelEnabled(frame) is False  # (the wheel passes to the game's map under ours)
+        assert frame.IsMouseEnabled(frame) is True and cv._alpha in (None, 1)  # (the clicks ours: a stop's double-click)
+        # the game's own wheel zoom and pan: followed
+        lua.execute("AGPS_GM.k = 3.1 AGPS_GM.ux = 0.62 AGPS_GM.uy = 0.41")
+        s2 = check()
+        assert s2 == pytest.approx(s1 * 3.1 / 1.4)
+        # never driven: its map, zoom and scroll are its own
+        assert G.WorldMapSync() is False and lua.eval("#AGPS_WMS.maps") == maps
+        # no zoom of ours: the wheel, the zoom keys and buttons, the controller's zoom
+        z0 = st.zoom
+        assert G.NoMapWheel(1) is True and G.NoMapWheel(-1) is True
+        G.WheelZoom(0.5)
+        G.WheelAt(2.0, 10, 10)
+        G.PadZoom(0.5, 1 / 60)
+        frame._scripts.OnMouseWheel(frame, 1)
+        assert st.zoom == z0 and check() == pytest.approx(s2)
+        assert lua.eval("#AGPS_WMS.maps") == maps
+        # a map ours can't follow (Azeroth's, the cosmic one): ours hidden, the mouse the game's
+        lua.execute("AGPS_WMS.map = 987654")
+        _tick(lua, G)
+        assert cv._alpha == 0 and frame.IsMouseEnabled(frame) is False
+        lua.execute("AGPS_WMS.map = 1420")
+        check()
+        assert cv._alpha == 1 and frame.IsMouseEnabled(frame) is True
+        # another style: the wheel and zoom ours again
+        assert G.SetStyle("minimap")
+        _tick(lua, G)
+        assert frame.IsMouseWheelEnabled(frame) is True and G.NoMapWheel(1) is False
+        G.WheelZoom(0.5)
+        assert st.zoom < z0
+    finally:
+        st.zoom = was
+        lua.execute(FRAME_MOUSE_UNDO)
 
 
 def test_over_openmap_its_view_is_followed_exactly(nomap):
@@ -287,10 +334,10 @@ def test_over_openmap_its_view_is_followed_exactly(nomap):
     shown = lua.eval("AGPS_OM.shown")
     assert shown is not None
     assert shown[1] == pytest.approx((b[3] - 293.0) / W / 2) and shown[2] == pytest.approx((b[2] - 2254.0) / H / 2)
-    # OpenMap's stitched map off (Blizzard's again): the game's map, driven on its steps as without it
+    # OpenMap's stitched map off (Blizzard's again): the game's own map, leading as without us (1.4.7), never driven
     lua.execute("AGPS_OM.on = false AGPS_T = AGPS_T + 1")
     G.Update()
-    assert G.WorldMapSync() is True
+    assert G.WorldMapSync() is False and lua.eval("#AGPS_WMS.maps") == maps
 
 
 # hooksecurefunc as the game has it (the stand-in's does nothing): after the method, with its arguments
@@ -452,9 +499,14 @@ def test_confirm_route_and_the_way_back_show_on_no_map(nomap, openmap):
         _tick(lua, G)
         assert G.NoMapOn() and G.NoMapStitched() is openmap
         assert not btn._shown and not G.crossShown
-        # a drag on the map: the crosshair, Confirm Route and the way back
+        # a drag on the map: the crosshair, Confirm Route and the way back. (1.4.7, Kooki3z 2026-12-04: on the game's own
+        # map No Change takes no pan, "since the original map doesn't either": nothing moves, nothing shown)
+        x0, y0 = tuple(G.ViewState())[:2]
         _drag_map(lua, G, 60, 20)
-        for _ in range(3):  # (and kept as OpenMap's view is followed at each redraw)
+        if not openmap:
+            assert not G.crossShown and not btn._shown and not G.IsFree()
+            assert tuple(G.ViewState())[:2] == (pytest.approx(x0), pytest.approx(y0))
+        for _ in range(3 if openmap else 0):  # (and kept as OpenMap's view is followed at each redraw)
             assert G.crossShown and btn._shown and back._shown
             assert btn._text == "Confirm Route"
             _tick(lua, G)
@@ -463,12 +515,12 @@ def test_confirm_route_and_the_way_back_show_on_no_map(nomap, openmap):
             y = btn._pts["BOTTOM"][3]
             assert y >= 32 + 3 and G.routeButtonY == y
             # (and the strip, when there's one, over it: G.mx.below's button)
-        x, y, cont = tuple(G.ViewState())[:3]
-        btn._scripts.OnClick(btn)
-        assert N.dest is not None and (N.dest.x, N.dest.y) == (pytest.approx(x), pytest.approx(y))
-        _tick(lua, G)
-        assert not G.crossShown and not btn._shown  # (routed: no crosshair)
-        N.Clear()
+            x, y, cont = tuple(G.ViewState())[:3]
+            btn._scripts.OnClick(btn)
+            assert N.dest is not None and (N.dest.x, N.dest.y) == (pytest.approx(x), pytest.approx(y))
+            _tick(lua, G)
+            assert not G.crossShown and not btn._shown  # (routed: no crosshair)
+            N.Clear()
         # a double-clicked stop: Confirm Route (1); Back to Your Position drops it
         G.Follow()
         _tick(lua, G)
@@ -877,6 +929,9 @@ def test_each_d_pad_way_pans_only_that_way_and_a_resting_stick_none(omview, wher
             _settle(lua, ns, 5)
             x1, y1 = _view_moved(lua, ns, om)
             along, across = (x1 - x0) * ex + (y1 - y0) * ey, (x1 - x0) * ey + (y1 - y0) * ex
+            if where == "game's map":  # (1.4.7: No Change on the game's own map takes no pan, the controller's too)
+                assert (x1, y1) == (pytest.approx(x0, abs=1e-6), pytest.approx(y0, abs=1e-6)), key
+                continue
             assert along > 0.5 * 20 * P.PAN_UI * dt and abs(across) < 0.5, (key, along, across)
             if om:
                 assert along == pytest.approx(20 * P.PAN_UI * dt, rel=0.1), key
@@ -889,6 +944,8 @@ def test_each_d_pad_way_pans_only_that_way_and_a_resting_stick_none(omview, wher
             _settle(lua, ns, 5)
             if om:
                 assert (V.scale / k0) ** sign > 1.05, key
+            elif where == "game's map":  # (1.4.7: no zoom of ours on the game's own map, the controller's neither)
+                assert st.zoom == z0, key
             else:
                 assert (z0 / st.zoom) ** sign > 1.05, key  # (ours: fewer yards in, more out)
     finally:
@@ -898,13 +955,13 @@ def test_each_d_pad_way_pans_only_that_way_and_a_resting_stick_none(omview, wher
 
 
 def test_off_openmap_the_controller_pans_and_zooms_as_before(omview):
-    """The other styles, and No Map over the game's own map: the controller's pan and zoom are ours, as before;
-    OpenMap's view isn't touched."""
+    """The other styles: the controller's pan and zoom are ours, as before (No Change over the game's own map: neither,
+    since 1.4.7); OpenMap's view isn't touched."""
     lua, ns = omview
     G, V, st = ns.GPS, lua.eval("AGPS_OMV"), ns.settings.gps
     was = st.zoom
     try:
-        for style, stitched in (("minimap", True), ("zone", True), ("nospoiler", True), ("none", False)):
+        for style, stitched in (("minimap", True), ("seamless", True), ("none", False)):
             lua.execute(f"AGPS_OM.on = {'true' if stitched else 'false'}")
             assert G.SetStyle(style)
             G.Follow()
@@ -915,12 +972,16 @@ def test_off_openmap_the_controller_pans_and_zooms_as_before(omview):
             _settle(lua, ns, 10)
             _hold(lua)
             _frame(lua, ns)
-            assert G.ViewState()[1] != pytest.approx(x0), style  # (our view panned)
+            # (our view panned; 1.4.7: No Change on the game's own map takes no pan, Kooki3z 2026-12-04)
+            assert (G.ViewState()[1] != pytest.approx(x0)) is (style != "none"), style
             z0 = st.zoom
             _hold(lua, zoomIn=True)
             _settle(lua, ns, 10)
             _hold(lua)
-            assert st.zoom < z0, style  # (our zoom in: fewer yards)
+            if style == "none":  # (1.4.7: no zoom of ours on the game's own map, Kooki3z 2026-12-04)
+                assert st.zoom == z0, style
+            else:
+                assert st.zoom < z0, style  # (our zoom in: fewer yards)
             assert V.glides == glides and G.noMapPad is None, style  # (OpenMap's view never driven)
     finally:
         lua.execute("AGPS_OM.on = true")
@@ -940,7 +1001,8 @@ def test_options_says_in_red_what_no_map_lacks_only_while_it_is_picked(nomap):
     O, G, st = ns.Options, ns.GPS, ns.settings.gps
     O.Show()
     O.ShowPage("Map")
-    red, om_red = O.noMapNotice, O.noMapOpenMapNotice
+    red, om_red, ins = O.noMapNotice, O.noMapOpenMapNotice, O.noMapInsidesNotice
+    st.noMapInsides = False  # (1.4.7: the full list with No Change's building insides off; on, a shorter one, below)
     dd = next(c.control for c in O.settingControls.values() if c.key == "style")
     was = st.useWorldMap
     try:
@@ -950,7 +1012,7 @@ def test_options_says_in_red_what_no_map_lacks_only_while_it_is_picked(nomap):
         assert O.WARN_RED == "|cffff4040" and text.startswith(O.WARN_RED + "NOTICE:|r ")
         assert text.count("|c") == 1 and text.count("|r") == 1 and "NOTICE" not in om_text and "|c" not in om_text
         assert str(red._fontObject) == "GameFontDisableSmall" and str(om_red._fontObject) == "GameFontDisableSmall"
-        assert text.startswith(O.WARN_RED + "NOTICE:|r No Map can't show ")
+        assert text.startswith(O.WARN_RED + "NOTICE:|r No change with Show building insides off can't show ")
         for item in ("building and cave maps", "floors", "NPCs inside", "stops placed inside caves"):
             assert item in text
         assert "OpenMap addon" in om_text and "follow you" in om_text and "zoom in near a stop" in om_text
@@ -960,16 +1022,17 @@ def test_options_says_in_red_what_no_map_lacks_only_while_it_is_picked(nomap):
         # another style: hidden
         st.useWorldMap = True
         G.ApplySettings()
-        G.SetStyle("zone")
+        G.SetStyle("minimap")
         O.Refresh()
         assert red._shown is False and om_red._shown is False
         under = dd._pt[3]
         # No Map with the world map: shown, live (SetStyle refreshes Options); the OpenMap line not without OpenMap
         assert G.SetStyle("none")
         assert red._shown is True and om_red._shown is False
+        assert O.noMapPanNotice._shown is True  # (1.4.7: the game's own map takes no pan, G.NoMapPanBlocked)
         lua.execute(OPENMAP)
         O.Refresh()
-        assert red._shown is True and om_red._shown is True
+        assert red._shown is True and om_red._shown is True and O.noMapPanNotice._shown is False
         # the world map option off: No Map isn't drawn, nothing said
         st.useWorldMap = False
         G.ApplySettings()
@@ -978,18 +1041,28 @@ def test_options_says_in_red_what_no_map_lacks_only_while_it_is_picked(nomap):
         st.useWorldMap = True
         G.ApplySettings()
         O.Refresh()
-        assert red._shown is True
+        assert red._shown is True and ins._shown is False
+        # (1.4.7: Show building insides on, the default: the shorter notice in its place)
+        st.noMapInsides = True
+        O.Refresh()
+        assert red._shown is False and ins._shown is True and om_red._shown is True
+        assert str(ins._text) == (O.WARN_RED + "NOTICE:|r No change shows only the inside map you're in and your "
+                                  "route's cave, never one under the mouse.")
+        st.noMapInsides = False
+        O.Refresh()
+        assert red._shown is True and ins._shown is False
         lua.execute("OpenMapAPI = nil")  # (the gold hint for OpenMap's players hidden too, for the room's check)
-        G.SetStyle("zone")
-        assert red._shown is False and om_red._shown is False and dd._pt[3] == under
+        G.SetStyle("minimap")
+        assert red._shown is False and om_red._shown is False and ins._shown is False and dd._pt[3] == under
         # (the style notes: a sentence or two each)
         notes = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._kind == "FontString"]
-        for start in ("OpenMap (the default", "Terrain: the ground", "No Map (with", "Using the OpenMap addon?"):
+        for start in ("OpenMap (the default", "Terrain: the ground", "No change (with", "Using the OpenMap addon?"):
             n = next(t for t in notes if t.startswith(start))
             assert len(n) <= 200, n
         assert any(t.startswith("OpenMap (the default") and "/reload" in t for t in notes)
     finally:
         lua.execute("OpenMapAPI = nil")
+        st.noMapInsides = True
         st.useWorldMap = was
         G.ApplySettings()
         O.Refresh()
@@ -1021,6 +1094,7 @@ def test_what_the_notice_lists_is_off_on_no_map(nomap):
     G, N, WG, st = ns.GPS, ns.Nav, ns.WorldGrid, ns.settings.gps
     _open(lua, ns)
     was_zoom = st.zoom
+    st.noMapInsides = False  # (1.4.7: No Change with Show building insides off, as No Map was; on: the test below)
     try:
         # a building's inside map and the NPCs in it
         assert G.SetStyle("minimap")
@@ -1046,7 +1120,7 @@ def test_what_the_notice_lists_is_off_on_no_map(nomap):
             assert (z < ground - G.CAVE_UNDER_YD) is shown, (style, z, ground)  # (No Map: the ground over it)
         N.dest = None
         # a controller's pan in the other styles too (only over OpenMap's map it doesn't, below)
-        for style in ("minimap", "zone", "nospoiler"):
+        for style in ("minimap", "seamless"):
             assert G.SetStyle(style)
             G.Follow()
             _tick(lua, G)
@@ -1079,7 +1153,7 @@ def test_what_the_notice_lists_is_off_on_no_map(nomap):
                 for _ in range(3):
                     G.PadPan(40, 0)
                     _tick(lua, G)
-                assert (G.ViewState()[1] == pytest.approx(xa)) is openmap  # (this stub's view never moves)
+                assert G.ViewState()[1] == pytest.approx(xa)  # (this stub's view never moves; the game's map: no pan, 1.4.7)
                 assert (lua.eval("AGPS_OM and AGPS_OM.shown or nil") is not None) is openmap
                 ns.Nav.Clear()
             finally:
@@ -1089,4 +1163,420 @@ def test_what_the_notice_lists_is_off_on_no_map(nomap):
         ns.Nav.Clear()
         G.hoverInside, G.hoverInsideKey = None, None
         st.zoom = was_zoom
+        st.noMapInsides = True
         lua.execute("OpenMapAPI = nil")
+
+
+# ------------------------------------------------- 1.4.7: No Change and its "Show building insides" (on by default)
+
+GOLDSHIRE_INN = "AGPS_POS[1], AGPS_POS[2], AGPS_POS[3], AGPS_POS[4] = -9466.0, 16.0, 0, 63.0"  # (the Lion's Pride Inn)
+
+
+def test_no_change_with_building_insides_shows_the_inside_you_are_in_and_the_routes_cave(nomap):
+    """Kooki3z 2026-12-04: "rename No Map to 'No Change' or something and add a checkbox to still show indoor buildings
+    or not with that". On (the default): the inside map of the building the player is in, drawn alone over the map
+    under it (no terrain round it), and the route's cave with a stop on its floor; never a building or cave under the
+    mouse with the OpenMap addon installed (without it, one hovered shows too). Off: none of ours, as No Map was. Caves
+    count as insides."""
+    lua, ns = nomap
+    G, N, WG, st = ns.GPS, ns.Nav, ns.WorldGrid, ns.settings.gps
+    _open(lua, ns)
+    was_zoom = st.zoom
+    lua.execute("AGPS_POS_NC = { AGPS_POS[1], AGPS_POS[2], AGPS_POS[3], AGPS_POS[4] } AGPS_INDOORS_NC = IsIndoors")
+    try:
+        assert st.noMapInsides is True and G.NoMapInsides()
+        assert G.SetStyle("none")
+        # standing in the inn: its inside map, the rooms alone (no terrain round them), only while the option's on
+        lua.execute(GOLDSHIRE_INN + " IsIndoors = function() return true end")
+        for insides in (True, False, True):
+            st.noMapInsides = insides
+            G.Follow()
+            _tick(lua, G)
+            _tick(lua, G)
+            assert G.NoMapOn() and G.Style() == "none"
+            assert (G.shownInside is not None) is insides, insides
+            assert (G.inside is not None) is insides, insides
+            assert (len(G.laidTiles.quads) > 0) is insides, insides  # (No Map's none, else the rooms)
+            assert not G.shownView.interiorTerrain and not G.shownView.interiorSpot  # (the map under it shows round it)
+        # (the inside maps option off: none either, whatever this one says)
+        st.interiors = False
+        _tick(lua, G)
+        assert not G.NoMapInsides() and G.shownInside is None
+        st.interiors = True
+        lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3], AGPS_POS[4] = AGPS_POS_NC[1], AGPS_POS_NC[2], AGPS_POS_NC[3], "
+                    "AGPS_POS_NC[4] IsIndoors = AGPS_INDOORS_NC")
+        # a building under the mouse (Kooki3z, the same day: "with Show building insides on and OpenMap not installed,
+        # hovering the mouse over a building in No Change shows its inside map, the way OpenMap mode does"): its inside
+        # map and its NPCs with the option on and no OpenMap addon; off, or with the OpenMap addon, none
+        lua.execute(GAME_VIEW)  # (the game's own map shows Tirisfal's: a zone's map)
+        for insides, openmap in ((True, False), (False, False), (True, True)):
+            st.noMapInsides = insides
+            if openmap:
+                lua.execute(OPENMAP)
+            try:
+                assert G.NoMapHoverInsides() is (insides and not openmap)
+                npcs = _hover_building(lua, ns, *BRILL_TAVERN)
+                assert bool(npcs) is (insides and not openmap), (insides, openmap, G.viewZoom)
+                assert (G.shownInside is not None) is (insides and not openmap), (insides, openmap)
+            finally:
+                if openmap:
+                    lua.execute("OpenMapAPI = nil")
+                G.hoverInside, G.hoverInsideKey = None, None
+        st.noMapInsides = True
+        lua.execute("WorldMapFrame.ScrollContainer.GetCurrentScrollX = nil")  # (ours looks where it's told again)
+        # the route's cave and a stop on its floor: shown with the option on, not off
+        WG.Set(True)
+        cave = G.CaveAt(1, *WAILING_CAVERNS)
+        ground = ns.Ground.Sample(1, *WAILING_CAVERNS)
+        floor = G.CaveFloorZ(1, WAILING_CAVERNS[0], WAILING_CAVERNS[1], ground)
+        assert cave is not None and floor is not None
+        N.dest = lua.eval("{ x = %f, y = %f, cont = 1, z = %f }" % (WAILING_CAVERNS[0], WAILING_CAVERNS[1], floor))
+        for insides in (True, False):
+            st.noMapInsides = insides
+            G.LookAt(1, WAILING_CAVERNS[0], WAILING_CAVERNS[1], 120)
+            _tick(lua, G)
+            assert (G.hoveredCave == cave) is insides, insides
+            z = G.MapStopZ(1, *WAILING_CAVERNS)
+            assert (z < ground - G.CAVE_UNDER_YD) is insides, (insides, z, ground)
+    finally:
+        N.dest = None
+        ns.Nav.Clear()
+        G.hoverInside, G.hoverInsideKey = None, None
+        st.zoom, st.noMapInsides, st.interiors = was_zoom, True, True
+        lua.execute("AGPS_POS[1], AGPS_POS[2], AGPS_POS[3], AGPS_POS[4] = AGPS_POS_NC[1], AGPS_POS_NC[2], AGPS_POS_NC[3], "
+                    "AGPS_POS_NC[4] IsIndoors = AGPS_INDOORS_NC")
+
+
+def test_show_building_insides_is_under_the_map_style_and_on_only_with_no_change(nomap):
+    """Options > Map > Map style: "Show building insides" (sentence case), on by default, gray unless No Change is
+    picked; ticking it sets `noMapInsides` and the map follows at once."""
+    lua, ns = nomap
+    O, G, st = ns.Options, ns.GPS, ns.settings.gps
+    O.Show()
+    O.ShowPage("Map")
+    _open(lua, ns)
+    try:
+        cb = next(c.control for c in O.settingControls.values() if c.key == "noMapInsides")
+        assert str(cb.label._text) == "Show building insides"
+        assert G.SetStyle("minimap")
+        O.Refresh()
+        assert cb.agpsOn is False and cb.GetChecked(cb) is True
+        assert G.SetStyle("none")
+        O.Refresh()
+        assert cb.agpsOn is True
+        cb.SetChecked(cb, False)
+        cb._scripts.OnClick(cb)
+        assert st.noMapInsides is False and not G.NoMapInsides()
+        cb.SetChecked(cb, True)
+        cb._scripts.OnClick(cb)
+        assert st.noMapInsides is True and G.NoMapInsides()
+    finally:
+        st.noMapInsides = True
+        O.Toggle()
+
+
+@pytest.mark.parametrize("openmap", [False, True])
+def test_no_change_pans_only_over_openmaps_map(nomap, openmap):
+    """Kooki3z 2026-12-04: no panning in No Change unless the OpenMap addon is there, "since the original map doesn't
+    either, that goes for controller too". On the game's own map a mouse drag and the controller's pan (G.PadPan, the
+    stick's and the pan keys') move nothing, nor (later the same day) any zoom of ours. Over OpenMap's stitched map a
+    drag and a pan move its view, ours following it, as before."""
+    lua, ns = nomap
+    G, st = ns.GPS, ns.settings.gps
+    _open(lua, ns)
+    if openmap:
+        lua.execute(OPENMAP)
+    try:
+        assert G.SetStyle("none")
+        G.Follow()
+        _tick(lua, G)
+        assert G.NoMapOn() and G.NoMapPanBlocked() is (not openmap)
+        x0, y0 = tuple(G.ViewState())[:2]
+        _drag_map(lua, G, 80, 30)
+        assert G.IsFree() is openmap and G.crossShown is openmap
+        if not openmap:
+            assert tuple(G.ViewState())[:2] == (pytest.approx(x0), pytest.approx(y0))
+            for _ in range(3):
+                G.PadPan(40, 0)
+                G.PadPan(40, 0, 1 / 60)
+                _tick(lua, G)
+            assert tuple(G.ViewState())[:2] == (pytest.approx(x0), pytest.approx(y0)) and not G.IsFree()
+            s0 = tuple(G.ViewState())[4]
+            assert G.NoMapWheel(-1) is True  # (taken, nothing done: the wheel is the game's map's own since 1.4.7)
+            _tick(lua, G)
+            assert tuple(G.ViewState())[4] == pytest.approx(s0)
+        else:
+            lua.execute("AGPS_OM.shown = nil")
+            G.PadPan(40, 0)
+            assert lua.eval("AGPS_OM.shown") is not None  # (OpenMap's view asked to glide: the pan goes through)
+        # another style: panning as ever
+        assert G.SetStyle("minimap")
+        G.Follow()
+        _tick(lua, G)
+        xa = G.ViewState()[1]
+        G.PadPan(40, 0)
+        _tick(lua, G)
+        assert G.ViewState()[1] != pytest.approx(xa) and not G.NoMapPanBlocked()
+    finally:
+        lua.execute("OpenMapAPI = nil")
+        G.Follow()
+
+
+# ------------------------------------- 1.4.7: No Change on the game's own map clicks as that map does (Kooki3z 2026-12-04)
+
+CLICKS = """
+  AGPS_TIMERS = {} AGPS_AFTER_WAS = C_Timer.After
+  C_Timer.After = function(s, f) AGPS_TIMERS[#AGPS_TIMERS + 1] = { s, f } end
+  AGPS_GIP_WAS = C_Map.GetMapInfoAtPosition
+  C_Map.GetMapInfoAtPosition = function(id, u, v) AGPS_ASKED = { id, u, v } return { mapID = 1458 } end
+  WorldMapFrame.GetNormalizedCursorPosition = function() return 0.3, 0.6 end
+  AGPS_ADDP_WAS = AGPS_NS.GPS.AddPending
+  AGPS_ADDED = 0
+  AGPS_NS.GPS.AddPending = function() AGPS_ADDED = AGPS_ADDED + 1 end
+  AGPS_CUR_WAS = GetCursorPosition GetCursorPosition = function() return 300, 300 end
+"""
+CLICKS_UNDO = """
+  C_Timer.After = AGPS_AFTER_WAS C_Map.GetMapInfoAtPosition = AGPS_GIP_WAS
+  WorldMapFrame.GetNormalizedCursorPosition = nil AGPS_NS.GPS.AddPending = AGPS_ADDP_WAS
+  GetCursorPosition = AGPS_CUR_WAS
+"""
+
+
+def _click(lua, button="LeftButton"):
+    frame = lua.eval("AzerothGPSFrame")
+    frame._scripts.OnMouseDown(frame, button)
+    frame._scripts.OnMouseUp(frame, button)
+
+
+def _run_click_timers(lua):
+    """The delayed single clicks (the double-click's time gone by): run, and how many there were."""
+    return lua.eval("""(function()
+      local n = 0
+      for _, t in ipairs(AGPS_TIMERS) do
+        if math.abs(t[1] - 0.45) < 1e-6 then n = n + 1 t[2]() end
+      end
+      AGPS_TIMERS = {}
+      return n
+    end)()""")
+
+
+@pytest.mark.parametrize("openmap", [False, True])
+def test_no_change_single_clicks_go_through_to_the_games_map(nomap, openmap):
+    """Kooki3z 2026-12-04: "for the No change option, should I be able to click zones? This is how the blizzard default
+    map works". Without OpenMap, a single left-click goes into the zone or continent area under it (the game's own
+    C_Map.GetMapInfoAtPosition at its cursor, its SetMapID), once the double-click's time has gone by; a double-click
+    still sets a stop and goes nowhere; right-click goes out to the map above. Over OpenMap's map, OpenMap's own."""
+    lua, ns = nomap
+    G = ns.GPS
+    _open(lua, ns)
+    lua.execute(GAME_VIEW + FRAME_MOUSE + CLICKS)
+    if openmap:
+        lua.execute(OPENMAP)
+    try:
+        assert G.SetStyle("none")
+        _tick(lua, G)
+        assert G.NoMapPanBlocked() is (not openmap)
+        # a single click: into the area under it, after the double-click's time
+        lua.execute("AGPS_T = AGPS_T + 5")
+        _click(lua)
+        assert lua.eval("AGPS_WMS.map") == 1420  # (not at once: it may be a double-click's first)
+        assert _run_click_timers(lua) == (0 if openmap else 1)
+        if openmap:
+            assert lua.eval("AGPS_WMS.map") == 1420 and lua.eval("#AGPS_WMS.maps") == 0  # (OpenMap's own click)
+        else:
+            assert lua.eval("AGPS_WMS.map") == 1458
+            assert list(lua.eval("AGPS_ASKED").values()) == [1420, pytest.approx(0.3), pytest.approx(0.6)]
+        # a double-click: a stop, and the map stays
+        lua.execute("AGPS_WMS.map = 1420 AGPS_T = AGPS_T + 5")
+        _click(lua)
+        _click(lua)
+        assert lua.eval("AGPS_ADDED") == 1
+        _run_click_timers(lua)
+        assert lua.eval("AGPS_WMS.map") == 1420
+        # right-click: the map above (Tirisfal's parent, the Eastern Kingdoms)
+        lua.execute("AGPS_T = AGPS_T + 5")
+        frame = lua.eval("AzerothGPSFrame")
+        frame._scripts.OnMouseDown(frame, "RightButton")
+        assert lua.eval("AGPS_WMS.map") == (1420 if openmap else ns.Maps[1420].parent)
+        assert ns.Maps[1420].parent == 1415
+    finally:
+        lua.execute(CLICKS_UNDO + FRAME_MOUSE_UNDO)
+
+
+def test_no_change_lights_the_zone_under_the_mouse_on_the_games_map(nomap):
+    """Our frame holds the mouse over the game's map, so the game's own zone highlight can't show: ours, its art from
+    C_Map.GetMapHighlightInfoAtPosition at the game's cursor, only while the mouse is over the map."""
+    lua, ns = nomap
+    G = ns.GPS
+    _open(lua, ns)
+    lua.execute(GAME_VIEW + """
+      WorldMapFrame.GetNormalizedCursorPosition = function() return 0.3, 0.6 end
+      AGPS_GHI_WAS = C_Map.GetMapHighlightInfoAtPosition
+      C_Map.GetMapHighlightInfoAtPosition = function() return 136000, nil, 0.8, 0.7, 0.2, 0.1, 0.4, 0.3 end
+      AzerothGPSFrame.IsMouseOver = function() return AGPS_OVER end
+    """)
+    try:
+        assert G.SetStyle("none")
+        _tick(lua, G)
+        lua.execute("AGPS_OVER = true")
+        assert G.NoMapHighlight() is True
+        t = G.noMapHighlight
+        assert t._shown and t._tex == 136000
+        lua.execute("AGPS_OVER = false")
+        assert G.NoMapHighlight() is False and not t._shown
+    finally:
+        lua.execute("WorldMapFrame.GetNormalizedCursorPosition = nil C_Map.GetMapHighlightInfoAtPosition = AGPS_GHI_WAS "
+                    "AzerothGPSFrame.IsMouseOver = nil")
+
+
+def test_no_change_hovered_insides_on_any_zone_or_city_map_at_any_zoom(nomap):
+    """Kooki3z 2026-12-04: with No Change, building insides on and no OpenMap, a building hovered shows its inside on
+    any zone or city map, whatever the map's zoom or scale; not on a continent's map. With OpenMap enabled, the zoom
+    check as before."""
+    lua, ns = nomap
+    G, st = ns.GPS, ns.settings.gps
+    _open(lua, ns)
+    lua.execute(GAME_VIEW + "AGPS_GM.k = 1")  # (Tirisfal's map all in the window: the game's map zoomed out)
+    try:
+        assert G.SetStyle("none") and G.NoMapHoverInsides()
+        far = G.InteriorZoomYd() * 40
+        for mid, ok in ((1420, True), (1453, True), (1415, False)):  # (a zone's map, Stormwind City's, a continent's)
+            lua.execute(f"AGPS_WMS.map = {mid}")
+            assert G.InteriorZoomOK(far) is ok and G.InteriorZoomOK(1) is ok, mid
+        lua.execute("AGPS_WMS.map = 1420")
+        npcs = _hover_building(lua, ns, *BRILL_TAVERN)
+        assert npcs and G.shownInside is not None and G.viewZoom > G.InteriorZoomYd()
+        G.hoverInside, G.hoverInsideKey = None, None
+        lua.execute(OPENMAP)  # (OpenMap enabled: the zoom check)
+        assert not G.NoMapHoverInsides()
+        assert G.InteriorZoomOK(far) is False and G.InteriorZoomOK(G.InteriorZoomYd() / 2) is True
+    finally:
+        G.hoverInside, G.hoverInsideKey = None, None
+        lua.execute("OpenMapAPI = nil")
+        st.noMapInsides = True
+
+
+# --------------------------------- 1.4.7: the place markers only on a zone's view (Kooki3z 2026-12-04, every style)
+
+def _markers(lua, kinds=(2, 4, 5, 6, 10, 11)):
+    """The place markers shown (places, capitals, docks, dungeon ways in, caves; `kinds` 1: the flight masters)."""
+    return sorted({w.kind for w in lua.eval("AGPS_WIDGETS").values()
+                   if w._shown and w.kind in kinds and w.wx is not None})
+
+
+BARRENS_VIEW = (-450.0, -2650.0)  # (the Crossroads, in Kooki3z's screenshot of the Barrens and Durotar)
+
+
+def test_place_markers_only_on_a_zones_view_in_every_style(nomap):
+    """Kooki3z: "lets make caves, city icons, points of interest, etc only show in zone views", then "at like this zoom
+    level, points of interest, caves, etc can show doesn't have to be all the way to terrain view" (our map out over the
+    Barrens and Durotar, some 2,100 yd to the edge at the reference size). In the GPS window, every style: a zone's view
+    out to G.ZONE_VIEW_ZOOM_YD shows them, his screenshot's zoom too; continent scale none. The route's stops on both.
+    No Change on the game's own map: by the map it shows."""
+    lua, ns = nomap
+    G, st = ns.GPS, ns.settings.gps
+    was = st.zoom
+    px, py = BARRENS_VIEW
+    ns.Nav.SetStops(lua.eval("{ { x = %f, y = %f, cont = 1, name = 'S' } }" % (px + 30, py)), False, "red")
+    try:
+        k = G.ZoomScale()
+        for style in ("seamless", "minimap"):
+            assert G.SetStyle(style)
+            for zoom, shown in ((400, True), (2100, True), (G.ZONE_VIEW_ZOOM_YD * 0.95, True),
+                                (G.ZONE_VIEW_ZOOM_YD * 1.1, False), (9000, False)):
+                G.LookAt(1, px, py, zoom * k)
+                G.ApplySettings()
+                _tick(lua, G)
+                assert G.zoneViewShown is shown, (style, zoom)
+                assert bool(_markers(lua)) is shown, (style, zoom)
+                assert G.stopPins[1]._shown, (style, zoom)  # (the route's stops on every view)
+        # No Change on the game's own map: its map's type
+        _open(lua, ns)
+        lua.execute(GAME_VIEW)
+        assert G.SetStyle("none")
+        for mid, zone in ((1420, True), (1415, False)):
+            lua.execute(f"AGPS_WMS.map = {mid}")
+            assert G.ZoneView(0, 0, 0, 1) is zone, mid
+    finally:
+        ns.Nav.Clear()
+        st.zoom = was
+        G.Follow()
+
+
+@pytest.mark.parametrize("style", ["seamless", "minimap"])
+def test_flight_masters_show_at_continent_scale_while_their_layer_is_on(nomap, style):
+    """Kooki3z: "If map layers for flight masters is on, these should always show, even at continent view". Zoomed out
+    to a continent's scale the other place markers are gone; the flight masters stay while their layer is on, and go
+    with it off."""
+    lua, ns = nomap
+    G, st = ns.GPS, ns.settings.gps
+    was, taxi_was = st.zoom, st.poiTaxi
+    try:
+        assert G.SetStyle(style)
+        G.LookAt(1, BARRENS_VIEW[0], BARRENS_VIEW[1], 9000 * G.ZoomScale())
+        for on in (True, False):
+            st.poiTaxi = on
+            G.ApplySettings()
+            _tick(lua, G)
+            assert G.zoneViewShown is False and _markers(lua) == [], on
+            assert bool(_markers(lua, (1,))) is on, on
+    finally:
+        st.zoom, st.poiTaxi = was, taxi_was
+        G.Follow()
+
+
+DUNEMAUL = (-8508.0, -3052.0)  # (Dunemaul Compound in Tanaris: Kooki3z's screenshot 2026-12-04)
+
+
+def test_no_change_a_hovered_cave_or_building_leaves_the_rest_of_the_map_undimmed(nomap):
+    """Kooki3z 2026-12-04: hovering Dunemaul Compound in Tanaris on No Change turned the whole world map dark, the game's
+    map gone under a dark fill (the floors' ground a cave's map lays over the whole map, G.DrawFloors). On No Change a
+    hovered cave or building draws its own art alone (outlined, no world map parchment of it), and nothing of ours over
+    the rest of the map: no full-map ground, our frame's backdrop clear. The other styles keep their ground."""
+    lua, ns = nomap
+    G = ns.GPS
+    _open(lua, ns)
+    lua.execute(GAME_VIEW.replace("[1420]", "[1446]").replace("AGPS_WMS.map = 1420", "AGPS_WMS.map = 1446")
+                + "AzerothGPSFrame.SetBackdropColor = function(s, r, g, b, a) s._bd = a end")
+    frame = lua.eval("AzerothGPSFrame")
+    key = G.CaveAt(1, *DUNEMAUL)
+    assert key is not None and G.CaveArt(1, key) is not None
+
+    def hover(hit):
+        G.hoverInside, G.hoverInsideKey = hit, "undimmed-test"
+        G.Redraw()
+        _tick(lua, G)
+        _tick(lua, G)
+
+    try:
+        assert G.SetStyle("none") and G.NoMapHoverInsides()
+        for k in (1.0, 3.0):  # (the zone's map zoomed out, and in close)
+            lua.execute(f"AGPS_GM.k = {k}")
+            hover(lua.eval("function(k) return { cave = k, cont = 1 } end")(key))
+            assert G.hoveredCave == key and G.shownView.cave is not None
+            quads = G.laidTiles.quads
+            assert len(quads) > 0  # (the cave's own art)
+            c = G.Canvas()
+            cw, ch = c.GetWidth(c), c.GetHeight(c)
+            for i in range(1, len(quads) + 1):
+                q = quads[i]
+                assert not (abs(q[4]) >= cw * 0.9 and abs(q[5]) >= ch * 0.9), (k, i)  # (nothing the map's size)
+            assert G.shownView.interiorMap is None and not G.shownView.interiorTerrain
+            assert G.floorBg is None or not G.floorBg._shown, k  # (no dark ground over the whole map)
+            G.ApplySettings()
+            assert frame._bd == 0 and G.Canvas()._alpha in (None, 1)
+        # a building too: its own art outlined, no parchment, no ground over the map
+        G.hoverInside, G.hoverInsideKey = None, None
+        lua.execute("AGPS_WMS.map = 1420 AGPS_GM.k = 1")
+        npcs = _hover_building(lua, ns, *BRILL_TAVERN)
+        assert npcs and G.shownInside is not None and G.shownView.interiorMap is None
+        assert G.floorBg is None or not G.floorBg._shown
+        # (the Terrain style: a cave's map keeps its ground, as before)
+        G.hoverInside, G.hoverInsideKey = None, None
+        assert G.SetStyle("minimap")
+        G.LookAt(1, DUNEMAUL[0], DUNEMAUL[1], 120)
+        hover(lua.eval("function(k) return { cave = k, cont = 1 } end")(key))
+        assert G.shownView.cave is not None and G.floorBg._shown
+    finally:
+        G.hoverInside, G.hoverInsideKey = None, None
+        lua.execute("AzerothGPSFrame.SetBackdropColor = nil")

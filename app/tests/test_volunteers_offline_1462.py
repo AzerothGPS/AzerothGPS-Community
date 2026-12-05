@@ -66,7 +66,8 @@ def _records(lua, ns, n):
     lua.execute("""
       local recs = AGPS_NS.Volunteers.Store().records
       for i = 1, (...) do
-        recs["k" .. i] = { id = 1000 + i, name = "Npc " .. i, cont = 0, x = i * 30.5, y = 500.25, z = 10.5, prec = 28,
+        recs["k" .. i] = { id = 210000 + i, -- (1.4.7: ids no snapshot knows, never skipped)
+          name = "Npc " .. i, cont = 0, x = i * 30.5, y = 500.25, z = 10.5, prec = 28,
           react = 4, level = 60, first = 1764600000, last = 1764600000 + i, n = 1 }
       end
     """, n)

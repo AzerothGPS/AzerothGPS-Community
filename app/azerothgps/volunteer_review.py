@@ -5,7 +5,9 @@ finds of `agps volunteers import` went into the data by hand. The review:
 
 1. syncs the bucket's submissions into the cache (the dashboard's `sync`), reads them (`volunteer_dashboard.load`),
    and finds what's new against the shipped data (the dashboard's `find_groups`: a new id, a known NPC farther from
-   its shipped spots than it roams, a station farther than NEW_YD from the shipped ones of its kind);
+   its shipped spots than it roams, a station farther than NEW_YD from the shipped ones of its kind; the regular
+   game's NPCs the server snapshot knows and we don't ship are counted "known, skipped", never a find: 1.4.7,
+   npc_known.py);
 2. sorts each accepted find (MIN_REPORTERS, `--min-reporters`) into one of:
    - **ship**: a friendly or neutral NPC (a new one, or one more spot of a shipped one) into Data/Npcs.lua, and the
      kinds Data/CraftStations.lua holds (anvils, forges, cooking fires, moonwells, libraries, barbers, guild vaults)
@@ -411,7 +413,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     maps = map_bounds(data)
     items = VD._items(subs, is_me)
     items += station_items(items)
-    pairs = VD.find_groups(items, shipped, need)
+    known_groups: list[list[dict]] = []  # (1.4.7: the regular game's NPCs we don't ship: known, skipped)
+    pairs = VD.find_groups(items, shipped, need, known_groups)
 
     doc = npcspots.load_volunteers(volunteer_file)
     finds = []
@@ -491,13 +494,15 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
         state.save()
 
     res = {"today": today, "dry_run": dry_run, "submissions": len(subs), "records": len(items), "s3": s3,
-           "need": need, "finds": finds, "flips": flip_rows, "reports": new_reports, "issues": issues,
+           "need": need, "finds": finds, "flips": flip_rows, "known": len(known_groups),
+           "known_records": sum(len(g) for g in known_groups), "reports": new_reports, "issues": issues,
            "shipped": shipped_now, "changed": changed, "bullet": bullet, "notes": notes}
     res["text"] = summary(res)
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         Path(out).write_text(res["text"], encoding="utf-8")
     log(f"{len(subs)} submissions: " + ", ".join(f"{k} {v}" for k, v in counts(finds).items())
+        + f"; known, skipped {len(known_groups)} ({res['known_records']} records)"
         + f"; {len(flip_rows)} flip places, {len(new_reports)} new reports"
         + (" (dry run: nothing written)" if dry_run else f"; changed: {', '.join(changed) or 'nothing'}"))
     return res
@@ -536,6 +541,9 @@ def summary(res: dict) -> str:
         L.append(f"| {name} | {new} | {all_} |")
     L.append(f"| possible floor issues | {sum(not f['before'] for f in res['flips'])} | {len(res['flips'])} |")
     L.append(f"| new problem reports | {len(res['reports'])} | |")
+    if "known" in res:
+        L.append(f"| known, skipped (the regular game's NPCs we don't ship; {res['known_records']} records) | "
+                 f"| {res['known']} |")
     L.append("")
 
     ships = [d for d in finds if d["cat"] in ("ship_npc", "ship_station") and d.get("new_in_data")]

@@ -2,19 +2,35 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.7 (in progress)
+## 1.4.7
+
+### New
+
+- Options > Directions: the arrow can point straight at the next stop instead of along the route (off by default).
+- The 3D arrow tilts up or down when stairs or another floor are just ahead (Options > Directions).
+- With Slow Fall or a similar spell, routes can jump down sheer drops like Stonewrought Dam's north face.
 
 ### Changed
 
-- Data volunteers: Collectors share what they collect with each other, so it reaches one who sends it in.
+- Map styles: World Map and No Spoiler Map are gone (a map set to either uses OpenMap), and No Map is now No Change.
+- No Change shows the inside map of the building or cave you're in or hovering over; turn it off with "Show building insides" (Options > Map).
+- No Change leaves the game's own world map as it is, with its own zoom and clicks; double-click still sets a stop.
+- Caves, city icons, docks, dungeon entrances and place names show from a zone's view out to a few zones across, not on continent or world views.
+- In the game's world map, Confirm Route and Clear Route sit just above the coordinates line, as in the GPS window.
+- Data volunteers: Collectors share what they collect with each other, and NPCs AzerothGPS already knows are skipped.
+- Data volunteers' notes are cleared after a week or once handed on.
 
 ### Fixed
 
-- No more stutters while a Collector takes in other volunteers' notes.
-- Data volunteers nearby are heard within seconds of a login or reload, not minutes later.
-- Data volunteers: long play sessions no longer use more and more memory.
+- Data volunteers nearby are heard within seconds of a login or reload.
+- Long play sessions as a data volunteer no longer use more and more memory.
 - Smoother frame rate while you move with the world map open and zoomed out.
 - Routes into and out of buildings like Goldshire's inn say "Go into the building" and "Leave the building" again.
+- Zeppelin towers: routes take the spiral stairs, and "Take the stairs down" counts down until the bottom.
+- On a steep slope, routes no longer start by climbing the cliff above you (Sun Rock Retreat).
+- Boat and zeppelin timers stay on time: each round trip fine-tunes them.
+- Routes to Dalaran's skyship dock go up to the platform, not to the ground under it.
+- Some long routes, like Stonewrought Dam to Menethil Harbor, are found again.
 
 ## 1.4.6.2
 

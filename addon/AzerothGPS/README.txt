@@ -1,4 +1,4 @@
-AzerothGPS 1.4.6.2
+AzerothGPS 1.4.7
 ================
 
 Car-GPS style navigation for World of Warcraft: a map window with routes along the roads,
@@ -54,8 +54,9 @@ OpenMap
 -------
 Past the land, the map's mouse wheel zooms on out through zones and continents to the whole
 world on a stitched world map, and back in to the roads. It's the OpenMap map style, the
-default; the map button's Map Style group (or Options > Map) has the others: Terrain, World Map
-and No Spoiler Map. Point at a zone there for its name and levels. Its map art is Blizzard Entertainment's
+default; the map button's Map Style group (or Options > Map) has the others: Terrain, and No Change
+(the game's world map, or the OpenMap addon's, left as it is under your route). Point at a zone there
+for its name and levels. Its map art is Blizzard Entertainment's
 and is not covered by AzerothGPS's licence.
 Thanks to jigrobbulus, creator of OpenMap, for making it open source so its stitched map could
 be built into AzerothGPS: https://www.curseforge.com/wow/addons/openmap

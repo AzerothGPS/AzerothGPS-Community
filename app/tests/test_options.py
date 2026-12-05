@@ -34,7 +34,10 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (askToSave, "Remind me to save": removed with the map's Save and Dismiss buttons, asked 2026-11-17)
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Route button)
+NEW = ["noMapInsides",  # (1.4.7: No Change's Show building insides, Kooki3z 2026-12-04)
+       "arrowToStop",  # (1.4.7: Arrow points straight at the next stop)
+       "arrowTilt",  # (1.4.7: Tilt the arrow for stairs and floors)
+       "showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Route button)
        "guideStepsAhead",  # (1.4.5, item 169: Route this many guide steps ahead)
        "arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
        "showAvoided",  # (1.4.0: the guard zones a route goes around, drawn; item 63c)
@@ -99,7 +102,7 @@ HOME = {
     # (asked 2026-11-16: "add a new Controller section and make a keybinding list for each map control")
     "Controller": "padControl padLegend",
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)
-    "Map": "style seamExploredOnly seamTerrainYd seamTerrainBlend seamContinentAt seamContinentBlend seamWorldAt "
+    "Map": "style noMapInsides seamExploredOnly seamTerrainYd seamTerrainBlend seamContinentAt seamContinentBlend seamWorldAt "
            "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
            "useWorldMap showCrosshair escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked centerMapToggle centerMapToggleCombat",
     # (2026-11-19: a Minimap page again, the GPS map in its place and the game's own)
@@ -116,7 +119,7 @@ HOME = {
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flightMapRing useHearthstone useTeleports usePartyPortals avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
                "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf",
-    "Directions": "arrowShown arrowLocked arrowEase arrowStyle arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
+    "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
     "Performance": "hz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause gentleBackground arrowHz",
@@ -248,7 +251,7 @@ DEPENDENTS = [
     ("interiorZoomYd", "style", "zone"), ("interiorHoldSec", "style", "zone"),
     # (the arrow and the directions text on or off each on its own, Kooki3z 2026-11-24: the arrow's options gray with
     # the arrow off, the text's with the text off; the snapping and its side need both)
-    ("arrowLocked", "arrowShown", False), ("arrowEase", "arrowShown", False), ("arrowPx", "arrowShown", False), ("arrowStyle", "arrowShown", False),
+    ("arrowLocked", "arrowShown", False), ("arrowEase", "arrowShown", False), ("arrowToStop", "arrowShown", False), ("arrowTilt", "arrowShown", False), ("arrowPx", "arrowShown", False), ("arrowStyle", "arrowShown", False),
     ("arrowBg", "arrowShown", False), ("dirStopsOnly", "dirShown", False), ("dirLocked", "dirShown", False),
     ("arrowSnap", "dirShown", False), ("dirTextScale", "dirShown", False), ("dirBg", "dirShown", False),
     ("arrowSide", "dirShown", False), ("arrowSnap", "arrowShown", False), ("arrowSide", "arrowShown", False),
@@ -623,17 +626,19 @@ def test_the_map_style_lists_no_map_only_with_the_map_in_the_world_map(game):
     dd = next(c.control for c in _controls(ns) if c.key == "style")
     saved = {k: st[k] for k in ("useWorldMap", "style", "styleBeforeNone")}
     try:
-        st.style, st.useWorldMap = "zone", False
+        st.style, st.useWorldMap = "minimap", False
         O.Refresh()
-        assert "No Map" not in list(lua.globals().AGPS_MENU(dd).values())
+        # (1.4.7, Kooki3z 2026-12-04: World Map and No Spoiler Map gone, No Map named No change)
+        menu = list(lua.globals().AGPS_MENU(dd).values())
+        assert len(menu) == 2 and menu[1] == "Terrain"  # (the first: the seamless style, its own name)
         st.useWorldMap = True
         O.Refresh()
-        assert list(lua.globals().AGPS_MENU(dd).values())[-1] == "No Map"
-        lua.globals().AGPS_PICK(dd, "No Map")
-        assert st.style == "none" and st.styleBeforeNone == "zone"
+        assert list(lua.globals().AGPS_MENU(dd).values()) == menu + ["No change"]
+        lua.globals().AGPS_PICK(dd, "No change")
+        assert st.style == "none" and st.styleBeforeNone == "minimap"
         st.useWorldMap = False
         O.Refresh()
-        assert "No Map" not in list(lua.globals().AGPS_MENU(dd).values()) and dd._choice == "World Map"
+        assert "No change" not in list(lua.globals().AGPS_MENU(dd).values()) and dd._choice == "Terrain"
     finally:
         for k, v in saved.items():
             st[k] = v

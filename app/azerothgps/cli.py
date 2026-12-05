@@ -1173,6 +1173,20 @@ def cmd_npc_roam(args) -> int:
     return 0
 
 
+def cmd_npc_known(args) -> int:
+    """The regular game's NPC ids the server snapshot knows (Data/NpcKnown.lua; npc_known.py): volunteers skip them."""
+    from .npc_known import FILE, lua_text, read_snapshot, regular
+
+    runs = read_snapshot()
+    reg = regular(runs)
+    print(f"{sum(b - a + 1 for a, b in runs)} ids in the database snapshot; {sum(b - a + 1 for a, b in reg)} of the "
+          f"regular game in {len(reg)} runs")
+    if args.write:
+        FILE.write_text(lua_text(runs), encoding="utf-8", newline=chr(10))
+        print(f"wrote {FILE} ({FILE.stat().st_size} bytes)")
+    return 0
+
+
 def cmd_grid_check(args) -> int:
     """The drawn roads, the capitals' and buildings' roads and the NPCs' spawns off the walk grids' floors (gridcheck.py,
     item 112: test_grid_data_checks.py fails on any not in its known list)."""
@@ -1919,7 +1933,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")
     sp.set_defaults(fn=cmd_toolicons)
 
-    sp = sub.add_parser("arrow3d", help="the direction arrow's 3D look: our faceted arrowhead in 36 turns x 3 tilts (Media/Arrow3D/Arrow3D.tga)")
+    sp = sub.add_parser("arrow3d", help="the direction arrow's 3D look: our faceted arrowhead in 36 turns x 3 tilts (Media/Arrow3D/Arrow3D.tga), and x 2 steep tilts (Arrow3DSteep.tga)")
     sp.add_argument("--preview", metavar="DIR", help="also every frame, the colors and mock-ups to look at, in DIR")
     sp.set_defaults(fn=cmd_arrow3d)
 
@@ -2227,6 +2241,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("npc-roam", help="how far each shipped NPC roams (Data/NpcRoam.lua): volunteers' new spots")
     sp.add_argument("--write", action="store_true")
     sp.set_defaults(fn=cmd_npc_roam)
+
+    sp = sub.add_parser("npc-known", help="the regular game's NPC ids the snapshot knows (Data/NpcKnown.lua): volunteers skip them")
+    sp.add_argument("--write", action="store_true")
+    sp.set_defaults(fn=cmd_npc_known)
 
     sp = sub.add_parser("grid-check", help="roads, stairs and NPC spawns off the city and world grids' floors (gridcheck.py)")
     sp.set_defaults(fn=cmd_grid_check)

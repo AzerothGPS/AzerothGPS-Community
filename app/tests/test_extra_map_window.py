@@ -112,8 +112,9 @@ def test_settings_changed_in_either_window_apply_to_both(extra):
     G, st = ns.GPS, ns.settings.gps
     was_style, was_alpha = st.style, st.alpha
     try:
-        e.SetStyle("zone")  # (the extra window's map menu: the player's setting)
-        assert st.style == "zone" and G.Style() == "zone"
+        other = "seamless" if st.style == "minimap" else "minimap"
+        e.SetStyle(other)  # (the extra window's map menu: the player's setting)
+        assert st.style == other and G.Style() == other
         st.alpha = 0.55
         G.ApplySettings()  # (the options: the first map's, mirrored to the extra one)
         assert _frame(e)._alpha == 0.55

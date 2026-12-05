@@ -385,6 +385,11 @@ O.NEW_TAGS = {
   volunteerRole = "1.4.6", -- (General: Data volunteer, items 187/194)
   useQuestieData = "1.4.6", -- (General, Search: Use Questie's NPC data when installed, QuestieData.lua)
   svFlightOffer = "1.4.6", -- (Map Menu: Offer Is This Elwynn? on flights, item 218)
+  -- 1.4.7
+  style = "1.4.7", -- (Map: Map style: World Map and No Spoiler Map gone, No Map named No change; Kooki3z 2026-12-04)
+  noMapInsides = "1.4.7", -- (Map: Show building insides, with No change)
+  arrowToStop = "1.4.7", -- (Directions: Arrow points straight at the next stop)
+  arrowTilt = "1.4.7", -- (Directions: Tilt the arrow for stairs and floors)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -558,17 +563,15 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup has its own arrow action since 1.4.5: WhatsNew.lua's W.ARROW_ACTION)
-O.WHATS_NEW_VERSION = "1.4.6.2"
+O.WHATS_NEW_VERSION = "1.4.7"
 O.WHATS_NEW = {
-  -- (1.4.6: no popup of its own, Kooki3z 2026-12-03; the What's New popup stays 1.4.4's, its arrow action in
-  -- WhatsNew.lua)
-  L["- Help improve AzerothGPS (optional): note new NPCs, objects and portals for everyone (Options > General)."],
-  L["- Report a Problem: describe a wrong route or place in AzerothGPS's own window, and see what is sent."],
-  L["- With Questie installed, NPCs our data lacks are found from Questie's."],
-  L["- With Is This Elwynn? installed, taking off on a flight offers a round."],
-  L["- Routes go round palisades and low fences to a gate, inside towns too."],
-  L["- No more freezes after logging in: roads load a little at a time."],
-  L["- Search finds libraries, where library books are turned in."],
+  -- (1.4.7: no popup of its own; the What's New popup stays 1.4.4's, its arrow action in WhatsNew.lua)
+  L["- Map style No Change keeps the game's own map and shows building and cave insides (Options > Map)."],
+  L["- New option: the arrow can point straight at the next stop (Options > Directions)."],
+  L["- The 3D arrow tilts up or down for stairs and floors just ahead."],
+  L["- Routes take zeppelin towers' spiral stairs and reach Dalaran's skyship dock."],
+  L["- Boat and zeppelin timers stay on time."],
+  L["- With Slow Fall, routes can jump down sheer drops."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
@@ -2317,19 +2320,18 @@ local function BuildWindow()
   header(L["Map style"])
   -- (Kooki3z 2026-11-27: "make it more clear that No Map is what players want to use when using openmap": the OpenMap
   -- addon's players told so first, only when it's installed; our own style is named OpenMap too)
-  O.openMapNote = note(L["Using the OpenMap addon? Pick No Map so your route draws on its map. No Map needs \"Show the GPS map in the game's world map\" above."],
+  O.openMapNote = note(L["Using the OpenMap addon? Pick No change so your route draws on its map. No change needs \"Show the GPS map in the game's world map\" above."],
     function() return ns.GPS and ns.GPS.OpenMapInstalled and ns.GPS.OpenMapInstalled() or false end)
-  -- (issue #75: the four map styles, as the Map Style buttons; the OpenMap style (issue #91, Seamless before) once the seamless map's option)
+  -- (issue #75: the map styles, as the Map Style buttons; the OpenMap style (issue #91, Seamless before) once the seamless
+  -- map's option. 1.4.7, Kooki3z 2026-12-04: World Map and No Spoiler Map gone, No Map named No change)
   Key("style")
   -- (No Map, Kooki3z 2026-11-20: "a No Map option ... using the world map": listed only while the GPS map is in the
   -- game's world map; picked and then that option turned off, the style it stands in for is the one shown)
   local styles = {
     { value = "seamless", text = "OpenMap" },
     { value = "minimap", text = L["Terrain"] },
-    { value = "zone", text = L["World Map"] },
-    { value = "nospoiler", text = L["No Spoiler Map"] },
   }
-  local noMapStyle = { value = "none", text = L["No Map"], tip = L["Only the route, stops and icons, over the game's world map or the map another addon like OpenMap puts there: the one to use with OpenMap. Only with the GPS map in the game's world map (Options > Map)."] }
+  local noMapStyle = { value = "none", text = L["No change"], tip = L["The game's world map, or the map another addon like OpenMap puts there, left as it is, with the route, stops and icons over it (and the inside map of a building or cave you're in: Options > Map). The one to use with OpenMap. Only with the GPS map in the game's world map."] }
   local function WorldMapOn() return ns.GPS and ns.GPS.WorldMapWanted and ns.GPS.WorldMapWanted() or false end
   local function SyncStyles()
     local on = WorldMapOn()
@@ -2354,19 +2356,40 @@ local function BuildWindow()
   -- start, in the warnings' red (`O.WARN_RED`), the rest in the other notes' gray (GameFontDisableSmall))
   O.WARN_RED = "|cffff4040" -- (the red of Options' other warnings: the size's and the quick buttons')
   local function NoMapPicked() return GPS().style == "none" and WorldMapOn() end
-  O.noMapNotice = note(O.WARN_RED .. L["NOTICE:"] .. "|r " .. L["No Map can't show building and cave maps and their floors, the NPCs inside them, or stops placed inside caves."],
-    NoMapPicked)
+  -- (1.4.7, Kooki3z 2026-12-04: "add a checkbox to still show indoor buildings or not with that": GPSFrame's
+  -- G.NoMapInsides, on by default. On: the inside map of the building, underground city or cave the player is in, and
+  -- the route's cave, drawn alone over the map under it; never one under the mouse, the OpenMap style's hover. Off: none,
+  -- as No Map was. Caves count as insides. Only with No change picked: gray otherwise, as "Show only explored areas")
+  Key("noMapInsides")
+  check(L["Show building insides"], L["With No change, the inside map of the building, city or cave you're in, and of the cave your route goes into, still shows over the map; without the OpenMap addon, the one under the mouse too, zoomed all the way in. Off: none of ours, only the route, stops and icons."],
+    function() return GPS().noMapInsides ~= false end, function(v)
+      GPS().noMapInsides = v and true or false
+      if ns.GPS and ns.GPS.Redraw then ns.GPS.Redraw() end
+    end,
+    function() return GPS().style == "none" end, INDENT)
+  local function NoInsides() return NoMapPicked() and not (ns.GPS and ns.GPS.NoMapInsides and ns.GPS.NoMapInsides()) end
+  O.noMapNotice = note(O.WARN_RED .. L["NOTICE:"] .. "|r " .. L["No change with Show building insides off can't show building and cave maps and their floors, the NPCs inside them, or stops placed inside caves."],
+    NoInsides)
+  O.noMapInsidesNotice = note(O.WARN_RED .. L["NOTICE:"] .. "|r " .. L["No change shows only the inside map you're in and your route's cave, never one under the mouse."],
+    function() -- (without the OpenMap addon a hovered one shows too: GPSFrame's G.NoMapHoverInsides, nothing to say)
+      return NoMapPicked() and not NoInsides() and ns.GPS.OpenMapInstalled and ns.GPS.OpenMapInstalled() or false
+    end)
+  -- (Kooki3z 2026-12-04: no pan on the game's own map, "since the original map doesn't either": G.NoMapPanBlocked)
+  O.noMapPanNotice = note(L["On the game's own map No change can't be dragged or panned, as that map can't."],
+    function() return NoMapPicked() and not (ns.GPS.OpenMapInstalled and ns.GPS.OpenMapInstalled()) end)
+  O.noMapPanNotice:SetFontObject("GameFontDisableSmall")
   O.noMapOpenMapNotice = note(L["Over the OpenMap addon's map, it also can't follow you or zoom in near a stop."],
     function() return NoMapPicked() and ns.GPS.OpenMapInstalled and ns.GPS.OpenMapInstalled() or false end)
   O.noMapNotice:SetFontObject("GameFontDisableSmall")
+  O.noMapInsidesNotice:SetFontObject("GameFontDisableSmall")
   O.noMapOpenMapNotice:SetFontObject("GameFontDisableSmall")
   Key("seamExploredOnly")
   check(L["Show only explored areas"], L["The OpenMap style's zone art shows only the areas this character has explored, as the game's own world map does; the rest is the zone's blank parchment. The terrain close in is never changed."],
     function() return GPS().seamExploredOnly == true end, function(v) ns.Atlas.SetExploredOnly(v) end,
     function() return (GPS().style or "seamless") == "seamless" end, INDENT)
   note(L["OpenMap (the default, AzerothGPS's own style, not the OpenMap addon): the ground from above, and the wheel zooms out to the whole world. Picked again after another style, it needs a /reload."])
-  note(L["Terrain: the ground alone. World Map: the world map, fully explored. No Spoiler Map: the world map as you've explored it."])
-  note(L["No Map (with the GPS map in the game's world map): only the route, stops and icons, over the game's world map or the OpenMap addon's. The one to use with the OpenMap addon."])
+  note(L["Terrain: the ground alone, zoomed out only as far as the land."])
+  note(L["No change (with the GPS map in the game's world map): the game's world map or the OpenMap addon's left as it is, with the route, stops and icons over it. The one to use with the OpenMap addon."])
   Key("routeColor")
   Dropdown(L["Route color"], { { value = "blue", text = L["Blue"] },
     { value = "rainbow", text = L["Rainbow"], tip = L["The colors of the rainbow along the route."] } },
@@ -3460,6 +3483,15 @@ local function BuildWindow()
   Key("arrowEase")
   check(L["Smooth arrow turns"], L["A big change of direction (a turn coming up, stairs) swings the arrow round smoothly: slow, then faster, then slow again. Turning yourself, it follows at once."],
     function() return GPS().arrowEase ~= false end, function(v) GPS().arrowEase = v and true or false end, ArrowOn, INDENT)
+  -- (Kooki3z for 1.4.7: "an option (off by default) for the arrow to point to the destination instead of following the
+  -- route": Arrow.lua's A.StopAim)
+  Key("arrowToStop")
+  check(L["Arrow points straight at the next stop"], L["The arrow points in a straight line at the stop you're heading to, as the crow flies, instead of along the route's turns. The distance and the route on the map stay the same."],
+    function() return GPS().arrowToStop == true end, function(v) GPS().arrowToStop = v and true or false end, ArrowOn, INDENT)
+  -- (Kooki3z for 1.4.7, "floor tilt": Arrow.lua's A.FloorTilt)
+  Key("arrowTilt")
+  check(L["Tilt the arrow for stairs and floors"], L["When stairs or a ramp to another floor are just ahead, the 3D arrow tips its nose up or down. Pointing straight at the next stop, it does so when the stop is on a floor above or below yours. Where the floor isn't known, the arrow stays level."],
+    function() return GPS().arrowTilt ~= false end, function(v) GPS().arrowTilt = v and true or false end, ArrowOn, INDENT)
   -- (Kooki3z for 1.4.3: "a 3D arrow like it", keeping the arrow's colors: Arrow.lua's A.Style; the default since 1.4.4,
   -- Kooki3z: "make the 3d arrow default")
   Key("arrowStyle")

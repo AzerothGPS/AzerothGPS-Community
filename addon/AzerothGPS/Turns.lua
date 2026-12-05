@@ -389,6 +389,14 @@ function T.Stairs(path, horizon)
       if st and h1 and h2 and math.abs(h2 - h1) >= 1 then st = h2 > h1 and 1 or -1 end -- (the way the walk climbs)
     elseif leap then
       st = nil
+      -- (a small drop down off a flight going down, under Router.JUMP_CALLOUT_YD: part of the walk, the flight goes on
+      -- over it to the next. 1.4.7, a zeppelin tower's spiral on the world grid: its flights stepped turn to turn by
+      -- small drops, each one "Stairs down" again)
+      local h1, h2 = z1 or (path.fz and path.fz[j]), z2 or (path.fz and path.fz[j + 1])
+      if last and last.dir < 0 and path.kinds[j] == R.KIND_DROP and cum[j] - last.s1 <= T.STAIRS_GAP
+          and R.JumpCalledOut and not R.JumpCalledOut(pts, path.kinds, j) and h1 and h2 and h2 < h1 then
+        last.s1, last.j1, last.dz = cum[j + 1], j + 1, last.dz and last.dz + (h2 - h1)
+      end
     elseif bstairs[j] then
       -- (1.4.2, item 119: a walk on a building's own grid (BuildingGrid.lua): its heights are its floors and stairs)
       dz = path.fz[j + 1] - path.fz[j]
@@ -1553,19 +1561,56 @@ function T.OnFloors(path)
   return false
 end
 -- (how far along the path the player at (px, py) is: the nearest point on its first LOOKAHEAD * 2 yards)
+-- (on the path's floors: past TURN_ALONG_YD, not a stretch LAYER_Z or more over or under where it starts, the player's
+-- spot: another turn of a spiral stair over or under them, 1.4.7, Durotar's zeppelin tower: the turn under the player
+-- was as near by x/y, and the arrow aimed down there. Not past a drop or a jump: the way on is under them there)
+T.TURN_ALONG_YD = 10
 function T.AlongNear(path, px, py)
   local pts, cum = path.pts, path.cum
   local best, bestD = 0, math.huge
+  local R = ns.Router
+  local h0, LZ = PtHeight(path, 1), R and R.LAYER_Z or 5
   for i = 1, #cum - 1 do
     if cum[i] > T.LOOKAHEAD * 2 then break end
+    local k = path.kinds and path.kinds[i]
+    if R and (k == R.KIND_DROP or k == R.KIND_JUMP) then h0 = nil end
     local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
     local vx, vy = bx - ax, by - ay
     local L2 = vx * vx + vy * vy
     local t = L2 > 0 and math.max(0, math.min(1, ((px - ax) * vx + (py - ay) * vy) / L2)) or 0
     local d = (ax + vx * t - px) ^ 2 + (ay + vy * t - py) ^ 2
-    if d < bestD then best, bestD = cum[i] + (cum[i + 1] - cum[i]) * t, d end
+    local s = cum[i] + (cum[i + 1] - cum[i]) * t
+    local a, b = h0 and s > T.TURN_ALONG_YD and PtHeight(path, i), h0 and PtHeight(path, i + 1)
+    local other = a and b and math.abs(a + (b - a) * t - h0) > LZ
+    if d < bestD and not other then best, bestD = s, d end
   end
   return best
+end
+-- Whether the path's first `upto` yards (LOOKAHEAD * 2) coil over themselves: two of its points TURN_OVER_YD or nearer
+-- across, TURN_ALONG_YD or more apart along it and LAYER_Z or more in height (a spiral stair's turns, a switchback). Kept
+-- on the path (worked out once).
+T.TURN_OVER_YD = 6
+function T.Coils(path, upto)
+  if path.coils ~= nil then return path.coils end
+  local pts, cum = path.pts, path.cum
+  local LZ = ns.Router and ns.Router.LAYER_Z or 5
+  upto = upto or T.LOOKAHEAD * 2
+  local coils = false
+  for i = 1, #cum do
+    if cum[i] > upto or coils then break end
+    local hi = PtHeight(path, i)
+    for j = i + 1, hi and #cum or 0 do
+      if cum[j] > upto then break end
+      local hj = cum[j] - cum[i] >= T.TURN_ALONG_YD and PtHeight(path, j)
+      if hj and math.abs(hj - hi) >= LZ
+          and (pts[2 * j - 1] - pts[2 * i - 1]) ^ 2 + (pts[2 * j] - pts[2 * i]) ^ 2 <= T.TURN_OVER_YD ^ 2 then
+        coils = true
+        break
+      end
+    end
+  end
+  path.coils = coils
+  return coils
 end
 function T.CornerTarget(path, px, py, cap)
   local pts, cum = path.pts, path.cum
@@ -1790,7 +1835,11 @@ function T.JumpAhead(path, sp)
   local reach = T.AheadAlong(path, sp, T.OPEN_LOOKAHEAD)
   for i = 1, #cum - 1 do
     if cum[i] > reach then return nil end
-    if (kinds[i] == R.KIND_DROP or kinds[i] == R.KIND_JUMP) and cum[i + 1] >= sp - 1 then
+    -- (a small drop, under Router.JUMP_CALLOUT_YD, is part of the walk: aimed along as any, Nav.HeldJump's. 1.4.7, a
+    -- zeppelin tower's spiral on the world grid: the aim past each small drop's foot swung round as the player circled)
+    local leap = kinds[i] == R.KIND_JUMP or (kinds[i] == R.KIND_DROP
+      and not (R.JumpCalledOut and not R.JumpCalledOut(path.pts, kinds, i)))
+    if leap and cum[i + 1] >= sp - 1 then
       local f = i
       while kinds[f + 1] == kinds[i] do f = f + 1 end
       return cum[f + 1]
@@ -1813,8 +1862,11 @@ function T.Target(path, px, py)
   -- (and on a building grid's floor whatever the game says of indoors: its stairs' two flights are one across their
   -- landing, T.BuildingFlights, and the cap at their far end aimed the look-ahead back over the ground floor at the
   -- flight above, through the floor. #1064, Brill's inn)
+  -- (and wherever the path ahead coils over itself, T.Coils: on a spiral stair the look-ahead averaged round its turns
+  -- aimed across the stair's middle, at the turn over or under the player. 1.4.7, Durotar's zeppelin tower)
   if px and py and T.OnFloors(path)
-      and (T.Indoors() or (T.GridWalks() and (T.InCityGrid(path, px, py) or T.InBuildingGrid(path, px, py)))) then
+      and (T.Indoors() or (T.GridWalks() and (T.InCityGrid(path, px, py) or T.InBuildingGrid(path, px, py)))
+        or T.Coils(path)) then
     return T.CornerTarget(path, px, py, cap)
   end
   -- (the look-ahead's yards counted in cells, T.AheadAlong: a capital's stretch a third as far)

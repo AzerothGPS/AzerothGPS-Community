@@ -328,9 +328,13 @@ end
 -- "none" (No map, Kooki3z 2026-11-20: "how difficult would it be to add a No Map option? This would require using the
 -- world map and we'd use whatever map others are using instead like OpenMap"): only in the game's world map, nothing of
 -- our own ground drawn, the map under it (the game's, or OpenMap's stitched one) followed exactly (G.NoMapView).
-G.STYLES = { seamless = true, minimap = true, zone = true, nospoiler = true, none = true }
+-- 1.4.7 (Kooki3z 2026-12-04: "probably drop the no spoiler and world map, rename No Map to 'No Change' or something and
+-- add a checkbox to still show indoor buildings or not with that"): the ones a player picks are OpenMap, Terrain and
+-- No Change (still saved "none"; G.NoMapInsides). "zone" and "nospoiler" are held styles only now (API.HoldMap,
+-- G.HOLD_STYLES); a saved one went to "seamless" once at login (Core.lua's mapStyles147).
+G.STYLES = { seamless = true, minimap = true, none = true }
 -- Map styles that draw world map art: "zone" (fully explored) and "nospoiler" (only what
--- the character has explored).
+-- the character has explored); held only (API.HoldMap).
 function G.IsMapStyle(style) return style == "zone" or style == "nospoiler" or style == "unrevealed" end
 -- The style the map draws: one a holder of the map set (a game on it: API.HoldMap's opts.style), else the
 -- player's own (the setting is never changed by a holder).
@@ -1354,6 +1358,7 @@ end
 -- with it; the game's world map window, a big one, never came in to 150 yd: asked 2026-11-14, "mouse over viewing for
 -- both gps map and in game map ... whatever changes are done on 1 map the same features should be available on either")
 function G.InteriorZoomOK(zoom)
+  if zoom ~= nil and G.NoMapHoverInsides and G.NoMapHoverInsides() then return G.NoMapZoneShown() end
   local scale = G.ZoomScale and G.ZoomScale() or 1
   return zoom ~= nil and zoom / math.max(scale, 1e-6) <= G.InteriorZoomYd()
 end
@@ -2878,8 +2883,12 @@ function G.IconYdSetting(kind)
   return v
 end
 -- the slider's yards for `kind` ("stage": the world stage's on OpenMap, else always)
+-- (the place markers' "stage", points of interest, city places and caves: a zone's view since 1.4.7, G.ZoneView, in
+-- every style)
+G.PLACE_ICON_KINDS = { poi = true, city = true, caves = true }
 function G.IconYd(kind)
   local v = G.IconYdSetting(kind)
+  if v == "stage" and G.PLACE_ICON_KINDS[kind] then return math.min(G.ICON_YD_ALWAYS, G.ZONE_VIEW_ZOOM_YD) end
   if v == "stage" then
     if G.Style() ~= "seamless" then return G.ICON_YD_ALWAYS end
     return math.min(G.ICON_YD_ALWAYS, G.SEAM_ICONS_FEW * G.SeamShare())
@@ -2887,16 +2896,17 @@ function G.IconYd(kind)
   return math.max(G.ICON_YD_RANGE[1], math.min(G.ICON_YD_ALWAYS, tonumber(v) or G.ICON_YD_ALWAYS))
 end
 -- whether `kind`'s icons show at `zoom` (`far`: the view's seamFar)
-function G.IconShown(kind, zoom, far)
+function G.IconShown(kind, zoom, far, zone)
   local v = G.IconYdSetting(kind)
+  if v == "stage" and G.PLACE_ICON_KINDS[kind] and zone ~= nil then return zone and true or false end
   if v == "stage" then return not far end
   v = tonumber(v)
   if not v or v >= G.ICON_YD_ALWAYS then return true end
   return zoom ~= nil and zoom / math.max(G.ZoomScale(), 1e-6) <= v
 end
-function G.IconKinds(zoom, far)
+function G.IconKinds(zoom, far, zone)
   local out = {}
-  for kind in pairs(G.ICON_YD_KEYS) do out[kind] = G.IconShown(kind, zoom, far) end
+  for kind in pairs(G.ICON_YD_KEYS) do out[kind] = G.IconShown(kind, zoom, far, zone) end
   return out
 end
 
@@ -3649,6 +3659,7 @@ function G.DrawFloors(on, edges, cx, cy, rot, s, bare)
     end
   end
   if floorBg then floorBg:SetShown(on and not bare and true or false) end
+  G.floorBg = floorBg -- (the tests: the cave's and dungeon's full-map ground)
   if on and edges then
     local fill, w = edges.fill, (edges.step or 2) * s + 1
     for i = 1, fill and #fill - 2 or 0, 3 do
@@ -6064,6 +6075,33 @@ end
 function G.PxUnits(frame, px)
   return px / ns.PixelsPerUnit(frame:GetEffectiveScale())
 end
+
+-- Whether the view is a zone's (or a city's): Kooki3z 2026-12-04 for 1.4.7, "lets make caves, city icons, points of
+-- interest, etc only show in zone views". The place markers (G.Update's points of interest: flight masters, place
+-- names, the capitals' and inside cities' icons, docks, dungeon entrances, caves) only then; never on a continent's map,
+-- Azeroth's, or ours zoomed out as far as the world map shows a continent's (G.WorldMapPick: the map it would show for
+-- this view, in every style and in the GPS window alike). The route, its stops, the player's arrow, the map pins and
+-- quests on every view. A map browsed: its own type; No Change on the game's own map: the map it shows.
+function G.ZoneView(cx, cy, cont, s)
+  if browse then
+    local m = ns.Maps[browse]
+    return not (m and m.type and m.type <= 2)
+  end
+  if G.NoMapPanBlocked and G.NoMapPanBlocked() then
+    local m = ns.Maps[G.NoMapGameMap() or -1]
+    return m ~= nil and (m.type or 0) >= 3
+  end
+  if view.world then return false end
+  -- (Kooki3z, the same day, of our map zoomed out over the Barrens and Durotar: "at like this zoom level, points of
+  -- interest, caves, etc can show doesn't have to be all the way to terrain view": a zone's view out to
+  -- ZONE_VIEW_ZOOM_YD, yards from the middle to the long edge at the reference size as the icon sliders count; past it,
+  -- several zones' worth, a continent's)
+  if not (s and s > 0 and canvas) then return true end
+  local zoom = math.max(canvas:GetWidth(), canvas:GetHeight()) / 2 / s
+  return zoom / math.max(G.ZoomScale(), 1e-6) <= G.ZONE_VIEW_ZOOM_YD
+end
+G.ZONE_VIEW_ZOOM_YD = 4000 -- (his screenshot: some 2,100, the Barrens and Durotar from Orgrimmar to Camp Taurajo; Kalimdor
+-- whole some 6,000)
 
 local function DrawPois(pois, zoom)
   local known, seen = TaxiKnowledge()
@@ -8779,12 +8817,22 @@ end
 -- Confirm Route's height off the map's bottom: `y` (22, or over the height profile strip while it shows: MapExtras keeps
 -- the strip where it is and the button goes over it), else over other addons' frames there in the world map (OpenMap's
 -- coordinates, across a narrow map's middle; G.wmCoverRects); `w` its width.
+-- Only a bar along the map's bottom counts (Kooki3z 2026-12-04 for 1.4.7, the world map over Loch Modan: "why are these
+-- buttons so high?", Clear Route some 120 px up the map): a frame there no more than ROUTE_COVER_MAX_H tall whose bottom
+-- is within ROUTE_COVER_MAX_BOTTOM of the map's, as OpenMap's coordinates are. A taller frame there is a panel of the
+-- window or another addon's (mostly clear, its own text in a corner), not a bar to go over: the button stays just over
+-- our coordinates line, as in the GPS window.
 G.ROUTE_BUTTON_H = 22
+G.ROUTE_COVER_MAX_H = 40
+G.ROUTE_COVER_MAX_BOTTOM = 40
 function G.RouteButtonY(y, w)
   local W = topLayer and topLayer:GetWidth()
   if type(W) ~= "number" then return y end
   local l, r = W / 2 - w / 2, W / 2 + w / 2
-  local covers = G.wmCoverRects or {}
+  local covers = {}
+  for _, o in ipairs(G.wmCoverRects or {}) do
+    if o[4] - o[2] <= G.ROUTE_COVER_MAX_H and o[2] <= G.ROUTE_COVER_MAX_BOTTOM then covers[#covers + 1] = o end
+  end
   for _ = 1, 4 do
     local hit
     for _, o in ipairs(covers) do
@@ -8961,8 +9009,9 @@ function G.WorldMapSyncNow()
   local wm, box = WorldMapFrame, G.WorldMapBox()
   local child = box and rawget(box, "Child")
   if not (child and box.InstantPanAndZoom and wm.SetMapID and wm.GetMapID and ns.Maps) then return false end
-  -- (the No map style over another map addon's stitched map: that map's view is followed, never driven; G.NoMapView)
-  if G.NoMapOn() and G.NoMapStitched() then return false end
+  -- (the No map style over another map addon's stitched map: that map's view is followed, never driven; G.NoMapView.
+  -- Over the game's own map too since 1.4.7: its own zoom and clicks lead, G.NoMapPanBlocked)
+  if G.NoMapOn() then return false end
   local x, y, cont, _, s = G.ViewState()
   if not (x and y and cont and s and s > 0) or G.ViewInstance() then return false end
   -- (between redraws our map glides with the player, G.GlidePan: its middle this frame, at the scale as drawn)
@@ -12985,9 +13034,16 @@ function G.Update()
   local hov, hovKey = G.hoverInside, G.hoverInsideKey
   if not hov and held then hov, hovKey = held.hit, held.key end
   if hov and hov.cave then hov = nil end -- (a cave's: its map, view.cave above)
-  if noMap then -- (No map: no inside map, cave or city of ours either, the map under it is the map)
-    hov, place, wmo, room, view.cave = nil, nil, nil, nil, nil
-    G.shownInside, G.hoveredCave = nil, nil
+  if noMap and not G.NoMapHoverInsides() then -- (No map: no inside map, cave or city of ours either, the map under
+    -- it is the map. No Change with its insides on: the player's and the route's cave, none hovered, but without the
+    -- OpenMap addon a hovered one too, G.NoMapHoverInsides)
+    hov = nil
+    if not G.NoMapInsides() then
+      place, wmo, room, view.cave = nil, nil, nil, nil
+      G.shownInside, G.hoveredCave = nil, nil
+    elseif G.hoveredCave and not G.routeCaveShown then
+      view.cave, G.hoveredCave = nil, nil
+    end
   end
   -- (right-clicked while shown: not again till the mouse leaves it, G.hoverDismissKey; never G.outsideOf, which is by
   -- model: Orgrimmar is one, and one right-click shut every building in it till the map followed again, a video
@@ -13093,7 +13149,10 @@ function G.Update()
   view.near = view.edge and near or nil
   view.artOnly = artShown and tileA <= 0 or nil
   view.seamFar = artShown and G.SeamFar(zoom) or nil
-  if noMap then -- (No map: none of our own ground at all, the map under it shows through; the route and icons drawn)
+  -- (No Change with its insides on, G.NoMapInsides: an inside map or cave drawn as in the other styles, alone: no
+  -- terrain round it, the map under it shows through)
+  if noMap and (inst or browse or not (view.cave or place)) then -- (No map: none of our own ground at all, the map
+    -- under it shows through; the route and icons drawn)
     quads = TilesKept("nomap") or G.NO_QUADS
   elseif inst and not browse then
     -- the game's minimap art of its models, one floor or all; none: its floors' outline (G.DrawFloors, below)
@@ -13140,11 +13199,12 @@ function G.Update()
     G.artRoom = pickRoom
     local room = pickRoom or room
     -- (over the terrain, no world map's parchment under it either, as a cave's: 2026-11-15)
-    view.interiorMap = not terrain and G.InteriorMapFor(cont, { place }, pickBand or room and { place[4] + room[3], place[4] + room[6] }, cx, cy) or nil
-    local ground = view.interiorSpot ~= nil or terrain -- (the interiors' edge blend, issue #85)
+    -- (No Change: the building's own art outlined alone, never its world map's parchment over the map under it)
+    view.interiorMap = not terrain and not noMap and G.InteriorMapFor(cont, { place }, pickBand or room and { place[4] + room[3], place[4] + room[6] }, cx, cy) or nil
+    local ground = view.interiorSpot ~= nil or terrain or noMap -- (the interiors' edge blend, issue #85)
     quads = TilesKept("in:" .. tostring(place[1]) .. ":" .. tostring(room) .. ":" .. tostring(view.interiorMap and view.interiorMap.ui)
         .. (G.alsoInside and (":also:" .. tostring(G.alsoInsideKey)) or "")
-        .. (terrain and ":terrain" or ground and ":ground" or ""))
+        .. (terrain and ":terrain" or noMap and ":bare" or ground and ":ground" or ""))
     if not quads then
       quads = G.LayoutUnderMap(view.interiorMap, false, cx, cy, rot, zoom, half, function()
         local q = G.LayoutInterior(cx, cy, place, wmo, room, rot, zoom, half)
@@ -13153,7 +13213,7 @@ function G.Update()
           G.LayoutInterior(cx, cy, also[1], also[2], also[3], rot, zoom, half, false, q)
         end
         if ground and #q > 0 then
-          if terrain then -- (a building over the terrain, a whole city's map too, Undercity's, Ironforge's: asked 2026-11-14)
+          if terrain or noMap then -- (a building over the terrain, a whole city's map too, Undercity's, Ironforge's: asked 2026-11-14)
             G.InteriorOutline(q) -- (a building over the terrain: a thin black edge round its art's own shape)
           else
             G.InteriorGround(q, cx, cy, { place }, nil, rot, zoom, half, room, terrain and G.INTERIOR_TERRAIN_FEATHER_YD or nil)
@@ -13256,8 +13316,9 @@ function G.Update()
   -- (the interiors' edge blend, issue #85: no dark ground over the whole map, the art round the rooms' own)
   G.DrawFloors((inst or view.cave) and not browse,
     inst and not browse and not instBand and not view.dungeonMap and G.BlockEdges(inst, cx, cy, zoom) or nil,
-    cx, cy, rot, s, view.interiorEdge or view.interiorTerrain or view.instTerrain) -- (the terrain round a cave's or
-    -- a dungeon's map: none over it)
+    cx, cy, rot, s, view.interiorEdge or view.interiorTerrain or view.instTerrain or noMap) -- (the terrain round a
+    -- cave's or a dungeon's map: none over it. No Change: never, the map under it shows round the cave's own art;
+    -- Kooki3z 2026-12-04, a cave hovered in Tanaris darkened the whole world map)
   ns.PerfEnd("redraw: tiles", pt)
   pt = ns.PerfStart()
   segN = 0
@@ -13641,7 +13702,9 @@ function G.Update()
   if not iconsKept then
   local worldView = browse and ns.Maps[browse] and ns.Maps[browse].type <= 1
   -- (each kind's icons out to its own zoom, Options > Map icons: G.IconKinds, asked 2026-11-14)
-  view.icons = G.IconKinds(zoom, view.seamFar)
+  local zv = G.ZoneView(cx, cy, viewCont, s) -- (1.4.7: the place markers only on a zone's view)
+  G.zoneViewShown = zv -- (the tests)
+  view.icons = G.IconKinds(zoom, view.seamFar, zv)
   -- Map layers: quests, gathering nodes, city locations (Layers.lua), outside and inside
   -- (`questsOnly`: the quests' alone; the kinds past their zoom left out, view.icons)
   local function AddMarks(pois, questsOnly)
@@ -13812,19 +13875,23 @@ function G.Update()
     local pois = {}
     -- (zoomed out on the art past a continent's worth, view.seamFar: no place names; the other kinds out to their own
     -- zoom, view.icons: by default its flight masters and the quests only)
-    if not (bm and bm.type == 2) or view.seamFar then
-      local k = view.icons
-      pois = G.LayoutPois(cx, cy, viewCont, rot, zoom, half,
-        { st.poiTaxi and k.taxi, st.poiPoi and k.poi, not view.seamFar and st.poiLabels }, fac)
-      AddMarks(pois)
-      if st.poiLabels ~= false and not view.seamFar then G.CityLabelPois(pois, viewCont, cx, cy, rot, s, half, zoom) end
+    -- (the flight masters with their map layer on, on every view: Kooki3z 2026-12-04, "If map layers for flight masters
+    -- is on, these should always show, even at continent view"; the other place markers a zone's view only)
+    local k = view.icons
+    local contMap = bm and bm.type == 2 and not view.seamFar
+    local taxi = st.poiTaxi and k.taxi or false
+    local poi, labels = zv and not contMap and st.poiPoi and k.poi, zv and not contMap and not view.seamFar and st.poiLabels
+    if taxi or poi or labels then pois = G.LayoutPois(cx, cy, viewCont, rot, zoom, half, { taxi, poi, labels }, fac) end
+    if not contMap then
+      AddMarks(pois) -- (the map layers' marks, quests, herbs, pins: by their own sliders, every view)
+      if zv and st.poiLabels ~= false and not view.seamFar then G.CityLabelPois(pois, viewCont, cx, cy, rot, s, half, zoom) end
       -- (out on the art past a continent's worth: the other continent's in view too, the world view's both)
-      if view.seamFar and not browse then
-        G.OtherContPois(pois, viewCont, cx, cy, rot, half, zoom, { st.poiTaxi and k.taxi, st.poiPoi and k.poi }, fac)
+      if view.seamFar and not browse and (taxi or poi) then
+        G.OtherContPois(pois, viewCont, cx, cy, rot, half, zoom, { taxi, poi }, fac)
       end
     end
-    -- a continent's map: its capitals, to click for the city
-    if bm and bm.type == 2 then
+    -- a continent's map: its capitals, to click for the city (none since 1.4.7: a zone's view only, G.ZoneView)
+    if zv and bm and bm.type == 2 then
       for id, m in pairs(ns.Maps) do
         if m.zoneParent and m.continent == bm.continent and m.bounds then
           local x, y = (m.bounds[1] + m.bounds[3]) / 2, (m.bounds[2] + m.bounds[4]) / 2
@@ -13839,7 +13906,7 @@ function G.Update()
     -- zeppelins' and boats' docks (with points of interest, every map style but the world map):
     -- their next arrival, double-click for a stop there
     -- (their own layer since 1.4.2, Map Layers' Boats, zeppelins and the tram: with Points of interest before)
-    if G.LayerOn("docks", st) and G.ShowsTravelMarkers() then
+    if zv and G.LayerOn("docks", st) and G.ShowsTravelMarkers() then
       local base = Geo.Base(viewCont)
       for i, t in ipairs(ns.Transports or {}) do
         if DOCK_ICON[t[8]] and ns.Nav.TransportUsable(t) then -- (only the player's faction's)
@@ -13864,7 +13931,7 @@ function G.Update()
       end
     end
     -- dungeon and raid entrances (every map style but the world map): click for its map
-    if st.layerInstances ~= false and G.ShowsTravelMarkers() and view.icons.instances then
+    if zv and st.layerInstances ~= false and G.ShowsTravelMarkers() and view.icons.instances then
       local zoomedOut = (bm and bm.type == 2) or view.seamFar
       for _, e in ipairs(G.InstanceEntrances(Geo.Base(viewCont))) do
         local dx, dy = Geo.ScreenOffset(cx, cy, e.x, e.y)
@@ -13877,7 +13944,7 @@ function G.Update()
       end
     end
     -- cave and mine entrances (not on a continent's map: too many there): double-click for a stop
-    if st.layerCaves ~= false and not (bm and bm.type == 2) and view.icons.caves then
+    if zv and st.layerCaves ~= false and not (bm and bm.type == 2) and view.icons.caves then
       for _, e in ipairs(G.CaveEntrances(Geo.Base(viewCont))) do
         local dx, dy = Geo.ScreenOffset(cx, cy, e.x, e.y)
         dx, dy = Geo.Rotate(dx * s, dy * s, rot)
@@ -13888,7 +13955,7 @@ function G.Update()
     end
     -- the terrain view: the cities with an inside map of their own (Undercity, Ironforge),
     -- to click for it
-    if not browse and not G.IsMapStyle(G.Style()) then
+    if zv and not browse and not G.IsMapStyle(G.Style()) then
       for _, c in ipairs(G.InteriorCities(viewCont)) do
         local dx, dy = Geo.ScreenOffset(cx, cy, c.x, c.y)
         dx, dy = Geo.Rotate(dx * s, dy * s, rot)
@@ -14828,6 +14895,7 @@ end
 -- `dt`: a held control's frame, that many seconds (Pad.Tick); nil, a single step (a macro's).
 function G.PadPan(dxUI, dyUI, dt)
   if not view.cont or (dxUI == 0 and dyUI == 0) then return end
+  if G.NoMapPanBlocked() then return end -- (No Change on the game's own map: no pan, as that map)
   if view.world and G.AtWorldZoom() then return end -- (the world view: nothing to pan)
   lastActivity = GetTime()
   local x, y = G.PanCenter(view.x, view.y, -dxUI, -dyUI, view.rot, view.s)
@@ -14881,6 +14949,7 @@ function G.PendingStop(i) return pending[i] end
 -- from elsewhere (LookAt: no map browsed) never out past its tiles (MINIMAP_MAX_ZOOM, where it
 -- would turn into map art): only right-click leaves it. Returns the zoom.
 function G.WheelZoom(f)
+  if G.NoMapPanBlocked() then return S().zoom end -- (No Change on the game's own map: no zoom of ours)
   -- (No Map over OpenMap's map: its zoom, ours following it; a step, one glide of OpenMap's about its middle. The
   -- controller's held zoom: G.PadZoom)
   if G.NoMapOn() and G.NoMapStitched() and not browseZoom then
@@ -14924,6 +14993,7 @@ end
 -- The controller's zoom held a frame (Pad.Tick, `dt` seconds): by `f` as G.WheelZoom; over OpenMap's map a frame's
 -- step of its zoom about its middle (G.NoMapPadMove).
 function G.PadZoom(f, dt)
+  if G.NoMapPanBlocked() then return S().zoom end -- (No Change on the game's own map: no zoom of ours)
   if G.NoMapOn() and G.NoMapStitched() and not browseZoom then
     lastActivity = GetTime()
     G.NoMapPadMove(0, 0, f, dt)
@@ -15002,6 +15072,75 @@ function G.NoMapStitched()
   local ok, on = pcall(api.IsStitched)
   return ok and on == true
 end
+-- Whether No Change (the "none" style, No map before 1.4.7) still draws our inside maps: the building or underground
+-- city the player is in, the cave they're in and the route's cave (Options > Map's "Show building insides", on by
+-- default; the inside maps option on too). Never one under the mouse: that hover is the OpenMap style's (G.BuildingHover).
+function G.NoMapInsides()
+  local st = ns.settings and ns.settings.gps
+  return st ~= nil and st.noMapInsides ~= false and st.interiors ~= false
+end
+-- (Kooki3z 2026-12-04, the same day: "since the original map doesn't either, that goes for controller too") No Change
+-- over the game's own map takes no pan, a mouse drag's or a controller's (G.PadPan): only over the OpenMap addon's
+-- stitched map, whose view ours follows (G.NoMapStitched). And then no zoom or other map control of ours either
+-- ("scrolling into the zone doesn't work, basically no map zoom/controls work with no change enabled. Just the ability
+-- to plot routes, look inside buildings, and our icons"): the game's map leads, its own wheel zoom and clicks, and ours
+-- follows its view as it follows OpenMap's (G.NoMapGameFollow); our frame lets the wheel through to it (G.NoMapPass),
+-- our zoom (G.WheelZoom, G.PadZoom, G.NoMapWheel) does nothing, and "Back to Your Position" hides.
+function G.NoMapPanBlocked()
+  return G.NoMapOn() and not G.NoMapStitched()
+end
+-- The game's own world map's view as ours (No Change without OpenMap's map: G.NoMapPanBlocked): the world spot under our
+-- map's middle (x, y of continent `c`) and UI units a yard, read off its canvas (its map, scroll and scale, as
+-- G.WorldMapSyncNow sets them the other way); nil on a map with no place in the world (Azeroth's, the cosmic one).
+function G.NoMapGameFollow()
+  local wm = rawget(_G, "WorldMapFrame")
+  if not (wm and wm.GetMapID and canvas and frame) then return nil end
+  local okM, id = pcall(wm.GetMapID, wm)
+  local m = okM and id and ns.Maps[id]
+  local b = m and m.bounds
+  if not (b and m.continent ~= nil and m.type ~= 1) then return nil end
+  local ux, uy, k, cw = G.NoMapCanvas()
+  if not ux then return nil end
+  local mapW, mapH = b[4] - b[2], b[3] - b[1]
+  local box = G.WorldMapBox()
+  local bes, mes = box:GetEffectiveScale(), frame:GetEffectiveScale()
+  if not (mapW > 0 and mapH > 0 and bes and mes and bes > 0 and mes > 0) then return nil end
+  local s = k * cw / mapW * bes / mes
+  local x, y = b[3] - uy * mapH, b[4] - ux * mapW -- (the spot at the scroll frame's middle)
+  local bx, by = box:GetCenter()
+  local mx, my = frame:GetCenter()
+  if bx and mx then x, y = G.ScreenToWorld(x, y, (mx * mes - bx * bes) / mes, (my * mes - by * bes) / mes, 0, s) end
+  if not (s > 0 and x == x and y == y) then return nil end
+  return x, y, m.continent, s
+end
+-- Our frame over the game's map led by it (`led`): the wheel left to the game's map under it (a frame not taking the
+-- wheel passes it to the one under it), and on a map ours can't follow (G.NoMapGameFollow nil: Azeroth's) ours hidden
+-- and the mouse the game's too. `led` false: as always.
+function G.NoMapPass(led, lost)
+  if not frame then return end
+  if frame.agpsWheel == nil and frame.IsMouseWheelEnabled and frame:IsMouseWheelEnabled() == (led and true or false) then
+    frame:EnableMouseWheel(not led)
+  end
+  lost = led and lost or false
+  if (G.noMapLost or false) == lost then return end
+  G.noMapLost = lost or nil
+  if canvas then canvas:SetAlpha(lost and 0 or 1) end
+  if frame.agpsMouse == nil then frame:EnableMouse(not lost) end
+end
+-- And then: "with Show building insides on and OpenMap not installed, hovering the mouse over a building in No Change
+-- shows its inside map, the way OpenMap mode does" (G.BuildingHover; a cave's too). With the OpenMap addon installed,
+-- none hovered (its view is its own, the inside maps the player's and the route's cave only).
+function G.NoMapHoverInsides()
+  return G.NoMapOn() and G.NoMapInsides() and not G.OpenMapInstalled()
+end
+-- The hovered inside maps' "close enough" on No Change without OpenMap (G.InteriorZoomOK): the game's map showing a
+-- zone's or a city's map, at any zoom (Kooki3z 2026-12-04: on any zone or city map a building hovered shows its inside,
+-- whatever the map's zoom or scale); never a continent's. With OpenMap, the zoom as before.
+function G.NoMapZoneShown()
+  local cur = G.NoMapGameMap()
+  local m = cur and ns.Maps[cur]
+  return m ~= nil and (m.type or 0) >= 3
+end
 -- Whether the No map style is drawn now: picked, the map in the open world map, not a dungeon's map, not held.
 function G.NoMapOn()
   if G.clone or not (G.wmState and G.wmState.on) then return false end
@@ -15042,6 +15181,7 @@ function G.NoMapSwitched(on)
     canvas:SetClipsChildren(not on) -- (over another map the world map's scroll frame clips ours: G.NoMapCanvasXf)
   end
   if not on and free and free.nomap then free = nil end -- (OpenMap's view, not one of the player's: following again)
+  if not on then G.NoMapPass(false) end -- (the wheel ours again, our map shown)
   if G.ApplyFade then G.ApplyFade() end
   if G.wmState.on then pcall(G.WorldMapArtPins, false) end
 end
@@ -15064,6 +15204,7 @@ end
 -- OpenMap's view as ours: the world spot under our map's middle (x, y of continent `c`) and UI units a yard; nil when it
 -- can't be read. `cont`, `x0`, `y0`: where to start looking (the last view).
 function G.NoMapFollow(cont, x0, y0)
+  if not G.NoMapStitched() then return G.NoMapGameFollow() end -- (the game's own map's view)
   local api = G.OpenMapAPI()
   local ux, uy, k, cw, ch = G.NoMapCanvas()
   if not (api and ux and canvas) then return nil end
@@ -15219,9 +15360,11 @@ end
 -- The view No map draws (from G.Update: the view as it would be, `half` the long side's half): OpenMap's, else on the
 -- game's map's steps and within its limits. Returns the middle, the zoom and UI units a yard.
 function G.NoMapView(cx, cy, cont, zoom, half)
-  if G.NoMapStitched() then
+  local led = G.NoMapPanBlocked() -- (the game's own map: its view too, G.NoMapGameFollow)
+  if G.NoMapStitched() or led then
     G.NoMapHook() -- (its canvas followed every frame from now on, not only at our redraws)
     local x, y, c, s = G.NoMapFollow(view.cont or cont, view.cont and view.x or cx, view.cont and view.y or cy)
+    G.NoMapPass(led, not x)
     if x then
       -- (the player's own look kept as theirs: a drag on the map pans OpenMap's view and set the crosshair, and a
       -- double-click set a stop (G.AddStopAt); taken for OpenMap's view at the next redraw, the crosshair went, and with
@@ -15275,7 +15418,7 @@ function G.NoMapHook()
 end
 -- OpenMap's canvas moved or zoomed (a hooked setter): our frame's scale, what's drawn onto it, a redraw asked for.
 function G.NoMapCanvasMoved()
-  if not (G.NoMapOn() and G.NoMapStitched()) then return end
+  if not G.NoMapOn() then return end
   G.WorldMapKeepScale()
   G.NoMapPlace()
   elapsed = 1
@@ -15366,6 +15509,7 @@ function G.NoMapWheel(delta, dxUI, dyUI)
     G.CanvasScript("OnMouseWheel", delta)
     return true
   end
+  if G.NoMapPanBlocked() then return true end -- (the game's own map: its own wheel only, G.NoMapPass)
   local s0 = view.s
   if not (s0 and s0 > 0 and view.cont and canvas) then return false end
   local w, h = canvas:GetWidth(), canvas:GetHeight()
@@ -15399,6 +15543,87 @@ function G.NoMapWheel(delta, dxUI, dyUI)
   tour = nil
   if recenter then recenter:Show() end
   elapsed = 1
+  return true
+end
+-- No Change on the game's own map clicks as that map does (Kooki3z 2026-12-04: "for the No change option, should I be
+-- able to click zones? This is how the blizzard default map works"): a single left-click goes into the zone or
+-- continent area under it (the game's NavigateToCursor: C_Map.GetMapInfoAtPosition), once the double-click's time has
+-- gone by with no second click (a double-click still sets a stop, and Ctrl-click the game's map pin, as before);
+-- right-click goes back out to the map above (its NavigateToParentMap), from a continent the step out as before; the
+-- zone under the mouse lit up (G.NoMapHighlight: our frame has the mouse, so the game's own highlight never shows).
+-- The game's map goes to the map picked (G.NoMapGoTo: its SetMapID, as its own clicks do), and ours follows it
+-- (G.NoMapGameFollow). Over OpenMap's stitched map, OpenMap's own (G.NoMapPress, G.NoMapWheel).
+function G.NoMapGameMap()
+  local wm = rawget(_G, "WorldMapFrame")
+  if not (G.NoMapOn() and not G.NoMapStitched() and wm and wm.GetMapID) then return nil end
+  local ok, cur = pcall(wm.GetMapID, wm)
+  return ok and cur or nil, wm
+end
+function G.NoMapGoTo(id)
+  local cur, wm = G.NoMapGameMap()
+  if not (cur and type(id) == "number" and id > 0 and id ~= cur and wm.SetMapID) then return false end
+  return (pcall(wm.SetMapID, wm, id))
+end
+function G.NoMapClickThrough()
+  local cur, wm = G.NoMapGameMap()
+  if not (cur and wm.GetNormalizedCursorPosition and C_Map and C_Map.GetMapInfoAtPosition) then return false end
+  local ok, u, v = pcall(wm.GetNormalizedCursorPosition, wm)
+  if not (ok and type(u) == "number" and type(v) == "number") then return false end
+  local mine = lastClick
+  local function Go()
+    if lastClick ~= mine or G.NoMapGameMap() ~= cur then return end -- (a double-click, or the map moved meanwhile)
+    local okI, info = pcall(C_Map.GetMapInfoAtPosition, cur, u, v)
+    if okI and type(info) == "table" and info.mapID and info.mapID ~= cur then G.NoMapGoTo(info.mapID) end
+  end
+  if C_Timer and C_Timer.After then C_Timer.After(DOUBLE_CLICK + 0.05, Go) else Go() end
+  return true
+end
+function G.NoMapBackOut()
+  local cur = G.NoMapGameMap()
+  if not cur then return false end
+  local parent
+  if C_Map and C_Map.GetMapInfo then
+    local ok, info = pcall(C_Map.GetMapInfo, cur)
+    parent = ok and type(info) == "table" and info.parentMapID or nil
+  end
+  parent = parent or (ns.Maps[cur] and ns.Maps[cur].parent)
+  return G.NoMapGoTo(parent)
+end
+function G.NoMapHighlight()
+  local t = G.noMapHighlight
+  local cur, wm = G.NoMapGameMap()
+  local m = cur and not drag and frame and frame:IsMouseOver() and ns.Maps[cur]
+  local b = m and m.bounds
+  local fid, tu, tv, w, h, sx, sy
+  if b and wm.GetNormalizedCursorPosition and C_Map and C_Map.GetMapHighlightInfoAtPosition and view.rot == 0 then
+    local okP, u, v = pcall(wm.GetNormalizedCursorPosition, wm)
+    if okP and type(u) == "number" and type(v) == "number" then
+      local ok
+      ok, fid, _, tu, tv, w, h, sx, sy = pcall(C_Map.GetMapHighlightInfoAtPosition, cur, u, v)
+      if not (ok and fid and fid ~= 0 and w and w > 0 and h and h > 0 and sx and sy) then fid = nil end
+    end
+  end
+  if not fid then
+    if t then t:Hide() end
+    return false
+  end
+  if not t then
+    t = tileLayer:CreateTexture(nil, "ARTWORK", nil, 7)
+    t:SetBlendMode("ADD")
+    G.noMapHighlight = t
+  end
+  local function At(u, v)
+    local dx, dy = Geo.ScreenOffset(view.x, view.y, b[3] - v * (b[3] - b[1]), b[4] - u * (b[4] - b[2]))
+    return dx * view.s, dy * view.s
+  end
+  local x0, y0 = At(sx, sy)
+  local x1, y1 = At(sx + w, sy + h)
+  t:SetTexture(fid)
+  t:SetTexCoord(0, tu or 1, 0, tv or 1)
+  t:ClearAllPoints()
+  t:SetPoint("TOPLEFT", canvas, "CENTER", x0, y0)
+  t:SetPoint("BOTTOMRIGHT", canvas, "CENTER", x1, y1)
+  t:Show()
   return true
 end
 -- A left press on our map over OpenMap's: the canvas's own too, so a drag pans OpenMap's map (as a press on one of its
@@ -16236,7 +16461,8 @@ function G.LayoutCaveMap(cx, cy, rot, zoom, half, kept, ground, terrain)
   -- (over the terrain, none: the art alone with its black outline, not on its world map's parchment; asked 2026-11-15,
   -- Gol'Bolar Quarry Mine: "any cave doing this should be changed to do the black outline trick")
   -- (over the stitched map's art, past the terrain's tiles: outlined as over the terrain, item 133)
-  local overArt = not terrain and view.caveOverArt
+  -- (No Change: as over the art, the cave's own art outlined alone, never its world map's parchment over the map under it)
+  local overArt = not terrain and (view.caveOverArt or G.NoMapOn())
   local f = not terrain and not overArt and G.InteriorMapFor(art.cont, art.list, band, cx, cy) or nil
   view.interiorMap, view.interiorMapOnly = f, f and G.IsMapStyle(G.Style()) or nil
   local quads = kept("cave:" .. art.key .. ":" .. tostring(band and band[1]) .. ":" .. tostring(f and f.ui)
@@ -19077,7 +19303,7 @@ function G.SetStyle(style)
   end
   -- (No map: only with the GPS map in the game's world map, the map under it being the map; Kooki3z 2026-11-20)
   if style == "none" and not G.WorldMapWanted() then
-    ns.Print(L["No map shows only in the game's world map: turn on Show the GPS map in the game's world map first (Options > Map)."])
+    ns.Print(L["No Change shows only in the game's world map: turn on Show the GPS map in the game's world map first (Options > Map)."])
     return false
   end
   local was = S().style
@@ -19112,7 +19338,7 @@ function G.UseWorldMapPicked(on)
   if on then
     if st.style ~= "none" and G.OpenMapInstalled() and G.WorldMapWanted() and not G.HeldStyle() and G.SetStyle("none") then
       st.noMapAuto = true
-      ns.Print(L["OpenMap is installed: the map style is now No Map, so OpenMap's map shows under your route. Pick another style in Options > Map."])
+      ns.Print(L["OpenMap is installed: the map style is now No Change, so OpenMap's map shows under your route. Pick another style in Options > Map."])
       return true
     end
   else
@@ -20890,6 +21116,7 @@ function G.Init()
     if button == "RightButton" then
       if G.SwimClick() then return end -- (a swim on the route: "Remove?", asked for 1.3.10)
       if G.JumpClick() then return end -- (a jump on the route: its menu, Kooki3z 2026-11-23)
+      if G.NoMapBackOut() then return end -- (No Change on the game's map: the map above, as that map's right-click)
       if G.NoMapWheel(-1) then return end -- (No map: a step out on the map under it)
       if G.IsMapStyle(G.Style()) then
         G.ZoomOut()
@@ -20974,8 +21201,9 @@ function G.Init()
         if worldMap or not G.MapClickHook(dx, dy, false) then
           OnMapClick(dx, dy)
           if not worldMap then
-            G.CaveClick(dx, dy) -- (over a cave with a map: its map, unless a double-click)
-            G.HoldInside() -- (over a building whose inside map shows: held a while)
+            local took = G.CaveClick(dx, dy) -- (over a cave with a map: its map, unless a double-click)
+            took = G.HoldInside() or took -- (over a building whose inside map shows: held a while)
+            if not took then G.NoMapClickThrough() end -- (No Change on the game's map: into the area clicked)
           end
         end
       end
@@ -20984,6 +21212,7 @@ function G.Init()
   end)
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta)
+    if G.NoMapPanBlocked() then return end -- (No Change on the game's own map: the wheel is its, G.NoMapPass)
     if G.NoteMapUse then G.NoteMapUse() end
     if G.MapToolWheel and G.MapToolWheel(delta) then return end -- (the map editor's: the floor edited, the eraser's size)
     tour = nil
@@ -21241,6 +21470,7 @@ function G.Init()
     GameTooltip:Show()
   end)
   recenter:SetScript("OnLeave", GameTooltip_Hide)
+  recenter:HookScript("OnShow", function(self) if G.NoMapPanBlocked() then self:Hide() end end) -- (No Change: the game's view)
   recenter:Hide()
 
   -- Import waypoints (TomTom /way lines), Import and Share: since 1.4.2 a quick button at the end of the map menu's row
@@ -21280,10 +21510,9 @@ function G.Init()
   local STYLES = {
     { "seamless", "Interface\\Icons\\INV_Misc_Map_01", "OpenMap", L["The ground seen from above, and the mouse wheel zooms on out past the land, through zones and continents to the whole world on a stitched world map, and back in to the roads. Right-click zooms out a few steps on the same spot, up to the whole world."] },
     { "minimap", "Interface\\Icons\\INV_Misc_Map02", L["Terrain"], L["The ground seen from above, like the minimap, zoomed out only as far as the land. Right-click opens the world map to pick a place."] },
-    { "zone", "Interface\\Icons\\INV_Misc_Map05", L["World Map"], L["The world map, fully explored. Right-click to zoom out to the continent; click a zone to open it."] },
-    { "nospoiler", "Interface\\Icons\\INV_Misc_Map03", L["No Spoiler Map"], L["The world map as your character has explored it: undiscovered parts stay hidden. Routes still use every road."] },
-    -- (Kooki3z 2026-11-20: "a No Map option ... using the world map": with the world map option only, `needs`)
-    { "none", "Interface\\Icons\\INV_Misc_Spyglass_02", L["No Map"], L["Only the route, stops and icons, over the game's world map or the map another addon like OpenMap puts there: the one to use with OpenMap. Only with the GPS map in the game's world map (Options > Map)."], "useWorldMap" },
+    -- (Kooki3z 2026-11-20: "a No Map option ... using the world map": with the world map option only, `needs`; No Change
+    -- since 1.4.7, World Map and No Spoiler Map gone)
+    { "none", "Interface\\Icons\\INV_Misc_Spyglass_02", L["No Change"], L["The game's world map, or the map another addon like OpenMap puts there, left as it is, with the route, stops and icons over it (and the inside map of a building or cave you're in: Options > Map). The one to use with OpenMap. Only with the GPS map in the game's world map."], "useWorldMap" },
   }
   local mapButton = CreateFrame("Button", nil, top)
   mapButton:SetSize(MAP_BUTTON, MAP_BUTTON)
@@ -21897,7 +22126,7 @@ function G.Init()
   -- Groups: one button in the bar or menu; clicked, its buttons slide out beside it (to the
   -- right from a column going up, upward from a row going right).
   G.QUICK_GROUPS = {
-    { id = "styles", label = L["Map Style"], members = { "style_seamless", "style_minimap", "style_zone", "style_nospoiler", "style_none" },
+    { id = "styles", label = L["Map Style"], members = { "style_seamless", "style_minimap", "style_none" },
       tip = L["The map's look: click to choose."] },
     { id = "gather", label = L["Herbs, Ore and Farming"], members = { "herbs", "ore", "nodeFind", "gm2Import", "farm" },
       tip = L["Herb and ore nodes on the map, finding particular ones, and drawing a farming area."] },
@@ -23400,6 +23629,7 @@ function G.Init()
       G.JumpHover(fdt)
       G.EnemyAreaHover(fdt) -- (after the route's: a jump or swim inside an area is theirs)
       G.BuildingHover()
+      G.NoMapHighlight()
       G.UpdateFade(fdt)
       ns.PerfEnd("every frame: fade, tooltip", ft)
     end
@@ -23458,7 +23688,7 @@ function G.Init()
       if drag.moved or dx * dx + dy * dy > 9 then -- ignore clicks and tiny jitters
         drag.moved = true
         -- (the world view: Azeroth's whole map in the window, nothing to pan; following stays as it was)
-        panned = not (view.world and G.AtWorldZoom())
+        panned = not (view.world and G.AtWorldZoom()) and not G.NoMapPanBlocked() -- (No Change on the game's map)
       end
       if panned then
         local x, y = G.PanCenter(drag.x, drag.y, dx, dy, drag.rot, drag.s)
@@ -23900,7 +24130,8 @@ function G.BuildingHover()
   local still = mx == G.hoverMouseX and my == G.hoverMouseY
   G.hoverMouseX, G.hoverMouseY = mx, my
   local flying = still and UnitOnTaxi and UnitOnTaxi("player")
-  if st and st.interiors ~= false and G.Seamless() and not view.instance and G.InteriorZoomOK(G.viewZoom) and not flying then
+  if st and st.interiors ~= false and (G.Seamless() or G.NoMapHoverInsides()) and not view.instance
+      and G.InteriorZoomOK(G.viewZoom) and not flying then
     local x, y, c = G.CursorWorld()
     -- (the controller in use: the crosshair is the mouse, asked 2026-11-16 "In controller mode, when panning the map
     -- consider the crosshair as a mouse over for viewing inside buildings/caves/etc"; Pad.marksOn, its marks shown)

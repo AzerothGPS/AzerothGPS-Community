@@ -276,23 +276,34 @@ def test_the_route_across_both_continents_draws_in_the_world_view():
         assert _drawn_near(G, dx * v.s, dy * v.s), (part.cont, len(pts))
 
 
-def test_the_world_view_shows_the_other_continents_flight_masters_and_docks():
+def test_the_world_view_shows_the_other_continents_flight_masters_while_their_layer_is_on():
+    """The world view shows both continents' flight masters, as before 1.4.7, while their map layer is on (Kooki3z
+    2026-12-04: "If map layers for flight masters is on, these should always show, even at continent view"); off, none.
+    The other place markers, docks among them, only on a zone's view since 1.4.7 (G.ZoneView)."""
     lua, ns = _seamless()
-    G = ns.GPS
+    G, st = ns.GPS, ns.settings.gps
     _route_across_the_sea(lua, ns)
     ns.Nav.Clear()
     G.Follow()
-    ns.settings.gps.zoom = G.MaxZoom()
-    G.Update()
-    v = G.shownView
-    assert v.world and v.cont == 1
-    levels = {(v.cont if b.level is None else b.level) for b in G.poiButtons.values() if b.IsShown(b)}
-    assert 0 in levels and 1 in levels  # (both continents' icons)
-    docks = [b for b in G.poiButtons.values() if b.IsShown(b) and b.dock]
-    assert {b.level for b in docks} >= {0, 1}
-    # a dock on the other continent: its stop is there, in its own yards
-    other = next(b for b in docks if b.level == 0)
-    assert ns.Geo.Base(other.level) == 0 and -16000 < other.wx < 7000
+    st.zoom = G.MaxZoom()
+    was = st.poiTaxi
+    try:
+        for on in (True, False):
+            st.poiTaxi = on
+            G.ApplySettings()  # (the settings changed: everything laid again)
+            G.Update()
+            v = G.shownView
+            assert v.world and v.cont == 1 and G.zoneViewShown is False
+            shown = [b for b in G.poiButtons.values() if b.IsShown(b)]
+            taxi = [b for b in shown if b.kind == 1]
+            levels = {(v.cont if b.level is None else b.level) for b in taxi}
+            if on:
+                assert 0 in levels and 1 in levels, on  # (both continents' flight masters)
+            else:
+                assert taxi == [], on
+            assert [b for b in shown if b.kind in (2, 4, 5, 6, 10, 11) or b.dock] == []  # (no other place markers)
+    finally:
+        st.poiTaxi = was
 
 
 @pytest.mark.timing

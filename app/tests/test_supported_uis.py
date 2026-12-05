@@ -203,30 +203,30 @@ def test_with_openmap_the_world_map_option_turns_on_no_map_and_back(chat):
     lua, ns = chat
     G, st = ns.GPS, ns.settings.gps
     lua.execute(OPENMAP)
-    G.SetStyle("zone")
+    G.SetStyle("minimap")
     st.useWorldMap = False
     G.ApplySettings()
     cb = _world_map_box(ns)
     _tick(ns, cb, True)
-    assert st.useWorldMap is True and st.style == "none" and st.styleBeforeNone == "zone" and st.noMapAuto is True
-    said = [m for m in _said(lua) if "No Map" in m]
+    assert st.useWorldMap is True and st.style == "none" and st.styleBeforeNone == "minimap" and st.noMapAuto is True
+    said = [m for m in _said(lua) if "No Change" in m]
     assert len(said) == 1 and "OpenMap" in said[0]
     # off again: the style before it, the setting itself too
     _tick(ns, cb, False)
-    assert st.useWorldMap is False and st.style == "zone" and not st.noMapAuto
-    # on again: No Map again, said again
+    assert st.useWorldMap is False and st.style == "minimap" and not st.noMapAuto
+    # on again: No Change again, said again
     _tick(ns, cb, True)
-    assert st.style == "none" and len([m for m in _said(lua) if "No Map" in m]) == 2
+    assert st.style == "none" and len([m for m in _said(lua) if "No Change" in m]) == 2
     # another style picked meanwhile: theirs, kept when the option goes off
-    assert G.SetStyle("nospoiler") and not st.noMapAuto
+    assert G.SetStyle("seamless") and not st.noMapAuto
     _tick(ns, cb, False)
-    assert st.style == "nospoiler"
+    assert st.style == "seamless"
     # No Map picked by the player: stays their setting (the style before it is what shows out of the world map)
     st.useWorldMap = True
     G.ApplySettings()
     assert G.SetStyle("none")
     _tick(ns, cb, False)
-    assert st.style == "none" and G.Style() == "nospoiler"
+    assert st.style == "none" and G.Style() == "seamless"
     ns.Options.Toggle()
 
 
@@ -242,7 +242,7 @@ def test_with_openmap_the_setup_card_turns_on_no_map_and_its_skip_puts_the_style
         assert S.Pick("useWorldMap", True)
         assert st.style == "none" and st.noMapAuto is True
         S.Pick("useWorldMap", True)  # (the same card again: nothing more said)
-        assert len([m for m in _said(lua) if "No Map" in m]) == 1
+        assert len([m for m in _said(lua) if "No Change" in m]) == 1
     finally:
         S.open = None
     # (the setup's Skip puts the option back as it was: the style with it)
@@ -254,14 +254,14 @@ def test_with_openmap_the_setup_card_turns_on_no_map_and_its_skip_puts_the_style
 def test_without_openmap_the_world_map_option_leaves_the_style(chat):
     lua, ns = chat
     G, st = ns.GPS, ns.settings.gps
-    G.SetStyle("zone")
+    G.SetStyle("minimap")
     st.useWorldMap = False
     G.ApplySettings()
     assert not G.OpenMapInstalled()
     cb = _world_map_box(ns)
     _tick(ns, cb, True)
-    assert st.useWorldMap is True and st.style == "zone" and not st.noMapAuto
-    assert not [m for m in _said(lua) if "No Map" in m]
+    assert st.useWorldMap is True and st.style == "minimap" and not st.noMapAuto
+    assert not [m for m in _said(lua) if "No Change" in m]
     _tick(ns, cb, False)
     ns.Options.Toggle()
 
@@ -289,13 +289,13 @@ def test_options_map_style_tells_openmap_players_to_pick_no_map(chat):
         O.Refresh()
         assert nt._shown is True and dd._pt[3] < y_without  # (the list below it moved down to make room)
         text = str(nt._text)
-        assert "OpenMap addon" in text and "No Map" in text and "Show the GPS map in the game's world map" in text
+        assert "OpenMap addon" in text and "No change" in text and "Show the GPS map in the game's world map" in text
         assert len(text) <= 160  # (shortened for 1.4.2: Kooki3z, "shorten it")
         # No Map's tip in the list, and its note under the list, name OpenMap as the case for it
         tip = next(o.tip for o in O.styleChoices.values() if o.value == "none")
         assert "OpenMap" in str(tip)
         notes = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._kind == "FontString"]
-        assert any(t.startswith("No Map (with") and "OpenMap" in t for t in notes)
+        assert any(t.startswith("No change (with") and "OpenMap" in t for t in notes)
         assert any(t.startswith("OpenMap (the default, AzerothGPS's own style, not the OpenMap addon)") for t in notes)
         lua.execute("OpenMapAPI = nil")
         O.Refresh()

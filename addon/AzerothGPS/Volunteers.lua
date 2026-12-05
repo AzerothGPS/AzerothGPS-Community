@@ -140,8 +140,8 @@ function V.RoamYd(id)
   return roamYd[id] or V.ROAM_DEFAULT
 end
 -- The shipped spots of NPC `id`: { level, x, y, ... } (its one line found plainly in the packed text, never the whole
--- read), or false when we don't ship it. Kept per id.
-local knownSpots = {}
+-- read), or false when we don't ship it. Kept per id, for the data loaded (new data, as an addon update's: made again).
+local knownSpots, spotsNpcs, spotsMobs = {}, nil, nil
 local function LineOf(packed, id)
   if type(packed) ~= "string" then return nil end
   local key = "\n" .. id .. "|"
@@ -152,6 +152,9 @@ local function LineOf(packed, id)
   return packed:sub(at + 1, (nl or 0) - 1)
 end
 function V.KnownSpots(id)
+  if spotsNpcs ~= ns.NpcsPacked or spotsMobs ~= ns.MobsPacked then
+    knownSpots, spotsNpcs, spotsMobs = {}, ns.NpcsPacked, ns.MobsPacked
+  end
   local have = knownSpots[id]
   if have ~= nil then return have end
   local sp = {}
@@ -197,6 +200,46 @@ function V.Roaming(id, cont, x, y, prec)
   return false
 end
 
+-- Known NPCs skipped (1.4.7, Kooki3z 2026-12-04: "skip known NPCs entirely"). Volunteering is for WoW Forever's own NPCs
+-- and new spots of the NPCs we ship; the regular game's NPCs the server snapshot knows but we don't ship (critters,
+-- wild beasts, plain townsfolk, untracked enemies) are neither kept nor sent. Data/NpcKnown.lua (`agps npc-known`,
+-- npc_known.py): the snapshot's ids below 200000 as runs, read the first time it's asked, never at login. The import,
+-- the dashboard and `agps volunteers review` count old uploads' such records "known, skipped". Rares and bosses
+-- (VolunteersPlaces.lua's NPCs worth their own line) are kept as before.
+local knownFrom, knownLo, knownHi
+function V.KnownId(id)
+  local packed = ns.NpcKnownPacked
+  if knownFrom ~= packed then
+    knownFrom, knownLo, knownHi = packed, {}, {}
+    local last = 0
+    for gap, len in tostring(packed or ""):gmatch("(%d+)%+?(%d*)") do
+      local a = last + tonumber(gap)
+      last = a + (tonumber(len) or 0)
+      knownLo[#knownLo + 1], knownHi[#knownHi + 1] = a, last
+    end
+  end
+  id = tonumber(id)
+  if not id then return false end
+  local lo, hi = 1, #knownLo
+  while lo <= hi do
+    local mid = math.floor((lo + hi) / 2)
+    if id < knownLo[mid] then hi = mid - 1
+    elseif id > knownHi[mid] then lo = mid + 1
+    else return true end
+  end
+  return false
+end
+-- Whether a sighting of NPC `id` is skipped: one of the regular game's the snapshot knows, which we don't ship.
+function V.SkipId(id)
+  return V.KnownId(id) and not V.KnownSpots(id)
+end
+-- Whether a stored record is one the rule skips: an NPC sighting (the records table's: `code` nil or "n") of a
+-- skipped id. Such old records stay saved (never deleted: keep data forever) but are no longer handed on or exported.
+function V.SkipRecord(r, code)
+  if type(r) ~= "table" or (code ~= nil and code ~= "n") or (r.t ~= nil and r.t ~= "n") then return false end
+  return V.SkipId(r.id) and true or false
+end
+
 -- A sighting's record key: one per NPC, place (instance and, when known, map) and 20 yd cell and level.
 function V.SightKey(id, cont, x, y, level)
   return string.format("%d:%d:%d:%d:%s", id, cont, math.floor(x / V.CELL_YD), math.floor(y / V.CELL_YD),
@@ -205,6 +248,7 @@ end
 -- One sighting of NPC `id` at (x, y) within `prec` yd, `w` V.Here's (its spot the NPC's when solved: VolunteersRange).
 -- Records are typed ("n": VolunteersComm's V.TYPES) since 1.4.6's spots: the map, zone, floor height and its source.
 function V.Sight(id, name, level, react, prec, w, x, y, extra)
+  if V.SkipId(id) then return nil end -- (the regular game's, known and not shipped: skipped entirely, 1.4.7)
   if V.Roaming(id, w.cont, x, y, prec) then return nil end -- (a shipped NPC about its own spots: nothing new)
   V.changed = (V.changed or 0) + 1 -- (something new to hand on: VolunteersComm.lua's V.HandOff looks again)
   local recs = V.Store().records
@@ -240,7 +284,10 @@ function V.Note(unit, window)
   local guid = Safe(UnitGUID, unit)
   local id = V.NpcId(guid)
   if not id then return false end
-  if V.RangeWatch then pcall(V.RangeWatch, unit, guid, id) end -- (its rings walked past: VolunteersRange.lua)
+  -- (the regular game's, known and not shipped: 1.4.7 skips it entirely, its own fields and rings too; a rare's or a
+  -- boss's own line is still noted)
+  local skip = V.SkipId(id)
+  if V.RangeWatch and not skip then pcall(V.RangeWatch, unit, guid, id) end -- (its rings walked past: VolunteersRange)
   local now = GetTime()
   if lastLook[guid] and now - lastLook[guid] < V.THROTTLE and not window then return false end
   lastLook[guid] = now
@@ -258,8 +305,9 @@ function V.Note(unit, window)
   local level = Safe(UnitLevel, unit)
   local react = Safe(UnitReaction, unit, "player")
   local prec = V.Precision(unit, window)
-  pcall(V.NoteInfo, unit, id, level)
+  if not skip then pcall(V.NoteInfo, unit, id, level) end
   if V.NoteNotable then pcall(V.NoteNotable, unit, id, name, level, prec) end -- (a rare, a boss...: VolunteersPlaces)
+  if skip then return true end
   V.Sight(id, name, level, react, prec, w, w.x, w.y,
     { pvp = Safe(UnitIsPVP, unit) and true or nil, cls = Safe(UnitClassification, unit) })
   return true
@@ -308,6 +356,91 @@ function V.TrimTable(recs, max)
   return drop
 end
 function V.Trim(recs) return V.TrimTable(recs, V.MAX_RECORDS) end
+
+-- The sweep (1.4.7, Kooki3z 2026-12-04: "if the data they have isn't shipped by a collector in a week or its not in
+-- the search DB by then maybe we drop it", so the saved store doesn't fill up over days and weeks; an exception to keep
+-- data forever, for AzerothGPS_Collected only). A record (the NPC records and the typed tables) is dropped when
+-- (a) it's now known: a regular-game NPC we don't ship (V.SkipRecord), or a shipped NPC about its own spots (V.Roaming,
+--     an addon update having shipped it); (b) it was handed on and a Collector took it (`sent`); (c) it was first seen
+--     KEEP_DAYS ago or more, delivered or not.
+-- A Collector's records are what the desktop Collector app uploads, which the addon can't see: (a) and (c) only, so the
+-- app has the week to send them. Run at login and every SWEEP_EVERY seconds, SWEEP_SLICE records a tick (never the
+-- whole store in one frame: 1.4.6.1's stutters). The caps (V.TrimTable) stay as a backstop.
+V.KEEP_DAYS = 7
+V.SWEEP_EVERY = 300 -- (seconds between passes)
+V.SWEEP_TICK = 0.5 -- (seconds between slices of a pass)
+V.SWEEP_SLICE = 40 -- (records looked at a tick, at most)
+V.SWEPT = { "records", "objects", "notable", "links", "flips" }
+local sweep = { tbl = 0, key = nil, nextAt = 0 }
+-- Whether record `r` of table `name` goes (`now`: time(), `collector`: the player's role is Collector).
+function V.SweepDrops(r, name, now, collector)
+  if type(r) ~= "table" then return true end
+  if name == "records" and (r.t == nil or r.t == "n") and type(r.id) == "number" then
+    if V.SkipRecord(r) then return true end
+    if type(r.x) == "number" and type(r.y) == "number" and type(r.cont) == "number" and V.KnownSpots(r.id)
+      and V.Roaming(r.id, r.cont, r.x, r.y, r.prec) then return true end
+  end
+  if r.sent and not collector then return true end
+  local first = tonumber(r.first) or tonumber(r.last)
+  if not first then
+    r.first = now -- (no date: from now on, the week counted)
+    return false
+  end
+  return now - first >= V.KEEP_DAYS * 86400
+end
+-- One tick of the sweep: starts a pass when due, then looks at up to SWEEP_SLICE records. The records dropped.
+function V.SweepStep(now)
+  now = now or (time and time() or 0)
+  local t = rawget(_G, "AzerothGPS_Collected")
+  if type(t) ~= "table" then return 0 end
+  if sweep.tbl == 0 then
+    if now < sweep.nextAt then return 0 end
+    sweep.tbl, sweep.key = 1, nil
+  end
+  local collector = V.Role() == "collector"
+  local budget, dropped = V.SWEEP_SLICE, 0
+  while budget > 0 and sweep.tbl > 0 do
+    local name = V.SWEPT[sweep.tbl]
+    local tbl = t[name]
+    if type(tbl) ~= "table" then
+      sweep.tbl, sweep.key = sweep.tbl + 1, nil
+    else
+      -- (the slice's keys first, from the cursor, which is never one dropped: a dropped key isn't walked on from)
+      local keys, k = {}, sweep.key
+      if k ~= nil and tbl[k] == nil then k = nil end -- (gone meanwhile, a cap or a Delete: from the start again)
+      if k ~= nil then keys[1] = k end
+      while #keys <= budget do
+        local ok, nk = pcall(next, tbl, k)
+        if not ok then nk = nil end
+        if nk == nil then break end
+        keys[#keys + 1], k = nk, nk
+      end
+      local n = math.min(#keys, budget)
+      for i = 1, n do
+        if V.SweepDrops(tbl[keys[i]], name, now, collector) then
+          tbl[keys[i]] = nil
+          dropped = dropped + 1
+        end
+      end
+      budget = budget - n
+      if keys[n + 1] ~= nil then
+        sweep.key = keys[n + 1]
+      else
+        sweep.tbl, sweep.key = sweep.tbl + 1, nil
+      end
+    end
+    if sweep.tbl > #V.SWEPT then
+      sweep.tbl, sweep.key, sweep.nextAt = 0, nil, now + V.SWEEP_EVERY
+    end
+  end
+  return dropped
+end
+function V.SweepReset() sweep.tbl, sweep.key, sweep.nextAt = 0, nil, 0 end
+local sweeper
+function V.SweepStart()
+  if sweeper or not (C_Timer and C_Timer.NewTicker) then return end
+  sweeper = C_Timer.NewTicker(V.SWEEP_TICK, function() pcall(V.SweepStep) end)
+end
 
 -- The counts for Options: { seen (records of every kind), sent (handed on or submitted) }.
 V.COUNTED = { "records", "objects", "notable", "links", "flips" }
@@ -546,6 +679,7 @@ function V.Refresh()
   frame = frame or CreateFrame("Frame")
   frame:UnregisterAllEvents()
   if not V.On() then return end
+  V.SweepStart() -- (the store's old and handed-on records dropped, a slice at a time: 1.4.7)
   for _, ev in ipairs({ "UPDATE_MOUSEOVER_UNIT", "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "GOSSIP_SHOW",
     "MERCHANT_SHOW", "TRAINER_SHOW", "QUEST_DETAIL", "QUEST_GREETING", "TAXIMAP_OPENED", "BANKFRAME_OPENED",
     "MAIL_SHOW" }) do

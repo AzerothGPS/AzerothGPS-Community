@@ -932,6 +932,63 @@ Ends = function(c, x, y, z, swimming, indoors, zs)
 end
 WG.Ends = Ends
 
+-- A walk's start with no height (the player: the game gives none), outdoors and not swimming, whose own cell has no
+-- surface (steep ground the bake left out): the nearest cell's surfaces within NEAR_CELLS may stand on a ledge over
+-- the player, and the walk began by climbing to it. Kooki3z 2026-12-04 on the slope north-east of Sun Rock Retreat
+-- (Stonetalon), walking to its flight master, "not climable": the start was put on a ledge 26-28 yd over him, the
+-- route's first yards (drops off that ledge, dashed) drawn from his spot up a 58 degree face. Only the surfaces the
+-- terrain lets him walk to from his spot are kept (Passability.SegmentCost: on open ground, or down a steep run, never
+-- up one); none within NEAR_CELLS, the nearest ring out to START_DOWN_CELLS with some (down the slope he stands on);
+-- none there either, as before rather than no way at all.
+WG.START_DOWN_CELLS = 10 -- (83 yd)
+function WG.StartWalkable(c, x, y, f)
+  local P = ns.Passability
+  if not (P and P.SegmentCost) then return true end
+  if P.SegmentCost(c.cont, x, y, f.x, f.y) == nil then return false end
+  return not (P.HasModelWalls and P.HasModelWalls(c.cont) and P.CrossesModelWall(c.cont, x, y, f.x, f.y))
+end
+local function StartEnds(c, x, y, z, swimming, indoors, zs)
+  local out = Ends(c, x, y, z, swimming, indoors, zs)
+  if z or swimming or indoors or (zs and zs[1]) or not out[1] then return out end
+  local gx, gy = floor(x / c.cell), floor(y / c.cell)
+  for _, f in ipairs(out) do
+    if floor(f.x / c.cell) == gx and floor(f.y / c.cell) == gy then return out end -- (its own cell's: as ever)
+  end
+  local keep = {}
+  for _, f in ipairs(out) do
+    if WG.StartWalkable(c, x, y, f) then keep[#keep + 1] = f end
+  end
+  if keep[1] then return keep end
+  for r = 1, WG.START_DOWN_CELLS do
+    for di = -r, r do
+      for dj = -r, r do
+        if max(abs(di), abs(dj)) == r then
+          local key, ci = CellKey(c, gx + di, gy + dj)
+          local t = key and WG.Tile(c, key)
+          local n = t and Count(t, ci) or 0
+          local f0 = n > 0 and First(t, ci)
+          for k = 0, n - 1 do
+            local s = f0 + k
+            local fl = Flags(t, s)
+            if Bit(fl, F_REACH) and not Bit(fl, F_SWIM) then
+              local px, py = Pt(c, t, s, ci)
+              local f = { id = key * SHIFT + s, key = key, ci = ci, s = s, z = Z(c, t, s), x = px, y = py, f = fl,
+                          cost = Dist(x, y, px, py) }
+              if WG.StartWalkable(c, x, y, f) then keep[#keep + 1] = f end
+            end
+          end
+        end
+      end
+    end
+    if keep[1] then
+      table.sort(keep, function(a, b) return a.cost < b.cost or (a.cost == b.cost and a.id < b.id) end)
+      return keep
+    end
+  end
+  return out
+end
+WG.StartEnds = StartEnds
+
 ---------------------------------------------------------------------------------------------------- the costs
 -- The Router's routing considerations for one search (asked 2026-11-22: "the opposing faction avoidance, swimming logic,
 -- everything else we have in current routing considerations"), with its own constants and functions:
@@ -1424,6 +1481,48 @@ local function Step(c, key, ci, d)
 end
 WG.Step = Step
 
+-- The cell of a road link's end surface (L.b, in tile L.bkey): the cell its last point is in, or a neighbor of it. A
+-- link baked to end on a cell's side (x or y a whole number of cells: 744 of the Eastern Kingdoms' 13,444) has its point
+-- in the next cell over from its surface's; the search read that surface as the wrong cell's, so its neighbors by the
+-- wrong cell's links: steps to unrelated surfaces, or past a cell's last one (Kooki3z 2026-12-04, a mage's route from
+-- Stonewrought Dam to Menethil failed on a nil there, by the Hillsbrad coast). Kept on the link (L.bci); false: not found.
+local function LinkEndCell(c, L)
+  local got = L.bci
+  if got ~= nil then return got end
+  got = false
+  local t = WG.Tile(c, L.bkey)
+  local p = L.pts[#L.pts]
+  if t and p then
+    local per, cell = c.per, c.cell
+    local s = L.b - L.bkey * SHIFT
+    local a0, b0 = floor(p[1] / cell) - t.gx0, floor(p[2] / cell) - t.gy0
+    for da = 0, 2 do
+      for db = 0, 2 do
+        -- (the point's own cell first, then its neighbors)
+        local a, b = a0 + (da == 2 and -1 or da), b0 + (db == 2 and -1 or db)
+        if not got and a >= 0 and a < per and b >= 0 and b < per then
+          local ci = a * per + b
+          local n = Count(t, ci)
+          if n > 0 then
+            local f = First(t, ci)
+            if s >= f and s < f + n then got = ci end
+          end
+        end
+      end
+    end
+  end
+  L.bci = got
+  return got
+end
+WG.LinkEndCell = LinkEndCell
+-- (a fence round the search's start: the end cell of a road link inside it, by LinkEndCell's cell, not only its last
+-- point's; a link ending on a cell's side has its point in the next cell over, outside the fence, while its surface's
+-- cell is in it, so a door link into a fenced building (Brill's houses) walked in and through after 1.4.7's end cells)
+local function LinkEndFenced(c, L, bci, fence)
+  local t = WG.Tile(c, L.bkey)
+  return t and fence[(t.gx0 + floor(bci / c.per)) * 65536 + t.gy0 + bci % c.per] or false
+end
+
 -- (an erase stroke's link: the neighbor cell's surface nearest in height within the grid's climb, its index 1-7, or 0)
 local function ErasedLink(c, x, t, s, ci, nt, nci, d, zs)
   local gk = (t.gx0 + floor(ci / c.per)) * 65536 + t.gy0 + ci % c.per
@@ -1461,6 +1560,12 @@ WG.FAR_DROP_CELLS = 12 -- (100 yd)
 WG.FAR_DROP_STEEP = 1 -- (45 degrees on the whole; the walked grid's own steepest is 55)
 WG.FAR_DROP_CLEAR_Z = 2.5 -- (worldgrid.DROP_CLEAR_Z)
 WG.FAR_DROP_WALL_Z = 3 -- yards the terrain between may rise over the edge, or over the cell before
+-- A sheer face whose foot is the very next cell (Kooki3z 2026-12-04, a Horde mage: off Stonewrought Dam's north side
+-- into the canyon below with Slow Fall, 100-135 yd, "i just did it"). The bake links a step down into a neighbor cell
+-- up to its DROP_MAX (39 yd, Router.WG_BAKED_DROP) only, and the look above began a cell out, so a wall straight down
+-- (a dam's face, a waterfall's lip with the pool at its foot) was no drop at all, whatever the spell. Past the bake's
+-- reach the next cell's floor is a far drop too, one way down, gated by the drop limit as any (a ready spell's reach).
+WG.SHEER_DROP_MIN = 39 -- (worldgrid.py's DROP_MAX)
 -- One-way ground downhill (item 150, 1.4.4; items 107 and 128b, issue #271): ground too steep for the mesh (a climb no
 -- one makes: recastmesh.WALK_SLOPE) but gentler than FAR_DROP_STEEP on the whole is walked DOWN, never up, where the
 -- terrain's own slope at every empty cell between is FAR_DROP_HOLE_SLOPE or more (the hole is the slope's, not a
@@ -1556,7 +1661,9 @@ local function FarDrops(c, t, s, key, ci, zs, sx, sy)
           local s2 = f0 + best
           local z2 = Z(c, nt, s2)
           local fall = zs - z2
-          if n > 1 and fall >= WG.FAR_DROP_MIN then
+          -- (the next cell itself: only past the bake's own drop links, WG.SHEER_DROP_MIN, off no building's floor)
+          local sheer = n == 1 and fall > WG.SHEER_DROP_MIN and not WG.BuildingAt(c.cont, sx, sy, zs)
+          if (n > 1 or sheer) and fall >= WG.FAR_DROP_MIN then
             local px, py = Pt(c, nt, s2, c2)
             local gz = GS and GS(c.cont, px, py)
             local yd0 = Dist(sx, sy, px, py)
@@ -2492,8 +2599,8 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
         if not (walledLink and walledLink(L)) then
           if not closed[L.b] or reopen then
             local p = L.pts[#L.pts]
-            local bkey, bci = CellKey(c, floor(p[1] / cell), floor(p[2] / cell))
-            if bkey == L.bkey and not (fenceOut and fence[floor(p[1] / cell) * 65536 + floor(p[2] / cell)]) then
+            local bkey, bci = L.bkey, LinkEndCell(c, L)
+            if bci and not (fenceOut and (fence[floor(p[1] / cell) * 65536 + floor(p[2] / cell)] or LinkEndFenced(c, L, bci, fence))) then
               local cost = L.yd * road
               -- (onto it from the surface's point across a model wall: WALL_STEP_YD dearer, the way round taken where
               -- there's one, never shut: a tunnel's road link starts past the rock its cells' points are in)
@@ -3633,7 +3740,7 @@ local function JoinOnto(c, r, sx, sy, sz, opts)
   -- was joined straight down onto through the floor; the underground sweep, 2026-11-23: from the mountain over
   -- Ironforge, 210 yd down to Hjoldir)
   if best > 1 then
-    local st = Ends(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy))[1]
+    local st = StartEnds(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy))[1]
     local crossed = st and WG.Line(c, st.id, st.key, st.ci, sx, sy, jx, jy)
     if not crossed then return nil end
     if jz then
@@ -3694,7 +3801,7 @@ local function JoinBySearch(c, r, sx, sy, sz, opts)
     end
   end
   if not next(goals) then return nil end
-  local starts = Ends(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy))
+  local starts = StartEnds(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy))
   if not starts[1] then return nil end
   local x = WG.Costs(c, sx, sy, nx, ny, opts) or {}
   x.nodeCap = WG.JOIN_SEARCH_NODES
@@ -3845,7 +3952,7 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
   local sideWalk = opts and opts.side and (opts.sideStop or not ToAStop(tx, ty)) or nil
   local function Work()
     local route = false
-    local starts, goals = Ends(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy)), {}
+    local starts, goals = StartEnds(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy)), {}
     for _, e in ipairs(Ends(c, tx, ty, tz)) do goals[e.id] = e.cost end
     WG.UnderGoals(c, tx, ty, tz, goals)
     WG.NearGoals(c, tx, ty, tz, goals)

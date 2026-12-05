@@ -506,6 +506,8 @@ T.CYCLE_SHARPEN = 0.02 -- a second departure sharpens the cycle only this close 
 T.RIDE_LOG_MAX = 20
 T.ARRIVE_YD = 120 -- a ride's end this close to the dock it was heading for: arrived (it may berth off the dock's spot)
 T.RIDE_LEARN = 0.4 -- a ride time seen counts only this close to the data's (a share either way)
+T.RIDE_LEARN_GUESSED = 1.0 -- and for a timetable never timed on the server (no `server`: its path's length at a set
+-- speed, no speeding up or slowing down at the docks), this close
 
 -- What the ride detector saw (ns.db.rideLog, the last RIDE_LOG_MAX): each departure learned, and each time the
 -- player left a dock's reach without one ("rode it and the timer didn't fix itself", 2026-10-02).
@@ -544,8 +546,11 @@ function T.DockAt(cont, x, y)
   return bi, bs
 end
 
--- A departure seen: transport i left dock `side` at server time `at`. A second one from the
--- same dock sharpens the cycle (the server's may run a little off the data's).
+-- A departure seen: transport i left dock `side` at server time `at`. Each dock's own last departure is kept (`dep1`,
+-- `dep2`), so a ride back the other way no longer throws away the one before (issue #1096: "the timer is off by 20
+-- seconds"; a round trip kept only its latest departure, so the cycle was never sharpened and a timetable a second or
+-- so a cycle off the server's drifted 20 s within the hour). A second one from the same dock sharpens the cycle (the
+-- server's may run a little off the data's).
 function T.Departed(i, side, at)
   local t = ns.Transports and ns.Transports[i]
   if not t then return end
@@ -553,16 +558,36 @@ function T.Departed(i, side, at)
   local key = RowKey(t)
   local old = seen[key]
   local cycle = old and old.cycle
-  if old and old.side == side and t.cycle then
-    local n = math.floor((at - old.at) / t.cycle + 0.5)
+  local prev = old and (old["dep" .. side] or (old.side == side and old.at))
+  local base = T.Cycle(i, old, true)
+  if prev and base then
+    local n = math.floor((at - prev) / base + 0.5)
     if n >= 1 and n <= 40 then
-      local c = (at - old.at) / n
-      if math.abs(c - t.cycle) < t.cycle * T.CYCLE_SHARPEN then cycle = c end
+      local c = (at - prev) / n
+      if math.abs(c - base) < base * T.CYCLE_SHARPEN then cycle = c end
     end
   end
-  seen[key] = { side = side, at = at, cycle = cycle, ride1 = old and old.ride1, ride2 = old and old.ride2 }
+  local new = { side = side, at = at, cycle = cycle, ride1 = old and old.ride1, ride2 = old and old.ride2,
+    dep1 = old and (old.dep1 or (old.side == 1 and old.at)) or nil,
+    dep2 = old and (old.dep2 or (old.side == 2 and old.at)) or nil }
+  new["dep" .. side] = at
+  seen[key] = new
   T.LogRide(string.format("departed %s side %d at %.0f (was %s; cycle %s)", key, side, at,
-    old and tostring(old.at) or "unknown", cycle and string.format("%.1f", cycle) or "data's"))
+    prev and tostring(prev) or "unknown", cycle and string.format("%.1f", cycle) or "data's"))
+end
+
+-- Transport i's cycle (s): the one sharpened by its departures seen, else, for a timetable never timed on the server
+-- (no `server`: worked out from its path's length), its two rides seen and the waits, else the data's. `noSharpened`:
+-- leave the sharpened one out (what a new departure is set against).
+function T.Cycle(i, s, noSharpened)
+  local t = ns.Transports and ns.Transports[i]
+  if not (t and t.cycle) then return nil end
+  s = s or T.Sightings()[RowKey(t)]
+  if s and s.cycle and not noSharpened then return s.cycle end
+  if s and not t.server and s.ride1 and s.ride2 and t.wait1 and t.wait2 then
+    return s.ride1 + s.ride2 + t.wait1 + t.wait2
+  end
+  return t.cycle
 end
 
 -- How long transport i takes from dock `side` to its other: the ride seen (T.Arrived), else the data's.
@@ -583,7 +608,7 @@ function T.Arrived(i, from, left, at)
   if not (t and t[key]) then return end
   local secs = at - left
   local s = T.Sightings()[RowKey(t)]
-  local used = s and math.abs(secs - t[key]) <= t[key] * T.RIDE_LEARN
+  local used = s and math.abs(secs - t[key]) <= t[key] * (t.server and T.RIDE_LEARN or T.RIDE_LEARN_GUESSED)
   if used then s[key] = s[key] and (s[key] + secs) / 2 or secs end
   T.LogRide(string.format("arrived %s side %d after %.0f s (data's %.0f s%s)", RowKey(t), 3 - from, secs, t[key],
     used and string.format(", now %.0f s", s[key]) or ", not used"))
@@ -738,12 +763,13 @@ function T.TransportTick(now, serverNow, px, py, cont, speed)
 end
 
 -- The next arrival at and departure from dock `side` of transport i: seconds from `serverNow`
--- (arrival, departure), and how long ago it was learned; nil when never seen.
+-- (arrival, departure), and how long ago it was learned; nil when never seen. The latest departure seen sets the
+-- timetable, T.Cycle its length; the other dock's comes from it by the ride and the wait there.
 function T.TransportTimes(i, side, serverNow)
   local t = ns.Transports and ns.Transports[i]
   local s = t and T.Sightings()[RowKey(t)]
   if not (s and t.cycle and t.ride1) then return nil end
-  local P = s.cycle or t.cycle
+  local P = T.Cycle(i, s)
   local ride = T.RideTime(i, s.side)
   local waitOther = s.side == 1 and t.wait2 or t.wait1
   local waitHere = side == 1 and t.wait1 or t.wait2

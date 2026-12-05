@@ -126,7 +126,7 @@ def test_rares_bosses_and_the_like_get_their_own_line(game):
     _unit(lua, "target", 448, "Hogger", level=-1, cls="elite")
     lua.execute("AGPS_T = (AGPS_T or 1000) + 6")
     assert V.Note("target")
-    _unit(lua, "nameplate1", 1000, "Defias Thug")
+    _unit(lua, "nameplate1", 210000, "Defias Thug")  # (an id we don't know: 1.4.7 skips a known one we don't ship)
     assert V.Note("nameplate1")
     rows = {str(r.kind): r for r in _rows(lua, ns, "notable")}
     assert set(rows) == {"rare", "boss"} and rows["rare"].id == 61 and rows["boss"].level == -1

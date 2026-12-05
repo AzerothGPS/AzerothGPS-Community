@@ -693,22 +693,23 @@ def test_the_style_buttons_and_command_leave_a_held_style(game):
     ns.Print = lua.eval("function(t) return function(msg) t[#t + 1] = msg end end")(said)
     was = ns.settings.gps.style
     try:
-        ns.settings.gps.style = "minimap"
+        ns.settings.gps.style = "seamless"
         A.HoldMap("game", True, None, lua.eval('{ style = "unrevealed" }'))
         lua.execute("AGPS_T = 700")
         G.Update()
-        zone = next(t for t in G.QUICK.values() if t.style == "zone")
-        zone.button._scripts.OnClick(zone.button)
-        assert ns.settings.gps.style == "minimap" and G.Style() == "unrevealed"
+        # (the Terrain button: World Map's till 1.4.7, gone from the buttons since, a held style only)
+        terrain = next(t for t in G.QUICK.values() if t.style == "minimap")
+        terrain.button._scripts.OnClick(terrain.button)
+        assert ns.settings.gps.style == "seamless" and G.Style() == "unrevealed"
         assert said[1] == G.HELD_STYLE_TEXT
-        assert not G.QuickOn(zone) and G.QuickOn(next(t for t in G.QUICK.values() if t.style == "minimap")) is False
-        lua.globals().SlashCmdList.AZEROTHGPS("style zone")
-        assert ns.settings.gps.style == "minimap"
+        assert not G.QuickOn(terrain) and G.QuickOn(next(t for t in G.QUICK.values() if t.style == "seamless")) is False
+        lua.globals().SlashCmdList.AZEROTHGPS("style terrain")
+        assert ns.settings.gps.style == "seamless"
         assert [m for m in said.values() if m == G.HELD_STYLE_TEXT] == [G.HELD_STYLE_TEXT] * 2
         A.HoldMap("game", False)
-        assert G.Style() == "minimap"
-        lua.globals().SlashCmdList.AZEROTHGPS("style zone")
-        assert ns.settings.gps.style == "zone"
+        assert G.Style() == "seamless"
+        lua.globals().SlashCmdList.AZEROTHGPS("style terrain")
+        assert ns.settings.gps.style == "minimap"
     finally:
         ns.Print = old_print
         A.HoldMap("game", False)

@@ -133,16 +133,9 @@ KNOWN_NO_WAY = {
     # (Mouths on a ledge the grid's links leave only by a drop down: nine were joined by the bake of 2026-11-26, Loch
     # Modan, Beren's Peril, the Crypt at -6570, -3483, Rethban Caverns, Drywhisker Gorge, Gordunni Outpost, Demon Fall
     # Ridge, Rage Scar Hold, Bolgan's Hole; Plaguewood by its regions' bake for 1.4.2, RECORDED_WALKS_IN)
-    # Item 136 (1.4.2): Kooki3z's recorded walks into these four (1.4.1's roads) walk through mouths the grid already
+    # Item 136 (1.4.2): Kooki3z's recorded walks into these two (1.4.1's roads) walk through mouths the grid already
     # joined (their walks route on the grid end to end, before the bake too: test_the_walked_mouths_join_the_grid);
     # what's missing is elsewhere:
-    # - the walk's mouth on a ledge no way on the grid reaches from the land round it, nor the mesh: a walk recorded
-    #   from the valley up to the mouth is needed (Kalimdor's at 1832, 277, its mouth at 228, the slope under it at 163:
-    #   the fine patch's mesh, from the terrain's own detail, joins the mouth to the basin round it, 180-210, but the
-    #   basin is an island of 1,583 coarse surfaces, and no way on it leaves the basin within 520 yd. Woodpaw Den, its
-    #   mouth at 139 over the start's 58, routes in since 1.4.3's fine patch there: the slope up to the ledge walked on
-    #   the terrain's inner heights, which the world mesh leaves out, finepatch.py)
-    "cave70612836",
     # - the stop on the cave's upper floor (312-318), reached only by the west way in on a ledge; the walk went in by
     #   the north mouth on the lower floor (300), which the grid doesn't join to the upper (Mo'grosh Stronghold's west)
     "cave83293",
@@ -155,9 +148,14 @@ KNOWN_NO_WAY = {
     # (cave24646308, the start on a rise left only by drops, its walk down and round to the mouth 7.7k yd: past a leg's
     # budget till item 139, 1.4.2, gave a short leg to a stop cut short the whole budget once: routed now)
     # (cave360783, the cave and its mouth an island of ~700 surfaces on the grid: routed since #1044's whole rebake)
+    # (cave70612836, Kalimdor's at 1832, 277: its walked mouth at 228 on a ledge no way on the grid reaches. Routed
+    # since 1.4.7's WorldGrid.StartEnds (#1094): the sweep's start, on a slope the bake left out (ground 176), now
+    # starts down it (141) rather than on the surface 55 yd under it (121), and walks up the valley (163-169) into
+    # the south mouth at 1801, 232 (ground 168), on the cave's floor to the stop (214). Woodpaw Den, its mouth at 139
+    # over the start's 58, routes in since 1.4.3's fine patch there: finepatch.py)
 }
-# (item 136, 1.4.2: the caves Kooki3z recorded walks into, 2026-11-26, that route in since their regions' bake; the
-# other four are in KNOWN_NO_WAY with why)
+# (item 136, 1.4.2: the caves Kooki3z recorded walks into, 2026-11-26, that route in since their regions' bake; two
+# of the others are in KNOWN_NO_WAY with why, and cave70612836 routes in by its south mouth since 1.4.7)
 RECORDED_WALKS_IN = {"cave463649": "Plaguewood"}
 # (each recorded walk into a cave, 1.4.1's roads: (cont, time), walked on the grid from its first point outside to its
 # last inside)

@@ -37,11 +37,17 @@ BG.TOWNS = {
     { "Booty Bay", -14560, 300, -14240, 640 },
     { "Lakeshire", -9360, -2300, -9100, -2000 },
     { "Darkshire", -10700, -1300, -10400, -1000 },
+    -- (the zeppelin towers, their spiral stairs on the tower's own grid, 2 yd cells: the world grid's 8.33 yd cells
+    -- can't hold a spiral, its way down stepped from turn to turn by small drops. 1.4.7, Kooki3z: "fix zeppelin tower
+    -- spiral staircases". Each box the tower's grid and 10 yd round it)
+    { "Tirisfal Glades zeppelin tower", 2027, 221, 2097, 306 },
+    { "Grom'gol zeppelin tower", -12476, 162, -12385, 250 },
   },
   [1] = {
     { "Theramore", -3900, -4600, -3550, -4250 },
     { "The Crossroads", -560, -2780, -300, -2520 },
     { "Astranaar", 2640, -560, 2880, -300 },
+    { "Durotar zeppelin tower", 1300, -4694, 1390, -4609 },
   },
 }
 
