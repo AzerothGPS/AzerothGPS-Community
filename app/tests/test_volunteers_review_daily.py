@@ -88,7 +88,14 @@ CHANGELOG = """# Changelog
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, monkeypatch):
+    # (1.4.8's checks have their own tests, test_volunteers_review_side_148.py: here the made-up spots are off the real
+    # walk grids' floors and the made-up reporters have no faction, so both are taken as passed)
+    monkeypatch.setattr(VR, "floor_problem", lambda *a: None)
+    monkeypatch.setattr(VR, "proven_side", lambda g, factions: "A")
+    # (new NPCs wait for 1.4.8's NPC info records, test_new_npcs_wait_for_their_info: here they're taken as come in,
+    # so the hold and ship rules for them stay tested)
+    monkeypatch.setattr(VR, "NEW_NPCS_WAIT_FOR_INFO", False)
     addon = tmp_path / "addon"
     (addon / "Data").mkdir(parents=True)
     npcs = {100: {"name": "Shipped Vendor", "sub": "Trade Goods", "svc": "v", "trainer": "", "side": "A",
@@ -246,6 +253,27 @@ def test_held_then_approved_ships(world):
     assert "3 more NPCs" in world["log"].read_text(encoding="utf-8")
 
 
+def test_new_npcs_wait_for_their_info(world, monkeypatch):
+    """Kooki3z 2026-12-05: the new NPCs found so far carry no title, faction or services, so none ships till 1.4.8's
+    NPC info records come in, approved or not; spots of the NPCs we ship and the places still do."""
+    monkeypatch.setattr(VR, "NEW_NPCS_WAIT_FOR_INFO", True)
+    res = world["go"]()
+    by = _by(res)
+    for nid in (300500, 300501, 300502):
+        assert by[nid]["cat"] == "listed" and by[nid]["why"] == [VR.NO_NPC_INFO]
+    assert by[3248]["cat"] == "listed" and by[3248]["why"][0].startswith("a classic id")
+    assert by[100]["cat"] == "ship_npc" and not by[100]["payload"]["new_id"]
+    assert by["anvil"]["cat"] == "ship_station"
+    res = world["go"](approve=[by[300501]["key"]])
+    assert _by(res)[300501]["cat"] == "listed"
+    _, npcs = npcspots.parse_lua((world["addon"] / "Data" / "Npcs.lua").read_text(encoding="utf-8"))
+    assert not any(n >= 300000 for n in npcs)
+    assert (0, -8900.0, 1200.0, 60.0) in npcs[100]["spawns"]
+    assert '"300500"' not in world["vfile"].read_text(encoding="utf-8")
+    sec = world["log"].read_text(encoding="utf-8").split("## 1.4.6")[0]
+    assert "- Search knows 1 more spot of a known NPC and 1 more place found by data volunteers." in sec
+
+
 def test_rejected_stays_out(world):
     key = _by(world["go"]())[300503]["key"]
     res = world["go"](reject=[key])
@@ -301,3 +329,37 @@ def test_undercity_sightings_are_its_level():
     from azerothgps.npc_roam import new_spot
     # (an Undercity NPC shipped on level 10001, seen at its spot from instance 0: not new)
     assert not new_spot(1, 0, 1600.0, 200.0, 5, [(10001, 1602.0, 201.0, -40.0)], {})
+
+
+def test_a_find_with_no_height_never_ships_as_zero(world):
+    # (2026-12-05 audit: a new NPC seen indoors with no floor known has no height; written into Data/Npcs.lua it was
+    # 0.0, which the addon takes as the NPC's real height (Nav.SpawnZ). Listed till a sighting with a height comes in)
+    day = world["cache"] / "2026" / "12" / "01"
+    (day / "s4.json").write_text(json.dumps({"meta": {"install": ME}, "data": "AGPSC2\n" + ";".join([
+        npc(300509, -9070, 640, z=None, name="Indoor Merchant"),
+        npc(100, -8700, 1500, z=None, name="Shipped Vendor"),
+    ])}), encoding="utf-8")
+    res = world["go"]()
+    by = {(d["row"]["id"], d["row"]["x"]): d for d in res["finds"]}
+    assert by[(300509, -9070.0)]["cat"] == "listed" and by[(300509, -9070.0)]["why"] == ["no height yet"]
+    assert by[(100, -8700.0)]["cat"] == "listed" and by[(100, -8700.0)]["why"] == ["no height yet"]
+    _, npcs = npcspots.parse_lua((world["addon"] / "Data" / "Npcs.lua").read_text(encoding="utf-8"))
+    assert 300509 not in npcs
+    assert not any(abs(x + 8700.0) < 1 for _, x, _, _ in npcs[100]["spawns"])
+    assert 300500 in npcs  # (the others ship as before)
+
+    # (and seen again with a height: it ships)
+    (day / "s5.json").write_text(json.dumps({"meta": {"install": ME}, "data": "AGPSC2\n" + npc(
+        300509, -9071, 641, z=72.5, name="Indoor Merchant")}), encoding="utf-8")
+    res = world["go"]()
+    _, npcs = npcspots.parse_lua((world["addon"] / "Data" / "Npcs.lua").read_text(encoding="utf-8"))
+    assert npcs[300509]["spawns"][0][3] == 72.5
+
+
+def test_a_volunteers_file_spawn_with_no_height_is_left_out():
+    # (overrides/volunteer_finds.json allows a null height: `agps npcs --write` reads it too, and never writes 0.0)
+    doc = {"npcs": {"300600": {"name": "No Height", "spawns": [[0, -9000.0, 500.0, None]]},
+                    "300601": {"name": "Has Height", "spawns": [[0, -9000.0, 600.0, None], [0, -9100.0, 600.0, 40.0]]}}}
+    npcs = {}
+    assert npcspots.add_volunteer_npcs(npcs, doc) == [300601]
+    assert npcs[300601]["spawns"] == [(0, -9100.0, 600.0, 40.0)]

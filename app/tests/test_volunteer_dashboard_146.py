@@ -289,7 +289,8 @@ def test_the_real_shipped_data_knows_the_guards_and_mobs():
     sh = VD.Shipped(VD.ADDON_DIR / "Data")
     for nid in (2406, 2405, 2621, 3556):
         assert nid in sh.ids, nid
-    assert 256317 not in sh.ids and 256317 >= VD.CUSTOM_ID
+    # (a WoW Forever id nobody has reported: 256317 was the example until the volunteers' finds shipped it, 1.4.8)
+    assert 299999 not in sh.ids and 299999 >= VD.CUSTOM_ID
     assert sh.zone(0, 528.1, 1634.6) == "Silverpine Forest"
     assert sh.why_new_npc(3556, 0, 528.1, 1634.6, None) == ""
 

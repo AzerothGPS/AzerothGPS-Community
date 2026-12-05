@@ -516,6 +516,9 @@ def dedupe(items: list[dict]) -> tuple[list[dict], list[dict]]:
             if len(g) > 1:
                 best["reporters"] = set().union(*(i["reporters"] for i in g))
                 best["me"] = any(i["me"] for i in g)
+                if best["z"] is None:  # (a copy that knew the height: the newest one without it must not lose it)
+                    best["z"] = next((i["z"] for i in sorted(g, key=lambda i: i["r"].get("last") or 0, reverse=True)
+                                      if i["z"] is not None), None)
             kept.append(best)
             copies += [i for i in g if i is not best]
     order = {id(it): n for n, it in enumerate(items)}
