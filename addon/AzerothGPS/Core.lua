@@ -161,7 +161,7 @@ ns.DEFAULTS = {
     questObjectivesOnly = false, -- the quest route: only the objectives, no turn-ins
     questLevelOrder = "off", -- the quest route by level: "off" (fastest), "low" (lowest first); Nav.QuestBands
     questAutoReroute = false, -- the quest route made again by itself on a quest picked up or finished (Nav.MarkQuestRouteStale)
-    volunteerRole = "scanner", -- Data volunteers: "scanner" (the default, Kooki3z 2026-12-02), "collector", "none" (Neither)
+    volunteerRole = "none", -- Data volunteers: "none" (Neither: the default again since 1.4.7.1, opt-in), "scanner", "collector"
     -- (Volunteers.lua, 1.4.6; a pick in the setup or Options sets db.volunteerPicked)
     guideStepsAhead = 1, -- the leveling guides' steps routed to at a time, 1-3 (1: the step you're on; GuideAhead.lua, item 169)
     questPickRoute = false, -- the route to the quest picked in the quest log or tracker (C_SuperTrack; G.PickedQuestRoute)
@@ -577,6 +577,30 @@ function ns.UnitFullName(unit)
     return n .. (c and c.CHARACTERNAME_SURNAME_SEPARATOR or " ") .. second
   end
   return n .. "-" .. second
+end
+
+-- A whisper's target as the game takes it, or nil when it can't be one (1.4.7.1: a hand-off whispered to a player
+-- with a surname raised a Lua error from the game's send). A name the game hides (secret), empty, or with a tab, a
+-- line break or "|" is none. Where names are unique in the region (WoW Forever's surnames: RegionalUniqueNamesEnabled,
+-- or the player's own name has one), "First Surname-Realm" is "First Surname": the realm isn't part of the name there,
+-- and the game's own whisper box treats a name with a space and a realm as no name at all.
+function ns.WhisperTarget(name)
+  if type(name) ~= "string" or (ns.IsSecret and ns.IsSecret(name)) then return nil end
+  name = name:match("^%s*(.-)%s*$")
+  if name == "" or name:find("[\t\r\n|]") then return nil end
+  if name:find(" ", 1, true) then
+    local surnames
+    if RegionalUniqueNamesEnabled then
+      surnames = RegionalUniqueNamesEnabled() and true or false
+    elseif UnitName then
+      local _, own = UnitName("player")
+      surnames = type(own) == "string" and own ~= ""
+    end
+    if surnames then name = name:match("^([^-]+)") or name end
+    name = name:match("^%s*(.-)%s*$")
+    if name == "" then return nil end
+  end
+  return name
 end
 
 -- The realm's name. The client sometimes gives an empty one (players' reports, 2026-11-21: "AzerothGPS forgot all my
@@ -1054,19 +1078,21 @@ local function InitDB()
       end
     end
   end
-  -- (1.4.6, Kooki3z 2026-12-02: the data volunteers Scanner by default, was Neither. Test builds saved "none" for
-  -- everyone, its default then, and a pick wasn't kept apart from it: a saved "none" (or none) where no pick is known
-  -- (db.volunteerPicked) moved to Scanner once, in every profile, and the volunteers' page shown once more (Scanner
-  -- picked on it). From then on Neither is the player's own choice and is kept)
-  if not db.volunteerScanner146 then
-    db.volunteerScanner146 = true
+  -- (1.4.6 moved everyone who hadn't picked to Scanner once, db.volunteerScanner146; undone in 1.4.7.1, below: only
+  -- the flag is kept)
+  db.volunteerScanner146 = true
+  -- (1.4.7.1, Kooki3z 2026-12-05: volunteering is opt-in. Everyone whose role wasn't their own pick (no
+  -- db.volunteerPicked: the 1.4.6 move above, or the Scanner default) goes back to Neither once, in every profile, and
+  -- is asked again (the volunteers' page, nothing picked on it). A Scanner or Collector picked by the player stays)
+  if not db.volunteerOptIn1471 then
+    db.volunteerOptIn1471 = true
     if not db.volunteerPicked then
-      local function ToScanner(t)
-        if type(t) == "table" and (t.volunteerRole == nil or t.volunteerRole == "none") then t.volunteerRole = "scanner" end
+      local function ToNeither(t)
+        if type(t) == "table" and t.volunteerRole ~= nil then t.volunteerRole = "none" end
       end
-      ToScanner(gps)
+      ToNeither(gps)
       for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
-        if type(t) == "table" then ToScanner(t.gps) end
+        if type(t) == "table" then ToNeither(t.gps) end
       end
       db.volunteerAsked = nil
     end

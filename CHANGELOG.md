@@ -8,6 +8,13 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - The Reload UI, Target and hearthstone/teleport buttons no longer fail with "Cannot anchor protected frames to regions" on the current client.
 
+## 1.4.7.1
+
+### Fixed
+
+- Data volunteering is now off until you choose to join, and its hidden chat channel no longer takes /1.
+- No more Lua error when a route update is sent to a player with a surname.
+
 ## 1.4.7
 
 ### New

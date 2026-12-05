@@ -415,6 +415,28 @@ function I.io.send(prefix, msg, channel, target)
   local send = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
   return send(prefix, msg, channel, target)
 end
+-- The game's send can raise an error, not only refuse (1.4.7.1: a whisper to a player with a surname, a Lua error at
+-- every hand-off). Such a message is dropped, and whispers to that target wait BAD_TARGET_FOR seconds: the queue
+-- drops them as they come (I.BadTarget), and I.OnBadTarget(prefix, target) is told (VolunteersComm.lua's: that
+-- Collector let go, as one gone offline).
+I.BAD_TARGET_FOR = 600
+I.SEND_ERROR = -1 -- (I.SafeSend's result for a send that raised an error)
+local badTarget = {} -- [target] = when its send raised an error
+function I.BadTarget(target)
+  local t = target and badTarget[target]
+  if t and GetTime() - t < I.BAD_TARGET_FOR then return true end
+  if t then badTarget[target] = nil end
+  return false
+end
+function I.SafeSend(prefix, msg, channel, target)
+  local ok, result = pcall(I.io.send, prefix, msg, channel, target)
+  if ok then return result end
+  if target then
+    badTarget[target] = GetTime()
+    if I.OnBadTarget then pcall(I.OnBadTarget, prefix, target) end
+  end
+  return I.SEND_ERROR
+end
 
 -- The game throttles addon messages per prefix: 10 in a burst, then 1 a second (whispers outside instances
 -- excepted), and drops what's over it (result 3; 8 is the server's throttle, 11 an encounter's lockdown). Several
@@ -440,14 +462,20 @@ function I.Pump()
     local q = sendQueue[1]
     local paced = Paced(q[3])
     if paced and sendTokens < 1 then break end
-    local result = I.io.send(q[1], q[2], q[3], q[4])
-    if I.RETRY_RESULTS[result] then -- (the game's own count is full: wait, then the same one again)
+    local result = I.BadTarget(q[4]) and I.SEND_ERROR or I.SafeSend(q[1], q[2], q[3], q[4])
+    if result == I.SEND_ERROR then
+      -- (dropped, and everything else waiting for that target: none of it would go; no throttle token spent)
+      table.remove(sendQueue, 1)
+      if q[4] then I.Unqueue(nil, q[3], q[4]) end
+      paced = false
+    elseif I.RETRY_RESULTS[result] then -- (the game's own count is full: wait, then the same one again)
       sendTokens = 0
       break
+    else
+      table.remove(sendQueue, 1)
+      if q[5] then pcall(q[5]) end -- (its sender told it went: a volunteer's whisper, VolunteersComm.lua)
     end
-    table.remove(sendQueue, 1)
     if paced then sendTokens = sendTokens - 1 end
-    if q[5] then pcall(q[5]) end -- (its sender told it went: a volunteer's whisper, VolunteersComm.lua)
   end
   if sendQueue[1] and not pumping and C_Timer and C_Timer.After then
     pumping = true
@@ -461,16 +489,22 @@ end
 
 -- `onSent` (optional): called once the message has gone to the game, not when queued.
 function I.Queue(prefix, msg, channel, target, onSent)
+  if channel == "WHISPER" then -- (the target as the game takes it: ns.WhisperTarget; none, or one that failed: dropped)
+    target = ns.WhisperTarget and ns.WhisperTarget(target) or (type(target) == "string" and target or nil)
+    if not target or I.BadTarget(target) then return #sendQueue end
+  end
   sendQueue[#sendQueue + 1] = { prefix, msg, channel, target, onSent }
   return I.Pump()
 end
 -- The messages still waiting under `prefix` on `channel` to `target` dropped (a volunteer's hand-off to a player the
 -- game says isn't playing, VolunteersComm.lua). How many.
+-- (`prefix` nil: whatever the prefix)
 function I.Unqueue(prefix, channel, target)
   local n = 0
+  if channel == "WHISPER" and ns.WhisperTarget then target = ns.WhisperTarget(target) or target end
   for i = #sendQueue, 1, -1 do
     local q = sendQueue[i]
-    if q[1] == prefix and q[3] == channel and q[4] == target then
+    if (prefix == nil or q[1] == prefix) and q[3] == channel and q[4] == target then
       table.remove(sendQueue, i)
       n = n + 1
     end

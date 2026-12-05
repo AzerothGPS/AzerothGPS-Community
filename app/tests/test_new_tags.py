@@ -335,7 +335,7 @@ def test_the_hover_areas_never_take_a_click(labelled):
 # label notification"; also options whose default, range or choices changed) ---------------------------------------------
 
 # (changed on purpose with no tag, Kooki3z's call; key: why)
-NO_TAG = {}
+NO_TAG = {"volunteerRole": "1.4.7.1 hotfix: Neither by default again (opt-in); the page asks those who never picked"}
 
 
 def test_every_new_or_changed_option_has_its_new_tag():

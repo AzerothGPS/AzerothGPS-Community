@@ -477,7 +477,10 @@ function V.Offline(name)
 end
 -- Our whisper to `to`, unless it's offline: true when queued.
 function V.Whisper(msg, to)
-  if not to or V.Offline(to) then return false end
+  local I = ns.Import
+  if not to or V.Offline(to) or (I and I.BadTarget and I.BadTarget(ns.WhisperTarget and ns.WhisperTarget(to) or to)) then
+    return false
+  end
   whispered[to] = GetTime()
   Send(msg, "WHISPER", to, function() whispered[to] = GetTime() end)
   return true
@@ -510,10 +513,138 @@ function V.NotFoundOurs(msg)
   return name and V.OurWhisper(name) or nil
 end
 
--- The volunteers' channel's number, joined (hidden from the chat frames) when not yet; nil when it can't be.
-function V.ChannelId()
+-- The volunteers' hidden channel never takes a number the game's own channels use (1.4.7.1: a player's "/1 was
+-- overwritten with the AGPS Volunteer channel"). The game gives a channel joined the lowest number free, and at login
+-- its own (General, Trade, LocalDefense, LookingForGroup...) come in a few seconds after the player enters the world:
+-- a join before them took /1 and pushed General down. So:
+-- - nothing is joined before the game's channels are in: one of them joined (the game's notice for a zone channel,
+--   CHANNEL_UI_UPDATE, or found in the channel list) and JOIN_SETTLE seconds more for the rest, or JOIN_DELAY seconds
+--   after entering the world (or after volunteering started) when that never comes;
+-- - nor while the number it would get is LOW_CHANNELS or below, or below one of the game's channels' numbers (the
+--   game's, disabled ones too: Trade outside a city keeps its number). The player's own channels are never left or
+--   moved: their numbers only count as taken;
+-- - our channel already at such a number (a /reload after 1.4.7's join keeps it) is left: the game's own channels
+--   get their numbers back at the next login, and it joins again after them then;
+-- - never while Neither: the channel is left as Neither is picked (V.Refresh).
+V.LOW_CHANNELS = 4
+V.JOIN_SETTLE = 2
+V.JOIN_DELAY = 20
+V.MAX_CHANNELS = 20
+local joinFrom, gameAt -- (when volunteering started or the world was entered; when a game channel was seen in)
+
+-- The game's own channel names here (EnumerateServerChannels: General, Trade... as this client names them), as a set.
+local function ServerNames()
+  local set = {}
+  if EnumerateServerChannels then
+    local list = { pcall(EnumerateServerChannels) }
+    if list[1] then
+      for i = 2, #list do
+        if type(list[i]) == "string" then set[list[i]] = true end
+      end
+    end
+  end
+  return set
+end
+-- Whether channel `name` (as the channel list gives it: "General" or "General - Durotar") is one of the game's own.
+local function IsServerChannel(name, set)
+  if type(name) ~= "string" then return false end
+  local base = name:match("^(.-) %- ") or name
+  return set[base] or set[name] or false
+end
+-- The channel list: { [number] = name } (ours included), whether the client gives it, and the highest number of the
+-- game's own channels in it (0: none).
+function V.ChannelList()
+  if not GetChannelList then return {}, false, 0 end
+  local raw = { pcall(GetChannelList) }
+  if not raw[1] then return {}, false, 0 end
+  local set, taken, top = ServerNames(), {}, 0
+  local i = 2
+  while raw[i] ~= nil do
+    local id, name = raw[i], raw[i + 1]
+    if type(id) == "number" then
+      taken[id] = name or true
+      if IsServerChannel(name, set) and id > top then top = id end
+    end
+    -- (triples: number, name, disabled)
+    i = i + 3
+  end
+  return taken, true, top
+end
+-- Whether the game's own channels are in by now (one of them in the channel list).
+function V.GameChannelsIn()
+  local _, known, top = V.ChannelList()
+  return known and top > 0 or false
+end
+-- The lowest number of the game's own and above which ours must be: LOW_CHANNELS, or the game's highest above it.
+local function Floor(top) return math.max(V.LOW_CHANNELS, top or 0) end
+-- Whether channel number `id` (ours) sits where the game's channels belong.
+function V.ChannelTooLow(id)
+  if not id or id == 0 then return false end
+  local _, known, top = V.ChannelList()
+  if not known then return false end -- (no channel list from this client: nothing to go by)
+  return id <= Floor(top)
+end
+-- The number a join would get now (the lowest free one, ours counted free), or nil with no channel list.
+function V.NextChannelNumber()
+  local taken, known = V.ChannelList()
+  if not known then return nil end
+  for n = 1, V.MAX_CHANNELS do
+    local name = taken[n]
+    if name == nil or name == V.CHANNEL then return n end
+  end
+  return V.MAX_CHANNELS + 1
+end
+-- The game's channels in (or waited for long enough): a join may go now.
+function V.ChannelReady(now)
+  now = now or GetTime()
+  joinFrom = joinFrom or now
+  if not gameAt and V.GameChannelsIn() then gameAt = now end
+  if gameAt and now - gameAt >= V.JOIN_SETTLE then return true end
+  return now - joinFrom >= V.JOIN_DELAY
+end
+-- (the events: the world entered, the game's channel notices)
+function V.OnChannelEvent(ev, text, ...)
+  local now = GetTime()
+  if ev == "PLAYER_ENTERING_WORLD" then
+    if not V.enteredWorld then V.enteredWorld, joinFrom = true, now end
+  elseif ev == "CHAT_MSG_CHANNEL_NOTICE" then
+    -- (text, sender, language, channel, target, flags, zoneChannelID, number, base name)
+    local zoneId, _, base = select(6, ...)
+    if (text == "YOU_CHANGED" or text == "YOU_JOINED") and base ~= V.CHANNEL and (tonumber(zoneId) or 0) ~= 0 then
+      gameAt = gameAt or now
+    end
+  elseif ev == "CHANNEL_UI_UPDATE" then
+    if not gameAt and V.GameChannelsIn() then gameAt = now end
+  end
+end
+-- (for the tests: a new session's clocks)
+function V.ChannelReset()
+  joinFrom, gameAt, V.enteredWorld = nil, nil, nil
+end
+-- Our channel left, when the player is in it (Neither, or at a number the game's channels need). True when left.
+function V.LeaveChannel()
   local id = GetChannelName and GetChannelName(V.CHANNEL)
+  if not id or id == 0 then return false end
+  if LeaveChannelByName then pcall(LeaveChannelByName, V.CHANNEL) end
+  return true
+end
+
+-- The volunteers' channel's number, joined (hidden from the chat frames) when not yet and it may be (above); nil when
+-- it can't be yet.
+function V.ChannelId()
+  if not V.On() then return nil end
+  if not V.ChannelReady() then return nil end
+  local id = GetChannelName and GetChannelName(V.CHANNEL)
+  if id and id ~= 0 and V.ChannelTooLow(id) then
+    V.LeaveChannel()
+    return nil
+  end
   if (not id or id == 0) and JoinTemporaryChannel then
+    local n = V.NextChannelNumber()
+    if n then
+      local _, _, top = V.ChannelList()
+      if n <= Floor(top) then return nil end -- (it would take one of the game's numbers: not this session)
+    end
     pcall(JoinTemporaryChannel, V.CHANNEL)
     id = GetChannelName and GetChannelName(V.CHANNEL)
     for i = 1, (NUM_CHAT_WINDOWS or 0) do
@@ -598,7 +729,9 @@ function V.Tick()
     -- (the channel's join answers a moment later, at login most of all: the announcement waits for it a few ticks,
     -- else the first one went nowhere and nobody heard the player for ANNOUNCE_EVERY)
     local ch = V.ChannelId()
-    if ch or announceWait >= V.CHANNEL_WAIT then
+    if not ch and not V.ChannelReady(now) then
+      -- (the game's channels not in yet: no join, and the tries wait too)
+    elseif ch or announceWait >= V.CHANNEL_WAIT then
       lastAnnounce, announceWait = now, 0
       local msg = (V.Role() == "collector" and ("C\t" .. Zone() .. (V.Uploads() and "\tu" or ""))) or ("S\t" .. Zone())
       if ch then
@@ -864,7 +997,7 @@ local function FilterOn()
 end
 
 -- (the timer and the messages: while a volunteer only, V.Refresh)
-local ticker, listener
+local ticker, listener, chanFrame
 local refresh = V.Refresh
 function V.Refresh()
   refresh()
@@ -889,10 +1022,38 @@ function V.Refresh()
   end
   if not V.On() then
     if ticker then ticker:Cancel() ticker = nil end
+    if chanFrame then chanFrame:UnregisterAllEvents() end
+    V.LeaveChannel() -- (Neither: never in the channel, 1.4.7.1)
     return
   end
+  if CreateFrame and not chanFrame then
+    chanFrame = CreateFrame("Frame")
+    chanFrame:SetScript("OnEvent", function(_, ev, ...) pcall(V.OnChannelEvent, ev, ...) end)
+  end
+  if chanFrame then
+    for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "CHAT_MSG_CHANNEL_NOTICE", "CHANNEL_UI_UPDATE" }) do
+      pcall(chanFrame.RegisterEvent, chanFrame, ev)
+    end
+  end
+  joinFrom = joinFrom or GetTime()
   if not ticker and C_Timer and C_Timer.NewTicker then
     ticker = C_Timer.NewTicker(5, function() pcall(V.Tick) end)
   end
 end
 V.pending = function() return pending end
+-- (a whisper the game's send raised an error for, Import.lua: that player let go as one gone offline)
+do
+  local I = ns.Import
+  if I then
+    local before = I.OnBadTarget
+    I.OnBadTarget = function(prefix, target)
+      if before then pcall(before, prefix, target) end
+      if prefix ~= V.PREFIX then return end
+      V.WentOffline(target)
+      -- (and the name as it was heard, when the whisper's target was made from it: "First Surname-Realm")
+      for who in pairs(V.collectors) do
+        if who ~= target and ns.WhisperTarget and ns.WhisperTarget(who) == target then V.WentOffline(who) end
+      end
+    end
+  end
+end
