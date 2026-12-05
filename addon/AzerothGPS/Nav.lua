@@ -4670,6 +4670,7 @@ function N.AnswerRisk(q, yes)
   if N.riskQuestion == q then N.riskQuestion = nil end
   for _, z in ipairs((yes and q.riskyRed or q.safeRed) or {}) do N.redOk[z.z] = true end
   rideCheck, ridePlan, rideLast, rideFinal, ridePlanLast, rideSpot, N.rideScale = {}, {}, {}, {}, {}, {}, {}
+  N.rideWalkKnown = {}
   -- (the way answered meanwhile, while the check is worked out again: asked 2026-11-16, a "No" left the walk past Dun
   -- Algaz; the check, planning again past a long way round, ran for a while in the game and with nothing remembered
   -- the route was the walk all that time. No: the safe way; yes: the one past the guards)
@@ -5150,7 +5151,7 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
     walkYd = walkSecs < math.huge and walkSecs * walk or math.huge, guard = guard, walkGuard = walkGuard,
     legs = legs, x = qx, y = qy } or nil
   return { won = won, final = not pending, legs = legs, x = qx, y = qy, replanned = replanned, risk = risk,
-    rescale = rescale }
+    rescale = rescale, walkKnown = (not noWalk and lr and not lr.pending) or nil }
 end
 
 -- The ride check's own plan (CompareRide's, from its rounded spot) from (sx, sy): its first walk from there. Kept when
@@ -5187,6 +5188,21 @@ end
 -- searches were still running); meanwhile the plan's walk, and the route worked out again once the
 -- comparison says ride. Remembered once final (not on provisional routes: a straight line while a
 -- terrain search runs makes the walk look short).
+-- A ride check's provisional answer held off (1.4.8; the data volunteers' route flips, Kooki3z approved 2026-12-05).
+-- From Thunder Bluff's central rise to a stop up in Thousand Needles the route went west on foot, then east by
+-- Orgrimmar's zeppelin and Booty Bay's boat, then west again, at each recalculation: 7 turn-rounds in 15 minutes for
+-- the reporter. The walk all the way has no way on the world grid ("No way found yet"); a check that searched it said
+-- "rides" (provisional: the rides' own walks still searched), and the next check, finding that walk's search queued
+-- again, weighed its stand-in line (a sketch, 4.6k yd) and said "walk"; the stop's answer (rideLast) took each in turn.
+-- Now an answer whose walk all the way is still searched doesn't replace one for the stop whose walk was searched (a
+-- way or none, `walkKnown`); a final answer replaces any, as ever. Whether held.
+N.rideWalkKnown = {} -- [stop] = rideLast's answer came from a check whose walk all the way was searched
+function N.RideWalkHeld(res, stopKey)
+  if res.final or res.walkKnown or not N.rideWalkKnown[stopKey] then return false end
+  N.stats = N.stats or {}
+  N.stats.rideWalkHeld = (N.stats.rideWalkHeld or 0) + 1
+  return true
+end
 local function RideInstead(cont, sx, sy, d, walk, tps, opts, sz, planRides)
   local legs = N.Plan(cont, sx, sy, walk, d, tps, math.huge)
   local rides = false
@@ -5221,8 +5237,15 @@ local function RideInstead(cont, sx, sy, d, walk, tps, opts, sz, planRides)
       local before = rideLast[stopKey] or false
       -- (a provisional answer, its walks still searched, never over a final one: asked 2026-11-16, the safe way shown
       -- with "Risk enemy territory?" up went to the walk past Dun Algaz a few seconds later, before any answer)
+      -- (nor one whose walk all the way was still searched over one whose walk was searched, a way or none:
+      -- N.RideWalkHeld)
+      if N.RideWalkHeld(res, stopKey) then
+        if again then N.Invalidate(false) end
+        return
+      end
       if res.final or not rideFinal[stopKey] then rideLast[stopKey] = res.won end
       if res.final then rideFinal[stopKey] = true end
+      if res.walkKnown then N.rideWalkKnown[stopKey] = true end
       if res.final then rideCheck[key], ridePlan[key], N.rideScale[key] = res.won, Kept(res), res.rescale end
       if res.final and res.won and ridePlan[key] then ridePlanLast[stopKey] = ridePlan[key] end
       -- (the other way, or the ride that won isn't the one the route has: the route worked out again)
@@ -8452,6 +8475,7 @@ function N.Invalidate(all, fresh)
   -- (fresh == "costs": the planned costs only, the ride check's answers kept: "Take it?" -> No, item 63b)
   if fresh == true then
     kept, rideCheck, ridePlan, rideLast, N.noWalk, N.walkKept, rideSpot, N.rideScale = nil, {}, {}, {}, {}, {}, {}, {}
+    N.rideWalkKnown = {}
     N.weighedYards = setmetatable({}, { __mode = "k" }) -- (the walls or the water banned changed: weighed again)
   end
   if fresh == "costs" then kept, N.noWalk, N.walkKept = nil, {}, {} end
