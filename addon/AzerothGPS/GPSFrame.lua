@@ -6090,6 +6090,22 @@ function G.PoiSizePct(b, w, pct, layer)
   b:SetSize(px / ppu, px / ppu)
   return true
 end
+-- The herb and ore icons' opacity (1.4.8, Kooki3z 2026-12-05; Options > Map icons, `herbIconOpacity`,
+-- `oreIconOpacity`): percent opaque, on the GPS window's map, in the game's world map and on the minimap alike (the
+-- marks' `node`, Layers.Marks). Only the button's alpha: the art, its size and its filter are left as they are.
+G.NODE_ALPHA_RANGE = { 10, 100, 5 } -- (lowest, highest, step)
+G.NODE_ALPHA_KEYS = { herb = "herbIconOpacity", ore = "oreIconOpacity" }
+function G.NodeAlphaPct(key)
+  local st = ns.settings and ns.settings.gps
+  local v = tonumber(st and st[key]) or 100
+  v = math.floor(v + 0.5)
+  return math.max(G.NODE_ALPHA_RANGE[1], math.min(G.NODE_ALPHA_RANGE[2], v))
+end
+-- `kind` ("herb", "ore"; anything else: 1): its icons' alpha, 0.1 to 1
+function G.NodeAlpha(kind)
+  local key = kind and G.NODE_ALPHA_KEYS[kind]
+  return key and G.NodeAlphaPct(key) / 100 or 1
+end
 -- an inside map's NPC (POI kind 16): a dot NPC_DOT_PX across, or its service's game icon NPC_ICON_PX across instead
 -- (asked 2026-11-14: "make the npc dots a little bigger, if the npc can have a icon, use the icon instead")
 G.NPC_DOT_PX = 10
@@ -6283,7 +6299,9 @@ local function DrawPois(pois, zoom)
         b.icon.markR = nil b.icon:SetVertexColor(1, 1, 1)
         b.questID, b.objective = nil, nil
       end
-      b:SetAlpha((p.dim and 0.35 or 1) * G.CenterFade(p[2], p[3])) -- (the center map: faded to its edge)
+      b.node = p.node -- (a herb's or ore's: its own opacity, G.NodeAlpha)
+      b:SetAlpha((p.dim and 0.35 or 1) * G.CenterFade(p[2], p[3]) -- (the center map: faded to its edge)
+        * (p.node and G.NodeAlpha(p.node) or 1))
       b.icon:SetShown(not p.under) -- (a dock under a stop: the stop's marker over it, its timer still under)
       b:ClearAllPoints()
       -- (a pin's, a city place's or a node's item's game icon: G.ICON_PX, on whole pixels)
@@ -7350,7 +7368,7 @@ function G.MinimapIconList(px, py, cont, reach)
     -- (the game's minimap: Questie's own "?" there, ours left out with it loaded, Layers.QuestieTurnIns)
     for _, m in ipairs(L.Marks(cont, px, py, reach, { Geo.PlayerMap() }, level, nil, nil, "minimap")) do
       add(m[1], m[2], m[3], L.ICON and L.ICON.objectiveFallback, (m[6] or 14) * G.MINIMAP_ICON_SIZE / 16, m[7], m[8], m[9],
-        nil, m[4], m[14])
+        m[16] and G.NodeAlpha(m[16]) or nil, m[4], m[14]) -- (a herb's or ore's: its opacity, G.NodeAlpha)
     end
   end
   if st.showCustomPins ~= false and ns.Pins and ns.db then
@@ -7431,7 +7449,7 @@ function G.UpdateMinimapIcons(force)
   -- gathered again: what they show changed, the player left the box's middle half, or the full refresh is due
   local shows = table.concat({ tostring(cont), tostring(ns.Layers and ns.Layers.version), tostring(G.drawVersion),
     tostring(st.layerQuests), tostring(st.layerCity), tostring(st.layerHerbs), tostring(st.layerOre),
-    tostring(st.showCustomPins), tostring(st.poiPoi), tostring(st.layerDocks), tostring(st.layerInstances), tostring(st.layerCaves),
+    tostring(st.herbIconOpacity), tostring(st.oreIconOpacity), tostring(st.showCustomPins), tostring(st.poiPoi), tostring(st.layerDocks), tostring(st.layerInstances), tostring(st.layerCaves),
     tostring(N and N.PlayerLevel and N.PlayerLevel(cont)), tostring(Geo.PlayerMap()) }, ":")
   local g = mm.gather
   local changed = force
@@ -13780,7 +13798,8 @@ function G.Update()
       if math.abs(dx) <= half and math.abs(dy) <= half then
         pois[#pois + 1] = { 4, dx, dy, m[4], m[1], m[2], nil, nil, icon = m[3], note = m[5], size = m[6], questID = m[10],
           objective = m[3] == ns.Layers.ICON.objective or nil,
-          r = m[7], g = m[8], b = m[9], preview = m[11], level = m[12], z = m[13], city = m[14], exact = m[15] }
+          r = m[7], g = m[8], b = m[9], preview = m[11], level = m[12], z = m[13], city = m[14], exact = m[15],
+          node = m[16] }
       end
     end
   end

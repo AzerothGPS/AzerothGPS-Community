@@ -8,6 +8,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Search finds 314 more WoW Forever enemies and the City of Dalaran dungeon's entrance, found by data volunteers.
 - Options > Map icons: show or hide the city icons, and set the size of the city and flight master icons.
+- Options > Map icons: set the opacity of the herb and ore icons.
 - Data volunteers' finds can now add WoW Forever's own enemies, Zephras Isle crafting stations, portals, dungeon entrances and flight masters.
 - Search knows 325 more spots of known NPCs and 88 more places found by data volunteers.
 

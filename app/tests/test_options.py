@@ -34,7 +34,8 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (askToSave, "Remind me to save": removed with the map's Save and Dismiss buttons, asked 2026-11-17)
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["layerCityIcons", "cityIconSize", "taxiIconSize",  # (1.4.8, Kooki3z: city icons shown or not, their and the flight masters' size)
+NEW = ["herbIconOpacity", "oreIconOpacity",  # (1.4.8, Kooki3z 2026-12-05: the herb and ore icons' opacity)
+       "layerCityIcons", "cityIconSize", "taxiIconSize",  # (1.4.8, Kooki3z: city icons shown or not, their and the flight masters' size)
        "noMapInsides",  # (1.4.7: No Change's Show building insides, Kooki3z 2026-12-04)
        "arrowToStop",  # (1.4.7: Arrow points straight at the next stop)
        "arrowTilt",  # (1.4.7: Tilt the arrow for stairs and floors)
@@ -113,8 +114,8 @@ HOME = {
     "Window": "locked size width lockSize freeSize navPanelWidth navPanelAlign navPanelDetached navPanelHideButtons "
               "navPanelAlpha navPanelWrap navPanelLocked windowFrame windowTint "
               "windowClose windowButtons charm charmSwing arrivalEffect",
-    "Layers": "iconSize roundIcons layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs "
-              "layerOre showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
+    "Layers": "iconSize roundIcons layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
+              "layerOre oreIconOpacity showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
               "iconYdCaves iconYdHerbs iconYdOre iconYdPins",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",

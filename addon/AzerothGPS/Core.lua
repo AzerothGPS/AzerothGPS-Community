@@ -131,6 +131,9 @@ ns.DEFAULTS = {
     layerCityIcons = true, -- the capitals' tower icons (click one for the city)
     cityIconSize = 100, -- ... their size, percent of their usual
     taxiIconSize = 100, -- the flight masters' icons' size, percent of their usual
+    -- (1.4.8, Kooki3z 2026-12-05: the herb and ore icons fainter, GPSFrame's G.NodeAlpha, G.NODE_ALPHA_RANGE)
+    herbIconOpacity = 100, -- the herbs' icons on the map, percent opaque
+    oreIconOpacity = 100, -- ... and the ore's
     -- (1.4.2, Kooki3z 2026-11-27: the map's elements shown or hidden one by one from the Map Layers button, GPSFrame's
     -- G.MAP_LAYERS; these four had no switch of their own before)
     layerRoute = true, -- the route's line on the map (off: still routed, the directions as ever; only not drawn)
