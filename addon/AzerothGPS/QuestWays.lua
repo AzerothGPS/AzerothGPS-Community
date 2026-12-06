@@ -402,6 +402,7 @@ function G.OpenQuestWays(owner)
   G.questWays = G.questWays or Build()
   local m = G.questWays
   m.owner = owner
+  if G.CloseMenuFlyout then G.CloseMenuFlyout() end -- (another button's settings flyout: shut, MenuFlyouts.lua)
   if G.quickFindOpen and G.SetQuickFindOpen then G.SetQuickFindOpen(false) end
   if G.CloseOpenGroup then G.CloseOpenGroup() end
   local where

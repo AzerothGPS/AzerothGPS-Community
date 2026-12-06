@@ -171,6 +171,10 @@ def test_our_list_opens_over_the_window_s_border_and_flips_up_near_the_screen_s_
         _lift(f)
         own = f.placeDD.own or f.placeDD
         PO = ns.Pad.Opt
+        # (well up the screen: the stand-in's editor sits low, and its place list is a row longer since Quick Find's
+        # "Hidden", the map menu redesign)
+        lua.globals().AGPS_TMP = own
+        lua.execute("AGPS_TMP.GetBottom = function() return 500 end")
         assert PO.OpenList(own) is not False
         lst = PO.list
         _assert_over(lua, lst, f)

@@ -89,7 +89,8 @@ def test_the_focused_quest_route_buttons_hint_fades_between_a_and_x(padmenu):
     P.SetFocus(other)
     _tick_hints(lua, P, 0.1)
     assert _hints_on(lua, ns, qr) == {}
-    assert set(_hints_on(lua, ns, other)) == {"select"}
+    # (A's, and X's for its settings pop-out when it has one: the map menu redesign, MenuFlyouts.lua)
+    assert set(_hints_on(lua, ns, other)) == ({"select", "remove"} if other.agpsRightClick else {"select"})
     # the controller put down (the mouse used): no hints at all
     P.SetFocus(qr)
     P.SawInput(False)
@@ -236,15 +237,17 @@ def test_b_puts_them_in_and_the_focus_is_back_on_the_button(padmenu):
     assert not G.QuestWaysOpen() and not P.MenuOpen()
 
 
-def test_x_on_another_button_does_nothing(padmenu):
+def test_x_on_another_button_opens_its_settings_not_quest_routes(padmenu):
+    # (every map menu button has a settings pop-out now, the map menu redesign: X opens that one, never Quest Route's)
     lua, ns = padmenu
     G, P = ns.GPS, ns.Pad
     same = lua.eval("rawequal")
     qr = G.questRouteButton
-    other = next(b for b in P.MenuButtons().values() if not same(b, qr) and not b.agpsRightClick)
+    other = next(b for b in P.MenuButtons().values() if not same(b, qr) and b.agpsRightClick)
     P.SetFocus(other)
     _press(lua, "PAD3")
-    assert not G.QuestWaysOpen() and P.MenuOpen() and same(P.focus, other)
+    assert not G.QuestWaysOpen() and G.MenuFlyoutOpen() and P.MenuOpen() and same(G.menuFlyout.owner, other)
+    G.CloseMenuFlyout()
 
 
 def test_the_mouse_sees_no_focus_ring(padmenu):

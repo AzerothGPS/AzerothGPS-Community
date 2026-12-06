@@ -790,6 +790,12 @@ function Pad.HintTargets()
     add(g.questWays.owner, "back")
     return out
   end
+  -- (a map menu button's settings flyout out, MenuFlyouts.lua: A's over the line picked, Back's over its button)
+  if g and g.MenuFlyoutOpen and g.MenuFlyoutOpen() then
+    add(g.FlyoutSelected(), "select")
+    add(g.menuFlyout.owner, "back")
+    return out
+  end
   -- (picking a jump or swim: X's icon over its ring, A's over the avoid's question once asked; Pad.PickRun)
   if Pad.Picking() then
     local ja = g and g.jumpAsk
@@ -1292,6 +1298,11 @@ function Pad.Run(acts, down)
   -- D-Pad also closes keyboard and navigates the list")
   -- (the Quest Route button's menu of toggles open: its own controls, QuestWays.lua's G.QuestWaysPad)
   local g0 = G()
+  -- (a map menu button's settings flyout out: its own controls, MenuFlyouts.lua's G.MenuFlyoutPad)
+  if down and g0 and g0.MenuFlyoutPad then
+    local r = g0.MenuFlyoutPad(has)
+    if r ~= nil then return r end
+  end
   if down and g0 and g0.QuestWaysPad then
     local r = g0.QuestWaysPad(has)
     if r ~= nil then return r end

@@ -6,6 +6,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Added
 
+- Right-click any map menu button for its settings (the map menu button itself for the map view), and a new All Options button in the menu.
 - Data volunteers found 304 more enemies for the search.
 - Search knows 336 more spots of known NPCs and 37 more places found by data volunteers.
 - Right-click Draw a Farming Area to route every herb or ore node in the zone.

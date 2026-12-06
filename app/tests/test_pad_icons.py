@@ -218,7 +218,8 @@ def test_the_hints_pulse_the_buttons_icons_over_what_they_act_on(pad):
     P.Apply()
     P.HintTick(1)
     on = {str(h.id): h for h in _hints(P)}
-    assert set(on) == {"menu", "select"}
+    # (and X's, its settings pop-out, over a button that has one: the map menu redesign, MenuFlyouts.lua)
+    assert set(on) == ({"menu", "select", "remove"} if P.focus.agpsRightClick else {"menu", "select"})
     assert same(on["select"].target, P.focus) and str(on["select"].text._text) == "|T%sA_20.tga:20:20|t" % PAD_PATH
     first = P.focus
     # a group open (a submenu): B's icon over the button that opened it (asked 2026-11-16, "we should fade the button to
