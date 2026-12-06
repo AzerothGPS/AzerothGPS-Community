@@ -949,6 +949,14 @@ def cmd_world_grid(args) -> int:
     return 0
 
 
+def cmd_dungeon_quests(args) -> int:
+    """Quests done inside a dungeon or raid, from the CMaNGOS dump (dungeonquests.py; --write: Data/DungeonQuests.lua
+    and app/azerothgps/data/dungeon_quests.json): the quest route's stops for them go to the dungeon's way in."""
+    from . import dungeonquests
+    dungeonquests.run(DATA, write=args.write)
+    return 0
+
+
 def cmd_lifts(args) -> int:
     """The open world's elevators and lifts in the CMaNGOS dump (lifts.py): the inventory. `--times`: each car's loop
     from the client's TransportAnimation into Data/LiftTimes.lua (item 118)."""
@@ -2133,6 +2141,10 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--wow-path", default=str(DEFAULT_WOW))
     sp.add_argument("--product", default=PRODUCT)
     sp.set_defaults(fn=cmd_world_grid)
+    sp = sub.add_parser("dungeon-quests", help="quests done inside a dungeon or raid, from the CMaNGOS dump "
+                                               "(--write: Data/DungeonQuests.lua): their quest route stops at its way in")
+    sp.add_argument("--write", action="store_true")
+    sp.set_defaults(fn=cmd_dungeon_quests)
     sp = sub.add_parser("lifts", help="the open world's elevators and lifts in the CMaNGOS dump: the inventory")
     sp.add_argument("--times", action="store_true", help="each car's loop from the client (TransportAnimation) into "
                                                           "Data/LiftTimes.lua")

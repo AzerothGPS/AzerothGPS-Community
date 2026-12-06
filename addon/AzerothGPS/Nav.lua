@@ -3358,14 +3358,39 @@ function N.InGridBox(level, x, y)
 end
 N.STOP_GROUND_Z = 8 -- (a grid's floor this near the map's ground is the ground floor, N.GridFloorZ)
 N.STOP_BUILDING_YD = 16 -- (a building's roads this near the spot: its floors, N.GuessStopZ)
+N.STOP_OPEN_NEAR_CELLS = 8 -- (cells: 24 yd on a capital's 3-yd grid)
 function N.GridFloorZ(level, x, y, mapZ)
   local CG = ns.CityGrid
   local name = CG and CG.GridCityAt and CG.GridCityAt(level, x, y)
   local c = name and CG.City(name)
   local ci = c and CG.CellAt(c, x, y)
   if not (ci and CG.Count(c, ci) > 0) then return nil end
-  local zs = {}
-  for k = 0, CG.Count(c, ci) - 1 do zs[#zs + 1] = CG.Z(c, CG.First(c, ci) + k) end
+  -- (never the land sealed under a floor, CityGrid.Buried, while the cell has another: a quest's spot a few yards off
+  -- Ragefire Chasm's portal took the land under the Cleft of Shadow's floor, and no walk reached it, 1.4.9)
+  local zs, buried = {}, {}
+  for k = 0, CG.Count(c, ci) - 1 do
+    local s = CG.First(c, ci) + k
+    if CG.Buried and CG.Buried(c, s, ci) then buried[#buried + 1] = CG.Z(c, s) else zs[#zs + 1] = CG.Z(c, s) end
+  end
+  -- (the cell's only floor buried, a hole in the floor over it as by the Cleft's tunnel, or the land under the rock by
+  -- it: the open floors round it within STOP_OPEN_NEAR_CELLS, the nearest ring with any)
+  local i0, j0 = c.cell and math.floor((x - c.x0) / c.cell), c.cell and math.floor((y - c.y0) / c.cell)
+  for r = 1, (#zs == 0 and i0 and N.STOP_OPEN_NEAR_CELLS or 0) do
+    for di = -r, r do
+      for dj = -r, r do
+        local ii, jj = i0 + di, j0 + dj
+        if math.max(math.abs(di), math.abs(dj)) == r and ii >= 0 and jj >= 0 and ii < c.w and jj < c.h then
+          local cell = ii * c.h + jj
+          for k = 0, CG.Count(c, cell) - 1 do
+            local s = CG.First(c, cell) + k
+            if not CG.Buried(c, s, cell) then zs[#zs + 1] = CG.Z(c, s) end
+          end
+        end
+      end
+    end
+    if #zs > 0 then break end
+  end
+  if #zs == 0 then zs = buried end
   table.sort(zs)
   if #zs == 1 then return zs[1] end
   -- (several floors: placed on an interior map, its floor (`mapZ`, the map's height); on a zone's or the continent's,

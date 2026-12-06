@@ -1,0 +1,3191 @@
+{
+ "source": "CMaNGOS classic dump (data/thirdparty/cmangos-classic-db)",
+ "quests": {
+  "166": {
+   "title": "The Defias Brotherhood",
+   "objectives": [
+    20036,
+    -87.4,
+    -819.9
+   ]
+  },
+  "377": {
+   "title": "Crime and Punishment",
+   "objectives": [
+    20034,
+    166.8,
+    134.8
+   ]
+  },
+  "378": {
+   "title": "The Fury Runs Deep",
+   "objectives": [
+    20034,
+    142.6,
+    -71.9
+   ]
+  },
+  "386": {
+   "title": "What Comes Around...",
+   "objectives": [
+    20034,
+    103.7,
+    29.5
+   ]
+  },
+  "387": {
+   "title": "Quell The Uprising",
+   "objectives": [
+    20034,
+    128.6,
+    49.0
+   ]
+  },
+  "388": {
+   "title": "The Color of Blood",
+   "objectives": [
+    20034,
+    129.2,
+    26.0
+   ]
+  },
+  "391": {
+   "title": "The Stockade Riots",
+   "objectives": [
+    20034,
+    92.0,
+    -134.4
+   ]
+  },
+  "619": {
+   "title": "Enticing Negolash",
+   "objectives": [
+    20429,
+    491.2,
+    97.4
+   ]
+  },
+  "914": {
+   "title": "Leaders of the Fang",
+   "objectives": [
+    20043,
+    -151.1,
+    414.4
+   ]
+  },
+  "1013": {
+   "title": "The Book of Ur",
+   "objectives": [
+    20033,
+    -155.2,
+    2185.6
+   ]
+  },
+  "1014": {
+   "title": "Arugal Must Die",
+   "objectives": [
+    20033,
+    -76.8,
+    2152.4
+   ]
+  },
+  "1048": {
+   "title": "Into The Scarlet Monastery",
+   "objectives": [
+    20189,
+    1202.1,
+    1399.1
+   ]
+  },
+  "1049": {
+   "title": "Compendium of the Fallen",
+   "objectives": [
+    20189,
+    277.6,
+    -429.5
+   ]
+  },
+  "1050": {
+   "title": "Mythology of the Titans",
+   "objectives": [
+    20189,
+    281.4,
+    -352.3
+   ]
+  },
+  "1053": {
+   "title": "In the Name of the Light",
+   "objectives": [
+    20189,
+    1202.1,
+    1399.1
+   ]
+  },
+  "1098": {
+   "title": "Deathstalkers in Shadowfang",
+   "turnin": [
+    20033,
+    -218.0,
+    2150.8
+   ]
+  },
+  "1101": {
+   "title": "The Crone of the Kraul",
+   "objectives": [
+    20047,
+    2190.4,
+    1864.3
+   ]
+  },
+  "1102": {
+   "title": "A Vengeful Fate",
+   "objectives": [
+    20047,
+    2190.4,
+    1864.3
+   ]
+  },
+  "1109": {
+   "title": "Going, Going, Guano!",
+   "objectives": [
+    20047,
+    2135.6,
+    1978.4
+   ]
+  },
+  "1139": {
+   "title": "The Lost Tablets of Will",
+   "objectives": [
+    20070,
+    -1.9,
+    422.1
+   ]
+  },
+  "1142": {
+   "title": "Mortality Wanes",
+   "objectives": [
+    20047,
+    2128.1,
+    1619.6
+   ]
+  },
+  "1144": {
+   "title": "Willix the Importer",
+   "turnin": [
+    20047,
+    2194.4,
+    1791.7
+   ]
+  },
+  "1160": {
+   "title": "Test of Lore",
+   "objectives": [
+    20189,
+    238.5,
+    -307.7
+   ]
+  },
+  "1192": {
+   "title": "Indurium Ore",
+   "objectives": [
+    20070,
+    -120.0,
+    269.7
+   ]
+  },
+  "1193": {
+   "title": "A Broken Trap",
+   "turnin": [
+    20429,
+    558.8,
+    550.1
+   ]
+  },
+  "1198": {
+   "title": "In Search of Thaelrid",
+   "turnin": [
+    20048,
+    -531.6,
+    319.0
+   ]
+  },
+  "1199": {
+   "title": "Twilight Falls",
+   "objectives": [
+    20048,
+    -764.7,
+    -61.7
+   ]
+  },
+  "1200": {
+   "title": "Blackfathom Villainy",
+   "objectives": [
+    20048,
+    -818.8,
+    -155.6
+   ]
+  },
+  "1318": {
+   "title": "Unfinished Gordok Business",
+   "objectives": [
+    20429,
+    116.1,
+    638.8
+   ]
+  },
+  "1446": {
+   "title": "Jammal'an the Prophet",
+   "objectives": [
+    20109,
+    -426.7,
+    -85.7
+   ]
+  },
+  "1487": {
+   "title": "Deviate Eradication",
+   "objectives": [
+    20043,
+    -35.0,
+    209.6
+   ]
+  },
+  "1951": {
+   "title": "Rituals of Power",
+   "objectives": [
+    20189,
+    277.6,
+    -429.5
+   ]
+  },
+  "1956": {
+   "title": "Power in Uldaman",
+   "objectives": [
+    20070,
+    -163.8,
+    388.0
+   ]
+  },
+  "2040": {
+   "title": "Underground Assault",
+   "objectives": [
+    20036,
+    -309.3,
+    -508.9
+   ]
+  },
+  "2200": {
+   "title": "Back to Uldaman",
+   "turnin": [
+    20070,
+    -176.0,
+    169.2
+   ]
+  },
+  "2201": {
+   "title": "Find the Gems",
+   "objectives": [
+    20070,
+    21.2,
+    413.9
+   ]
+  },
+  "2204": {
+   "title": "Restoring the Necklace",
+   "objectives": [
+    20070,
+    104.3,
+    272.3
+   ]
+  },
+  "2278": {
+   "title": "The Platinum Discs",
+   "turnin": [
+    20070,
+    161.8,
+    298.3
+   ]
+  },
+  "2284": {
+   "title": "Necklace Recovery, Take 2",
+   "turnin": [
+    20070,
+    -176.0,
+    169.2
+   ]
+  },
+  "2339": {
+   "title": "Find the Gems and Power Source",
+   "objectives": [
+    20070,
+    21.2,
+    413.9
+   ]
+  },
+  "2398": {
+   "title": "The Lost Dwarves",
+   "turnin": [
+    20070,
+    -353.0,
+    117.2
+   ]
+  },
+  "2768": {
+   "title": "Divino-matic Rod",
+   "objectives": [
+    20209,
+    1882.9,
+    1299.3
+   ]
+  },
+  "2841": {
+   "title": "Rig Wars",
+   "objectives": [
+    20090,
+    -459.9,
+    634.9
+   ]
+  },
+  "2846": {
+   "title": "Tiara of the Deep",
+   "objectives": [
+    20209,
+    1680.5,
+    1225.1
+   ]
+  },
+  "2865": {
+   "title": "Scarab Shells",
+   "objectives": [
+    20209,
+    1783.7,
+    893.2
+   ]
+  },
+  "2924": {
+   "title": "Essential Artificials",
+   "objectives": [
+    20090,
+    -585.4,
+    401.1
+   ]
+  },
+  "2929": {
+   "title": "The Grand Betrayal",
+   "objectives": [
+    20090,
+    -531.3,
+    670.2
+   ]
+  },
+  "2945": {
+   "title": "Grime-Encrusted Ring",
+   "turnin": [
+    20090,
+    -519.3,
+    163.1
+   ]
+  },
+  "2951": {
+   "title": "The Sparklematic 5200!",
+   "turnin": [
+    20090,
+    -519.3,
+    163.1
+   ]
+  },
+  "2952": {
+   "title": "The Sparklematic 5200!",
+   "turnin": [
+    20090,
+    -519.3,
+    163.1
+   ]
+  },
+  "2953": {
+   "title": "More Sparklematic Action",
+   "turnin": [
+    20090,
+    -519.3,
+    163.1
+   ]
+  },
+  "3042": {
+   "title": "Troll Temper",
+   "objectives": [
+    20209,
+    1619.8,
+    978.4
+   ]
+  },
+  "3341": {
+   "title": "Bring the End",
+   "objectives": [
+    20129,
+    2403.4,
+    960.9
+   ]
+  },
+  "3373": {
+   "title": "The Essence of Eranikus",
+   "turnin": [
+    20109,
+    -634.4,
+    -51.9
+   ]
+  },
+  "3446": {
+   "title": "Into the Depths",
+   "turnin": [
+    20109,
+    -420.8,
+    94.7
+   ]
+  },
+  "3447": {
+   "title": "Secret of the Circle",
+   "turnin": [
+    20109,
+    -476.3,
+    94.4
+   ]
+  },
+  "3523": {
+   "title": "Scourge of the Downs",
+   "turnin": [
+    20129,
+    2610.7,
+    730.6
+   ]
+  },
+  "3525": {
+   "title": "Extinguishing the Idol",
+   "turnin": [
+    20129,
+    2577.2,
+    947.1
+   ]
+  },
+  "3527": {
+   "title": "The Prophecy of Mosh'aru",
+   "objectives": [
+    20209,
+    1778.5,
+    859.0
+   ]
+  },
+  "3636": {
+   "title": "Bring the Light",
+   "objectives": [
+    20129,
+    2403.4,
+    960.9
+   ]
+  },
+  "3802": {
+   "title": "Dark Iron Legacy",
+   "objectives": [
+    20230,
+    960.0,
+    -340.9
+   ],
+   "turnin": [
+    20230,
+    525.1,
+    -238.9
+   ]
+  },
+  "3907": {
+   "title": "Disharmony of Fire",
+   "objectives": [
+    20230,
+    893.5,
+    -267.1
+   ]
+  },
+  "3981": {
+   "title": "Commander Gor'shak",
+   "turnin": [
+    20230,
+    372.2,
+    -178.3
+   ]
+  },
+  "3982": {
+   "title": "What Is Going On?",
+   "turnin": [
+    20230,
+    372.2,
+    -178.3
+   ]
+  },
+  "4003": {
+   "title": "The Royal Rescue",
+   "objectives": [
+    20230,
+    1380.2,
+    -831.6
+   ],
+   "turnin": [
+    20230,
+    1384.6,
+    -831.5
+   ]
+  },
+  "4063": {
+   "title": "The Rise of the Machines",
+   "objectives": [
+    20230,
+    846.8,
+    16.3
+   ]
+  },
+  "4082": {
+   "title": "KILL ON SIGHT: High Ranking Dark Iron Officials",
+   "objectives": [
+    20230,
+    669.1,
+    -53.3
+   ]
+  },
+  "4083": {
+   "title": "The Spectral Chalice",
+   "turnin": [
+    20230,
+    1224.6,
+    -244.5
+   ]
+  },
+  "4123": {
+   "title": "The Heart of the Mountain",
+   "objectives": [
+    20230,
+    802.9,
+    -356.4
+   ]
+  },
+  "4132": {
+   "title": "Operation: Death to Angerforge",
+   "objectives": [
+    20230,
+    652.4,
+    21.4
+   ]
+  },
+  "4136": {
+   "title": "Ribbly Screwspigot",
+   "objectives": [
+    20230,
+    878.5,
+    -167.7
+   ]
+  },
+  "4143": {
+   "title": "Haze of Evil",
+   "objectives": [
+    20109,
+    -471.0,
+    104.4
+   ]
+  },
+  "4146": {
+   "title": "Zapper Fuel",
+   "objectives": [
+    20109,
+    -471.0,
+    104.4
+   ]
+  },
+  "4201": {
+   "title": "The Love Potion",
+   "turnin": [
+    20230,
+    874.4,
+    -187.6
+   ]
+  },
+  "4241": {
+   "title": "Marshal Windsor",
+   "turnin": [
+    20230,
+    316.3,
+    -225.5
+   ]
+  },
+  "4263": {
+   "title": "Incendius!",
+   "objectives": [
+    20230,
+    893.5,
+    -267.1
+   ]
+  },
+  "4264": {
+   "title": "A Crumpled Up Note",
+   "turnin": [
+    20230,
+    316.3,
+    -225.5
+   ]
+  },
+  "4282": {
+   "title": "A Shred of Hope",
+   "objectives": [
+    20230,
+    652.4,
+    21.4
+   ],
+   "turnin": [
+    20230,
+    316.3,
+    -225.5
+   ]
+  },
+  "4295": {
+   "title": "Rocknot's Ale",
+   "turnin": [
+    20230,
+    891.2,
+    -197.9
+   ]
+  },
+  "4341": {
+   "title": "Kharan Mighthammer",
+   "turnin": [
+    20230,
+    418.0,
+    -210.3
+   ]
+  },
+  "4342": {
+   "title": "Kharan's Tale",
+   "turnin": [
+    20230,
+    418.0,
+    -210.3
+   ]
+  },
+  "4362": {
+   "title": "The Fate of the Kingdom",
+   "objectives": [
+    20230,
+    1380.2,
+    -831.6
+   ],
+   "turnin": [
+    20230,
+    1384.6,
+    -831.5
+   ]
+  },
+  "4601": {
+   "title": "The Sparklematic 5200!",
+   "turnin": [
+    20090,
+    -550.0,
+    206.1
+   ]
+  },
+  "4602": {
+   "title": "The Sparklematic 5200!",
+   "turnin": [
+    20090,
+    -496.9,
+    185.1
+   ]
+  },
+  "4603": {
+   "title": "More Sparklematic Action",
+   "turnin": [
+    20090,
+    -550.0,
+    206.1
+   ]
+  },
+  "4604": {
+   "title": "More Sparklematic Action",
+   "turnin": [
+    20090,
+    -496.9,
+    185.1
+   ]
+  },
+  "4605": {
+   "title": "The Sparklematic 5200!",
+   "turnin": [
+    20090,
+    -550.0,
+    206.1
+   ]
+  },
+  "4606": {
+   "title": "The Sparklematic 5200!",
+   "turnin": [
+    20090,
+    -496.9,
+    185.1
+   ]
+  },
+  "4701": {
+   "title": "Put Her Down",
+   "objectives": [
+    20229,
+    -193.9,
+    -338.1
+   ]
+  },
+  "4724": {
+   "title": "The Pack Mistress",
+   "objectives": [
+    20229,
+    -193.9,
+    -338.1
+   ]
+  },
+  "4764": {
+   "title": "Doomrigger's Clasp",
+   "objectives": [
+    20229,
+    67.1,
+    -297.4
+   ]
+  },
+  "4768": {
+   "title": "The Darkstone Tablet",
+   "objectives": [
+    20229,
+    65.4,
+    -280.4
+   ]
+  },
+  "4771": {
+   "title": "Dawn's Gambit",
+   "objectives": [
+    20289,
+    143.5,
+    99.1
+   ]
+  },
+  "4788": {
+   "title": "The Final Tablets",
+   "objectives": [
+    20229,
+    -128.2,
+    -482.4
+   ]
+  },
+  "4862": {
+   "title": "En-Ay-Es-Tee-Why",
+   "objectives": [
+    20229,
+    -132.4,
+    -515.0
+   ]
+  },
+  "4867": {
+   "title": "Urok Doomhowl",
+   "turnin": [
+    20229,
+    44.5,
+    -372.6
+   ]
+  },
+  "4981": {
+   "title": "Operative Bijou",
+   "turnin": [
+    20229,
+    -11.3,
+    -551.1
+   ]
+  },
+  "4982": {
+   "title": "Bijou's Belongings",
+   "objectives": [
+    20229,
+    -28.9,
+    -433.2
+   ],
+   "turnin": [
+    20229,
+    -11.3,
+    -551.1
+   ]
+  },
+  "5001": {
+   "title": "Bijou's Belongings",
+   "objectives": [
+    20229,
+    -28.9,
+    -433.2
+   ],
+   "turnin": [
+    20229,
+    -11.3,
+    -551.1
+   ]
+  },
+  "5081": {
+   "title": "Maxwell's Mission",
+   "objectives": [
+    20229,
+    -10.0,
+    -458.6
+   ]
+  },
+  "5102": {
+   "title": "General Drakkisath's Demise",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "5122": {
+   "title": "The Medallion of Faith",
+   "objectives": [
+    20329,
+    3617.5,
+    -3130.6
+   ],
+   "turnin": [
+    20329,
+    3680.5,
+    -3643.8
+   ]
+  },
+  "5125": {
+   "title": "Aurius' Reckoning",
+   "turnin": [
+    20329,
+    3680.5,
+    -3643.8
+   ]
+  },
+  "5127": {
+   "title": "The Demon Forge",
+   "objectives": [
+    20229,
+    147.2,
+    -240.4
+   ]
+  },
+  "5212": {
+   "title": "The Flesh Does Not Lie",
+   "objectives": [
+    20329,
+    3729.9,
+    -3457.7
+   ]
+  },
+  "5213": {
+   "title": "The Active Agent",
+   "objectives": [
+    20329,
+    3858.2,
+    -3757.1
+   ]
+  },
+  "5243": {
+   "title": "Houses of the Holy",
+   "objectives": [
+    20329,
+    3738.4,
+    -3477.5
+   ]
+  },
+  "5251": {
+   "title": "The Archivist",
+   "objectives": [
+    20329,
+    3456.0,
+    -3103.4
+   ]
+  },
+  "5263": {
+   "title": "Above and Beyond",
+   "objectives": [
+    20329,
+    4035.8,
+    -3336.3
+   ]
+  },
+  "5306": {
+   "title": "Snakestone of the Shadow Huntress",
+   "objectives": [
+    20229,
+    -121.2,
+    -482.2
+   ]
+  },
+  "5341": {
+   "title": "Barov Family Fortune",
+   "objectives": [
+    20289,
+    -16.4,
+    158.6
+   ]
+  },
+  "5343": {
+   "title": "Barov Family Fortune",
+   "objectives": [
+    20289,
+    -16.4,
+    158.6
+   ]
+  },
+  "5382": {
+   "title": "Doctor Theolen Krastinov, the Butcher",
+   "objectives": [
+    20289,
+    182.2,
+    -95.4
+   ]
+  },
+  "5463": {
+   "title": "Menethil's Gift",
+   "turnin": [
+    20329,
+    4032.8,
+    -3350.6
+   ]
+  },
+  "5466": {
+   "title": "The Lich, Ras Frostwhisper",
+   "objectives": [
+    20289,
+    -25.1,
+    141.3
+   ]
+  },
+  "5515": {
+   "title": "Krastinov's Bag of Horrors",
+   "objectives": [
+    20289,
+    268.2,
+    73.6
+   ]
+  },
+  "5518": {
+   "title": "The Gordok Ogre Suit",
+   "turnin": [
+    20429,
+    581.1,
+    523.3
+   ]
+  },
+  "5519": {
+   "title": "The Gordok Ogre Suit",
+   "turnin": [
+    20429,
+    581.1,
+    523.3
+   ]
+  },
+  "5525": {
+   "title": "Free Knot!",
+   "objectives": [
+    20429,
+    417.9,
+    292.3
+   ],
+   "turnin": [
+    20429,
+    581.1,
+    523.3
+   ]
+  },
+  "5528": {
+   "title": "The Gordok Taste Test",
+   "turnin": [
+    20429,
+    491.2,
+    97.4
+   ]
+  },
+  "5529": {
+   "title": "Plagued Hatchlings",
+   "objectives": [
+    20289,
+    137.7,
+    166.5
+   ]
+  },
+  "5722": {
+   "title": "Searching for the Lost Satchel",
+   "turnin": [
+    20389,
+    -148.1,
+    23.6
+   ]
+  },
+  "5723": {
+   "title": "Testing an Enemy's Strength",
+   "objectives": [
+    20389,
+    -238.7,
+    -31.6
+   ]
+  },
+  "5725": {
+   "title": "The Power to Destroy...",
+   "objectives": [
+    20389,
+    -299.2,
+    199.1
+   ]
+  },
+  "5728": {
+   "title": "Hidden Enemies",
+   "objectives": [
+    20389,
+    -384.9,
+    146.0
+   ]
+  },
+  "5761": {
+   "title": "Slaying the Beast",
+   "objectives": [
+    20389,
+    -244.7,
+    150.1
+   ]
+  },
+  "5848": {
+   "title": "Of Love and Family",
+   "objectives": [
+    20329,
+    3450.8,
+    -3105.5
+   ]
+  },
+  "6502": {
+   "title": "Drakefire Amulet",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "6561": {
+   "title": "Blackfathom Villainy",
+   "objectives": [
+    20048,
+    -818.8,
+    -155.6
+   ]
+  },
+  "6565": {
+   "title": "Allegiance to the Old Gods",
+   "objectives": [
+    20048,
+    -622.4,
+    -10.4
+   ]
+  },
+  "6602": {
+   "title": "Blood of the Black Dragon Champion",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "6642": {
+   "title": "Favor Amongst the Brotherhood, Dark Iron Ore",
+   "turnin": [
+    20230,
+    912.5,
+    -185.9
+   ]
+  },
+  "6643": {
+   "title": "Favor Amongst the Brotherhood, Fiery Core",
+   "objectives": [
+    20409,
+    829.7,
+    -639.8
+   ],
+   "turnin": [
+    20230,
+    912.5,
+    -185.9
+   ]
+  },
+  "6644": {
+   "title": "Favor Amongst the Brotherhood, Lava Core",
+   "objectives": [
+    20409,
+    889.1,
+    -823.0
+   ],
+   "turnin": [
+    20230,
+    912.5,
+    -185.9
+   ]
+  },
+  "6645": {
+   "title": "Favor Amongst the Brotherhood, Core Leather",
+   "turnin": [
+    20230,
+    912.5,
+    -185.9
+   ]
+  },
+  "6646": {
+   "title": "Favor Amongst the Brotherhood, Blood of the Mountain",
+   "turnin": [
+    20230,
+    912.5,
+    -185.9
+   ]
+  },
+  "6821": {
+   "title": "Eye of the Emberseer",
+   "objectives": [
+    20229,
+    144.6,
+    -258.1
+   ]
+  },
+  "6822": {
+   "title": "The Molten Core",
+   "objectives": [
+    20409,
+    968.0,
+    -572.9
+   ]
+  },
+  "6824": {
+   "title": "Hands of the Enemy",
+   "objectives": [
+    20409,
+    583.5,
+    -799.8
+   ]
+  },
+  "6921": {
+   "title": "Amongst the Ruins",
+   "objectives": [
+    20048,
+    -782.0,
+    -63.6
+   ]
+  },
+  "7044": {
+   "title": "Legends of Maraudon",
+   "objectives": [
+    20349,
+    748.9,
+    -219.6
+   ]
+  },
+  "7064": {
+   "title": "Corruption of Earth and Seed",
+   "objectives": [
+    20349,
+    27.9,
+    83.2
+   ]
+  },
+  "7065": {
+   "title": "Corruption of Earth and Seed",
+   "objectives": [
+    20349,
+    27.9,
+    83.2
+   ]
+  },
+  "7429": {
+   "title": "Free Knot!",
+   "objectives": [
+    20429,
+    417.9,
+    292.3
+   ],
+   "turnin": [
+    20429,
+    581.1,
+    523.3
+   ]
+  },
+  "7441": {
+   "title": "Pusillin and the Elder Azj'Tordin",
+   "objectives": [
+    20429,
+    86.2,
+    -197.9
+   ]
+  },
+  "7461": {
+   "title": "The Madness Within",
+   "objectives": [
+    20429,
+    -38.1,
+    812.4
+   ],
+   "turnin": [
+    20429,
+    11.7,
+    396.1
+   ]
+  },
+  "7462": {
+   "title": "The Treasure of the Shen'dralar",
+   "turnin": [
+    20429,
+    129.5,
+    545.0
+   ]
+  },
+  "7463": {
+   "title": "Arcane Refreshment",
+   "objectives": [
+    20429,
+    4.6,
+    -438.4
+   ],
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7483": {
+   "title": "Libram of Rapidity",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7484": {
+   "title": "Libram of Focus",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7485": {
+   "title": "Libram of Protection",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7488": {
+   "title": "Lethtendris's Web",
+   "objectives": [
+    20429,
+    -5.5,
+    -441.1
+   ]
+  },
+  "7489": {
+   "title": "Lethtendris's Web",
+   "objectives": [
+    20429,
+    -5.5,
+    -441.1
+   ]
+  },
+  "7498": {
+   "title": "Garona: A Study on Stealth and Treachery",
+   "turnin": [
+    20429,
+    135.2,
+    441.5
+   ]
+  },
+  "7499": {
+   "title": "Codex of Defense",
+   "turnin": [
+    20429,
+    135.2,
+    441.5
+   ]
+  },
+  "7500": {
+   "title": "The Arcanist's Cookbook",
+   "turnin": [
+    20429,
+    135.2,
+    441.5
+   ]
+  },
+  "7501": {
+   "title": "The Light and How To Swing It",
+   "turnin": [
+    20429,
+    193.2,
+    473.2
+   ]
+  },
+  "7502": {
+   "title": "Harnessing Shadows",
+   "turnin": [
+    20429,
+    193.2,
+    473.2
+   ]
+  },
+  "7503": {
+   "title": "The Greatest Race of Hunters",
+   "turnin": [
+    20429,
+    193.2,
+    473.2
+   ]
+  },
+  "7504": {
+   "title": "Holy Bologna: What the Light Won't Tell You",
+   "turnin": [
+    20429,
+    193.6,
+    514.8
+   ]
+  },
+  "7505": {
+   "title": "Frost Shock and You",
+   "turnin": [
+    20429,
+    193.6,
+    514.8
+   ]
+  },
+  "7506": {
+   "title": "The Emerald Dream...",
+   "turnin": [
+    20429,
+    193.6,
+    514.8
+   ]
+  },
+  "7507": {
+   "title": "Foror's Compendium",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7508": {
+   "title": "The Forging of Quel'Serrar",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7509": {
+   "title": "The Forging of Quel'Serrar",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7581": {
+   "title": "The Prison's Bindings",
+   "objectives": [
+    20429,
+    -12.5,
+    -462.7
+   ]
+  },
+  "7604": {
+   "title": "A Binding Contract",
+   "objectives": [
+    20409,
+    793.2,
+    -998.3
+   ],
+   "turnin": [
+    20230,
+    912.5,
+    -185.9
+   ]
+  },
+  "7635": {
+   "title": "A Proper String",
+   "objectives": [
+    20249,
+    -4.9,
+    -217.2
+   ]
+  },
+  "7649": {
+   "title": "Enchanted Thorium Platemail: Volume I",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7650": {
+   "title": "Enchanted Thorium Platemail: Volume II",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7651": {
+   "title": "Enchanted Thorium Platemail: Volume III",
+   "turnin": [
+    20429,
+    164.3,
+    522.5
+   ]
+  },
+  "7703": {
+   "title": "Unfinished Gordok Business",
+   "objectives": [
+    20429,
+    116.1,
+    638.8
+   ],
+   "turnin": [
+    20429,
+    627.6,
+    481.7
+   ]
+  },
+  "7761": {
+   "title": "Blackhand's Command",
+   "turnin": [
+    20229,
+    41.7,
+    -286.2
+   ]
+  },
+  "7786": {
+   "title": "Thunderaan the Windseeker",
+   "objectives": [
+    20409,
+    747.5,
+    -981.7
+   ]
+  },
+  "7848": {
+   "title": "Attunement to the Core",
+   "objectives": [
+    20230,
+    1128.0,
+    -471.8
+   ]
+  },
+  "7877": {
+   "title": "The Treasure of the Shen'dralar",
+   "turnin": [
+    20429,
+    129.5,
+    545.0
+   ]
+  },
+  "7938": {
+   "title": "Your Fortune Awaits You...",
+   "turnin": [
+    20036,
+    -32.1,
+    -374.6
+   ]
+  },
+  "7944": {
+   "title": "Your Fortune Awaits You...",
+   "turnin": [
+    20043,
+    -97.6,
+    173.8
+   ]
+  },
+  "8053": {
+   "title": "Paragons of Power: The Freethinker's Armguards",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8054": {
+   "title": "Paragons of Power: The Freethinker's Belt",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8055": {
+   "title": "Paragons of Power: The Freethinker's Breastplate",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8056": {
+   "title": "Paragons of Power: The Augur's Bracers",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8057": {
+   "title": "Paragons of Power: The Haruspex's Bracers",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8058": {
+   "title": "Paragons of Power: The Vindicator's Armguards",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8059": {
+   "title": "Paragons of Power: The Demoniac's Wraps",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8060": {
+   "title": "Paragons of Power: The Illusionist's Wraps",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8061": {
+   "title": "Paragons of Power: The Confessor's Wraps",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8062": {
+   "title": "Paragons of Power: The Predator's Bracers",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8063": {
+   "title": "Paragons of Power: The Madcap's Bracers",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8064": {
+   "title": "Paragons of Power: The Haruspex's Belt",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8065": {
+   "title": "Paragons of Power: The Haruspex's Tunic",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8066": {
+   "title": "Paragons of Power: The Predator's Belt",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8067": {
+   "title": "Paragons of Power: The Predator's Mantle",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8068": {
+   "title": "Paragons of Power: The Illusionist's Mantle",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8069": {
+   "title": "Paragons of Power: The Illusionist's Robes",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8070": {
+   "title": "Paragons of Power: The Confessor's Bindings",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8071": {
+   "title": "Paragons of Power: The Confessor's Mantle",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8072": {
+   "title": "Paragons of Power: The Madcap's Mantle",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8073": {
+   "title": "Paragons of Power: The Madcap's Tunic",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8074": {
+   "title": "Paragons of Power: The Augur's Belt",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8075": {
+   "title": "Paragons of Power: The Augur's Hauberk",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8076": {
+   "title": "Paragons of Power: The Demoniac's Mantle",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8077": {
+   "title": "Paragons of Power: The Demoniac's Robes",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8078": {
+   "title": "Paragons of Power: The Vindicator's Belt",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8079": {
+   "title": "Paragons of Power: The Vindicator's Breastplate",
+   "objectives": [
+    20309,
+    -12029.8,
+    -1707.9
+   ]
+  },
+  "8184": {
+   "title": "Presence of Might",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8185": {
+   "title": "Syncretist's Sigil",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8186": {
+   "title": "Death's Embrace",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8187": {
+   "title": "Falcon's Call",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8188": {
+   "title": "Vodouisant's Vigilant Embrace",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8189": {
+   "title": "Presence of Sight",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8190": {
+   "title": "Hoodoo Hex",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8191": {
+   "title": "Prophetic Aura",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8192": {
+   "title": "Animist's Caress",
+   "objectives": [
+    20309,
+    -11515.8,
+    -1275.5
+   ],
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "8195": {
+   "title": "Zulian, Razzashi, and Hakkari Coins",
+   "objectives": [
+    20309,
+    -11874.6,
+    -1653.3
+   ]
+  },
+  "8232": {
+   "title": "The Green Drake",
+   "objectives": [
+    20109,
+    -646.5,
+    122.1
+   ]
+  },
+  "8236": {
+   "title": "The Azure Key",
+   "objectives": [
+    20109,
+    -646.5,
+    122.1
+   ]
+  },
+  "8238": {
+   "title": "Gurubashi, Vilebranch, and Witherbark Coins",
+   "objectives": [
+    20309,
+    -11874.6,
+    -1653.3
+   ]
+  },
+  "8239": {
+   "title": "Sandfury, Skullsplitter, and Bloodscalp Coins",
+   "objectives": [
+    20309,
+    -11874.6,
+    -1653.3
+   ]
+  },
+  "8253": {
+   "title": "Destroy Morphaz",
+   "objectives": [
+    20109,
+    -646.5,
+    122.1
+   ]
+  },
+  "8257": {
+   "title": "Blood of Morphaz",
+   "objectives": [
+    20109,
+    -646.5,
+    122.1
+   ]
+  },
+  "8288": {
+   "title": "Only One May Rise",
+   "objectives": [
+    20469,
+    -7573.9,
+    -1035.2
+   ]
+  },
+  "8413": {
+   "title": "Da Voodoo",
+   "objectives": [
+    20109,
+    -526.2,
+    129.1
+   ]
+  },
+  "8418": {
+   "title": "Forging the Mightstone",
+   "objectives": [
+    20109,
+    -526.2,
+    129.1
+   ]
+  },
+  "8422": {
+   "title": "Trolls of a Feather",
+   "objectives": [
+    20109,
+    -526.2,
+    129.1
+   ]
+  },
+  "8425": {
+   "title": "Voodoo Feathers",
+   "objectives": [
+    20109,
+    -526.2,
+    129.1
+   ]
+  },
+  "8544": {
+   "title": "Conqueror's Spaulders",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8559": {
+   "title": "Conqueror's Greaves",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8560": {
+   "title": "Conqueror's Legguards",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8561": {
+   "title": "Conqueror's Crown",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8562": {
+   "title": "Conqueror's Breastplate",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8578": {
+   "title": "Scrying Goggles? No Problem!",
+   "objectives": [
+    20409,
+    889.1,
+    -823.0
+   ]
+  },
+  "8579": {
+   "title": "Mortal Champions",
+   "objectives": [
+    20531,
+    -8532.1,
+    1696.5
+   ],
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8592": {
+   "title": "Tiara of the Oracle",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8593": {
+   "title": "Trousers of the Oracle",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8594": {
+   "title": "Mantle of the Oracle",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8595": {
+   "title": "Mortal Champions",
+   "objectives": [
+    20531,
+    -8532.1,
+    1696.5
+   ],
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8596": {
+   "title": "Footwraps of the Oracle",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8600": {
+   "title": "The Horde Needs Rugged Leather!",
+   "objectives": [
+    20429,
+    583.6,
+    523.4
+   ]
+  },
+  "8601": {
+   "title": "The Horde Needs More Rugged Leather!",
+   "objectives": [
+    20429,
+    583.6,
+    523.4
+   ]
+  },
+  "8602": {
+   "title": "Stormcaller's Pauldrons",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8603": {
+   "title": "Vestments of the Oracle",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8619": {
+   "title": "Morndeep the Elder",
+   "turnin": [
+    20230,
+    592.7,
+    -190.1
+   ]
+  },
+  "8621": {
+   "title": "Stormcaller's Footguards",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8622": {
+   "title": "Stormcaller's Hauberk",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8623": {
+   "title": "Stormcaller's Diadem",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8624": {
+   "title": "Stormcaller's Leggings",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8625": {
+   "title": "Enigma Shoulderpads",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8626": {
+   "title": "Striker's Footguards",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8627": {
+   "title": "Avenger's Breastplate",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8628": {
+   "title": "Avenger's Crown",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8629": {
+   "title": "Avenger's Legguards",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8630": {
+   "title": "Avenger's Pauldrons",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8631": {
+   "title": "Enigma Leggings",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8632": {
+   "title": "Enigma Circlet",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8633": {
+   "title": "Enigma Robes",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8634": {
+   "title": "Enigma Boots",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8635": {
+   "title": "Splitrock the Elder",
+   "turnin": [
+    20349,
+    -7.7,
+    -246.6
+   ]
+  },
+  "8637": {
+   "title": "Deathdealer's Boots",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8638": {
+   "title": "Deathdealer's Vest",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8639": {
+   "title": "Deathdealer's Helm",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8640": {
+   "title": "Deathdealer's Leggings",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8641": {
+   "title": "Deathdealer's Spaulders",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8644": {
+   "title": "Stonefort the Elder",
+   "turnin": [
+    20229,
+    31.5,
+    -401.3
+   ]
+  },
+  "8655": {
+   "title": "Avenger's Greaves",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8656": {
+   "title": "Striker's Hauberk",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8657": {
+   "title": "Striker's Diadem",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8658": {
+   "title": "Striker's Leggings",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8659": {
+   "title": "Striker's Pauldrons",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8660": {
+   "title": "Doomcaller's Footwraps",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8661": {
+   "title": "Doomcaller's Robes",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8662": {
+   "title": "Doomcaller's Circlet",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8663": {
+   "title": "Doomcaller's Trousers",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8664": {
+   "title": "Doomcaller's Mantle",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8665": {
+   "title": "Genesis Boots",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8666": {
+   "title": "Genesis Vest",
+   "turnin": [
+    20531,
+    -8499.6,
+    1933.6
+   ]
+  },
+  "8667": {
+   "title": "Genesis Helm",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8668": {
+   "title": "Genesis Trousers",
+   "turnin": [
+    20531,
+    -8500.1,
+    1937.4
+   ]
+  },
+  "8669": {
+   "title": "Genesis Shoulderpads",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8676": {
+   "title": "Wildmane the Elder",
+   "turnin": [
+    20209,
+    1689.2,
+    1147.9
+   ]
+  },
+  "8713": {
+   "title": "Starsong the Elder",
+   "turnin": [
+    20109,
+    -414.8,
+    5.4
+   ]
+  },
+  "8727": {
+   "title": "Farwhisper the Elder",
+   "turnin": [
+    20329,
+    3708.2,
+    -3453.1
+   ]
+  },
+  "8784": {
+   "title": "Secrets of the Qiraji",
+   "turnin": [
+    20531,
+    -8496.1,
+    1932.6
+   ]
+  },
+  "8789": {
+   "title": "Imperial Qiraji Armaments",
+   "turnin": [
+    20531,
+    -8663.5,
+    2029.9
+   ]
+  },
+  "8790": {
+   "title": "Imperial Qiraji Regalia",
+   "turnin": [
+    20531,
+    -8652.1,
+    2020.9
+   ]
+  },
+  "8801": {
+   "title": "C'Thun's Legacy",
+   "turnin": [
+    20531,
+    -8660.6,
+    2022.3
+   ]
+  },
+  "8931": {
+   "title": "Just Compensation",
+   "objectives": [
+    20229,
+    -37.3,
+    -461.4
+   ]
+  },
+  "8933": {
+   "title": "Just Compensation",
+   "objectives": [
+    20329,
+    3674.3,
+    -3211.5
+   ]
+  },
+  "8938": {
+   "title": "Just Compensation",
+   "objectives": [
+    20229,
+    -37.3,
+    -461.4
+   ]
+  },
+  "8948": {
+   "title": "Anthion's Old Friend",
+   "turnin": [
+    20429,
+    122.7,
+    444.6
+   ]
+  },
+  "8949": {
+   "title": "Falrin's Vendetta",
+   "turnin": [
+    20429,
+    122.7,
+    444.6
+   ]
+  },
+  "8950": {
+   "title": "The Instigator's Enchantment",
+   "turnin": [
+    20429,
+    122.7,
+    444.6
+   ]
+  },
+  "8955": {
+   "title": "Anthion's Parting Words",
+   "objectives": [
+    20329,
+    4035.8,
+    -3647.8
+   ]
+  },
+  "8959": {
+   "title": "Anthion's Parting Words",
+   "objectives": [
+    20329,
+    4035.8,
+    -3336.3
+   ]
+  },
+  "8999": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9000": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9001": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9002": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9003": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9004": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9005": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9006": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9007": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9008": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9009": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9010": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9011": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9012": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9013": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9014": {
+   "title": "Saving the Best for Last",
+   "objectives": [
+    20229,
+    36.5,
+    -286.0
+   ]
+  },
+  "9019": {
+   "title": "Anthion's Parting Words",
+   "objectives": [
+    20329,
+    4035.8,
+    -3647.8
+   ]
+  },
+  "9022": {
+   "title": "Anthion's Parting Words",
+   "objectives": [
+    20329,
+    4035.8,
+    -3336.3
+   ]
+  },
+  "9033": {
+   "title": "Echoes of War",
+   "objectives": [
+    20533,
+    2867.8,
+    -3275.3
+   ]
+  },
+  "9034": {
+   "title": "Dreadnaught Breastplate",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9036": {
+   "title": "Dreadnaught Legplates",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9037": {
+   "title": "Dreadnaught Helmet",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9038": {
+   "title": "Dreadnaught Pauldrons",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9039": {
+   "title": "Dreadnaught Sabatons",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9040": {
+   "title": "Dreadnaught Gauntlets",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9041": {
+   "title": "Dreadnaught Waistguard",
+   "objectives": [
+    20533,
+    2678.0,
+    -3485.1
+   ]
+  },
+  "9042": {
+   "title": "Dreadnaught Bracers",
+   "objectives": [
+    20533,
+    3316.5,
+    -3476.2
+   ]
+  },
+  "9043": {
+   "title": "Redemption Tunic",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9044": {
+   "title": "Redemption Legguards",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9045": {
+   "title": "Redemption Headpiece",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9046": {
+   "title": "Redemption Spaulders",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9047": {
+   "title": "Redemption Boots",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9048": {
+   "title": "Redemption Handguards",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9049": {
+   "title": "Redemption Girdle",
+   "objectives": [
+    20533,
+    2678.0,
+    -3485.1
+   ]
+  },
+  "9050": {
+   "title": "Redemption Wristguards",
+   "objectives": [
+    20533,
+    3316.5,
+    -3476.2
+   ]
+  },
+  "9054": {
+   "title": "Cryptstalker Tunic",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9055": {
+   "title": "Cryptstalker Legguards",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9056": {
+   "title": "Cryptstalker Headpiece",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9057": {
+   "title": "Cryptstalker Spaulders",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9058": {
+   "title": "Cryptstalker Boots",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9059": {
+   "title": "Cryptstalker Handguards",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9060": {
+   "title": "Cryptstalker Girdle",
+   "objectives": [
+    20533,
+    2678.0,
+    -3485.1
+   ]
+  },
+  "9061": {
+   "title": "Cryptstalker Wristguards",
+   "objectives": [
+    20533,
+    3316.5,
+    -3476.2
+   ]
+  },
+  "9068": {
+   "title": "Earthshatter Tunic",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9069": {
+   "title": "Earthshatter Legguards",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9070": {
+   "title": "Earthshatter Headpiece",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9071": {
+   "title": "Earthshatter Spaulders",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9072": {
+   "title": "Earthshatter Boots",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9073": {
+   "title": "Earthshatter Handguards",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9074": {
+   "title": "Earthshatter Girdle",
+   "objectives": [
+    20533,
+    2678.0,
+    -3485.1
+   ]
+  },
+  "9075": {
+   "title": "Earthshatter Wristguards",
+   "objectives": [
+    20533,
+    3316.5,
+    -3476.2
+   ]
+  },
+  "9077": {
+   "title": "Bonescythe Breastplate",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9078": {
+   "title": "Bonescythe Legplates",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9079": {
+   "title": "Bonescythe Helmet",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9080": {
+   "title": "Bonescythe Pauldrons",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9081": {
+   "title": "Bonescythe Sabatons",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9082": {
+   "title": "Bonescythe Gauntlets",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9083": {
+   "title": "Bonescythe Waistguard",
+   "objectives": [
+    20533,
+    2678.0,
+    -3485.1
+   ]
+  },
+  "9084": {
+   "title": "Bonescythe Bracers",
+   "objectives": [
+    20533,
+    3316.5,
+    -3476.2
+   ]
+  },
+  "9086": {
+   "title": "Dreamwalker Tunic",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9087": {
+   "title": "Dreamwalker Legguards",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9088": {
+   "title": "Dreamwalker Headpiece",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9089": {
+   "title": "Dreamwalker Spaulders",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9090": {
+   "title": "Dreamwalker Boots",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9091": {
+   "title": "Dreamwalker Handguards",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9092": {
+   "title": "Dreamwalker Girdle",
+   "objectives": [
+    20533,
+    2678.0,
+    -3485.1
+   ]
+  },
+  "9095": {
+   "title": "Frostfire Robe",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9096": {
+   "title": "Frostfire Leggings",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9097": {
+   "title": "Frostfire Circlet",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9098": {
+   "title": "Frostfire Shoulderpads",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9099": {
+   "title": "Frostfire Sandals",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9100": {
+   "title": "Frostfire Gloves",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9103": {
+   "title": "Plagueheart Robe",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9104": {
+   "title": "Plagueheart Leggings",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9105": {
+   "title": "Plagueheart Circlet",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9106": {
+   "title": "Plagueheart Shoulderpads",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9107": {
+   "title": "Plagueheart Sandals",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9108": {
+   "title": "Plagueheart Gloves",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9111": {
+   "title": "Robe of Faith",
+   "objectives": [
+    20533,
+    2516.6,
+    -2946.8
+   ]
+  },
+  "9112": {
+   "title": "Leggings of Faith",
+   "objectives": [
+    20533,
+    2909.4,
+    -3999.5
+   ]
+  },
+  "9113": {
+   "title": "Circlet of Faith",
+   "objectives": [
+    20533,
+    3508.0,
+    -2931.3
+   ]
+  },
+  "9114": {
+   "title": "Shoulderpads of Faith",
+   "objectives": [
+    20533,
+    3308.5,
+    -3232.1
+   ]
+  },
+  "9115": {
+   "title": "Sandals of Faith",
+   "objectives": [
+    20533,
+    2755.6,
+    -3098.0
+   ]
+  },
+  "9116": {
+   "title": "Gloves of Faith",
+   "objectives": [
+    20533,
+    3503.0,
+    -3919.2
+   ]
+  },
+  "9208": {
+   "title": "The Savage Guard - Arcanum of Protection",
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "9209": {
+   "title": "The Savage Guard - Arcanum of Rapidity",
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "9210": {
+   "title": "The Savage Guard - Arcanum of Focus",
+   "turnin": [
+    20309,
+    -12013.0,
+    -1805.9
+   ]
+  },
+  "9229": {
+   "title": "The Fate of Ramaladni",
+   "objectives": [
+    20533,
+    3054.9,
+    -3356.8
+   ]
+  }
+ }
+}
