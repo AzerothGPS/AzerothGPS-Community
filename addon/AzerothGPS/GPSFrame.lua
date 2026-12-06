@@ -5526,8 +5526,11 @@ end
 
 -- Quest area outlines: drawn once on their own layer around an anchor point (the view's
 -- centre then), which just slides as the view moves: one SetPoint a frame instead of every
--- outline segment. Redrawn when the zoom, rotation, continent or outlines change, every
+-- outline segment. Redrawn when the zoom, scale, rotation, continent or outlines change, every
 -- AREA_REFRESH seconds (new quests get traced), or when the view drifts far from the anchor.
+-- (The scale too, not the zoom alone: the map opened from the minimap square, the zoom the same, is drawn at its own
+-- size. The areas stayed at the square's scale, small round the player, until the timed refresh some 2 s later, while
+-- the minimap was right all along: Kooki3z 2026-12-05, 1.4.9.)
 local areaLayer, areaLines, areaUsed, areaState = nil, {}, 0, nil
 local AREA_REFRESH = 2
 local AREA_COLOR = { 0.45, 0.6, 1 } -- the minimap's quest-area blue (as ROAD_COLORS[6])
@@ -5547,12 +5550,12 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
   local st = areaState
   local mapsKey = tostring(maps[1]) .. ":" .. tostring(maps[2])
   local now = GetTime()
-  local stale = not st or st.cont ~= viewCont or st.zoom ~= zoom or math.abs(st.rot - rot) > 0.0005
+  local stale = not st or st.cont ~= viewCont or st.zoom ~= zoom or st.s ~= s or math.abs(st.rot - rot) > 0.0005
     or st.version ~= ns.Layers.version or st.maps ~= mapsKey or now - st.t > AREA_REFRESH
     or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
   if stale then
     local t0 = ns.PerfStart and ns.PerfStart()
-    st = { cont = viewCont, zoom = zoom, rot = rot, version = ns.Layers.version, maps = mapsKey, t = now, ax = cx, ay = cy }
+    st = { cont = viewCont, zoom = zoom, s = s, rot = rot, version = ns.Layers.version, maps = mapsKey, t = now, ax = cx, ay = cy }
     areaState = st
     local n, nf = 0, 0
     local function fill(x1, y1, x2, y2) -- (a rectangle of an area's inside, as a tile is placed: G.CropQuad)
@@ -12061,7 +12064,7 @@ function G.GlidePan()
     end
   end
   local as = areaState
-  if as and as.zoom == zoom and math.abs(as.rot - rot) < 0.0005 then G.GlideLayer(areaLayer, cx, cy, as.ax, as.ay, s, rot) end
+  if as and as.zoom == zoom and as.s == s and math.abs(as.rot - rot) < 0.0005 then G.GlideLayer(areaLayer, cx, cy, as.ax, as.ay, s, rot) end
 end
 G.glideCenterT = {} -- (G.glideCenter's table, filled again each frame)
 -- Whether laid layer `l` (its s, half, rot as laid) is at the scale, size and turn shown: G.GlidePan slides it.
