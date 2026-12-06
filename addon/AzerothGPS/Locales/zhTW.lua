@@ -218,6 +218,7 @@ L["turn on Herbs or Ore in the map menu first: the farming area uses the nodes s
 L["no known herb or ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "該區域沒有已知的草藥或礦脈。資源點在採集過、於小地圖上滑鼠指向過、右鍵點擊過或匯入後（+按鈕）才會顯示。"
 L["no known herbs in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "該區域沒有已知的草藥。資源點在採集過、於小地圖上滑鼠指向過、右鍵點擊過或匯入後（+按鈕）才會顯示。"
 L["no known ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "該區域沒有已知的礦脈。資源點在採集過、於小地圖上滑鼠指向過、右鍵點擊過或匯入後（+按鈕）才會顯示。"
+L["No herbs or ore you can gather in that area. Turn off Available in Find Herbs and Ore to include all of them."] = "該區域沒有你能採集的草藥或礦脈。在「尋找草藥與礦脈」中關閉「可採集」即可包含全部。"
 L["farming route: 1 node. Clear Route (or /agps clear) ends it."] = "採集路線：1個資源點。按「清除路線」（或 /agps clear）結束。"
 L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it. (the nearest %d of %d)"] = "採集路線：%d個資源點，循環繞行。按「清除路線」（或 /agps clear）結束。（最近的%d個，共%d個）"
 L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it."] = "採集路線：%d個資源點，循環繞行。按「清除路線」（或 /agps clear）結束。"
