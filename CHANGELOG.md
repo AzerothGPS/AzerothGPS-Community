@@ -8,6 +8,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Data volunteers found 304 more enemies for the search.
 - Search knows 336 more spots of known NPCs and 37 more places found by data volunteers.
+- Right-click Draw a Farming Area to route every herb or ore node in the zone.
 
 ### Fixed
 

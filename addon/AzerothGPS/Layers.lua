@@ -333,23 +333,40 @@ end
 -- { { x, y, cont, name }, ... }. `anySkill`: Find Herbs and Ore's Available left out (every node, gatherable or not: the
 -- farming area's "Available hides them all" message, GPSFrame's G.FinishDrawing).
 function Lay.NodesInPolygon(cont, poly, kinds, names, anySkill)
+  return Lay.NodesWhere(cont, function(x, y) return Lay.InPolygon(x, y, poly) end, kinds, names, anySkill)
+end
+-- The same for any place: the nodes at whose spot `inside(x, y)` is true (a drawn area's, a whole zone's, GPSFrame's
+-- G.FarmWholeZone).
+function Lay.NodesWhere(cont, inside, kinds, names, anySkill)
   local out = {}
   local db = DB()
   local avail = not anySkill and Lay.AvailableOnly() -- (Available on: only those the character's skill gathers)
   for _, n in ipairs(db and db[cont] or {}) do
     if (not kinds or kinds[n[4]]) and (not names or names[n[3]]) and Lay.IsNode(n)
-        and (not avail or Lay.CanGather(n[3], n[4])) and Lay.InPolygon(n[1], n[2], poly) then
+        and (not avail or Lay.CanGather(n[3], n[4])) and inside(n[1], n[2]) then
       out[#out + 1] = { x = n[1], y = n[2], cont = cont, name = n[3], tex = Lay.NodeIcon(n[4], n[3]) }
     end
   end
   -- (the tutorial's example herbs and ore, Tutorial.lua: Lay.demoNodes[cont] = { { x, y, name, kind }, ... }, in
   -- memory only, never the saved nodes)
   for _, n in ipairs(Lay.demoNodes and Lay.demoNodes[cont] or {}) do
-    if (not kinds or kinds[n[4]]) and Lay.InPolygon(n[1], n[2], poly) then
+    if (not kinds or kinds[n[4]]) and inside(n[1], n[2]) then
       out[#out + 1] = { x = n[1], y = n[2], cont = cont, name = n[3], tex = Lay.NodeIcon(n[4], n[3]) }
     end
   end
   return out
+end
+-- The known nodes in zone `zid` (a uiMap id, Router's R.ZoneAt) on `cont`, as Lay.NodesInPolygon. Its map's bounds
+-- first, when known: the zone grid looked up only for the nodes inside them.
+function Lay.NodesInZone(cont, zid, kinds, names, anySkill)
+  local R = ns.Router
+  local m = ns.Maps and ns.Maps[zid]
+  local b = m and m.bounds
+  if b and m.continent ~= nil and m.continent ~= cont then b = nil end
+  return Lay.NodesWhere(cont, function(x, y)
+    if b and (x < b[1] or x > b[3] or y < b[2] or y > b[4]) then return false end
+    return R.ZoneAt(cont, x, y) == zid
+  end, kinds, names, anySkill)
 end
 
 -- Herbalism's and Mining's skill lines (locale-free): GetProfessionInfo's 7th value.

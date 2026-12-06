@@ -18733,7 +18733,7 @@ function G.DrawHintText()
   end
   return G.drawKind == "road" and L["Drag along the road  |cff9d9d9d(right-click cancels)|r"]
     or G.drawKind == "erase" and L["Drag over the road to take out  |cff9d9d9d(right-click cancels)|r"]
-    or L["Drag around the nodes to farm  |cff9d9d9d(right-click cancels)|r"]
+    or L["Drag around the nodes to farm  |cff9d9d9d(right-click cancels, Shift+right-click: every node in the zone)|r"]
 end
 -- The hint as the input in use now (Pad.SawInput: the pad or the mouse).
 function G.RefreshDrawHint()
@@ -18856,22 +18856,31 @@ function G.FinishDrawing()
     return
   end
   local nodes = ns.Layers.NodesInPolygon(lasso.cont, lasso.pts, kinds, ns.Layers.NodeFilter()) -- (those picked, if any)
+  G.FarmLoop(nodes, kinds, function()
+    return ns.Layers.NodesInPolygon(lasso.cont, lasso.pts, kinds, ns.Layers.NodeFilter(), true)
+  end)
+end
+
+-- A farming loop through `nodes` (those of `kinds` the Find Herbs and Ore filter shows), started as Confirm Route
+-- starts a route; none: why said. `anySkill()`: the same nodes with Available left out (Available hiding all of them
+-- said as such). `fromX`, `fromY`: where its nearest node is counted from (the player's spot when nil). G.FinishDrawing's
+-- and G.FarmWholeZone's.
+function G.FarmLoop(nodes, kinds, anySkill, fromX, fromY)
   local px, py = Geo.PlayerWorld()
-  if #nodes == 0 and ns.Layers.AvailableOnly()
-      and #ns.Layers.NodesInPolygon(lasso.cont, lasso.pts, kinds, ns.Layers.NodeFilter(), true) > 0 then
+  if #nodes == 0 and ns.Layers.AvailableOnly() and #anySkill() > 0 then
     -- (nodes there, but Available hides every one: the character's skill gathers none of them. Said as such: "no known
     -- nodes" read as the feature broken, players' report for 1.4.9)
     ns.Print(L["No herbs or ore you can gather in that area. Turn off Available in Find Herbs and Ore to include all of them."])
-    return
+    return false
   elseif #nodes == 0 then
     ns.Print(kinds.herb and kinds.ore and L["no known herb or ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."]
       or kinds.herb and L["no known herbs in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."]
       or L["no known ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."])
-    return
+    return false
   elseif #nodes == 1 then
     ns.Nav.SetStops({ nodes[1] })
   else
-    ns.Nav.SetLoop(nodes, px, py)
+    ns.Nav.SetLoop(nodes, fromX or px, fromY or py)
   end
   local n = #ns.Nav.stops
   if n == 1 then
@@ -18888,6 +18897,50 @@ function G.FinishDrawing()
   else
     G.Follow()
   end
+  return true
+end
+
+-- The farming zone (Kooki3z 2026-12-06, "for farming route drawing tool, add right or shift right click to auto route
+-- all nodes in zone based on filter set"): the zone the map shows (G.ZoneView: a zone's or a city's view, its middle's
+-- zone by the ground there, R.ZoneAt); a continent's or the world's, the player's own zone. Returns cont, zone (a uiMap
+-- id), and whether it's the player's; nil when neither is known.
+function G.FarmZone()
+  local R = ns.Router
+  if view.cont and view.x and not view.world and G.ZoneView(view.x, view.y, view.cont, view.s) then
+    local z = R.ZoneAt(view.cont, view.x, view.y)
+    if z and z ~= 0 then return view.cont, z, false end
+  end
+  local px, py, cont = Geo.PlayerWorld()
+  if not (px and cont) then return nil end
+  local z = R.ZoneAt(cont, px, py)
+  if not z or z == 0 then return nil end
+  return cont, z, true
+end
+-- Right-click on Draw a Farming Area (or Shift+right-click on the map while drawing; a controller's X on the button):
+-- no area drawn, a loop through every node in the zone that Find Herbs and Ore shows (its names, Available), the
+-- nearest MAX_LOOP_STOPS from the player (or, the zone not the player's, from the map's middle), as a drawn area's.
+function G.FarmWholeZone()
+  if G.drawMode or G.lasso then G.StopDrawing() end
+  if G.ToolsRefused() then return false end
+  if ns.Nav.DungeonLocked() then ns.Nav.SayLocked() return false end
+  local kinds = ns.Layers.VisibleKinds()
+  if not kinds.herb and not kinds.ore then
+    ns.Print(L["turn on Herbs or Ore in the map menu first: the farming area uses the nodes shown"])
+    return false
+  end
+  local cont, zid, mine = G.FarmZone()
+  if not zid then
+    ns.Print(L["Can't tell which zone to farm. Open a zone's map and try again."])
+    return false
+  end
+  local names = ns.Layers.NodeFilter()
+  local nodes = ns.Layers.NodesInZone(cont, zid, kinds, names)
+  local fx, fy
+  if not mine then
+    local _, _, pc = Geo.PlayerWorld()
+    if pc ~= cont then fx, fy = view.x, view.y end
+  end
+  return G.FarmLoop(nodes, kinds, function() return ns.Layers.NodesInZone(cont, zid, kinds, names, true) end, fx, fy)
 end
 
 G.ROAD_END_GLOW = "Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow" -- (the flight masters' glowing circle)
@@ -21178,7 +21231,9 @@ function G.Init()
       return
     end
     if G.drawMode then
-      if button == "RightButton" then
+      if button == "RightButton" and (G.drawKind or "farm") == "farm" and IsShiftKeyDown and IsShiftKeyDown() then
+        G.FarmWholeZone() -- (Shift+right-click: the whole zone's nodes, no area drawn)
+      elseif button == "RightButton" then
         G.StopDrawing()
       elseif button == "LeftButton" then
         G.lasso = { pts = {}, cont = view.cont, road = G.drawKind == "road" }
@@ -21646,7 +21701,7 @@ function G.Init()
   drawHint:SetPoint("TOPRIGHT", top, "TOPRIGHT", -14, -46)
   drawHint:SetWordWrap(true)
   drawHint:SetJustifyH("CENTER")
-  drawHint:SetText(L["Drag around the nodes to farm  |cff9d9d9d(right-click cancels)|r"])
+  drawHint:SetText(L["Drag around the nodes to farm  |cff9d9d9d(right-click cancels, Shift+right-click: every node in the zone)|r"])
   -- (on a black band, a quarter opaque, so it reads over any map; shown and hidden with it)
   local hintBg = top:CreateTexture(nil, "ARTWORK")
   hintBg:SetColorTexture(0, 0, 0, 0.25)
@@ -22138,6 +22193,17 @@ function G.Init()
       action = function()
         G.mapMenu:Hide()
         G.StartDrawing()
+      end,
+      -- (right-click, a controller's X on it: every node in the zone, G.FarmWholeZone)
+      rightClick = function()
+        G.mapMenu:Hide()
+        G.FarmWholeZone()
+      end,
+      rightTip = function()
+        if ns.Pad and ns.Pad.used and ns.Pad.ActionLabel then
+          return Format(L["%s: route every node in this zone."], ns.Pad.ActionLabel("remove"))
+        end
+        return L["Right-click: route every node in this zone."]
       end },
   }
   -- the map styles: one at a time
@@ -22371,7 +22437,15 @@ function G.Init()
     if t.key or t.style or t.action then
       local b, icon = RoundButton(26, t.icon)
       t.button, t.iconTex = b, icon
-      b:SetScript("OnClick", function(self)
+      if t.rightClick then -- (a right-click of its own; the controller's X, Pad.MenuRun)
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b.agpsRightClick = true
+      end
+      b:SetScript("OnClick", function(self, mouse)
+        if mouse == "RightButton" then
+          if t.rightClick then t.rightClick(self) end
+          return
+        end
         if t.action then
           t.action()
           if t.isOn then G.RefreshQuick() end -- (its look: lit while on, gray while off)
@@ -22406,6 +22480,7 @@ function G.Init()
         local tip = t.tip
         if t.padTip and ns.Pad and ns.Pad.used then tip = t.padTip() end -- (the controller in use: its buttons)
         if tip then GameTooltip:AddLine(tip, nil, nil, nil, true) end
+        if t.rightTip then GameTooltip:AddLine(t.rightTip(), 0.6, 0.6, 0.6, true) end
         local warn = t.warn and t.warn()
         if warn then GameTooltip:AddLine(warn, 1, 0.55, 0.2, true) end
         if t.needs and not t.style and not S()[t.needs] then
