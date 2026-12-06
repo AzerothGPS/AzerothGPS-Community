@@ -522,7 +522,8 @@ end
 local function Realm() return (ns.RealmName and ns.RealmName()) or "?" end
 local function RowKey(t) return (t[9] or "?") .. " | " .. (t[10] or "?") end
 
--- The sightings: { [realm] = { [row key] = { side, at (server time, seconds), cycle? } } }.
+-- The sightings: { [realm] = { [row key] = { side, at (server time, seconds), cycle?, dep1?, dep2?, ride1?, ride2?,
+-- own? (the player's own last departure seen), shared? (side / at came from another data volunteer: T.SharedDeparture) } } }.
 function T.Sightings()
   if not ns.db then return {} end
   ns.db.transports = ns.db.transports or {}
@@ -558,7 +559,9 @@ function T.Departed(i, side, at)
   local key = RowKey(t)
   local old = seen[key]
   local cycle = old and old.cycle
-  local prev = old and (old["dep" .. side] or (old.side == side and old.at))
+  -- (a timetable another volunteer shared, `shared`, isn't the player's own: never a departure to sharpen against)
+  local ownAt = old and not old.shared and old.at
+  local prev = old and (old["dep" .. side] or (old.side == side and ownAt))
   local base = T.Cycle(i, old, true)
   if prev and base then
     local n = math.floor((at - prev) / base + 0.5)
@@ -568,8 +571,8 @@ function T.Departed(i, side, at)
     end
   end
   local new = { side = side, at = at, cycle = cycle, ride1 = old and old.ride1, ride2 = old and old.ride2,
-    dep1 = old and (old.dep1 or (old.side == 1 and old.at)) or nil,
-    dep2 = old and (old.dep2 or (old.side == 2 and old.at)) or nil }
+    dep1 = old and (old.dep1 or (old.side == 1 and ownAt)) or nil,
+    dep2 = old and (old.dep2 or (old.side == 2 and ownAt)) or nil, own = at }
   new["dep" .. side] = at
   seen[key] = new
   T.LogRide(string.format("departed %s side %d at %.0f (was %s; cycle %s)", key, side, at,
@@ -724,6 +727,8 @@ function T.TransportTick(now, serverNow, px, py, cont, speed)
     if d >= T.RIDE_YD then
       T.Departed(near.i, near.side, carried)
       T.StartRide(near.i, near.side, carried)
+      -- (seen by the player, live: told to the other data volunteers, VolunteersTimers.lua)
+      if T.OnOwnDeparture then pcall(T.OnOwnDeparture, near.i, near.side, carried) end
       near, carried = nil, nil
     end
   end
@@ -778,6 +783,131 @@ function T.TransportTimes(i, side, serverNow)
   local function nextAfter(t0) return t0 + math.ceil((serverNow - t0) / P) * P - serverNow end
   return nextAfter(arr0), nextAfter(dep0), serverNow - s.at
 end
+
+-- Departures other data volunteers shared (1.4.8, Kooki3z: "could scanners/collectors that recently rode these
+-- communicate their timers?"; VolunteersTimers.lua carries them). Server time is the same for everyone on the realm,
+-- so a departure seen by another player sets the timetable as well as one's own; but what's heard is untrusted:
+--   * one in the future (SHARED_FUTURE of slack) or older than SHARED_MAX_AGE is dropped;
+--   * the player's own departure seen within OWN_FRESH is never moved by a shared one;
+--   * otherwise one sender alone moves the timetable only within SHARED_ONE_MAX of a cycle of what it says now (the
+--     drift a cycle a little off the server's builds up); further off (a server restart, or a wrong value), it needs a
+--     second sender agreeing within PHASE_MATCH seconds; with no timetable at all, the first one heard is taken;
+--   * a cycle length changes only within CYCLE_SHARPEN of the data's, and only when the shared departure matches the
+--     player's own timetable within PHASE_MATCH (the cycle then worked out from the player's own departure at that
+--     dock, as T.Departed does), or two senders' cycles agree within CYCLE_AGREE.
+-- The senders are known here by a tag only (a hash, in memory for the session, never saved), and only to tell two
+-- apart; nothing about them is kept or shown.
+T.SHARED_MAX_AGE = 6 * 3600
+T.SHARED_FUTURE = 10
+T.OWN_FRESH = 2 * 3600
+T.SHARED_ONE_MAX = 0.25 -- (of a cycle)
+T.PHASE_MATCH = 5 -- seconds
+T.CYCLE_AGREE = 0.5 -- seconds
+T.SHARED_HELD = 8 -- (shared departures kept a transport, in memory, for a second sender to agree with)
+local heldShared = {} -- [row key] = { { tag, side, at, cycle, d1 } }
+
+-- Seconds from server time `at` to the departure from dock `side` that the timetable `s` says is nearest it (minus:
+-- it said earlier), or nil.
+function T.PhaseOff(i, side, at, s)
+  local t = ns.Transports and ns.Transports[i]
+  s = s or (t and T.Sightings()[RowKey(t)])
+  if not (t and s and s.at and t.cycle and t.ride1) then return nil end
+  local P = T.Cycle(i, s)
+  local ride = T.RideTime(i, s.side)
+  local dep0 = side == s.side and s.at or s.at + ride + (s.side == 1 and t.wait2 or t.wait1)
+  local d = (dep0 - at) % P
+  if d > P / 2 then d = d - P end
+  return d
+end
+
+-- Departure `at` from dock `side` as the matching one from dock 1 (to set two shared ones side by side).
+local function Dock1(i, side, at)
+  local t = ns.Transports[i]
+  if side == 1 then return at end
+  return at + T.RideTime(i, 2) + (t.wait1 or 0)
+end
+
+-- A departure another data volunteer saw: transport i left dock `side` at server time `at`; `cycle` its cycle as
+-- sharpened there (or nil); `tag` its sender's tag. Taken or not by the rules above; what became of it, one word:
+-- "bad", "future", "old", "own", "older", "wild", "taken" (and the cycle's, a second value: "cycle" when it changed).
+function T.SharedDeparture(i, side, at, cycle, tag, serverNow)
+  local t = ns.Transports and ns.Transports[i]
+  if not (t and t.cycle and t.ride1 and t.ride2 and (side == 1 or side == 2) and type(at) == "number") then
+    return "bad"
+  end
+  serverNow = serverNow or ServerNow()
+  if at > serverNow + T.SHARED_FUTURE then return "future" end
+  if serverNow - at > T.SHARED_MAX_AGE then return "old" end
+  local seen = T.Sightings()
+  local key = RowKey(t)
+  local s = seen[key]
+  local base = T.Cycle(i, s, true)
+  if type(cycle) ~= "number" or math.abs(cycle - base) >= base * T.CYCLE_SHARPEN then cycle = nil end
+  local P = T.Cycle(i, s)
+  -- (another sender's held departure agreeing with this one: the same phase, and its cycle if both have one)
+  local d1 = Dock1(i, side, at)
+  local held = heldShared[key] or {}
+  heldShared[key] = held
+  local agreed, agreedCycle
+  for k = #held, 1, -1 do
+    local h = held[k]
+    if serverNow - h.at > T.SHARED_MAX_AGE then
+      table.remove(held, k)
+    elseif h.tag ~= tag then
+      local d = (h.d1 - d1) % P
+      if d > P / 2 then d = d - P end
+      if math.abs(d) <= T.PHASE_MATCH then agreed = true end
+      if cycle and h.cycle and math.abs(h.cycle - cycle) <= T.CYCLE_AGREE then agreedCycle = (h.cycle + cycle) / 2 end
+    end
+  end
+  held[#held + 1] = { tag = tag, side = side, at = at, cycle = cycle, d1 = d1 }
+  while #held > T.SHARED_HELD do table.remove(held, 1) end
+  -- (the player's own timetable: how far off this one is from it)
+  local ownAt = s and (s.own or (not s.shared and s.at)) or nil
+  local mine = s and not s.shared and s.at and true or false
+  local off = s and T.PhaseOff(i, side, at, s)
+  local matched = mine and off and math.abs(off) <= T.PHASE_MATCH
+  -- the cycle: against the player's own departure from that dock, or two senders agreeing
+  local newCycle
+  if matched then
+    local prev = s["dep" .. side] or (s.side == side and s.at)
+    if prev then
+      local n = math.floor(math.abs(at - prev) / base + 0.5)
+      if n >= 1 and n <= 40 then
+        local c = math.abs(at - prev) / n
+        if math.abs(c - base) < base * T.CYCLE_SHARPEN then newCycle = c end
+      end
+    end
+    if not newCycle and cycle then newCycle = cycle end
+  elseif agreedCycle then
+    newCycle = agreedCycle
+  end
+  -- the timetable
+  local what
+  if ownAt and serverNow - ownAt < T.OWN_FRESH and mine then
+    what = "own"
+  elseif s and s.at and at <= s.at then
+    what = "older"
+  elseif s and s.at and off and math.abs(off) > P * T.SHARED_ONE_MAX and not agreed then
+    what = "wild"
+  else
+    what = "taken"
+  end
+  local cyc
+  if newCycle and (s or what == "taken") and (not s or math.abs((s.cycle or base) - newCycle) > 0.001) then
+    cyc = "cycle"
+  end
+  if what == "taken" or cyc then
+    s = s or {}
+    seen[key] = s
+    if what == "taken" then s.side, s.at, s.shared = side, at, true end
+    if cyc then s.cycle = newCycle end
+  end
+  T.LogRide(string.format("shared %s side %d at %.0f: %s%s", key, side, at, what,
+    cyc and string.format(", cycle %.1f", newCycle) or ""))
+  return what, cyc
+end
+function T.SharedReset() heldShared = {} end
 
 ---------------------------------------------------------------------------
 -- Dungeon and raid entrances, learned: where the player stood (outside) just before the

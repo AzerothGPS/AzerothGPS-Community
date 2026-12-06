@@ -139,6 +139,7 @@ VolunteersFlips.lua
 VolunteersRange.lua
 VolunteersHello.lua
 VolunteersWho.lua
+VolunteersTimers.lua
 Searches.lua
 Pad.lua
 PadKeys.lua
