@@ -55,6 +55,7 @@ FLOOR_GAP = 4.0  # node heights this far apart are two floors
 DOOR_JOIN_YD = 12.0  # a door this near the land's road: a straight road from it onto that road
 WALK_JOIN_YD = 150.0  # one further, up to this: the walk to that road on the terrain, the addon's own (walk_joins)
 FAR_WALK_YD = 600.0  # (a door's walk to that road this long at most: Booty Bay's house, 1,500 yd round the bay)
+DOOR_CLEAR_YD = 2.0  # yards of a door's walk from the door not checked against the models' walls (its own doorway's)
 INSIDE_PAD = 1  # cells round the model's floors still inside (a doorstep)
 LAYER_REACH = 6.0  # yards: a point's floor, this near the height it's followed at (as cities.py's)
 LEDGE = 3.0
@@ -828,7 +829,7 @@ def npc_insides(cd: ClientData, log=print, by_cont: dict | None = None, skip=())
             b["town"] = near[1] if near and near[0] <= NPC_PLACE_MAX_YD else "the wilds"
             b["cont"], b["npcs"] = cont, [q[:4] for q in npcs]
             built.append(b)
-    walk_joins(built, log, longest=FAR_WALK_YD)  # (no walk far round to a road)
+    walk_joins(built, log, longest=FAR_WALK_YD, walls=model_walls(cd))  # (no walk far round to a road)
     for b in built:
         b["walked"] = True  # (walk_joins again leaves it be)
     return built
@@ -939,11 +940,114 @@ def join_doors(b: dict, roads, ground=None, others=()) -> int:
     return n
 
 
-def walk_joins(built: list, log=print, reach: float = WALK_JOIN_YD, longest: float | None = None) -> int:
+def _trimmed(pts: list, clear: float) -> list:
+    """The polyline `pts` less its first `clear` yards."""
+    for i in range(len(pts) - 1):
+        d = math.dist(pts[i], pts[i + 1])
+        if d > clear:
+            t_ = clear / d
+            return [(pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t_, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t_)] + list(pts[i + 1:])
+        clear -= d
+    return []
+
+
+def _crosses_segments(S: np.ndarray, pts: list) -> bool:
+    """Whether the polyline `pts` crosses any of the segments S ((m, 2, 2) world x, y)."""
+    if not len(S) or len(pts) < 2:
+        return False
+    C, D_ = S[:, 0], S[:, 1]
+    sv = D_ - C
+    for a, b in zip(pts, pts[1:]):
+        a = np.asarray(a, float)
+        r = np.asarray(b, float) - a
+        den = r[0] * sv[:, 1] - r[1] * sv[:, 0]
+        nz = np.abs(den) > 1e-12
+        den = np.where(nz, den, 1.0)
+        u = ((C[:, 0] - a[0]) * sv[:, 1] - (C[:, 1] - a[1]) * sv[:, 0]) / den
+        v = ((C[:, 0] - a[0]) * r[1] - (C[:, 1] - a[1]) * r[0]) / den
+        if (nz & (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)).any():
+            return True
+    return False
+
+
+def segment_walls(segs_by_cont: dict, clear: float = DOOR_CLEAR_YD):
+    """walls(cont, pts, own): whether a door's walk `pts` (x, y; from the door) crosses one of the walls `segs_by_cont`
+    (cont -> (m, 2, 2) segments at a body's height), its first `clear` yards (the door's own doorway) left out."""
+    def walls(cont, pts, own=None) -> bool:
+        return _crosses_segments(np.asarray(segs_by_cont.get(cont, np.zeros((0, 2, 2))), float), _trimmed(pts, clear))
+    return walls
+
+
+WALL_MODEL_MAX_YD = 600.0  # (the placed models whose walls a door's walk is checked against: this big at most, so a
+#  keep's curtain walls, Durnholde's 290 by 375 yd, buildings.MAX_SIZE_YD's 250 not; a mountain's, a city's not)
+
+
+def wall_models(cd: ClientData, cont: int) -> list:
+    """The continent's placed models a door's walk may not cross the walls of: buildings.buildings' and the bigger
+    ones up to WALL_MODEL_MAX_YD (a keep's walls), the caves and the capitals' left out (their own grids)."""
+    from . import interiors as I
+    from .capitals import CAPITALS
+    from .caves import CAVE_KINDS, CAVE_PLACEMENTS
+
+    skip = {uid for c in CAPITALS if c.cont == cont for uid in c.wmos}
+    out = []
+    for p in I.placements(cd, cont):
+        x0, y0, x1, y1 = p.bounds
+        if p.uid in skip or p.uid in CAVE_PLACEMENTS or max(x1 - x0, y1 - y0) > WALL_MODEL_MAX_YD:
+            continue
+        parts = (cd.name(p.wmo) or "").split("/")
+        if len(parts) >= 4 and parts[2] == "dungeon" and parts[3] in CAVE_KINDS:
+            continue
+        out.append(p)
+    return out
+
+
+def model_walls(cd: ClientData, clear: float = DOOR_CLEAR_YD):
+    """walls(cont, pts, own) as segment_walls', over the placed models' collision walls (wall_models') cut at a body's
+    height over the terrain (buildings.cut: Data/Buildings.lua's), the models whose box the walk passes near read as
+    asked; the door's own building's (placement `own`) left out: its walls cut over the terrain at a raised floor's
+    foundation, a porch's steps, and the walk's first leg from the door to its cell's middle clips its corner (129 of
+    the 527 shipped door roads, 2026-12-06), where the inside's own roads and the doors are the truth."""
+    from . import buildings as BL
+
+    by_cont: dict = {}
+    cuts: dict = {}
+
+    def walls(cont, pts, own=None) -> bool:
+        if cont not in by_cont:
+            by_cont[cont] = (Ground(cd, cont), wall_models(cd, cont))
+        ground, placed = by_cont[cont]
+        pts = _trimmed(pts, clear)
+        if len(pts) < 2:
+            return False
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+        segs = []
+        for p in placed:
+            if p.uid == own:
+                continue
+            x0, y0, x1, y1 = p.bounds
+            if x1 < min(xs) - 2 or x0 > max(xs) + 2 or y1 < min(ys) - 2 or y0 > max(ys) + 2:
+                continue
+            if p.uid not in cuts:
+                try:
+                    cuts[p.uid] = BL.cut(cd, p, ground)
+                except Exception:  # (a model this reader can't take)
+                    cuts[p.uid] = np.zeros((0, 2, 2))
+            segs.append(cuts[p.uid])
+        return bool(segs) and _crosses_segments(np.concatenate(segs), pts)
+    return walls
+
+
+def walk_joins(built: list, log=print, reach: float = WALK_JOIN_YD, longest: float | None = None, walls=None) -> int:
     """The doors no short straight road joined (join_doors), each walked on the terrain to the land's road nearest it
     within `reach` (WALK_JOIN_YD): the addon's own walk search (Passability.FindPath in the game harness: round the buildings'
     cells and the cliffs), the walk a road from the door onto that road (a node there). A building with a door joined
-    so isn't walked from again. Returns how many were joined."""
+    so isn't walked from again. Returns how many were joined.
+
+    `walls(cont, pts, own)` (model_walls': the placed models' collision, but the building's own, `uid`): a walk that
+    crosses one is refused. The terrain
+    grid doesn't know the models' walls: Durnholde Keep's barracks' door was walked straight through the keep's walls
+    to the road outside, and the world grid's bake made a link up the outer wall from it (Kooki3z, 1.4.9)."""
     from .gameharness import start
 
     if not built:
@@ -951,7 +1055,7 @@ def walk_joins(built: list, log=print, reach: float = WALK_JOIN_YD, longest: flo
     lua, ns = start()
     P = ns.Passability
     segs = {}
-    n = 0
+    n = walled = 0
     for b in built:
         if b.get("walked"):
             continue  # (phase 6's: walked before its pruning)
@@ -980,6 +1084,9 @@ def walk_joins(built: list, log=print, reach: float = WALK_JOIN_YD, longest: flo
             if longest and sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)) > longest:
                 continue  # (a walk far round, FAR_WALK_YD)
             pts[0], pts[-1] = (x, y), (qx, qy)
+            if walls is not None and walls(cont, pts, b.get("uid")):
+                walled += 1
+                continue  # (through a model's wall: the terrain grid doesn't know them)
             j = len(b["nodes"])
             b["nodes"].append((qx, qy))
             b["zs"].append(None)
@@ -989,6 +1096,8 @@ def walk_joins(built: list, log=print, reach: float = WALK_JOIN_YD, longest: flo
         if tried:
             log(f"  {b['town']}: {b['name']}: {sum(1 for t in tried if any(e[0] == t[1] for e in b['edges'] if e[1] in b['joins']))}"
                 f" of {len(tried)} doors walked to the road")
+    if walled:
+        log(f"  {walled} doors' walks to the road refused: through a model's wall")
     return n
 
 
@@ -1281,6 +1390,6 @@ def write(cd: ClientData, towns=None, log=print, out: Path | None = None) -> lis
         built += build_town(cd, town, log)
     if towns is None:
         built += npc_reached(cd, build_npc_buildings(cd, log), log)
-    walk_joins(built, log)
+    walk_joins(built, log, walls=model_walls(cd))
     (out or FILE).write_text(indoors_lua(cd, built), encoding="utf-8")
     return built

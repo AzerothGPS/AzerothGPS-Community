@@ -206,6 +206,13 @@ ROAD_LINK_SLOPE = 1.0  # (45 degrees: a road's own steepest; stairs 1 too)
 ROAD_FLOORS = "carried"  # (road_floors: a road's floor carried from the road joined at its end; in the bake's stamp)
 ROAD_LINK_SPAN_SLOPE = 0.5  # (a road link's climb may also be this much a yard between its surfaces' points: a ramp's
 #  4 yd over 8, never a mesa's edge, 9.5 over 12 in Thousand Needles; in the stamp)
+ROAD_LINK_STEP_DZ = 1.5  # yards: a road link whose heights are made up (its road's samples have none of their own,
+#  laid between its two surfaces') climbs at most this plus the yards between two of its points, or ROAD_FOLLOW_Z (as
+#  far as such a road's own follow carries it from one cell's surface to the next: the Dun Algaz tunnel's ramp, 4.1 yd
+#  in the road's yard), whichever is more. Durnholde Keep, 1.4.9: a door's walk through the keep's walls
+#  (Data/Indoors.lua) made a link from the yard's ground up the outer wall, 9.2 yd in a yard, that the span check
+#  let by (its surfaces' points 12+ yd apart). Not in the stamp until the grid is rebaked with it (BAKE_PARAMS: the
+#  shipped grid's stamp is checked, test_world_grid.py)
 
 
 def _follow(g: Grid, samples, start=None) -> list:
@@ -325,7 +332,7 @@ def mark_roads(g: Grid, roads, log=print) -> int:
 
     def nbr(s):
         return {int(t) for t in g.links[s] if t >= 0} | {r[1] for r in g.road_out.get(s, ())}
-    refused = 0
+    refused = climbed = 0
     lifts_ = _lift_stops(g.cont)
     floors = road_floors(g, roads)
     shafts = lift_shafts(g.cont)
@@ -383,8 +390,13 @@ def mark_roads(g: Grid, roads, log=print) -> int:
                         refused += 1
                         last = idx
                         continue
+                    raw = pts
                     pts = [(p[0], p[1], p[2] if p[2] is not None else za_ + (zb_ - za_) * q / max(1, len(pts) - 1))
                            for q, p in enumerate(pts)]
+                    if _made_up_climb(raw, pts):
+                        climbed += 1
+                        last = idx
+                        continue
                     cost = max(yd, 1.0) * ROAD_PREF
                     for x_, y_, pp in ((a, node, pts), (node, a, list(reversed(pts)))):
                         out.append((x_, y_, cost, kind, pp))
@@ -394,9 +406,23 @@ def mark_roads(g: Grid, roads, log=print) -> int:
             last = idx
     g.road = out
     g.links_refused = refused
+    g.links_climb_refused = climbed
     log(f"  cont {g.cont}: {marked} surfaces of road ground, {len(out)} road links ({refused} refused: their ends' heights "
-        f"apart more than the road climbs)")
+        f"apart more than the road climbs; {climbed} refused: made-up heights climbing a wall, ROAD_LINK_STEP_DZ)")
     return marked
+
+
+def _made_up_climb(raw, pts) -> bool:
+    """Whether a road link climbs a wall where its heights are made up: two of its points next to each other whose
+    road samples had no heights (`raw`'s None; `pts` the link's points with the heights laid between its surfaces')
+    more than ROAD_LINK_STEP_DZ plus the yards between them apart in height, and more than ROAD_FOLLOW_Z."""
+    for q in range(len(pts) - 1):
+        if raw[q][2] is not None or raw[q + 1][2] is not None:
+            continue
+        dz = abs(pts[q + 1][2] - pts[q][2])
+        if dz > max(ROAD_LINK_STEP_DZ + math.dist(pts[q][:2], pts[q + 1][:2]), ROAD_FOLLOW_Z):
+            return True
+    return False
 
 
 # --- the lifts' cars, each its own shaft (Kooki3z 2026-11-22 at the Great Lift: "there are 2, ramp to them is in red") ----
