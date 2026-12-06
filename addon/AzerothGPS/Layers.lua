@@ -1105,6 +1105,86 @@ function Lay.QuestTracked(id)
   return true -- (no way to tell: every quest)
 end
 
+-- Dungeon quests (1.4.9, Kooki3z: a quest whose objective is inside a dungeon routes to that dungeon's entrance, the
+-- instance's portal in the open world; never the objective's own spot, a point inside, nor the dungeon's map). This
+-- client has no dungeon maps (its UiMap table: zones, continents and cities only), so the game gives such a quest no
+-- spot (the quest route said "no location found") or one on the zone's map by the way in; a stop a few yards off
+-- Ragefire Chasm's portal took the land sealed under the Cleft of Shadow's floor for its height (N.GuessStopZ) and the
+-- route never settled (a player's report on 1.4.8, Orgrimmar). Which quests: Data/DungeonQuests.lua (`agps
+-- dungeon-quests --write`, dungeonquests.py: every spawn of what the quest asks for is in that one instance; its
+-- turn-in, ns.DungeonTurnIns, whoever takes it is), else, for an objective, the quest log's header the quest is under
+-- being a dungeon's or raid's name (WoW Forever's own quests the data hasn't) with no spot of the game's or one
+-- within QUEST_HEADER_NEAR_YD of its way in. The stop is at the way in (Lay.DungeonEntrance: the one of its part, by a
+-- spot inside, for a dungeon with several), its portal's height (Nav's Copy, N.EntrancePortalAt). The player inside
+-- that instance: as before (the game's own spot, if any).
+Lay.QUEST_HEADER_NEAR_YD = 150
+
+-- Quest `id`'s dungeon: its level (Data/Instances.lua's) and a spot inside it (or nil), from the shipped data;
+-- `complete`: where it's turned in. Nil when not a dungeon's.
+function Lay.QuestDungeon(id, complete)
+  local t = complete and ns.DungeonTurnIns or ns.DungeonQuests
+  local row = t and id and t[id]
+  if row and ns.Instances and ns.Instances[row[1]] then return row[1], row[2], row[3] end
+  return nil
+end
+
+-- A dungeon's or raid's level by its name as the quest log's headers show it (the client's language, or English), or
+-- nil. "The Deadmines" and "Deadmines" alike.
+local function PlainName(s)
+  s = type(s) == "string" and s:lower():gsub("^%s+", ""):gsub("%s+$", "") or nil
+  return s and (s:gsub("^the ", "")) or nil
+end
+function Lay.InstanceNamed(title)
+  local want = PlainName(title)
+  if not want or want == "" then return nil end
+  for lvl, info in pairs(ns.Instances or {}) do
+    if PlainName(info.name) == want or PlainName(ns.InstanceName and ns.InstanceName(lvl)) == want then return lvl end
+  end
+  return nil
+end
+
+-- The quest log's quests under a dungeon's or raid's header: { [questID] = level }.
+function Lay.QuestLogDungeons()
+  local Q, out = C_QuestLog, {}
+  if not (Q and Q.GetNumQuestLogEntries and Q.GetInfo) then return out end
+  local lvl
+  for i = 1, (Q.GetNumQuestLogEntries()) or 0 do
+    local info = Q.GetInfo(i)
+    if info and info.isHeader then
+      lvl = Lay.InstanceNamed(info.title)
+    elseif info and lvl and info.questID and info.questID > 0 then
+      out[info.questID] = lvl
+    end
+  end
+  return out
+end
+
+-- Instance `lvl`'s way in on a continent: the one of its part holding spot (ix, iy) inside (the instance's own yards:
+-- the entrance's 4th and 5th values), else the one nearest the player's (pcont, px, py), else the first; a raid's
+-- through another instance its spot on the continent (`ghost`). { cont, x, y, wing, name } or nil.
+function Lay.DungeonEntrance(lvl, ix, iy, pcont, px, py)
+  local info = ns.Instances and ns.Instances[lvl]
+  if not info then return nil end
+  local best, bd
+  for _, e in ipairs(info.ghost and { info.ghost } or info.entrances or {}) do
+    if not (ns.CityLevels and ns.CityLevels[e[1]] and ns.CityLevels[e[1]].instance) then -- (not one inside another)
+      local d
+      if ix and iy and e[4] and e[5] and not info.ghost then
+        d = (e[4] - ix) ^ 2 + (e[5] - iy) ^ 2
+      elseif px and pcont and Geo.Base(pcont) == e[1] then
+        d = (e[2] - px) ^ 2 + (e[3] - py) ^ 2
+      else
+        d = math.huge
+      end
+      if not bd or d < bd then best, bd = e, d end
+    end
+  end
+  if not best then return nil end
+  local wing = not info.ghost and best[7] or nil
+  return { cont = best[1], x = best[2], y = best[3], wing = wing, name = ns.InstanceName and ns.InstanceName(lvl, wing)
+    or info.name }
+end
+
 -- `onlyZone`: just the quests whose spot is in the zone the player is in (counts.elsewhere:
 -- how many were left out). `onlyTracked`: just the quests the player tracks (Lay.QuestTracked;
 -- counts.untracked: how many were left out). `onlyIDs` (questID -> true; API 25's QuestStopsFor): just those quests,
@@ -1124,10 +1204,43 @@ function Lay.QuestStops(onlyZone, onlyTracked, onlyIDs)
   -- (the city levels' own maps: a pin there is down in the city)
   local cityMap = {}
   for lc, l in pairs(ns.CityLevels or {}) do if l.map then cityMap[l.map] = lc end end
+  -- (a dungeon's quest: its way in, Lay.QuestDungeon; `x`, `y` on `cont` the game's spot for it, if any)
+  local inDungeons, playerIn, pcont, px, py
+  local function entranceFor(id, complete, cont, x, y)
+    local lvl, ix, iy = Lay.QuestDungeon(id, complete)
+    if not lvl and not complete then
+      inDungeons = inDungeons or Lay.QuestLogDungeons()
+      lvl = inDungeons[id]
+      if lvl and x then -- (a header's dungeon, with a spot of the game's: only one by its way in)
+        local near
+        for _, e in ipairs(ns.Instances[lvl].entrances or {}) do
+          if Geo.Base(cont) == e[1] and (e[2] - x) ^ 2 + (e[3] - y) ^ 2 <= Lay.QUEST_HEADER_NEAR_YD ^ 2 then near = true end
+        end
+        if not near then lvl = nil end
+      end
+    end
+    if not lvl then return nil end
+    if playerIn == nil then
+      playerIn = ns.Nav and ns.Nav.CurrentInstance and ns.Nav.CurrentInstance() or false
+      px, py, pcont = Geo.PlayerWorld()
+    end
+    if playerIn == lvl then return nil end -- (inside it: as before)
+    local e = Lay.DungeonEntrance(lvl, ix, iy, pcont, px, py)
+    if e then e.lvl = lvl end
+    return e
+  end
+  local put
   local function add(id, mapID, u, v)
     local x, y, cont = Lay.MapToWorld(mapID, u, v)
     if not x or secret(x) then return end
     if cityMap[mapID] and Lay.CityLevelAt(cont, x, y) == cityMap[mapID] then cont = cityMap[mapID] end
+    local complete = Q.IsComplete and Q.IsComplete(id)
+    if secret(complete) then complete = false end
+    local e = entranceFor(id, complete, cont, x, y)
+    if e then x, y, cont = e.x, e.y, e.cont end
+    put(id, x, y, cont, complete, e)
+  end
+  put = function(id, x, y, cont, complete, e)
     if myZone then
       -- (the zone the ground there is in, Data/Zones.lua; zones' map outlines overlap: by them a
       -- Tirisfal spot by its eastern edge could be in Western Plaguelands)
@@ -1140,14 +1253,19 @@ function Lay.QuestStops(onlyZone, onlyTracked, onlyIDs)
         return
       end
     end
-    local complete = Q.IsComplete and Q.IsComplete(id)
-    if secret(complete) then complete = false end
     local title = QuestTitle(id) or string.format(L["Quest %d"], id)
-    -- (its quest, asked 2026-10-06: done by the quest, not by getting there; Nav.QuestStopDone)
-    out[#out + 1] = { x = x, y = y, cont = cont, name = complete and string.format(L["Turn in: %s"], title) or title, questRoute = true,
-      quest = id, turnin = complete and true or nil, z = (ns.Nav and ns.Nav.SpawnZ and ns.Nav.SpawnZ(cont, x, y)) or Lay.QuestNpcZ(id, cont, x, y), -- (its NPC's floor, if known)
-      parts = not complete and Lay.QuestAreaSpots(id) or nil } -- (its area's other parts: Nav.OrderStops picks one)
-    Lay.AtQuestNpc(out[#out]) -- (a turn-in: at the NPC who takes it, its height and Target button)
+    local name = complete and string.format(L["Turn in: %s"], title) or title
+    if e then
+      -- (at a dungeon's way in: its portal's height (Nav's Copy, N.EntrancePortalAt), no area, no NPC of its own)
+      out[#out + 1] = { x = x, y = y, cont = cont, name = name .. " (" .. e.name .. ")", questRoute = true, quest = id,
+        turnin = complete and true or nil, dungeon = e.lvl }
+    else
+      -- (its quest, asked 2026-10-06: done by the quest, not by getting there; Nav.QuestStopDone)
+      out[#out + 1] = { x = x, y = y, cont = cont, name = name, questRoute = true,
+        quest = id, turnin = complete and true or nil, z = (ns.Nav and ns.Nav.SpawnZ and ns.Nav.SpawnZ(cont, x, y)) or Lay.QuestNpcZ(id, cont, x, y), -- (its NPC's floor, if known)
+        parts = not complete and Lay.QuestAreaSpots(id) or nil } -- (its area's other parts: Nav.OrderStops picks one)
+      Lay.AtQuestNpc(out[#out]) -- (a turn-in: at the NPC who takes it, its height and Target button)
+    end
     placed[id] = true
     if complete then counts.turnin = counts.turnin + 1 else counts.todo = counts.todo + 1 end
   end
@@ -1186,6 +1304,12 @@ function Lay.QuestStops(onlyZone, onlyTracked, onlyIDs)
       if not placed[id] and Q.GetNextWaypoint then
         local mapID, u, v = Q.GetNextWaypoint(id)
         if mapID and u and v and ns.Maps and ns.Maps[mapID] then add(id, mapID, u, v) end
+      end
+      if not placed[id] then -- (no spot from the game: a dungeon's quest at its way in)
+        local complete = Q.IsComplete and Q.IsComplete(id)
+        if secret(complete) then complete = false end
+        local e = entranceFor(id, complete)
+        if e then put(id, e.x, e.y, e.cont, complete, e) end
       end
       if not placed[id] then
         counts.missing[#counts.missing + 1] = QuestTitle(id) or string.format(L["Quest %d"], id)

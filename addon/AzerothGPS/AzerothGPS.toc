@@ -70,6 +70,7 @@ Data\NpcKnown.lua
 Data\Elites.lua
 Data\VendorItems.lua
 Data\QuestNpcs.lua
+Data\DungeonQuests.lua
 Data\NpcNames\deDE.lua
 Data\NpcNames\esES.lua
 Data\NpcNames\esMX.lua
