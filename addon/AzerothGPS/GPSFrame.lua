@@ -18857,7 +18857,13 @@ function G.FinishDrawing()
   end
   local nodes = ns.Layers.NodesInPolygon(lasso.cont, lasso.pts, kinds, ns.Layers.NodeFilter()) -- (those picked, if any)
   local px, py = Geo.PlayerWorld()
-  if #nodes == 0 then
+  if #nodes == 0 and ns.Layers.AvailableOnly()
+      and #ns.Layers.NodesInPolygon(lasso.cont, lasso.pts, kinds, ns.Layers.NodeFilter(), true) > 0 then
+    -- (nodes there, but Available hides every one: the character's skill gathers none of them. Said as such: "no known
+    -- nodes" read as the feature broken, players' report for 1.4.9)
+    ns.Print(L["No herbs or ore you can gather in that area. Turn off Available in Find Herbs and Ore to include all of them."])
+    return
+  elseif #nodes == 0 then
     ns.Print(kinds.herb and kinds.ore and L["no known herb or ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."]
       or kinds.herb and L["no known herbs in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."]
       or L["no known ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."])

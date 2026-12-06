@@ -330,11 +330,12 @@ end
 
 -- The known nodes inside a drawn area on continent `cont`, of the kinds in `kinds`
 -- ({ ore = true, herb = true }; nil: all) and the names in `names` ({ [name] = true }; nil: any; L.NodeFilter):
--- { { x, y, cont, name }, ... }.
-function Lay.NodesInPolygon(cont, poly, kinds, names)
+-- { { x, y, cont, name }, ... }. `anySkill`: Find Herbs and Ore's Available left out (every node, gatherable or not: the
+-- farming area's "Available hides them all" message, GPSFrame's G.FinishDrawing).
+function Lay.NodesInPolygon(cont, poly, kinds, names, anySkill)
   local out = {}
   local db = DB()
-  local avail = Lay.AvailableOnly() -- (Find Herbs and Ore's Available on: only those the character's skill gathers)
+  local avail = not anySkill and Lay.AvailableOnly() -- (Available on: only those the character's skill gathers)
   for _, n in ipairs(db and db[cont] or {}) do
     if (not kinds or kinds[n[4]]) and (not names or names[n[3]]) and Lay.IsNode(n)
         and (not avail or Lay.CanGather(n[3], n[4])) and Lay.InPolygon(n[1], n[2], poly) then

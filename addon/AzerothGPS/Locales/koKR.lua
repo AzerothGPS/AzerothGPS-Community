@@ -218,6 +218,7 @@ L["turn on Herbs or Ore in the map menu first: the farming area uses the nodes s
 L["no known herb or ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "그 구역에 알려진 약초나 광맥이 없습니다. 채집하거나, 미니맵에서 마우스를 올리거나, 오른쪽 클릭하거나, 가져오면(+ 버튼) 표시됩니다."
 L["no known herbs in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "그 구역에 알려진 약초가 없습니다. 채집하거나, 미니맵에서 마우스를 올리거나, 오른쪽 클릭하거나, 가져오면(+ 버튼) 표시됩니다."
 L["no known ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "그 구역에 알려진 광맥이 없습니다. 채집하거나, 미니맵에서 마우스를 올리거나, 오른쪽 클릭하거나, 가져오면(+ 버튼) 표시됩니다."
+L["No herbs or ore you can gather in that area. Turn off Available in Find Herbs and Ore to include all of them."] = "그 구역에 채집할 수 있는 약초나 광석이 없습니다. 모두 포함하려면 약초 및 광석 찾기에서 채집 가능을 끄세요."
 L["farming route: 1 node. Clear Route (or /agps clear) ends it."] = "채집 경로: 1곳. 경로 지우기(또는 /agps clear)로 끝냅니다."
 L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it. (the nearest %d of %d)"] = "채집 경로: %d곳, 계속 순환합니다. 경로 지우기(또는 /agps clear)로 끝냅니다. (%d/%d곳 중 가까운 곳)"
 L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it."] = "채집 경로: %d곳, 계속 순환합니다. 경로 지우기(또는 /agps clear)로 끝냅니다."

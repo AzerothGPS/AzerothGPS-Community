@@ -218,6 +218,7 @@ L["turn on Herbs or Ore in the map menu first: the farming area uses the nodes s
 L["no known herb or ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "该区域没有已知的草药或矿脉。资源点在采集、于小地图上悬停、右键点击或导入（+按钮）后才会显示。"
 L["no known herbs in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "该区域没有已知的草药。资源点在采集、于小地图上悬停、右键点击或导入（+按钮）后才会显示。"
 L["no known ore nodes in that area. Nodes show up once gathered, hovered on the minimap, right-clicked, or imported (+ button)."] = "该区域没有已知的矿脉。资源点在采集、于小地图上悬停、右键点击或导入（+按钮）后才会显示。"
+L["No herbs or ore you can gather in that area. Turn off Available in Find Herbs and Ore to include all of them."] = "该区域没有你能采集的草药或矿石。在“查找草药和矿石”中关闭“可采集”即可包含全部。"
 L["farming route: 1 node. Clear Route (or /agps clear) ends it."] = "采集路线：1个资源点。点击“清除路线”（或/agps clear）结束。"
 L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it. (the nearest %d of %d)"] = "采集路线：%d个资源点，循环往复。点击“清除路线”（或/agps clear）结束。（%3$d个中最近的%2$d个）"
 L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it."] = "采集路线：%d个资源点，循环往复。点击“清除路线”（或/agps clear）结束。"
