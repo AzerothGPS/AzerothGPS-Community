@@ -2,7 +2,7 @@
 -- AzerothGPS's world grid: one region's map tiles (numbers only), taken by WorldGrid.lua (WG.LoadRegion).
 local all = AzerothGPS_WorldGridTiles or {}
 AzerothGPS_WorldGridTiles = all
-all["1:6:2"] = { bake = "58d7ba33f06b", t = {
+all["1:6:2"] = { bake = "615bcce663e7", t = {
   [3093] = "0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.-0.A1.-1.-1.-1.-1.-1.-1.-1.-1.-1.-1.-1.o|5a.-5a.-5a.-5a.-5a.-5a.-5a.-5a.-5a.-5a.-5a.-5a.o|-0-WV.-V.-V.-V.-V.-V.-V.-V.-V.-V.-V.-V.n|0.y100800.y110800.y110900.y110900.y110900.y110900.y110900.y110900.y110900.y110900.y110900.y11090",
   },
   links = "",
