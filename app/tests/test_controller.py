@@ -1912,7 +1912,7 @@ def test_the_drawing_wording_names_the_pads_buttons_while_it_is_used(pad):
     # the mouse used: its own words again
     _event(lua, "GLOBAL_MOUSE_DOWN")
     assert not P.used
-    assert str(G.drawHint.GetText(G.drawHint)) == str(L["Drag around the nodes to farm  |cff9d9d9d(right-click cancels)|r"])
+    assert str(G.drawHint.GetText(G.drawHint)) == str(L["Drag around the nodes to farm  |cff9d9d9d(right-click cancels, Shift+right-click: every node in the zone)|r"])
     # the pad again, a button changed: the hint follows the binding
     assert P.SetBind("menu", "PADRSHOULDER") is True
     P.SawInput(True)
