@@ -12,7 +12,7 @@
 -- the first-run setup (Setup.lua) instead, this as its last page (Kooki3z: "new installs get the welcome only, and the
 -- What's New content becomes the welcome's last page"); the setup opening sets the stamp too: nobody sees it twice.
 -- Any time again: Options > Help's What's New, or /agps whatsnew. Options > Help's What's new list (Options.lua's
--- O.WHATS_NEW) is the latest release's (1.4.5, 1.4.6 and 1.4.7 have no popup of their own: this stays 1.4.4's, its arrow action its own).
+-- O.WHATS_NEW) is the latest release's (1.4.5, 1.4.6, 1.4.7 and 1.4.8 have no popup of their own: this stays 1.4.4's, its arrow action its own).
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 
