@@ -18072,12 +18072,15 @@ function G.MobsMatching(c, q)
   return ks, tiers
 end
 -- Search entry `e` of a mob, found: at its camp nearest the player (px, py on level `pc`; one on the player's continent
--- or island first, Layers.NearestSpawn), "Enemy, <place>" in grey.
+-- or island first, Layers.NearestSpawn), "Enemy, <place>" in grey; that camp's own levels (e.lo, e.hi: Layers.
+-- MobCampLevels; 1.4.8, Kooki3z 2026-12-05: Riverglades' Murloc Warriors read 15-41, the regular game's camps' and
+-- WoW Forever's together: "split by camp").
 function G.PlaceMob(e, px, py, pc)
   local Lay = ns.Layers
   local m = e.mob
-  local lv, x, y, z = Lay.NearestSpawn({ spawns = Lay.MobSpawns(m) }, px, py, pc)
+  local lv, x, y, z, i = Lay.NearestSpawn({ spawns = Lay.MobSpawns(m) }, px, py, pc)
   e.cont, e.x, e.y, e.z = lv, x, y, z
+  e.lo, e.hi = Lay.MobCampLevels(m, i)
   e.sub = G.MobSub(lv, x, y)
 end
 -- A mob's grey text at a camp: "Enemy, Elwynn Forest" (G.NpcPlaceName).
@@ -18105,14 +18108,15 @@ end
 function G.MobLevelLabel(e, playerLevel)
   local m = e and e.mob
   if not (m and m.hi) then return "" end
+  local lo, hi = e.lo or m.lo, e.hi or m.hi -- (its camp's when placed at one, G.PlaceMob; else all its camps')
   if not playerLevel then
     local ok, lvl = pcall(UnitLevel or error, "player")
     playerLevel = ok and tonumber(lvl) or nil
   end
   if not playerLevel then return "" end
-  local r, g, b = G.MobLevelColor(m.hi, playerLevel)
+  local r, g, b = G.MobLevelColor(hi, playerLevel)
   if not r then return "" end
-  local text = m.lo ~= m.hi and string.format("(%d-%d)", m.lo, m.hi) or string.format("(%d)", m.hi)
+  local text = lo ~= hi and string.format("(%d-%d)", lo, hi) or string.format("(%d)", hi)
   return string.format("|cff%02x%02x%02x%s|r ", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
     math.floor(b * 255 + 0.5), text)
 end
@@ -18274,6 +18278,7 @@ function G.SearchEntryAt(e, places)
       if named(sp[i], sp[i + 1], sp[i + 2]) then
         e.cont, e.x, e.y, e.z = sp[i], sp[i + 1], sp[i + 2], sp[i + 3]
         if e.mob then
+          e.lo, e.hi = ns.Layers.MobCampLevels(e.mob, i) -- (that camp's own levels)
           e.sub = G.MobSub(e.cont, e.x, e.y)
           local px, py, pc = Geo.PlayerWorld()
           e.yd = (px and pc and Geo.Base(pc) == Geo.Base(e.cont)) and math.sqrt((e.x - px) ^ 2 + (e.y - py) ^ 2) or nil

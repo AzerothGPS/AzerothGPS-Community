@@ -343,7 +343,7 @@ class Shipped:
             self.spotted.add(nid)
             self.info.setdefault(nid, {"title": "", "services": "", "side": f[4]})
             for camp in f[6].split(";"):
-                p = camp.split()
+                p = camp.split(":")[-1].split()  # (a group's own levels, "lo,hi:", left off: mobs.spawns_text)
                 if len(p) < 4:
                     continue
                 lvl, x, y, z = int(p[0]), float(p[1]), float(p[2]), float(p[3])
