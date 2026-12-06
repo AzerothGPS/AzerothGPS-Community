@@ -206,10 +206,12 @@ local function Build()
   m:SetPoint("BOTTOMLEFT")
   m.buttons = {}
   -- (a click anywhere else shuts them: under the icons, over everything else; on the Quest Route button, its
-  -- left-click goes on to it, a route as ever)
-  local catch = CreateFrame("Button", nil, m)
+  -- left-click goes on to it, a route as ever. Made on the icons' parent with them, G.PlaceQuestWaysCatch: in the
+  -- game's map canvas a strata means nothing, all of it drawn as one layer by level, and one on UIParent at
+  -- FULLSCREEN_DIALOG lay over the whole world map window, the icons too: no hover, a click on one only shut them;
+  -- Kooki3z 2026-12-05: "doesn't recognize the mouse hover or selection on the game map. clicks through the buttons")
+  local catch = CreateFrame("Button", nil, UIParent)
   catch:SetFrameStrata("FULLSCREEN_DIALOG")
-  catch:SetFrameLevel(1)
   catch:SetAllPoints(UIParent)
   catch:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   catch:SetScript("OnClick", function(_, mouse)
@@ -220,11 +222,19 @@ local function Build()
       if click then click(owner, "LeftButton") end
     end
   end)
+  catch:Hide()
+  -- (the catcher in the map's canvas is clipped to it: a mouse button down anywhere off it, on a frame not ours, shuts
+  -- them too; that click goes on to what it's on)
+  if m.RegisterEvent then pcall(m.RegisterEvent, m, "GLOBAL_MOUSE_DOWN") end
+  m:SetScript("OnEvent", function(self, event)
+    if event == "GLOBAL_MOUSE_DOWN" and self:IsShown() and not G.QuestWaysOwnsMouse() then G.CloseQuestWays() end
+  end)
   m.catch = catch
   -- (shut with its button: the map closed, the map menu shut; and as Quick Find shuts, GROUP_IDLE untouched)
   m:SetScript("OnUpdate", function(self, dt)
     local b = self.owner
     if not (b and b:IsVisible()) then G.CloseQuestWays() return end
+    G.PlaceQuestWaysLevels(self) -- (the map's levels set again meanwhile, G.SetLevelTree: the icons kept over it)
     local over = b:IsMouseOver() or G.QuestWaysMouseOver() or G.QuestWaysSel() ~= nil
     self.idle = over and 0 or (self.idle or 0) + (dt or 0)
     if self.idle >= (G.GROUP_IDLE or 8) then G.CloseQuestWays() return end
@@ -250,6 +260,61 @@ function G.QuestWaysKeys(m)
   m:EnableKeyboard(on and true or false)
 end
 
+-- The highest level of the frames shown in `f`'s tree, a few deep, the icons and their catcher not counted.
+local function TreeTop(m, f, depth, best)
+  best = math.max(best or 0, f.GetFrameLevel and f:GetFrameLevel() or 0)
+  if depth > 0 and f.GetChildren then
+    for _, kid in ipairs({ f:GetChildren() }) do
+      if type(kid) == "table" and kid ~= m.catch and not kid.agpsQuestWay and (not kid.IsShown or kid:IsShown()) then
+        best = TreeTop(m, kid, depth - 1, best)
+      end
+    end
+  end
+  return best
+end
+G.QUEST_WAYS_LEVEL_MAX = 9990 -- (the game's frame levels end at 10000)
+-- The catcher on the icons' parent, both over everything of the map's buttons there: the catcher one over the highest,
+-- the icons one over it. In their strata, FULLSCREEN_DIALOG, out of the game's map canvas; in it, by level alone.
+function G.PlaceQuestWaysLevels(m, force)
+  local owner, catch = m and m.owner, m and m.catch
+  if not (owner and catch) then return end
+  local list = G.QuestWaysButtons()
+  local cl = catch:GetFrameLevel() or 0
+  if not force then
+    local ok = cl > (owner:GetFrameLevel() or 0)
+    for _, b in ipairs(list) do ok = ok and (b:GetFrameLevel() or 0) > cl end
+    if ok then return end
+  end
+  local parent = owner:GetParent() or UIParent
+  cl = math.min(G.QUEST_WAYS_LEVEL_MAX, TreeTop(m, parent, 4) + 1)
+  if catch:GetFrameLevel() ~= cl then catch:SetFrameLevel(cl) end
+  for _, b in ipairs(list) do
+    if b:GetFrameLevel() ~= cl + 1 then b:SetFrameLevel(cl + 1) end
+  end
+end
+-- Whether the mouse is on the icons, their catcher or the Quest Route button (a click there is theirs); true when the
+-- game can't say.
+function G.QuestWaysOwnsMouse()
+  local m = G.questWays
+  local f
+  local foci = rawget(_G, "GetMouseFoci")
+  if foci then
+    local ok, list = pcall(foci)
+    if not ok then return true end
+    f = type(list) == "table" and list[1] or nil
+  elseif rawget(_G, "GetMouseFocus") then
+    f = GetMouseFocus()
+  else
+    return true
+  end
+  local n = 0
+  while type(f) == "table" and n < 4 do
+    if m and (f == m.catch or f == m.owner or f.agpsQuestWay) then return true end
+    f, n = f.GetParent and f:GetParent() or nil, n + 1
+  end
+  return false
+end
+
 -- Icon `i` (made the first time), on `parent`: Quick Find's round button.
 local function Icon(m, i, parent)
   local b = m.buttons[i]
@@ -260,6 +325,7 @@ local function Icon(m, i, parent)
   local icon
   b, icon = G.NewRoundButton(parent, G.QUEST_WAYS_SIZE, "Interface\\Icons\\INV_Misc_QuestionMark")
   b.iconTex = icon
+  b.agpsQuestWay = true
   b.ring = G.MakeGlow(b)
   b.ring:SetAlpha(G.QUEST_WAYS_RING_ALPHA)
   b.ring:Hide()
@@ -321,6 +387,7 @@ function G.CloseQuestWays()
   local P = ns.Pad
   local sel = G.QuestWaysSel()
   m:Hide()
+  if m.catch then m.catch:Hide() end
   for _, b in pairs(m.buttons) do
     if GameTooltip:GetOwner() == b then GameTooltip:Hide() end
     b:Hide()
@@ -352,20 +419,29 @@ function G.OpenQuestWays(owner)
     else
       b:SetPoint("BOTTOM", owner, "TOP", 0, 4 + (j - 1) * G.QUICK_STEP_MENU)
     end
-    -- (over the click-catcher: its strata, above it)
+    -- (over the click-catcher: its strata, a level above it, G.PlaceQuestWaysLevels)
     b:SetFrameStrata("FULLSCREEN_DIALOG")
-    b:SetFrameLevel(20)
     b:SetAlpha(1)
     b:Show()
   end
   for j = #list + 1, #m.buttons do m.buttons[j]:Hide() end
   m.count = #list
   m.sideways = sideways
+  -- (the catcher with the icons, on their parent: drawn where they are, G.PlaceQuestWaysLevels)
+  local catch = m.catch
+  if catch:GetParent() ~= parent then
+    catch:SetParent(parent)
+    catch:SetFrameStrata("FULLSCREEN_DIALOG")
+    catch:ClearAllPoints()
+    catch:SetAllPoints(UIParent)
+  end
+  catch:Show()
   G.RefreshQuestWays()
   if GameTooltip:GetOwner() == owner then GameTooltip:Hide() end
   if G.mapMenu then G.mapMenu.idle = 0 end
   m.idle = 0
   m:Show()
+  G.PlaceQuestWaysLevels(m, true)
   G.QuestWaysKeys(m)
   -- (with the controller: its focus on the first icon, the one next to the button)
   if G.QuestWaysPadOn() then

@@ -642,6 +642,93 @@ def test_it_works_in_world_map_mode(menu):
         G.ApplySettings()
 
 
+def _drawn(lua, f):
+    """Where the game draws frame `f`, for which is over which: (strata rank, in the map's canvas, level). In the game's
+    map canvas a strata means nothing: the scroll frame draws everything in it as one layer, in the world map's strata,
+    by level alone (G.SetLevelTree)."""
+    G = lua.globals().AGPS_NS.GPS
+    box = lua.eval("WorldMapFrame.ScrollContainer")
+    rank = G.STRATA_RANK
+    p, n = f, 0
+    while p is not None and n < 40:
+        if lua.eval("rawequal")(p, box):
+            return rank[str(lua.eval("WorldMapFrame:GetFrameStrata()"))], True, f._level or 0
+        p, n = p.GetParent(p), n + 1
+    return rank[str(f.GetFrameStrata(f))], False, f._level or 0
+
+
+def _over(lua, a, b):
+    """Frame `a` drawn over `b`, so the mouse on `a` where both are is `a`'s."""
+    ra, ca, la = _drawn(lua, a)
+    rb, cb, lb = _drawn(lua, b)
+    if ca and cb:
+        return la > lb
+    if ra != rb:
+        return ra > rb
+    return la > lb
+
+
+def test_in_world_map_mode_the_icons_are_over_their_click_catcher(menu):
+    # Kooki3z 2026-12-05 (1.4.8 test build): "left clicking after opening the quest route menu with right click doesn't
+    # recognize the mouse hover or selection on the game map. clicks through the buttons". The icons are on the map's
+    # buttons, in the game's map canvas; the click-catcher was on UIParent at FULLSCREEN_DIALOG, over the whole world
+    # map window, so over the icons too: no hover, and a click on one went to the catcher, which only shut them.
+    from test_world_map_host import SETUP
+
+    lua, ns = menu
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(SETUP)
+    lua.execute('WorldMapFrame.ScrollContainer.Child = NewWidget("Frame", "AGPSTestWorldMapChild",'
+                ' WorldMapFrame.ScrollContainer)')
+    was = (st.useWorldMap, st.shown, st.minimized)
+    try:
+        st.shown, st.minimized, st.useWorldMap = True, None, True
+        G.ApplySettings()
+        lua.globals().AzerothGPS_ToggleMap()
+        assert G.WorldMapHosted()
+        _right_click(ns)
+        assert G.QuestWaysOpen()
+        catch = G.questWays.catch
+        assert catch._shown
+        for i in _icons(ns):
+            assert _over(lua, i, catch), i.id
+        # (still over everything else in the map: the Quest Route button's click goes on to it, as ever)
+        assert _over(lua, catch, _qr(ns))
+        # a click elsewhere, off the map (the catcher's in the map's canvas: clipped to it), shuts them too
+        lua.execute("AGPS_WAS_FOCI = GetMouseFoci AGPS_FOCUS = WorldFrame or UIParent"
+                    " GetMouseFoci = function() return { AGPS_FOCUS } end")
+        try:
+            m = G.questWays
+            # the mouse down on an icon, or the catcher: theirs, still out
+            lua.globals().AGPS_FOCUS = _icon(ns, "zone")
+            m._scripts.OnEvent(m, "GLOBAL_MOUSE_DOWN", "LeftButton")
+            lua.globals().AGPS_FOCUS = catch
+            m._scripts.OnEvent(m, "GLOBAL_MOUSE_DOWN", "LeftButton")
+            assert G.QuestWaysOpen()
+            lua.execute("AGPS_FOCUS = UIParent")
+            m._scripts.OnEvent(m, "GLOBAL_MOUSE_DOWN", "LeftButton")
+            assert not G.QuestWaysOpen() and not catch._shown
+        finally:
+            lua.execute("GetMouseFoci = AGPS_WAS_FOCI")
+    finally:
+        G.CloseQuestWays()
+        lua.execute("WorldMapFrame:Hide() ToggleWorldMap = nil WorldMapFrame.ScrollContainer.Child = nil")
+        st.useWorldMap, st.shown, st.minimized = was
+        G.ApplySettings()
+
+
+def test_out_of_the_world_map_the_catcher_is_over_everything_but_the_icons(menu):
+    lua, ns = menu
+    G = ns.GPS
+    _right_click(ns)
+    catch = G.questWays.catch
+    assert catch._shown and str(catch.GetFrameStrata(catch)) == "FULLSCREEN_DIALOG"
+    for i in _icons(ns):
+        assert _over(lua, i, catch), i.id
+    G.CloseQuestWays()
+    assert not catch._shown
+
+
 def test_it_works_on_the_map_grown_out_of_the_minimap_square(menu):
     lua, ns = menu
     G, st = ns.GPS, ns.settings.gps
