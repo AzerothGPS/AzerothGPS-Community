@@ -4022,7 +4022,11 @@ function N.CityGridFloorAt(level, px, py, z)
   local best, bd
   for _, f in ipairs(ci and CG.SurfacesAt(c, px, py) or {}) do
     local d = math.abs(f.z - z)
-    if f.ci == ci and d <= N.TRACK_STEP and (not bd or d < bd) then best, bd = f.z, d end
+    -- (never the land under a floor with no way out, CG.Buried: 1.4.9, the land under the Cleft of Shadow's floor held
+    -- the floor followed, and no route came from it)
+    if f.ci == ci and d <= N.TRACK_STEP and (not bd or d < bd) and not (CG.Buried and CG.Buried(c, f.s, f.ci)) then
+      best, bd = f.z, d
+    end
   end
   return best
 end
