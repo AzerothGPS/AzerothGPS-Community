@@ -1969,6 +1969,8 @@ end
 function T.BuildHelp(ui)
   local tut = Tut()
   ui.note(L["A short tour of the main features on your own map. Everything goes back to how you had it after."])
+  -- (the map menu redesign, Option A: each button's settings on its right-click, MenuFlyouts.lua)
+  ui.note(L["Right-click any button in the map menu for its settings, and a link to all of them here."])
   ui.button(L["Play All"], 150, function() T.Start() end)
   T.helpRows = {}
   for _, sec in ipairs(T.SECTIONS) do

@@ -4107,13 +4107,14 @@ def test_a_narrow_any_shape_map_never_grows_taller_and_its_title_bar_stays_on_th
     chrome = G.chrome
     lua.execute("AGPS_OLD_CUR = GetCursorPosition\nGetCursorPosition = function() return AGPS_CX, AGPS_CY end")
     try:
-        st.lockSize, st.locked, st.quick = False, False, None  # (the default quick buttons: four going right, Pause
+        st.lockSize, st.locked, st.quick = False, False, None  # (the default quick buttons: five going right, Pause
         # Routing counted with or without a route and Import and Share since 1.4.2)
         st.freeSize, st.width, st.size = True, 450, 450
         G.ApplySettings()
         assert G.ScreenKnown() and tuple(G.Screen()) == (1920, 1080)  # (the stand-in's screen)
         minw = G.QuickMinWidth()
-        assert minw == 330 and G.QuickCapacityAt(minw, 450)[1] >= 4 > G.QuickCapacityAt(minw - 10, 450)[1]
+        # (five going right since the map menu redesign's All Options: 330 before)
+        assert minw == 360 and G.QuickCapacityAt(minw, 450)[1] >= 5 > G.QuickCapacityAt(minw - 10, 450)[1]
         grip = G.sizeGrip
         # (the stand-in's frames: left 100, top 500) the corner 450 down, narrower and narrower
         for w in (400, 360, 350, 300, 250, 200, 150):
@@ -4759,7 +4760,8 @@ def test_a_companion_widget_on_the_title_bar_moves_the_title_left(game):
         assert tuple(other._pt.values())[3] == -(26 + 100 + 4)
         assert tuple(tc._pts.TOPRIGHT.values())[3] == -(26 + 100 + 4 + 60 + 4)
         # a narrow map: the title cut short before the slot that fits; the one that doesn't, hidden
-        st.quick = lua.eval("{ questRoute = 'hidden', hearth = 'hidden', pauseRoute = 'hidden', import = 'hidden' }")
+        st.quick = lua.eval("{ questRoute = 'hidden', hearth = 'hidden', pauseRoute = 'hidden', import = 'hidden', "
+                            "allOptions = 'hidden' }")
         # (no buttons going right: any width)
         st.freeSize, st.width = True, 260
         G.ApplySettings()

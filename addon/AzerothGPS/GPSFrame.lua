@@ -5879,6 +5879,7 @@ function G.LayerGroupState(id)
   return nil
 end
 G.LAYERS_ICON = "Interface\\Icons\\INV_Misc_Eye_01" -- (the Map Layers button's; drawn at each size, Data/IconSizes.lua)
+G.ALL_OPTIONS_ICON = "Interface\\Icons\\INV_Misc_Gear_01" -- (the All Options button's, as Quest Route options' icon)
 -- Whether layer `id` is set to show (its own setting alone; `needs` aside). Unknown ids: shown.
 function G.LayerSet(id, st)
   local e = G.layerById[id]
@@ -9524,6 +9525,24 @@ end
 function G.CloseMapMenus()
   if G.mapMenu then G.mapMenu:Hide() end
   if G.searchPanel then G.searchPanel:Hide() end
+  if G.CloseMenuFlyout then G.CloseMenuFlyout() end
+end
+-- A map menu button's right-click (the map menu redesign, Option A): its settings in a flyout beside it,
+-- MenuFlyouts.lua. `id`: its quick slot's (a group's for a group's button). A controller's X does the same while the
+-- button is in the menu's focus (`agpsRightClick`, Pad.MenuRun), as the Quest Route button's.
+function G.TakeRightClick(b, id)
+  if not b then return end
+  if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+  b.agpsMenuId = id
+  if G.FlyoutFor and G.FlyoutFor(id) then b.agpsRightClick = true end
+end
+function G.MenuRightClick(id, b)
+  if G.ToggleMenuFlyout and G.FlyoutFor and G.FlyoutFor(id) then G.ToggleMenuFlyout(id, b) end
+end
+-- The tooltip's last line on a button with a settings flyout (`agpsRightClick`, G.TakeRightClick): every map menu
+-- button says it, those with a tooltip of their own (Search Places, Import and Share) too.
+function G.AddRightClickTip(b)
+  if b and b.agpsRightClick then GameTooltip:AddLine(L["Right-click for its settings."], 0.6, 0.6, 0.6, true) end
 end
 -- The map menu button's name (1.4.2, Kooki3z 2026-11-27: "Make the Map Menu say AzerothGPS Map Menu in game map mode"):
 -- in the game's world map, among its own buttons and other addons', ours by name; in the GPS map's window, Map Menu.
@@ -21614,11 +21633,16 @@ function G.Init()
   iicon:SetSize(18, 18)
   iicon:SetPoint("CENTER")
   import:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-  import:SetScript("OnClick", function() ns.Import.Toggle() end)
+  G.TakeRightClick(import, "import")
+  import:SetScript("OnClick", function(self, mouse)
+    if mouse == "RightButton" then return G.MenuRightClick("import", self) end
+    ns.Import.Toggle()
+  end)
   import:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(L["Import and Share"], 1, 1, 1)
     GameTooltip:AddLine(L["Paste TomTom /way lines to make them the route's stops, or copy or send your route to someone else. Copy your map data (herbs, ore, NPCs, pins, roads, walls) for other players, and import theirs."], nil, nil, nil, true)
+    G.AddRightClickTip(self)
     GameTooltip:Show()
   end)
   import:SetScript("OnLeave", GameTooltip_Hide)
@@ -21665,7 +21689,15 @@ function G.Init()
   function G.RefreshMapMenu()
     if G.RefreshQuick then G.RefreshQuick() end
   end
-  menu:SetScript("OnShow", function(self) self.idle = 0 end)
+  menu:SetScript("OnShow", function(self)
+    self.idle = 0
+    if G.FlyoutHint then G.FlyoutHint() end -- (the first time: "Right-click any button for its settings.")
+  end)
+  -- (a button's settings flyout shut with the menu: its 20 seconds, a click on the map, G.CloseMapMenus)
+  menu:SetScript("OnHide", function()
+    if G.CloseMenuFlyout then G.CloseMenuFlyout() end
+    if G.HideFlyoutHint then G.HideFlyoutHint() end
+  end)
   menu:SetScript("OnUpdate", function(self, dt)
     -- (kept open while the search typed in shows: Quick Search opens it with the mouse anywhere)
     if mapButton:IsMouseOver() or (G.QuickMouseOver and G.QuickMouseOver())
@@ -21678,11 +21710,22 @@ function G.Init()
   end)
   if ns.TimeScript then ns.TimeScript(menu, "OnUpdate", "map buttons") end
 
-  mapButton:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
+  -- (its right-click: the Map View settings, the map's style and following, MenuFlyouts.lua; Kooki3z 2026-12-06, "remove
+  -- the map view button, make the map menu itself right click shows the map view quick options". Open or shut menu)
+  mapButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  mapButton:SetScript("OnClick", function(self, mouse)
+    if mouse == "RightButton" then
+      if G.ToggleMenuFlyout then G.ToggleMenuFlyout("mapView", self) end
+      return
+    end
+    if G.CloseMenuFlyout then G.CloseMenuFlyout() end
+    menu:SetShown(not menu:IsShown())
+  end)
   mapButton:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(G.MapMenuName(), 1, 1, 1) -- (asked 2026-11-11: "Map" said nothing of what it opens)
     GameTooltip:AddLine(L["Opens the quick buttons you keep in the menu: map styles, layers, drawing a farming area and more (Options: Quick buttons). Closes after 20 seconds untouched."], nil, nil, nil, true)
+    GameTooltip:AddLine(L["Right-click for map view settings."], 0.6, 0.6, 0.6, true)
     GameTooltip:Show()
   end)
   mapButton:SetScript("OnLeave", GameTooltip_Hide)
@@ -21948,10 +21991,13 @@ function G.Init()
     end)
   end
   box.agpsOwn = true
-  search:SetScript("OnClick", function()
+  G.TakeRightClick(search, "search")
+  search:SetScript("OnClick", function(self, mouse)
+    if mouse == "RightButton" then return G.MenuRightClick("search", self) end
     panel:SetShown(not panel:IsShown())
     panel.prefilled = nil
     if panel:IsShown() then
+      if G.CloseMenuFlyout then G.CloseMenuFlyout() end -- (its settings flyout opens where the search does)
       box:SetText("")
       Refresh()
       G.FocusSearchBox()
@@ -21963,6 +22009,7 @@ function G.Init()
     GameTooltip:AddLine(L["Type 2+ letters, then pick a place to add it as a stop (Up and Down choose one, Enter takes it or the first)."], nil, nil, nil, true)
     -- (what it finds and the Pin button: Options > General > Search, asked 2026-11-14: "too much text for a button
     -- hover")
+    G.AddRightClickTip(self)
     GameTooltip:Show()
   end)
   search:SetScript("OnLeave", GameTooltip_Hide)
@@ -22252,6 +22299,15 @@ function G.Init()
   end
   QUICK[#QUICK + 1] = { id = "import", button = import, label = L["Import and Share"], tail = 1,
     tip = L["Paste TomTom /way lines to make them the route's stops, or copy or send your route to someone else. Copy your map data (herbs, ore, NPCs, pins, roads, walls) for other players, and import theirs."] }
+  -- (the map menu redesign, Option A: every button's right-click opens its settings, MenuFlyouts.lua; the map menu
+  -- button's own, the Map View settings. All Options: the Options window, the last of the row going right, after the
+  -- companions' buttons)
+  QUICK[#QUICK + 1] = { id = "allOptions", icon = G.ALL_OPTIONS_ICON, label = L["All Options"], tail = 3,
+    tip = L["Opens the AzerothGPS options."],
+    action = function()
+      if G.mapMenu then G.mapMenu:Hide() end
+      if ns.Options and ns.Options.Show then ns.Options.Show() end
+    end }
   G.QUICK = QUICK
   -- Where each goes: always shown or in the menu, going up or right from the map button,
   -- or hidden. (The defaults, asked 2026-10-01: the menu up and right, the tools always shown.)
@@ -22260,7 +22316,7 @@ function G.Init()
   -- 2026-11-16 for 1.3.5, "if using RestedXP or any of the supported questing addons, these buttons are always shown by
   -- default to the right")
   G.QUICK_DEFAULT = { search = "menuUp", quickFind = "menuUp", mapLayers = "menuUp", import = "menuRight", questRoute = "menuRight", rxpRoute = "barRight", zygorRoute = "barRight", polestarRoute = "barRight", questifyRoute = "barRight", aprRoute = "barRight", openxpRoute = "barRight", flowupRoute = "barRight", hearth = "menuRight", pauseRoute = "menuRight",
-    city = "hidden", styles = "hidden", gather = "menuUp" }
+    city = "hidden", styles = "hidden", gather = "menuUp", allOptions = "menuRight" }
   -- Groups: one button in the bar or menu; clicked, its buttons slide out beside it (to the
   -- right from a column going up, upward from a row going right).
   G.QUICK_GROUPS = {
@@ -22437,14 +22493,15 @@ function G.Init()
     if t.key or t.style or t.action then
       local b, icon = RoundButton(26, t.icon)
       t.button, t.iconTex = b, icon
-      if t.rightClick then -- (a right-click of its own; the controller's X, Pad.MenuRun)
+      G.TakeRightClick(b, t.id)
+      if t.rightClick then -- (a right-click of its own, before any settings flyout: Draw a Farming Area's whole zone)
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         b.agpsRightClick = true
       end
       b:SetScript("OnClick", function(self, mouse)
         if mouse == "RightButton" then
-          if t.rightClick then t.rightClick(self) end
-          return
+          if t.rightClick then return t.rightClick(self) end
+          return G.MenuRightClick(t.id, self)
         end
         if t.action then
           t.action()
@@ -22486,6 +22543,7 @@ function G.Init()
         if t.needs and not t.style and not S()[t.needs] then
           GameTooltip:AddLine(t.needsTip or L["Turn Quests on first."], 1, 0.5, 0.5)
         end
+        if not t.rightClick then G.AddRightClickTip(self) end -- (a right-click of its own says its own, t.rightTip)
         GameTooltip:Show()
       end)
     end
@@ -22538,7 +22596,11 @@ function G.Init()
     slot.icon = slot.icon or (slot.members[1] and slot.members[1].icon)
     local b, icon = RoundButton(26, slot.icon)
     slot.button, slot.iconTex = b, icon
-    b:SetScript("OnClick", function() G.ToggleGroup(slot) end)
+    G.TakeRightClick(b, grp.id)
+    b:SetScript("OnClick", function(self, mouse)
+      if mouse == "RightButton" then return G.MenuRightClick(grp.id, self) end
+      G.ToggleGroup(slot)
+    end)
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:SetText(slot.label, 1, 1, 1)
@@ -22552,12 +22614,20 @@ function G.Init()
         local warn = m.warn and m.warn()
         if warn then GameTooltip:AddLine(warn, 1, 0.55, 0.2, true) end
       end
+      G.AddRightClickTip(self)
       GameTooltip:Show()
     end)
     G.groupOf[grp.id] = slot
     return slot
   end
   for _, grp in ipairs(G.QUICK_GROUPS) do MakeGroup(grp) end
+  -- (a quick button by its id, and the group slot it's in: the right-click flyouts', MenuFlyouts.lua)
+  function G.QuickById(id) return byId[id] end
+  function G.QuickGroupSlotOf(id) return memberOf[id] end
+  -- (the groups' members' buttons, made before their groups: their flyout is their group's, known only now)
+  for _, t in ipairs(QUICK) do
+    if t.button and t.button.agpsMenuId and not t.button.agpsRightClick then G.TakeRightClick(t.button, t.id) end
+  end
   for _, t in ipairs(QUICK) do
     local grp = memberOf[t.id]
     if t.nested then -- (a flyout's in a group's: Map Layers' layers, G.ToggleSubGroup)
@@ -22700,7 +22770,8 @@ function G.Init()
     local Sx = ns.Searches
     local want, order = {}, {}
     for _, r in ipairs(Sx and Sx.List() or {}) do
-      if Sx.Place(r) ~= "quickFind" and Sx.Shown(r) then
+      local p = Sx.Place(r)
+      if p ~= "quickFind" and p ~= "hidden" and Sx.Shown(r) then
         local id = Sx.QuickId(r)
         want[id] = r
         order[#order + 1] = id
@@ -22879,6 +22950,8 @@ function G.Init()
     local over = openGroup.button:IsMouseOver()
     for _, m in ipairs(openGroup.members) do over = over or (m.button:IsShown() and m.button:IsMouseOver()) end
     for _, b in ipairs(G.SubButtons()) do over = over or b:IsMouseOver() end
+    -- (a member's settings flyout out, MenuFlyouts.lua: the group kept out under it)
+    over = over or (G.MenuFlyoutOpen and G.MenuFlyoutOpen()) or false
     groupIdle = over and 0 or groupIdle + dt
     if over and G.mapMenu then G.mapMenu.idle = 0 end
     if groupIdle >= G.GROUP_IDLE or not openGroup.button:IsShown() then

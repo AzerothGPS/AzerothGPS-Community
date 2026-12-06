@@ -22,7 +22,8 @@ S.TEXT_MAX = 40
 S.TEXT_MIN = 2 -- (the search's own least: shorter finds nothing)
 S.MAX = 20 -- searches in the list
 S.DEFAULT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
-S.PLACES = { "quickFind", "menuUp", "menuRight", "barUp", "barRight" } -- (a map menu one: GPS.QUICK_PLACES')
+-- ("hidden": listed nowhere, kept in the list; Quick Find's right-click settings untick one so, MenuFlyouts.lua)
+S.PLACES = { "quickFind", "menuUp", "menuRight", "barUp", "barRight", "hidden" } -- (a map menu one: GPS.QUICK_PLACES')
 
 -- Letters (UTF-8 characters, not bytes: an accented name is as long as it looks).
 function S.Len(s)
@@ -265,11 +266,11 @@ end
 -- short ones on a closed dropdown in Options' rows).
 S.PLACE_NAMES = {
   quickFind = L["In Quick Find"], menuUp = L["Map menu: in the menu, up"], menuRight = L["Map menu: in the menu, right"],
-  barUp = L["Map menu: always shown, up"], barRight = L["Map menu: always shown, right"],
+  barUp = L["Map menu: always shown, up"], barRight = L["Map menu: always shown, right"], hidden = L["Hidden"],
 }
 S.PLACE_SHORT = {
   quickFind = L["Quick Find"], menuUp = L["Menu, up"], menuRight = L["Menu, right"],
-  barUp = L["Always shown, up"], barRight = L["Always shown, right"],
+  barUp = L["Always shown, up"], barRight = L["Always shown, right"], hidden = L["Hidden"],
 }
 -- The dropdowns' list (Options' O.PadDropdown: { value, text, short }).
 function S.PlaceOptions()

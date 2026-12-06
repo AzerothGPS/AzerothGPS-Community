@@ -122,6 +122,7 @@ MapExtras.lua
 CenterMap.lua
 GPSFrame.lua
 QuestWays.lua
+MenuFlyouts.lua
 OtherPins.lua
 Arrow.lua
 Looks.lua

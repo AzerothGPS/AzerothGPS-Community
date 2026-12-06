@@ -129,11 +129,23 @@ function PO.Rows()
   end)
   return rows
 end
+-- The page list's entries in the list's order, top to bottom (Options' O.TabOrder: the pages' own numbers differ since
+-- the list follows the map menu's order)
+local function Tabs()
+  local O = ns.Options
+  local all = O.tabs or {}
+  if not O.TabOrder then return all end
+  local out = {}
+  for _, i in ipairs(O.TabOrder()) do
+    if all[i] then out[#out + 1] = all[i] end
+  end
+  return #out > 0 and out or all
+end
 -- the page list: its entries (the pages' names) and then Options' own footer button
 function PO.ListItems()
   local O = ns.Options
   local out = {}
-  for _, t in ipairs(O.tabs or {}) do
+  for _, t in ipairs(Tabs()) do
     if t:IsShown() then out[#out + 1] = t end
   end
   if O.footerReset and O.footerReset:IsShown() then out[#out + 1] = O.footerReset end
@@ -315,7 +327,15 @@ end
 ---------------------------------------------------------------------------
 
 PO.side = "list"
-local function Tabs() return ns.Options.tabs or {} end
+-- The page showing, by its place in the list (PO.ListItems')
+local function Cur()
+  local O = ns.Options
+  local t = (O.tabs or {})[O.CurrentPage() or 1]
+  for i, x in ipairs(PO.ListItems()) do
+    if x == t then return i end
+  end
+  return O.CurrentPage() or 1
+end
 -- the list's focus on entry `i` (clamped)
 local function ListFocus(i)
   local items = PO.ListItems()
@@ -654,11 +674,11 @@ function PO.Do(what)
     return true
   end
   if what == "lb" or what == "rb" then
-    PO.ShowPage((ns.Options.CurrentPage() or 1) + (what == "rb" and 1 or -1))
+    PO.ShowPage(Cur() + (what == "rb" and 1 or -1))
     if PO.side == "page" then
-      if not PageFocus(1, 1) then ListFocus(ns.Options.CurrentPage()) end
+      if not PageFocus(1, 1) then ListFocus(Cur()) end
     else
-      ListFocus(ns.Options.CurrentPage())
+      ListFocus(Cur())
     end
     return true
   end
@@ -671,22 +691,22 @@ function PO.Do(what)
       if not PO.OpenKeys() and what == "a" then PO.Press(box) end
     elseif what == "down" and PO.searchFrom == "list" then ListFocus(1)
     elseif what == "down" then
-      if not PageFocus(1, 1) then ListFocus(ns.Options.CurrentPage()) end
-    elseif what == "left" then ListFocus(ns.Options.CurrentPage())
+      if not PageFocus(1, 1) then ListFocus(Cur()) end
+    elseif what == "left" then ListFocus(Cur())
     elseif what == "right" then
-      if not PageFocus(1, 1) then ListFocus(ns.Options.CurrentPage()) end
+      if not PageFocus(1, 1) then ListFocus(Cur()) end
     end
     return true
   end
   if PO.side == "list" then
     local items = PO.ListItems()
-    local i = PO.listAt or ns.Options.CurrentPage() or 1
+    local i = PO.listAt or Cur()
     -- (up from the list's first page too: asked 2026-11-16, "still can't highlight search in options pane yet")
     if what == "up" and i <= 1 and PO.SearchBox() then PO.FocusSearch("list")
     elseif what == "up" then ListFocus(i - 1)
     elseif what == "down" then ListFocus(i + 1)
     elseif what == "right" then
-      if items[i] and items[i] ~= ns.Options.footerReset and i ~= ns.Options.CurrentPage() then PO.ShowPage(i) end
+      if items[i] and items[i] ~= ns.Options.footerReset and i ~= Cur() then PO.ShowPage(i) end
       PageFocus(1, 1)
     elseif what == "a" then
       local t = items[i]
@@ -698,7 +718,7 @@ function PO.Do(what)
   -- on the page
   local ri, ci, rows = Where()
   if not ri then
-    if not PageFocus(1, 1) then ListFocus(ns.Options.CurrentPage()) end
+    if not PageFocus(1, 1) then ListFocus(Cur()) end
     return true
   end
   local f = rows[ri][ci]
@@ -708,7 +728,7 @@ function PO.Do(what)
   elseif what == "left" or what == "right" then
     local dir = what == "right" and 1 or -1
     if not Adjust(f, dir) then
-      if dir < 0 and ci == 1 then ListFocus(ns.Options.CurrentPage())
+      if dir < 0 and ci == 1 then ListFocus(Cur())
       elseif rows[ri][ci + dir] then PageFocus(ri, ci + dir) end
     end
   elseif what == "a" then
@@ -808,7 +828,7 @@ function PO.Refocus()
   if PO.side == "page" and PO.row then
     if PageFocus(PO.row, PO.col) then return end
   end
-  ListFocus(ns.Options.CurrentPage())
+  ListFocus(Cur())
 end
 
 ---------------------------------------------------------------------------
@@ -870,8 +890,8 @@ function PO.Apply()
     end
     PO.bound = true
     PO.side = "list"
-    ListFocus(ns.Options.CurrentPage())
-    Arrow(Tabs()[ns.Options.CurrentPage()])
+    ListFocus(Cur())
+    Arrow(Tabs()[Cur()])
     ShowHint(PO.LookOn())
     if not repeater then
       repeater = CreateFrame("Frame", nil, UIParent)

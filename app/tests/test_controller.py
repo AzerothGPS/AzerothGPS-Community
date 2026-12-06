@@ -1083,12 +1083,16 @@ def test_the_page_list_moves_and_the_bumpers_change_the_page(pad):
     cur = O.CurrentPage()
     assert PO.side == "list" and _is(lua, PO.focus, O.tabs[cur]) and PO.bar._shown
     assert "LB/RB: Page" in str(PO.hint._text) and PO.hint._shown
+    # (down the list as it shows, O.TabOrder: the map menu's pages first, in its order)
+    order = list(O.TabOrder().values())
+    i = order.index(cur)
+    nxt, nxt2 = order[i + 1], order[i + 2]
     _press(lua, "PADDDOWN")
-    assert _is(lua, PO.focus, O.tabs[cur + 1]) and O.CurrentPage() == cur  # (moved, not opened)
+    assert _is(lua, PO.focus, O.tabs[nxt]) and O.CurrentPage() == cur  # (moved, not opened)
     _press(lua, "PAD1")
-    assert O.CurrentPage() == cur + 1 and lua.eval("rawequal")(PO.arrow._parent, O.tabs[cur + 1]) and PO.arrow._shown
+    assert O.CurrentPage() == nxt and lua.eval("rawequal")(PO.arrow._parent, O.tabs[nxt]) and PO.arrow._shown
     _press(lua, "PADRSHOULDER")
-    assert O.CurrentPage() == cur + 2 and _is(lua, PO.focus, O.tabs[cur + 2])
+    assert O.CurrentPage() == nxt2 and _is(lua, PO.focus, O.tabs[nxt2])
     _press(lua, "PADLSHOULDER")
     _press(lua, "PADLSHOULDER")
     assert O.CurrentPage() == cur and _is(lua, PO.focus, O.tabs[cur])

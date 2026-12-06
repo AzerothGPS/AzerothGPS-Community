@@ -42,7 +42,7 @@ end
 -- setting has one control, on one page (a `mirror` is a second one kept on purpose: the Quick buttons' "On" column).
 -- A control with an `enabled` function is gray while it returns false, and says so in `control.agpsOn`.
 O.settingControls = {}
-local trackKey, trackPage
+local trackKey, trackPage, trackSection
 local StartGroup -- (the search's groups: made in BuildWindow)
 local function Key(key)
   trackKey = key
@@ -51,7 +51,10 @@ end
 local NewTagTrack -- ("New" tags on the controls made: BuildWindow's)
 local function Track(control, mirror)
   if not trackKey then return end
-  O.settingControls[#O.settingControls + 1] = { key = trackKey, page = trackPage, control = control, mirror = mirror }
+  -- (`spec`: how the control reads and sets its setting, the map menu's flyouts' second control for it, MenuFlyouts.lua;
+  -- `section`: the title of the section it's in)
+  O.settingControls[#O.settingControls + 1] = { key = trackKey, page = trackPage, control = control, mirror = mirror,
+    spec = type(control) == "table" and control.agpsSpec or nil, section = trackSection }
   if NewTagTrack and not mirror then NewTagTrack(trackKey, control) end
   trackKey = nil
 end
@@ -95,6 +98,7 @@ local function Checkbox(parent, label, tooltip, get, set, enabled)
       text:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
     end
   end
+  cb.agpsSpec = { kind = "check", label = label, tip = tooltip, get = get, set = set, enabled = enabled }
   Track(cb)
   return cb
 end
@@ -330,6 +334,8 @@ local function Slider(parent, label, minV, maxV, step, fmt, get, set, enabled, t
     title:SetFontObject(on and "GameFontNormalSmall" or "GameFontDisableSmall")
     value:SetFontObject(on and "GameFontHighlightSmall" or "GameFontDisableSmall")
   end
+  holder.agpsSpec = { kind = "slider", label = label, tip = tip, min = minV, max = maxV, step = step, text = Text, get = get,
+    set = set, enabled = enabled }
   Track(holder)
   return holder
 end
@@ -1467,6 +1473,36 @@ function O.PadButtonRefresh()
   else f.note:SetText(table.concat(moves, " ")) end
 end
 
+-- The page list's order (the map menu redesign, Option A): the pages whose settings a map menu button has first, in
+-- the menu's order (Search Places: General's Search; Map Layers and Herbs and Ore: Map icons; Quest Route, Use
+-- Hearthstone and Import and Share: Routing; the map menu button's Map View: Map), then the rest. Only where each
+-- shows in the list: the pages are made (and numbered, O.pages) in their own order, every setting where it was. The
+-- list shows the page names only, no icons (Kooki3z, 2026-12-06).
+O.PAGE_ORDER = { "General", "Layers", "Routing", "Map", "Minimap", "Window", "Opacity", "Directions", "Quick buttons",
+  "Controller", "Performance", "Profiles", "Tools", "Help" }
+-- The built-in pages' places in the list, top to bottom (their numbers, O.pages' index): O.PAGE_ORDER's, then any not
+-- in it. A controller's up and down go this way too (PadOptions.lua).
+function O.TabOrder()
+  local out, seen = {}, {}
+  for _, id in ipairs(O.PAGE_ORDER) do
+    local pg = O.pages and O.pages[id]
+    if pg and not seen[pg.index] then
+      out[#out + 1] = pg.index
+      seen[pg.index] = true
+    end
+  end
+  for i = 1, O.builtInPages or 0 do
+    if not seen[i] then
+      out[#out + 1] = i
+      seen[i] = true
+    end
+  end
+  for i = (O.builtInPages or 0) + 1, #(O.tabs or {}) do
+    if not seen[i] then out[#out + 1] = i end
+  end
+  return out
+end
+
 local function BuildWindow()
   O.settingControls, O.pages = {}, {}
   O.newTags = { items = {}, sections = {}, tabs = {} }
@@ -1665,7 +1701,7 @@ local function BuildWindow()
     sf:SetScrollChild(page)
     local n = #pages + 1
     pages[n] = sf
-    trackPage = id
+    trackPage, trackSection = id, nil
     if id then O.pages[id] = { index = n, scroll = sf, child = page } end -- (a built-in page, by its id)
     pinfo = { index = n, child = page, scroll = sf, groups = {}, rows = {}, top = -44, name = heading or name,
       text = (tostring(name) .. " " .. tostring(heading or "")):lower() }
@@ -1724,6 +1760,7 @@ local function BuildWindow()
   local function header(text, note, folded)
     if col.y < -44 then col.y = col.y - 10 end -- space above a new section
     local hg = StartGroup("header", text, note)
+    trackSection = text -- (the section of the controls made next: O.settingControls' `section`)
     local fs = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     fs:SetText(text)
     if hg then hg.fs = fs end -- (its "New" tag after it: O.RefreshNewTags)
@@ -1904,6 +1941,7 @@ local function BuildWindow()
       end
     end
     buttons.title = title -- (its label: a "New" tag after it)
+    buttons.agpsSpec = { kind = "choice", label = label, options = options, get = get, set = set, enabled = enabled }
     Track(buttons)
     return buttons
   end
@@ -1964,6 +2002,7 @@ local function BuildWindow()
       title:SetFontObject(on and "GameFontNormalSmall" or "GameFontDisableSmall")
     end
     dd.title = title -- (its label: a "New" tag after it)
+    dd.agpsSpec = { kind = "choice", label = label, options = options, get = get, set = set, enabled = enabled }
     Track(dd)
     return dd
   end
@@ -2111,6 +2150,7 @@ local function BuildWindow()
       end
     end
     box.title = title -- (its label: a "New" tag after it)
+    box.agpsSpec = { kind = "choice", label = label, options = options, get = get, set = set, enabled = enabled }
     Track(box)
     return box
   end
@@ -4313,9 +4353,11 @@ local function BuildWindow()
   local listEnd = -6
   local function LayoutTabs()
     local y = -6
-    for i = 1, builtIn do
-      PlaceTab(tabs[i], y)
-      y = y - 26
+    for _, i in ipairs(O.TabOrder()) do
+      if i <= builtIn then
+        PlaceTab(tabs[i], y)
+        y = y - 26
+      end
     end
     for _, h in pairs(O.sectionHeaders) do
       h:Hide()
@@ -4451,6 +4493,7 @@ local function BuildWindow()
     return false
   end
   O.builtInPages = builtIn
+  LayoutTabs()
   for _, entry in ipairs(O.plugins) do O.BuildPluginPage(entry) end
   help.built = true
   for _, entry in ipairs(O.helpSections) do O.BuildHelpSection(entry) end
@@ -4665,6 +4708,17 @@ local function BuildWindow()
     end
     return true
   end
+  -- Whether built-in page `id` has a section titled `title` (the map menu's flyouts' "All settings for this..." links,
+  -- MenuFlyouts.lua: the tests check each one lands on a real section).
+  function O.HasSection(id, title)
+    local pg = O.pages[id]
+    local p = pg and search.pages[pg.index]
+    if not p then return false end
+    for _, row in ipairs(p.rows) do
+      if row.header and row.w.GetText and row.w:GetText() == title then return true end
+    end
+    return false
+  end
   function O.Search(text)
     local words = {}
     for w in tostring(text or ""):lower():gmatch("%S+") do
@@ -4878,6 +4932,21 @@ function O.ShowPage(title, owner)
   window = window or BuildWindow()
   window:Show()
   return title == nil or O.ShowPageNamed(title, owner)
+end
+-- The options window made (hidden) if it isn't yet: the map menu's flyouts read its controls (O.SettingSpec).
+function O.EnsureBuilt()
+  window = window or BuildWindow()
+  return window
+end
+-- Setting `key`'s control on its options page: { key, page, section, spec } (spec: { kind = "check" | "slider" |
+-- "choice", label, tip, get, set, enabled, ... }, the control's own reading and setting), or nil. The map menu's
+-- flyouts (MenuFlyouts.lua) are a second control for it this way, never a copy of how it's set.
+function O.SettingSpec(key)
+  O.EnsureBuilt()
+  for _, c in ipairs(O.settingControls) do
+    if c.key == key and not c.mirror and c.spec then return c end
+  end
+  return nil
 end
 -- Open the options at built-in page `id`'s section titled `title` (O.ShowSection).
 function O.ShowSettingsAt(id, title)

@@ -220,6 +220,7 @@ def test_the_quests_and_caves_dungeons_raids_buttons_are_gone_map_layers_in_ques
     # group left closed)
     assert slots.index("mapLayers") == slots.index("hearth") + 1 and slots.index("gather") == slots.index("mapLayers") + 1
     col = [s for s in slots if G.QuickPlace(s) == "menuUp"]
+    # (no Map View button: the map menu button's right-click, Kooki3z 2026-12-06)
     assert col == ["search", "quickFind", "mapLayers", "gather"]
     # (the column as laid out: Map Layers the third button up the map menu, Herbs, Ore and Farming over it)
     _open_menu(lua, G)
@@ -580,7 +581,9 @@ def test_import_and_share_is_at_the_end_of_the_map_menus_row_while_it_is_open(gp
     _wide(lua)
     try:
         row = _row(lua, G)
-        assert row[-1] == "import" or row[row.index("import") + 1:] == [r for r in row if r.startswith("companion")]
+        # (All Options last of all, the map menu redesign)
+        assert row[-1] == "allOptions"
+        assert row[row.index("import") + 1:-1] == [r for r in row if r.startswith("companion")]
         # (shut: not shown, taking no room; the row's always-shown buttons as they were)
         _closed(lua, G)
         assert not imp._shown and t.where == "menuRight"
@@ -593,7 +596,7 @@ def test_import_and_share_is_at_the_end_of_the_map_menus_row_while_it_is_open(gp
         assert not imp._shown
         # (on the row like every other quick button, Use Hearthstone's: the map as wide as the row needs, Pause
         # Routing counted whether a route shows it or not, so a route starting never widens it)
-        assert G.QuickCounts()[1] == 4 and G.QuickMinWidth() == 330
+        assert G.QuickCounts()[1] == 5 and G.QuickMinWidth() == 360  # (All Options the fifth)
         # (the old corner's frame kept, Back to Your Position in its spot, the column only it)
         assert G.mapButtons["import"] is not None and not same(G.mapButtons["import"], imp)
         rc = G.mapButtons.recenter
@@ -623,17 +626,18 @@ def test_an_any_shape_map_is_as_narrow_as_its_row_going_right_needs(gps):
     lua, ns = gps
     G, st = ns.GPS, ns.settings.gps
     was = (st.size, st.width, st.freeSize, st.quick)
+    # (four going up, as before the map menu redesign; All Options on the row)
     st.quick = lua.table_from({"search": "barRight", "quickFind": "barRight", "city": "menuUp", "styles": "menuUp"})
     st.freeSize, st.size, st.width = True, 260, 600
     G.ApplySettings()
     try:
         up, right = G.QuickCounts()
-        assert (up, right) == (4, 6)
+        assert (up, right) == (4, 7)  # (All Options too)
         h, w = G.QuickMinSides()
         assert h <= 260  # (the four going up fit 260 tall)
-        row_end = 3 + 32 + 4 + 6 * G.QUICK_STEP_BAR - 4  # (the map button, then six 26 wide a step apart)
-        assert row_end < w <= 400  # (was 600: what the row needs, and Clear Route's room beside it)
-        assert G.QuickCapacityAt(w, 260)[1] >= 6 > G.QuickCapacityAt(w - 10, 260)[1]  # (the warning still right)
+        row_end = 3 + 32 + 4 + 7 * G.QUICK_STEP_BAR - 4  # (the map button, then seven 26 wide a step apart)
+        assert row_end < w <= 430  # (was 600: what the row needs, and Clear Route's room beside it; 400 before All Options)
+        assert G.QuickCapacityAt(w, 260)[1] >= 7 > G.QuickCapacityAt(w - 10, 260)[1]  # (the warning still right)
         assert G.ClampWidth(w - 50, True) == w and G.ClampWidth(w, True) == w
         # (laid out that wide, the menu open: all on the row, and the bottom's middle (Clear Route, the
         # coordinates) moved clear of them, still on the map)
@@ -641,7 +645,7 @@ def test_an_any_shape_map_is_as_narrow_as_its_row_going_right_needs(gps):
                     "t.GetHeight = function() return 260 end")
         _open_menu(lua, G)
         row = [t for t in G.QuickSlots().values() if t.where in ("barRight", "menuRight")]
-        assert len(row) == 5 and all(t.button._shown for t in row)  # (Pause Routing's room kept for a route)
+        assert len(row) == 6 and all(t.button._shown for t in row)  # (Pause Routing's room kept for a route)
         x = G.BottomMiddleX()
         assert w / 2 + x - G.BOTTOM_MIDDLE_W / 2 >= row_end + 10
         assert w / 2 + x + G.BOTTOM_MIDDLE_W / 2 <= w - 10
@@ -676,16 +680,16 @@ def test_with_a_route_import_and_streetviews_buttons_share_the_row_with_pause_ro
     game, figure = _streetview(lua, ns)
     try:
         need = G.QuickMinWidth()
-        assert need == 390 and tuple(G.MapSize()) == (450, 450)  # (six going right: the default square holds them)
+        assert need == 420 and tuple(G.MapSize()) == (450, 450)  # (seven going right: the default square holds them)
         ns.Nav.SetStops(lua.eval(FAR), False)
         _draw(lua, G)
         G.ApplySettings()
         assert G.QuickMinWidth() == need and tuple(G.MapSize()) == (450, 450)  # (a route starting: the same size)
-        lua.execute("local t = AGPS_NS.GPS.TopLayer() t.GetWidth = function() return 600 end "
-                    "t.GetHeight = function() return 600 end")  # (the stand-in's layer that size)
+        lua.execute("local t = AGPS_NS.GPS.TopLayer() t.GetWidth = function() return 660 end "
+                    "t.GetHeight = function() return 660 end")  # (the stand-in's layer that size: All Options too)
         _open_menu(lua, G)
         ids = ["questRoute", "hearth", "pauseRoute", "import"]
-        buttons = [_quick(G, i).button for i in ids] + [game, figure]
+        buttons = [_quick(G, i).button for i in ids] + [game, figure, _quick(G, "allOptions").button]
         assert all(_quick(G, i).where == "menuRight" for i in ids)
         xs = []
         for b in buttons:
@@ -695,8 +699,8 @@ def test_with_a_route_import_and_streetviews_buttons_share_the_row_with_pause_ro
         # middle (Clear Route, the coordinates), in the middle on a map this wide: G.QuickCapacityAt, G.BottomMiddleX)
         assert xs == sorted(xs) and all(abs(b - a - G.QUICK_STEP_BAR) < 1e-9 for a, b in zip(xs, xs[1:]))
         assert G.BottomMiddleX() == 0
-        assert 3 + 32 + xs[-1] + 26 + G.BOTTOM_MIDDLE_GAP <= 600 / 2 - G.BOTTOM_MIDDLE_W / 2
-        assert G.QuickCapacityAt(600, 600)[1] >= 6
+        assert 3 + 32 + xs[-1] + 26 + G.BOTTOM_MIDDLE_GAP <= 660 / 2 - G.BOTTOM_MIDDLE_W / 2
+        assert G.QuickCapacityAt(660, 660)[1] >= 7
     finally:
         ns.Nav.Clear()
         lua.execute("AzerothGPS.MapMenuButtonShown(AGPS_SV.game, false) AzerothGPS.MapMenuButtonShown(AGPS_SV.figure, false)")
@@ -752,7 +756,8 @@ def test_streetviews_buttons_follow_import_and_share_while_the_menu_is_open_then
         a, b = G.companionOf[game], G.companionOf[figure]
         assert a and b and a.companion and b.companion
         row = _row(lua, G)
-        assert row[-3:] == ["import", str(a.id), str(b.id)]  # (after Import and Share: Street Guess's, the figure)
+        # (after Import and Share: Street Guess's, the figure; then All Options, last)
+        assert row[-4:] == ["import", str(a.id), str(b.id), "allOptions"]
         # (shut: hidden; open: on the row after Import and Share)
         _closed(lua, G)
         assert not game._shown and not figure._shown
@@ -816,7 +821,7 @@ def test_another_companions_button_through_the_api(gps):
         mine = lua.eval("AGPS_MINE")
         assert lua.eval("AGPS_MINE_IN") is True and lua.eval("AzerothGPS.MapMenuButton(AGPS_MINE)") is True  # (once)
         t = G.companionOf[mine]
-        assert t.label == "Mine" and _row(lua, G)[-1] == str(t.id)
+        assert t.label == "Mine" and _row(lua, G)[-2:] == [str(t.id), "allOptions"]
         _closed(lua, G)
         assert not mine._shown
         _open_menu(lua, G)
