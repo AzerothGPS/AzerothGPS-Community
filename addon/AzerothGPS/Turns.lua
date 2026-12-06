@@ -1695,13 +1695,16 @@ end
 function T.BuildingClimbAt(cont, kind, ax, ay, bx, by, f1, f2, len)
   local BG = ns.BuildingGrid
   len = len or math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
-  if not (BG and BG.At) or type(f1) ~= "number" or type(f2) ~= "number" or len <= 0 then return nil end
+  if type(f1) ~= "number" or type(f2) ~= "number" or len <= 0 then return nil end
   local dz = f2 - f1
   if math.abs(dz) < 0.5 or math.abs(dz) / len < T.BUILDING_CLIMB_SLOPE then return nil end
   if kind ~= 1 and kind ~= 0 then return nil end
-  if not (BG.At(cont, ax, ay, f1) and BG.At(cont, bx, by, f2)) then return nil end
+  -- (off a building grid, on a fine patch or the world grid (Wildhammer Keep, #1153): stairs only where a stairs road
+  -- lies along the piece, so an outdoor ramp or a hillside, which has none, is never stairs)
+  local onGrid = BG and BG.At and BG.At(cont, ax, ay, f1) and BG.At(cont, bx, by, f2)
+  if not onGrid and not T.GridWalks() then return nil end -- (a grid's own walks only)
   local dir = dz > 0 and 1 or -1
-  if math.abs(dz) / len >= T.BUILDING_STAIR_SLOPE then return dir, true end
+  if onGrid and math.abs(dz) / len >= T.BUILDING_STAIR_SLOPE then return dir, true end
   local R = ns.Router
   if R and R.StairAt then
     local n = math.max(1, math.ceil(len / T.BUILDING_ROAD_STEP))
@@ -1711,6 +1714,7 @@ function T.BuildingClimbAt(cont, kind, ax, ay, bx, by, f1, f2, len)
       if R.StairAt(cont, x1, y1, x2, y2) then return dir, true end
     end
   end
+  if not onGrid then return nil end
   return dir, false
 end
 -- The building grid walk's stairs pieces: [j] = 1 up, -1 down (T.Stairs'). Only pieces with no road heights (`zs`) and
