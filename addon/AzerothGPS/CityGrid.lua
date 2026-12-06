@@ -1349,13 +1349,25 @@ end
 -- The surfaces a leg's end may start or end on, by its height when known: { s, ci, cost }. `zs` (no height: the floors
 -- the player may be on, CG.PlayerFloorZs, item 106): the surfaces on them only, when there are any, at their yards
 -- alone, so the search keeps the cheapest.
-local function Ends(c, x, y, z, zs)
-  local out = {}
+-- (a walk's start (`start`) never on a floor with no way out, CG.Sealed: 1.4.9, by the Cleft of Shadow's tunnel the
+-- only floor of the grid in the player's cell was the land under the Cleft's, and every walk from there was no way; the
+-- floors round it within OPEN_NEAR_CELLS then, nearest first, dearer the further off the height. A walk's end may be on
+-- one: a drop may go in)
+CG.OPEN_NEAR_CELLS = 4
+local function Ends(c, x, y, z, zs, start)
+  local out, skipped = {}, false
+  local function Add(f, cost)
+    if start and CG.Sealed(c, f.s, f.ci) then
+      skipped = true
+    else
+      out[#out + 1] = { s = f.s, ci = f.ci, z = f.z, cost = cost }
+    end
+  end
   if not z and zs and zs[1] then
     for _, f in ipairs(CG.SurfacesAt(c, x, y)) do
       for _, cz in ipairs(zs) do
         if abs(f.z - cz) <= CG.FLOOR_Z then
-          out[#out + 1] = { s = f.s, ci = f.ci, z = f.z, cost = Dist(x, y, f.x, f.y) }
+          Add(f, Dist(x, y, f.x, f.y))
           break
         end
       end
@@ -1364,16 +1376,34 @@ local function Ends(c, x, y, z, zs)
   end
   -- (a height with no floor near it in its own cell, but one in a cell next to it: those, by their yards; CG.FloorsNear)
   if z then
-    for _, f in ipairs(CG.FloorsNear(c, x, y, z)) do
-      out[#out + 1] = { s = f.s, ci = f.ci, z = f.z, cost = Dist(x, y, f.x, f.y) }
-    end
+    for _, f in ipairs(CG.FloorsNear(c, x, y, z)) do Add(f, Dist(x, y, f.x, f.y)) end
     if out[1] then return out end
   end
   for _, f in ipairs(CG.SurfacesAt(c, x, y, z)) do
     local dz = z and abs(f.z - z) or 0
     if not z or dz <= CG.FLOOR_Z or not out[1] then
-      out[#out + 1] = { s = f.s, ci = f.ci, z = f.z, cost = Dist(x, y, f.x, f.y) + max(0, dz - CG.FLOOR_Z) * CG.Z_COST }
+      Add(f, Dist(x, y, f.x, f.y) + max(0, dz - CG.FLOOR_Z) * CG.Z_COST)
     end
+  end
+  if out[1] or not skipped then return out end -- (no floor at all here: as before, CG.WayOut's)
+  local i0, j0 = floor((x - c.x0) / c.cell), floor((y - c.y0) / c.cell)
+  for r = 1, CG.OPEN_NEAR_CELLS do
+    for di = -r, r do
+      for dj = -r, r do
+        local ii, jj = i0 + di, j0 + dj
+        if max(abs(di), abs(dj)) == r and ii >= 0 and jj >= 0 and ii < c.w and jj < c.h then
+          local cell = ii * c.h + jj
+          for k = 0, Count(c, cell) - 1 do
+            local f = { s = First(c, cell) + k, ci = cell }
+            f.z = Z(c, f.s)
+            f.x, f.y = Pt(c, f.s, cell)
+            local dz = z and abs(f.z - z) or 0
+            Add(f, Dist(x, y, f.x, f.y) + max(0, dz - CG.FLOOR_Z) * CG.Z_COST)
+          end
+        end
+      end
+    end
+    if out[1] then return out end
   end
   return out
 end
@@ -1390,7 +1420,7 @@ local function ZKey(z) return z and string.format("%.0f", z) or "-" end
 -- A route found to the same stop from near (sx, sy): from here straight onto it (the grid walks that line), then along
 -- it. (The player moves on: each reroute would search again.)
 function CG.Reuse(c, sx, sy, sz, tkey)
-  local starts = Ends(c, sx, sy, sz)
+  local starts = Ends(c, sx, sy, sz, nil, true)
   if not starts[1] then return nil end
   for key, r in pairs(CG.routes) do
     if r.tkey == tkey and r.c == c and r.route then
@@ -1530,7 +1560,7 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
     local ax, ay, az, bx, by, bz = sx, sy, sz, tx, ty, tz
     if ex then ax, ay, az = ex[#ex][1], ex[#ex][2], ex[#ex][3] end
     if gx then bx, by, bz = gx[#gx][1], gx[#gx][2], gx[#gx][3] end
-    local starts = Ends(c, ax, ay, az, not ex and zs or nil)
+    local starts = Ends(c, ax, ay, az, not ex and zs or nil, true)
     local goals = {}
     for _, e in ipairs(Ends(c, bx, by, bz)) do goals[e.s] = e.cost end
     local route = false
@@ -1652,12 +1682,37 @@ end
 -- while the grid's walk is searched (the Router's own meanwhile, marked pending).
 CG.OFF_GRID_Z = 5 -- yards: a stop (or a start) this far from every floor of the grid round it is off the grid (CG.Leg):
 -- Ironforge's First Aid trainer, 6 yd over the landing under him on a floor the mesh lacks; Stormwind's Cooking Trainer
-local function OffGrid(c, x, y, z)
-  for _, f in ipairs(CG.SurfacesAt(c, x, y, z)) do
-    if abs(f.z - z) <= CG.OFF_GRID_Z then return false end
+local function OffGrid(c, x, y, z, start)
+  local here = CG.SurfacesAt(c, x, y, z)
+  for _, f in ipairs(here) do
+    if abs(f.z - z) <= CG.OFF_GRID_Z and not (start and CG.Sealed(c, f.s, f.ci)) then return false end
   end
   -- (a floor at its height in a cell next to it: on the grid, CG.FloorsNear; the Wizard's Sanctum's portal)
-  return CG.FloorsNear(c, x, y, z)[1] == nil
+  for _, f in ipairs(CG.FloorsNear(c, x, y, z)) do
+    if not (start and CG.Sealed(c, f.s, f.ci)) then return false end
+  end
+  -- (1.4.9: a start with only a floor with no way out here, CG.Sealed, a hole in the floor over it, as by the Cleft of
+  -- Shadow's tunnel: on the grid when a floor at its height is within OPEN_NEAR_CELLS, as CG.Ends starts from)
+  local sealedOnly = start and here[1] ~= nil
+  for _, f in ipairs(sealedOnly and here or {}) do
+    if not CG.Sealed(c, f.s, f.ci) then sealedOnly = false break end
+  end
+  if sealedOnly then
+    local i0, j0 = floor((x - c.x0) / c.cell), floor((y - c.y0) / c.cell)
+    for di = -CG.OPEN_NEAR_CELLS, CG.OPEN_NEAR_CELLS do
+      for dj = -CG.OPEN_NEAR_CELLS, CG.OPEN_NEAR_CELLS do
+        local ii, jj = i0 + di, j0 + dj
+        if ii >= 0 and jj >= 0 and ii < c.w and jj < c.h then
+          local cell = ii * c.h + jj
+          for k = 0, Count(c, cell) - 1 do
+            local s = First(c, cell) + k
+            if abs(Z(c, s) - z) <= CG.FLOOR_Z and not CG.Sealed(c, s, cell) then return false end
+          end
+        end
+      end
+    end
+  end
+  return true
 end
 CG.OffGrid = OffGrid
 
@@ -1820,7 +1875,7 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
   local sz = opts.z
   -- (the floor of the way the player is committed to, Nav.CommitFloorAt: over the grid's floor followed, 1.4.3)
   if a and CG.PlayerStart(cont, sx, sy) and not (opts.floorCommit and sz) then sz = CG.PlayerFloorZ(cont, sx, sy) or sz
-  elseif a and sz and OffGrid(c, sx, sy, sz) then return nil end -- (from such a floor the same: the Router's own)
+  elseif a and sz and OffGrid(c, sx, sy, sz, true) then return nil end -- (from such a floor the same: the Router's own)
   -- (no height for the start, not the player's: the nearest road's there, as the Router's own takes it, else the
   -- ground's, where the grid has a floor at it; not every floor at once, the lowest winning: from Orgrimmar's Hall of
   -- Legends the walk began on the Valley's floor under its ledge)
@@ -2001,6 +2056,75 @@ function CG.LiftNear(level, px, py, r)
   return false
 end
 CG.LIFT_ARRIVE_Z = 6 -- yards: a floor this near a lift car's arrival height is the one stepped onto
+-- A patch of the grid's floor with no way out (1.4.9; a player's report on 1.4.8, Orgrimmar: from the Cleft of Shadow
+-- no route came, "Working out the route..." the whole time, a faint straight line out to the zeppelin towers and the
+-- frame rate down). Under the Cleft's floor (-17) the grid has the land under it too (-25), patches of about 1,100 and
+-- 450 surfaces walked to from nowhere and walking nowhere. Where the Cleft's own floor has none in a cell (by its tunnel
+-- from the Valley of Strength) the floor followed (CG.TrackFloor) took that land, the only floor there, and 1.4.8's
+-- N.CityGridFloorAt kept it with no road near; every walk from it was no way, and the plan searched the whole continent
+-- for another, each frame. Whether surface `s` (in cell `ci`) is on such a patch: its flood over the grid's steps and
+-- links (drops too: a way out) ends within SEALED_MAX surfaces; and whether the patch is buried, BURIED_SHARE of its
+-- surfaces or more under another floor of their cell (the land under a floor; not a room the bake left closed, nor a
+-- spot stepped into one way). Not in a building's own grid, closed by design. Remembered for every surface the flood
+-- reached.
+CG.SEALED_MAX, CG.BURIED_SHARE, CG.BURIED_Z = 1500, 0.25, 3
+function CG.Sealed(c, s, ci)
+  if not (c and s and ci) or c.building then return false, false end
+  local memo, bmemo = c.sealedMemo, c.buriedMemo
+  if not memo then
+    memo, bmemo = {}, {}
+    c.sealedMemo, c.buriedMemo = memo, bmemo
+  end
+  local v = memo[s]
+  if v ~= nil then return v, bmemo[s] or false end
+  local seen, open, qi, n, out = { [s] = ci }, { s, ci }, 1, 1, false
+  local function Add(s2, c2)
+    if seen[s2] or memo[s2] == true then return end -- (a patch known sealed: no way out through it)
+    if memo[s2] == false then out = true return end -- (a floor known to go on: so does this one)
+    seen[s2], n = c2, n + 1
+    open[#open + 1], open[#open + 2] = s2, c2
+    if n > CG.SEALED_MAX then out = true end
+  end
+  while open[qi] and not out do
+    local s1, c1 = open[qi], open[qi + 1]
+    qi = qi + 2
+    local i, j = floor(c1 / c.h), c1 % c.h
+    for d = 1, 8 do
+      local kk = Link(c, s1, d)
+      if kk > 0 then Add(First(c, (i + DX[d]) * c.h + j + DY[d]) + kk - 1, (i + DX[d]) * c.h + j + DY[d]) end
+    end
+    for _, li in ipairs(c.out[s1] or {}) do
+      local L = c.links[li]
+      if L.bci then Add(L.b, L.bci) end
+    end
+    for _, li in ipairs(c.tout and c.tout[s1] or {}) do
+      local L = c.links[li]
+      if L.bci then Add(L.b, L.bci) end
+    end
+  end
+  local sealed, buried = not out, false
+  if sealed then
+    local under = 0
+    for s2, c2 in pairs(seen) do
+      local z2, f2 = Z(c, s2), First(c, c2)
+      for k = 0, Count(c, c2) - 1 do
+        local s3 = f2 + k
+        if not seen[s3] and Z(c, s3) > z2 + CG.BURIED_Z then
+          under = under + 1
+          break
+        end
+      end
+    end
+    buried = under >= n * CG.BURIED_SHARE
+  end
+  for s2 in pairs(seen) do memo[s2], bmemo[s2] = sealed, buried end
+  return sealed, buried
+end
+-- Whether surface `s` is on a buried patch with no way out (CG.Sealed): never the player's floor.
+function CG.Buried(c, s, ci)
+  local _, buried = CG.Sealed(c, s, ci)
+  return buried
+end
 function CG.TrackFloor(level, px, py, navZ)
   local name = CG.GridCityAt(level, px, py)
   local t = CG.track
@@ -2125,13 +2249,18 @@ function CG.TrackFloor(level, px, py, navZ)
   end
   if not next(set) and not next(held) and prev then
     -- (no way here from the last floors: after a fall, the floors under the one followed; else the floors near it)
+    -- (never the land under a floor with no way out, CG.Buried, in these two: a floor with no way here from the last)
     for _, f in ipairs(here) do
       local dz = Z(c, f.s) - prev
-      if (fell and dz < -CG.FLOOR_Z) or (not fell and abs(dz) <= CG.FLOOR_Z) then set[f.s], roots[f.s] = f.ci, f.s end
+      if ((fell and dz < -CG.FLOOR_Z) or (not fell and abs(dz) <= CG.FLOOR_Z)) and not CG.Buried(c, f.s, f.ci) then
+        set[f.s], roots[f.s] = f.ci, f.s
+      end
     end
   end
   if not next(set) and not next(held) and not c.building then
-    for _, f in ipairs(here) do set[f.s], roots[f.s] = f.ci, f.s end
+    for _, f in ipairs(here) do
+      if not CG.Buried(c, f.s, f.ci) then set[f.s], roots[f.s] = f.ci, f.s end
+    end
   end
   -- (the band, when there's a reading: the held floors too; HeightBand.Here's, with a landing's and the place name's
   -- evidence, item 135d)

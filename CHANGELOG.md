@@ -18,6 +18,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Wildhammer Keep (Aerie Peak): the directions now say "Take the stairs up" on the keep's stairs.
 - Routes no longer climb a wall, cliff or ledge in one step; they go round by the ramp or the path.
 - Goldshire, Cenarion Hold, Everlook, Ratchet and three Mulgore and Barrens camps: routes now go round their buildings and in by the doors.
+- Orgrimmar's Cleft of Shadow: routes from there appear again in a moment, as a solid line, instead of a faint line out toward the zeppelins that never finished (and slowed the game).
 
 ## 1.4.8
 
