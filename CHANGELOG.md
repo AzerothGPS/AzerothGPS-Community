@@ -6,6 +6,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- Tarren Mill: routes no longer go through the chapel's walls or leave the two-story house through its back wall; they go round the buildings and out by the door.
 - Quest areas on the GPS map now show in the right place as soon as it opens, matching the minimap, instead of moving a moment later.
 
 ## 1.4.8

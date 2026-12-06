@@ -170,6 +170,10 @@ WALLED = [
     (2991, "Zephras Isle hub", 3993.5, 1765.0, 4120.5, 1951.0),
     (0, "Aerie Peak", 173.5, -2073.0, 326.5, -1969.0),
     (0, "Brill", 2199.5, 202.5, 2360.5, 377.5),
+    # (1.4.9, Kooki3z 2026-12-05 in Tarren Mill: the world grid's 8.33 yd cells walked out of the two-story house
+    # through its back door, which crates outside shut (ADT doodads), and straight through the chapel's walls. Held
+    # in item 164 batch 6 as "Hillsbrad Foothills -22,-927"; now a ground town with its buildings fenced, as Brill)
+    (0, "Tarren Mill", -77.0, -1026.0, 33.0, -828.0),
 ]
 # (item 164's places baked and checked whose routes changed for the worse somewhere: held for Kooki3z's look, not baked
 # or shipped; their ids as they were in WALLED then, the batch's report in worker-status.md)
@@ -215,7 +219,6 @@ WALLED_HELD = [
 
 
 
-    (0, "Hillsbrad Foothills -22,-927", -77.0, -1026.0, 33.0, -828.0),
     (1, "Winterspring 6740,-4673", 6649.5, -4772.0, 6830.5, -4574.0),
     # (batch 5)
 
@@ -259,7 +262,7 @@ WALLED_HELD = [
 ]
 WALLED_ID0 = 1000  # (the walled towns' cluster ids: WALLED_ID0 + their place in WALLED, 1-based)
 # (the towns whose fence isn't filled: closed over its gaps but what the town rings round left out: Booty Bay's bay)
-WALLED_OPEN = {"Booty Bay", "Thelsamar", "Ashenvale hub 2086", "Dolanaar", "Darkshire", "Astranaar", "Nijel's Point", "Menethil Harbor", "Stonetalon Peak", "Zephras Isle 3295", "Lakeshire", "Loch Modan -5841,-2614", "Hillsbrad Foothills -823,-542", "Desolace -1682,3160", "The Barrens -2376,-1938", "Badlands -6661,-2190", "Dun Morogh -5620,-484", "Un'Goro Crater -6181,-1104", "Stranglethorn Vale -11819,1291", "Durotar -805,-4935", "Silverpine Forest 524,1574", "Thousand Needles -6205,-3903", "Deadmines entrance", "Dustwallow Marsh -3139,-2878", "Arathi Highlands -1249,-2518", "Ashenvale 3355,1035", "Mount Hyjal 5091,-1423", "Dun Morogh -5696,-1583", "Tirisfal Glades 1722,-703", "Western Plaguelands 950,-1438", "Stonetalon Mountains 919,880", "Dun Morogh -5491,-650", "Riverglades -8177,-5670", "Stonetalon Mountains 971,989", "Riverglades -7951,-4760", "Loch Modan -4832,-2668", "Camp Mojache", "Auberdine", "Aerie Peak west", "Grom'gol", "Feathermoon", "Northshire", "Zephras Isle 2145", "Ravenholdt Manor", "Zone 2548 keep", "Razor Hill center", "Thorium Point", "Searing Gorge cauldron", "Stonard", "Anvilmar", "Shadowglen", "Zone 2482 hub", "Zephras Isle hub", "Aerie Peak", "Brill"}
+WALLED_OPEN = {"Booty Bay", "Thelsamar", "Ashenvale hub 2086", "Dolanaar", "Darkshire", "Astranaar", "Nijel's Point", "Menethil Harbor", "Stonetalon Peak", "Zephras Isle 3295", "Lakeshire", "Loch Modan -5841,-2614", "Hillsbrad Foothills -823,-542", "Desolace -1682,3160", "The Barrens -2376,-1938", "Badlands -6661,-2190", "Dun Morogh -5620,-484", "Un'Goro Crater -6181,-1104", "Stranglethorn Vale -11819,1291", "Durotar -805,-4935", "Silverpine Forest 524,1574", "Thousand Needles -6205,-3903", "Deadmines entrance", "Dustwallow Marsh -3139,-2878", "Arathi Highlands -1249,-2518", "Ashenvale 3355,1035", "Mount Hyjal 5091,-1423", "Dun Morogh -5696,-1583", "Tirisfal Glades 1722,-703", "Western Plaguelands 950,-1438", "Stonetalon Mountains 919,880", "Dun Morogh -5491,-650", "Riverglades -8177,-5670", "Stonetalon Mountains 971,989", "Riverglades -7951,-4760", "Loch Modan -4832,-2668", "Camp Mojache", "Auberdine", "Aerie Peak west", "Grom'gol", "Feathermoon", "Northshire", "Zephras Isle 2145", "Ravenholdt Manor", "Zone 2548 keep", "Razor Hill center", "Thorium Point", "Searing Gorge cauldron", "Stonard", "Anvilmar", "Shadowglen", "Zone 2482 hub", "Zephras Isle hub", "Aerie Peak", "Brill", "Tarren Mill"}
 UNDER_Z = 8.0  # yards a coarse floor lies under the patch's floors in its cell to be ground under the town
 CLOSE_CELLS = 2  # coarse cells: the fence closed over gaps this wide on each side (grown, filled, shrunk back)
 # Towns on the ground whose buildings are fenced too (1.4.5, item 205, Kooki3z 2026-12-02 in Brill: "here routing tries
@@ -271,7 +274,7 @@ CLOSE_CELLS = 2  # coarse cells: the fence closed over gaps this wide on each si
 # world grid's); and a floor under a roof is never a door nor the coarse grid's, whatever its cell. A walk past the
 # buildings goes round them; a leg ending in one walks the patch, in by its door. Their fences are marked `ground`
 # (FinePatch.lua's FP.FenceZ: the ground's height there is the ground floor's, not "no height" as on Dalaran's platform).
-WALLED_ROOFED = {"Brill"}
+WALLED_ROOFED = {"Brill", "Tarren Mill"}
 ROOF_Z = 4.0  # yards: a model's face this far over a floor is a roof (or a ceiling) over it (a cart or a fence is less)
 CRAWL_Z = 4.5  # yards: a floor under a roof with another this near over it is under that one (no one stands there)
 ROOF_MIN = 4  # fine cells of a coarse cell's 16 with a roof: the cell is a building's (its edge too: 8 left the walls' cells out)
@@ -1471,6 +1474,8 @@ INDEX = "FinePatches.lua"  # (the patches' boxes, in the addon's Data: no patch'
 
 
 def _box_of(r) -> tuple:
+    if r.get("box"):
+        return tuple(r["box"])
     ox, oy, _oz = r["origin"]
     w, h = (int(v) for v in r["enc"].split("|")[0].split(",")[2:4])
     return ox, oy, ox + w * CELL, oy + h * CELL
@@ -1560,7 +1565,10 @@ def bake(write_files: bool = False, log=print, only=None, shard: tuple = (0, 1))
     regions' Patches.lua. `shard` (i, n): only every n-th cluster from the i-th (its own report, `merge` joins them).
     The report: data/debug/finepatch/report[-i].json."""
     import time
-    ks = json.loads((tris_dir().parent / "clusters.json").read_text(encoding="utf-8")) + walled_clusters()
+    # (only walled towns, `only`: no candidates' clusters needed, as extract's)
+    walled_only = bool(only) and all(i > WALLED_ID0 for i in only)
+    cj = tris_dir().parent / "clusters.json"
+    ks = ([] if walled_only and not cj.exists() else json.loads(cj.read_text(encoding="utf-8"))) + walled_clusters()
     game = Game()
     res = []
     t0 = time.time()
@@ -1587,6 +1595,10 @@ def bake(write_files: bool = False, log=print, only=None, shard: tuple = (0, 1))
     suffix = f"-{shard[0]}" if shard[1] > 1 else ""
     work_dir().mkdir(parents=True, exist_ok=True)
     (work_dir() / f"results{suffix}.json").write_text(json.dumps(res), encoding="utf-8")
+    if only:
+        # (a few clusters baked again: the other shipped patches kept as they are, not dropped from the files)
+        done = {r["id"] for r in res}
+        res = sorted([r for r in shipped_results() if r["id"] not in done] + res, key=lambda r: r["id"])
     return report(res, write_files, log)
 
 
@@ -1630,6 +1642,30 @@ def shipped(root: Path | None = None) -> dict:
         ps = [(int(a), float(b), float(c), float(d), float(e)) for a, b, c, d, e in
               (q.split(",") for q in p.split(";") if q)]
         out[int(m.group(1))] = {"bake": m.group(2), "m": ms, "p": ps}
+    return out
+
+
+def shipped_results(root: Path | None = None) -> list:
+    """The shipped patches as bake results (texts' records: id, cont, enc, origin, and a walled town's fence): what a
+    bake of a few clusters (`bake --only`) keeps of the others."""
+    from . import worldbake as WB
+    root = root or WB.addons_root()
+    fences = {}
+    p = root / "AzerothGPS" / "Data" / INDEX
+    if p.exists():
+        for body in re.findall(r'\{ id = (\d+), name = "([^"]*)", cells = "([^"]*)"(, ground = true)?',
+                               p.read_text(encoding="utf-8")):
+            fences[int(body[0])] = {"walled": body[1], "fence": sorted(fence_cells_of(body[2])), "ground": bool(body[3])}
+    out = []
+    boxes = shipped_boxes(root)
+    for cont, d in shipped(root).items():
+        bx = boxes.get(cont, (None, []))[1]
+        for n, (i, x, y, z, _yaw) in enumerate(sorted(d["p"])):
+            r = {"id": i, "cont": cont, "ok": True, "enc": d["m"][i], "origin": (x, y, z)}
+            if n < len(bx):
+                r["box"] = bx[n]  # (as shipped: the origin read back is rounded)
+            r.update(fences.get(i, {}))
+            out.append(r)
     return out
 
 
