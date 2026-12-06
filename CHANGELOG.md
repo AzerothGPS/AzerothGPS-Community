@@ -7,6 +7,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Fixed
 
 - Tarren Mill: routes no longer go through the chapel's walls or leave the two-story house through its back wall; they go round the buildings and out by the door.
+- Routes out of buildings inside walled keeps and forts no longer cut through the walls to the road.
 - Quest areas on the GPS map now show in the right place as soon as it opens, matching the minimap, instead of moving a moment later.
 - Durnholde Keep: routes no longer climb over the keep's outer wall; they follow the keep's real ways out.
 

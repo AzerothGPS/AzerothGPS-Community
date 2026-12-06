@@ -625,7 +625,7 @@ def cmd_indoors(args) -> int:
         built += D.build_town(cd, town)
     if not args.town:  # (and every building with an NPC upstairs, in a cellar or shipped inside: phases 6 and 7)
         built += D.npc_reached(cd, D.build_npc_buildings(cd))
-    D.walk_joins(built)  # (the doors further from a road: walked to it on the terrain)
+    D.walk_joins(built, walls=D.model_walls(cd))  # (the doors further from a road: walked to it on the terrain)
     print(f"{len(built)} buildings in {', '.join(towns + ([] if args.town else ['the NPCs buildings']))}"
           f" ({time.time() - t:.0f} s)")
     out = DATA / "debug" / "indoors"
