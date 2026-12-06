@@ -1391,5 +1391,274 @@ def write(cd: ClientData, towns=None, log=print, out: Path | None = None) -> lis
     if towns is None:
         built += npc_reached(cd, build_npc_buildings(cd, log), log)
     walk_joins(built, log, walls=model_walls(cd))
-    (out or FILE).write_text(indoors_lua(cd, built), encoding="utf-8")
+    (out or FILE).write_text(wall_checked(indoors_lua(cd, built), log)[0], encoding="utf-8")
     return built
+
+
+# --- a door's road onto the land's road through a wall (1.4.9) -----------------------------------------------------------
+# Kooki3z 2026-12-05 at Durnholde Keep ("this isn't climbable"): the barracks' door walk (walk_joins: Passability.FindPath
+# on the terrain grid, which knows no model's walls) ran from the door straight over the keep's curtain walls onto the
+# road's end outside, and the world grid's bake made a road link of it, 9 yd up in a yard. Each door's road is now walked
+# at a body's height over the floor it follows (the world meshes' walkable polys, worldmesh's tiles) against the models'
+# collision (each tile's .models.npy, worldmesh.build_models). A road whose body hits a steep face goes the mesh's way
+# from the door to the road's end instead (the way out by the real doorway, the keep's gate), or, with no such way, is
+# not made: join_doors, walk_joins, and the shipped file's (`agps indoors --wall-check`, wall_checked).
+
+WALL_BODY = (0.8, 1.4, 2.0)  # yards over the followed floor a walk's body is checked at (a knee, a chest, a head)
+WALL_STEEP_NZ = 0.5  # a model face this far from flat at most (its normal's up part) is a wall's
+WALL_STEP_YD = 1.0  # yards between the walk's checked points
+WALL_FLOOR_DZ = 4.0  # yards: the walk's floor at a point is the mesh's walkable surface this near the one before it
+DOOR_FRAME_YD = 1.5  # yards from the door its own frame's faces aren't looked at (the walk starts in the doorway)
+OWN_PAD_YD = 3.0  # yards past the door's building's radius (ns.Indoors') its own faces reach (walk_through_wall's own)
+WALL_DETOUR = 3.0  # the mesh's way instead: within this many times the road's yards ...
+WALL_DETOUR_YD = 40.0  # ... and this many more (none: the road isn't made)
+WAY_END_YD = 0.75  # yards: the mesh's way ends on a poly this near the land road's end ...
+WAY_END_Z = 3.5  # ... and this near the ground's height there (Data/Heights.lua's: not the keep's yard beside it)
+
+
+def _seg_hits(T: np.ndarray, P0: np.ndarray, P1: np.ndarray) -> np.ndarray:
+    """Which of the triangles T (N, 3, 3) the segment P0-P1 goes through (Moller-Trumbore, every triangle at once)."""
+    D = P1 - P0
+    e1, e2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+    h = np.cross(D, e2)
+    a = (e1 * h).sum(1)
+    ok = np.abs(a) > 1e-9
+    f = np.where(ok, 1.0 / np.where(ok, a, 1.0), 0.0)
+    s = P0 - T[:, 0]
+    u = f * (s * h).sum(1)
+    q = np.cross(s, e1)
+    v = f * (q * D).sum(1)
+    t = f * (e2 * q).sum(1)
+    return ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)
+
+
+class WallCheck:
+    """The world meshes' collision and walkable floors of a continent, loaded a map tile at a time (worldmesh.mesh_dir:
+    `<tile>.models.npy`, `<tile>.bin`). Where they aren't there, nothing is checked (the road is kept)."""
+
+    def __init__(self, cont: int):
+        from . import worldbake as WB
+        from . import worldmesh as WM
+        self.cont, self.WM = cont, WM
+        self.meshes = WB._Meshes(cont)
+        self.tris: dict = {}
+        self.ground = None  # (worldbake.Heights: the land's height at a road's end)
+
+    def _tile_tris(self, key):
+        if key not in self.tris:
+            p = self.WM.tile_path(self.cont, *key).with_suffix(".models.npy")
+            T = np.load(p).astype(float) if p.exists() else None
+            if T is not None and len(T):
+                n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+                up = np.abs(n[:, 2]) / np.maximum(np.linalg.norm(n, axis=1), 1e-9)
+                T = T[up <= WALL_STEEP_NZ]
+            self.tris[key] = T
+        return self.tris[key]
+
+    def ready(self, x: float, y: float) -> bool:
+        return self._tile_tris(self.WM.tile_of(x, y)) is not None
+
+    def walls_near(self, x0, y0, x1, y1) -> np.ndarray:
+        keys = {self.WM.tile_of(x, y) for x in (x0, x1) for y in (y0, y1)}
+        parts = [t for t in (self._tile_tris(k) for k in keys) if t is not None and len(t)]
+        if not parts:
+            return np.zeros((0, 3, 3))
+        T = np.concatenate(parts)
+        lo, hi = T.min(axis=1), T.max(axis=1)
+        return T[(hi[:, 0] >= x0) & (lo[:, 0] <= x1) & (hi[:, 1] >= y0) & (lo[:, 1] <= y1)]
+
+    def floor(self, x: float, y: float, z: float) -> float | None:
+        """The mesh's walkable surface at (x, y) nearest z, within WALL_FLOOR_DZ; None."""
+        from . import navmesh as NM
+        best = None
+        for k, i in self.meshes.polys_at(x, y, z, WALL_FLOOR_DZ, 0.75):
+            h = NM._height_on(self.meshes.get(k)[0][i][0], x, y)
+            if best is None or abs(h - z) < abs(best - z):
+                best = h
+        return best
+
+    def mesh_way(self, pts: list, z0: float) -> list | None:
+        """The mesh's way from the walk's start (on its floor at z0) to its end, [(x, y)] thinned, within WALL_DETOUR
+        times its yards and WALL_DETOUR_YD more (worldbake._mesh_way); None."""
+        from . import navmesh as NM
+        from . import worldbake as WB
+        (x, y), (ex, ey) = pts[0], pts[-1]
+        yd = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+        if self.ground is None:
+            self.ground = WB.Heights(self.cont)
+        gz = float(self.ground.sample(np.array([ex]), np.array([ey]))[0])
+
+        def done(n, _m):  # (on the land road's end: a poly there on the ground, not a floor beside it over a wall)
+            vs = self.meshes.get(n[0])[0][n[1]][0]
+            return (NM._dist2_poly(vs, ex, ey) <= WAY_END_YD ** 2
+                    and (not math.isfinite(gz) or abs(NM._height_on(vs, ex, ey) - gz) <= WAY_END_Z))
+        way = WB._mesh_way(self.meshes, x, y, z0, done, yd * WALL_DETOUR + WALL_DETOUR_YD)
+        if not way:
+            return None
+        way = WB._thin([tuple(p[:3]) for p in way] + [(ex, ey, way[-1][2])])
+        return [(x, y)] + [(p[0], p[1]) for p in way[1:-1]] + [(ex, ey)]
+
+
+def _xy_dist(T: np.ndarray, x: float, y: float) -> np.ndarray:
+    """Each triangle's nearest yards to (x, y) seen from above (its edges'; a wall's face is upright)."""
+    best = None
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        A, B = T[:, i, :2], T[:, j, :2]
+        V = B - A
+        L2 = np.maximum((V ** 2).sum(1), 1e-9)
+        t = np.clip(((x - A[:, 0]) * V[:, 0] + (y - A[:, 1]) * V[:, 1]) / L2, 0, 1)
+        d = np.hypot(A[:, 0] + V[:, 0] * t - x, A[:, 1] + V[:, 1] * t - y)
+        best = d if best is None else np.minimum(best, d)
+    return best
+
+
+def walk_through_wall(wc: WallCheck, pts: list, z0: float, own: tuple | None = None) -> tuple | None:
+    """Where a door's road (pts [(x, y)], from the door on its floor at z0) goes through a wall: the first point at
+    which a body walking it, on the floor it follows (WallCheck.floor: the mesh's walkable surface nearest the last
+    height; none, the last height kept), hits a model's steep face; None if it never does (or nothing to check it by).
+    `own` (x, y, r: the door's building, ns.Indoors'): its faces left out, as walk_joins' model_walls leaves the
+    building's own (a raised floor's foundation, a porch's steps and rails, a ramp up to the door: the inside's roads
+    and the doors are the truth there; Razor Hill's barracks' door road, dropped by them, put the route to its Warrior
+    trainer 74 yd off the roads)."""
+    if len(pts) < 2 or not wc.ready(*pts[0]):
+        return None
+    samples = []
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        n = max(1, int(math.ceil(math.hypot(bx - ax, by - ay) / WALL_STEP_YD)))
+        samples += [(ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(n)]
+    samples.append(tuple(pts[-1]))
+    xs, ys = [p[0] for p in samples], [p[1] for p in samples]
+    T = wc.walls_near(min(xs) - 1, min(ys) - 1, max(xs) + 1, max(ys) + 1)
+    if not len(T):
+        return None
+    T = T[_xy_dist(T, *samples[0]) > DOOR_FRAME_YD]  # (the door's own frame)
+    if own is not None and len(T):
+        T = T[np.hypot(T[:, :, 0].mean(1) - own[0], T[:, :, 1].mean(1) - own[1]) > own[2] + OWN_PAD_YD]
+    if not len(T):
+        return None
+    z, zs = z0, []
+    for x, y in samples:
+        f = wc.floor(x, y, z)
+        if f is not None:
+            z = f
+        zs.append(z)
+    for i in range(len(samples) - 1):
+        (ax, ay), (bx, by) = samples[i], samples[i + 1]
+        for h in WALL_BODY:
+            if _seg_hits(T, np.array([ax, ay, zs[i] + h]), np.array([bx, by, zs[i + 1] + h])).any():
+                return (bx, by, float(zs[i + 1]))
+    return None
+
+
+def mend_door_road(wc: WallCheck, pts: list, z0: float, own: tuple | None = None) -> tuple[str, list | None, tuple | None]:
+    """A door's road onto the land's road (pts from the door, its floor z0) checked against the walls: ("ok", pts, None);
+    through a wall, ("mended", the mesh's way, where it hit) or ("dropped", None, where it hit) with no way."""
+    hit = walk_through_wall(wc, pts, z0, own)
+    if hit is None:
+        return "ok", pts, None
+    way = wc.mesh_way(pts, z0)
+    if way is None or walk_through_wall(wc, [(round(x), round(y)) for x, y in way], z0, own) is not None:
+        return "dropped", None, hit
+    return "mended", way, hit
+
+
+def _unpack_points(x: float, y: float, packed: str) -> list:
+    """pack_points' road points again, from the road's first node (x, y)."""
+    from .roads.terrain import ALPHABET
+    pts = [(x, y)]
+    vals = [ALPHABET.index(packed[i]) * 64 + ALPHABET.index(packed[i + 1]) - 2048 for i in range(0, len(packed), 2)]
+    for k in range(0, len(vals) - 1, 2):
+        pts.append((pts[-1][0] + vals[k], pts[-1][1] + vals[k + 1]))
+    return pts
+
+
+def _edge_line(a: int, c: int, pts: list, src: int) -> str:
+    P = [(int(round(q[0])), int(round(q[1]))) for q in pts]
+    P = [q for i, q in enumerate(P) if i == 0 or q != P[i - 1]]
+    if len(P) == 1:
+        P = P * 2
+    length = sum(math.hypot(q[0] - p_[0], q[1] - p_[1]) for p_, q in zip(pts, pts[1:]))
+    return f"    {{{a},{c},{max(1.0, length):.0f},{src},\"{pack_points(P)}\"}},"
+
+
+def wall_checked(text: str, log=print) -> tuple[str, list]:
+    """`text` (the shipped Data/Indoors.lua) with every door's road onto the land's road (a road with one end a join)
+    that goes through a wall mended (mend_door_road: the mesh's way out instead) or, with no way, taken out (and its
+    join with it when no other road reaches it), but never a building's last way in (ns.Indoors: its doors within its
+    radius; those are kept as they were); the rest as it is, byte for byte. Returns (the text, [(cont, the door's x, y,
+    "mended", "dropped" or "kept", where it hit)])."""
+    import re
+
+    houses = {}
+    for m in re.finditer(r"^ns\.Indoors\[(\d+)\] = \{\n(.*?)^\}", text, re.S | re.M):
+        houses[int(m.group(1))] = [(float(x), float(y), float(r)) for x, y, r in
+                                   re.findall(r"x = (-?\d+), y = (-?\d+), r = (\d+)", m.group(2))]
+    lines = text.split("\n")
+    out = []
+    i = 0
+    cont = None
+    checks: dict = {}
+    while i < len(lines):
+        m = re.match(r"  local overlays = ns\.RoadOverlays\[(\d+)\] or \{\}", lines[i])
+        if m:
+            cont = int(m.group(1))
+        if not lines[i].startswith("  n = {") or cont is None:
+            i += 1
+            continue
+        n = [float(v) for v in lines[i][len("  n = {"):-2].split(",") if v]
+        nz = [float(v) for v in lines[i + 1][len("  nz = {"):-2].split(",") if v]
+        e0 = i + 3  # (after "  e = {")
+        e1 = lines.index("  },", e0)
+        joins = [int(v) for v in lines[e1 + 1][len("  joins = {"):-2].split(",") if v]
+        jset = set(joins)
+        wc = checks.get(cont) or checks.setdefault(cont, WallCheck(cont))
+        found = {}  # (line -> (how, the door's x, y, the new line or None, where it hit))
+        for k in range(e0, e1):
+            em = re.match(r'    \{(\d+),(\d+),(\d+),(\d+),"([^"]*)"\}', lines[k])
+            a, c, src = int(em.group(1)), int(em.group(2)), int(em.group(4))
+            if (a in jset) == (c in jset):  # (not a door's road onto the land's: inside, or a join's own)
+                continue
+            pts = _unpack_points(n[2 * a - 2], n[2 * a - 1], em.group(5))
+            door = c if a in jset else a
+            walk = pts if door == a else list(reversed(pts))
+            dx_, dy_ = n[2 * door - 2], n[2 * door - 1]
+            own = min(((hx, hy, hr) for hx, hy, hr in houses.get(cont, ()) if math.dist((dx_, dy_), (hx, hy)) <= hr + 3),
+                      key=lambda h: math.dist((dx_, dy_), h[:2]), default=None)
+            how, way, hit = mend_door_road(wc, walk, nz[door - 1], own)
+            if how != "ok":
+                line = _edge_line(a, c, way if door == a else list(reversed(way)), src) if way else None
+                found[k] = [how, walk[0], line, hit]
+        # (a building none of whose doors' roads would be left: every one kept as it was)
+        doors = {k: (re.match(r"    \{(\d+),(\d+),", lines[k]).groups()) for k in range(e0, e1)}
+        for hx, hy, hr in houses.get(cont, ()):
+            mine = []
+            for k in range(e0, e1):
+                a, c = (int(v) for v in doors[k])
+                if (a in jset) != (c in jset):
+                    d = c if a in jset else a
+                    if math.dist((n[2 * d - 2], n[2 * d - 1]), (hx, hy)) <= hr + 3:
+                        mine.append(k)
+            if mine and all(k in found and found[k][0] == "dropped" for k in mine):
+                for k in mine:
+                    found[k][0] = "kept"
+        keep, used = [], set()
+        for k in range(e0, e1):
+            f = found.get(k)
+            if f is None or f[0] == "kept":
+                keep.append(lines[k])
+            elif f[0] == "mended":
+                keep.append(f[2])
+            if f is None or f[0] != "dropped":
+                used |= {int(v) for v in doors[k]}
+            if f is not None:
+                how, (dx, dy), _line, hit = f
+                out.append((cont, round(dx, 1), round(dy, 1), how, tuple(round(v, 1) for v in hit)))
+                log(f"  cont {cont}: the door at {dx:.0f}, {dy:.0f}: its road onto the land's goes through a wall at "
+                    f"{hit[0]:.0f}, {hit[1]:.0f}, {hit[2]:.0f}: {how}")
+        dropped = (e1 - e0) - len(keep)
+        lines[e0:e1] = keep
+        jl = e0 + len(keep) + 1
+        if dropped:  # (a join no road reaches any more goes too)
+            lines[jl] = "  joins = {" + ",".join(str(j) for j in joins if j in used) + "},"
+        i = jl + 1
+    return "\n".join(lines), out

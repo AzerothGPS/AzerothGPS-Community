@@ -601,6 +601,16 @@ def cmd_indoors(args) -> int:
     Data/Indoors.lua."""
     from . import indoors as D
 
+    if args.wall_check:  # (no client: the world meshes' tiles, worldmesh.mesh_dir)
+        text, found = D.wall_checked(D.FILE.read_text(encoding="utf-8"))
+        print(f"{len(found)} doors' roads onto the land's road through a wall: "
+              f"{sum(1 for f in found if f[3] == 'mended')} mended (the mesh's way out), "
+              f"{sum(1 for f in found if f[3] == 'dropped')} taken out (no way), "
+              f"{sum(1 for f in found if f[3] == 'kept')} kept (a building's only ways in)")
+        if args.write and found:
+            D.FILE.write_text(text, encoding="utf-8", newline="\n")
+            print(f"wrote {D.FILE}")
+        return 0
     cd = _client(args)
     t = time.time()
     if args.splice:  # (only the NPCs' buildings the shipped file hasn't, added onto it: splice_lua)
@@ -616,7 +626,8 @@ def cmd_indoors(args) -> int:
             bad = [r for r in res if not r["ok"]]
             print(f"{len(res) - len(bad)} of {len(res)} NPCs reached through their buildings' insides")
         if args.write:
-            D.FILE.write_text(D.splice_lua(onto, built), encoding="utf-8", newline="\n")
+            # (the doors' roads through walls mended or taken out, 1.4.9: wall_checked, by the world meshes)
+            D.FILE.write_text(D.wall_checked(D.splice_lua(onto, built))[0], encoding="utf-8", newline="\n")
             print(f"wrote {D.FILE} ({D.FILE.stat().st_size // 1024} KB)")
         return 0
     towns = args.town or ([] if args.npcs else list(D.TOWNS))
@@ -638,7 +649,7 @@ def cmd_indoors(args) -> int:
         bad = [r for r in res if not r["ok"]]
         print(f"{len(res) - len(bad)} of {len(res)} places reached through their buildings' insides")
     if args.write:
-        D.FILE.write_text(D.indoors_lua(cd, built), encoding="utf-8", newline="\n")
+        D.FILE.write_text(D.wall_checked(D.indoors_lua(cd, built))[0], encoding="utf-8", newline="\n")
         print(f"wrote {D.FILE} ({D.FILE.stat().st_size // 1024} KB)")
     return 0
 
@@ -2003,6 +2014,9 @@ def main(argv: list[str] | None = None) -> int:
                     " shipped NPC inside (phases 6 and 7)")
     sp.add_argument("--splice", action="store_true", help="only those the shipped Data/Indoors.lua hasn't, added onto it"
                     " (--check, --write: that file); every building in it left as it is")
+    sp.add_argument("--wall-check", action="store_true", help="the shipped Data/Indoors.lua's doors' roads onto the land's"
+                    " road walked against the world meshes' walls (no client): those through a wall listed, --write takes"
+                    " them out (1.4.9, Durnholde Keep)")
     sp.set_defaults(fn=cmd_indoors)
 
     sp = sub.add_parser("floors", help="NPCs and quest objectives upstairs or under the ground: data/debug/floors/")
