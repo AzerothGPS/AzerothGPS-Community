@@ -93,6 +93,7 @@ def flight_master(nid, node, x, y, name, cont=0, mapid=ELWYNN, sub="Goldshire"):
 def world(tmp_path, monkeypatch):
     # (as test_volunteers_review_daily's: the made-up spots are off the real floors, the reporters have no faction)
     monkeypatch.setattr(VR, "floor_problem", lambda *a: None)
+    monkeypatch.setattr(VR, "route_problem", lambda *a: None)  # (the grids' walk: test_volunteers_route_check)
     monkeypatch.setattr(VR, "proven_side", lambda g, factions: "A")
     monkeypatch.setattr(VR, "NEW_NPCS_WAIT_FOR_INFO", False)
     addon = tmp_path / "addon"

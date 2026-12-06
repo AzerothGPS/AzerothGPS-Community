@@ -516,6 +516,43 @@ def _npc_names(data: Path) -> dict[int, str]:
 
 # ---- writing ------------------------------------------------------------------------------------------------------
 
+def spot_in_doc(doc: dict, d: dict) -> bool:
+    """Whether a ship_npc find's spot is in the volunteers' file already (add_to_doc would add nothing)."""
+    p = d["payload"]
+    lv, x, y, _z = p["spawn"]
+    n = doc["npcs"].get(str(p["id"]))
+    return bool(n) and any(s[0] == lv and math.hypot(s[1] - x, s[2] - y) <= npcspots.VOLUNTEER_SAME_YD
+                           for s in n["spawns"])
+
+
+_ROUTE_GAME = None
+
+
+def route_problem(level: int, x: float, y: float, z: float | None, name: str = "") -> str | None:
+    """Why the walk grids can't take a player to this spot, else None: worldcoverage.check_world, the walk
+    test_world_coverage makes to every shipped stop (no floor at its height with one over it, no walk from the starts
+    round it). A volunteer's height is the player's map ground outdoors (docs/volunteers.md), so under Booty Bay's,
+    Menethil's or Ratchet's docks it is the sea bed: floor_problem passes it (it is on the terrain), and the grids'
+    floor there is the dock over it (2026-12-06, PR #1154: 30 such spots shipped and turned CI red). The addon is loaded
+    once a run, only when a new spot needs it."""
+    from . import worldcoverage as WC
+    if level not in WC.CONTS:
+        return None
+    global _ROUTE_GAME
+    if _ROUTE_GAME is None:
+        _ROUTE_GAME = WC._game()
+    lua, ns = _ROUTE_GAME
+    CG, WG = ns.CityGrid, ns.WorldGrid
+    if CG.CityFor(level, x, y) or CG.GridCityAt(level, x, y) or WG.NotMeshed(level, x, y):
+        return None  # (the city grids' stops are the coverage sweep's, as in test_world_coverage)
+    row = WC.check_world(lua, ns, {"kind": "npc", "name": name, "cont": level, "x": round(x, 1), "y": round(y, 1),
+                                   "z": None if z is None else round(z, 1)})
+    if not WC.failed(row):
+        return None
+    kinds = ", ".join(sorted({i["kind"] for i in row.get("issues", [])}))
+    return f"the walk grids don't reach it ({kinds}; agps world-grid coverage)"
+
+
 def add_to_doc(doc: dict, d: dict) -> bool:
     """A shipped find into the volunteers' file's doc; False when it's in already."""
     p = d["payload"]
@@ -723,8 +760,16 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             d = dict(d0, cat="rejected", why=["rejected by Kooki3z"])
         elif e.get("failed_check") and d["cat"] in ("ship_npc", "ship_station") and not e.get("approved"):
             # (a spot the shipped data's route tests can't walk to: listed till a better sighting moves it; set by
-            # mark_failed_checks, 2026-12-05's first roll-in)
+            # mark_failed_checks, 2026-12-05's first roll-in, or by route_problem below)
             d = dict(d0, cat="listed", why=[e["failed_check"]])
+        elif d["cat"] == "ship_npc" and not e.get("approved") and not dry_run and not spot_in_doc(doc, d):
+            # (a new spot the walk grids can't take a player to: the world-coverage test would fail on it,
+            # PR #1154; marked, so later runs list it without walking it again)
+            lv, x, y, z = d["payload"]["spawn"]
+            why = route_problem(lv, x, y, z, d["payload"].get("name") or row.get("name") or "")
+            if why:
+                e = dict(e, failed_check=why)
+                d = dict(d0, cat="listed", why=[why])
         if d["map"] in shipped.map_names and row.get("zone") in VD.CONTINENTS.values():
             row["zone"] = shipped.map_names[d["map"]]  # (no zone from Data/Zones.lua there: its map's name)
         d.update(key=key, before=before, prior=e.get("status"), row=row)

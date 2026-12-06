@@ -102,6 +102,10 @@ KNOWN_GAPS: dict = {
     # (1.4.8, drawn when the new volunteer NPCs were taken back out: Northshire Abbey's ground floor, the cell has the
     # floor above at 98.8)
     ('Marshal McBride', -8903, -163): "overhead: in Northshire Abbey, the grid's cell has the floor above",
+    # (PR #1154: drawn when the tests' sample went from a shuffle to a hash of each stop)
+    ('Thorvald Deepforge', -5855, -2647): "overhead: the grid's cell has the floor above",
+    ('Talendria', 186, 1154): "noway: its floor is reached; no walk from the starts round it",
+    ('McGavan', -14377, 378): "noway: Booty Bay's docks, no walk from the starts round it",
 }
 
 

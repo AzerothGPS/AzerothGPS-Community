@@ -9,7 +9,7 @@
 local _, ns = ...
 ns.NpcsPacked = [==[
 54|Corina Steele|Weaponsmith|vr||A|0 -9464.9 94.0 58.5
-66|Tharynn Bouden|Trade Supplies|v||A|0 -9494.1 83.9 56.7
+66|Tharynn Bouden|Trade Supplies|v||A|0 -9494.1 83.9 56.7;0 -9461.0 60.3 56.5
 74|Kurran Steele|Cloth & Leather Armor Merchant|vr||A|0 -9457.6 99.7 58.4
 78|Janos Hammerknuckle|Weaponsmith|vr||A|0 -8909.5 -104.2 82.0
 151|Brog Hamfist|General Supplies|v||A|0 -9465.3 9.6 57.1
@@ -32,7 +32,7 @@ ns.NpcsPacked = [==[
 238|Verna Furlbrow||q||A|0 -9853.0 919.5 30.5
 239|Grimbooze Thunderbrew||gq||A|0 -11272.6 1455.0 89.6
 240|Marshal Dughan||gq||A|0 -9465.5 74.0 56.8
-241|Remy "Two Times"||q||A|0 -9496.3 72.8 56.6
+241|Remy "Two Times"||q||A|0 -9496.3 72.8 56.6;0 -9459.8 62.1 56.4
 244|Ma Stonefield||q||A|0 -9895.0 332.4 36.6
 246|"Auntie" Bernice Stonefield||q||A|0 -9889.7 338.5 36.6
 247|Billy Maclure||q||A|0 -9923.7 38.4 32.6
@@ -73,14 +73,14 @@ ns.NpcsPacked = [==[
 332|Master Mathias Shaw|Leader of SI:7|gq||A|0 -8815.3 362.3 109.6
 338|Mazen Mac'Nadir|Academy of Arcane Arts and Sciences|q||A|0 -8855.7 822.8 98.4
 340|Kendor Kabonka|Master of Cooking Recipes|v||A|0 -8606.1 376.9 110.3
-341|Foreman Oslow||q||A|0 -9279.2 -2268.5 67.6
+341|Foreman Oslow||q||A|0 -9286.2 -2296.5 64.9;0 -9279.2 -2268.5 67.6
 342|Martie Jainrose||q||A|0 -9245.8 -2045.3 77.2
 343|Chef Breanna||q||A|0 -9209.7 -2063.1 78.3
 344|Magistrate Solomon||q||A|0 -9218.6 -2221.8 67.6
 346|Barkeep Daniels||q||A|0 -9211.5 -2145.7 64.4
 347|Grizzle Halfmane|Alterac Valley Battlemaster|gm||H|10001 1331.9 334.7 -63.6
 348|Zem Leeward||q||A|0 -9310.7 -2140.7 63.7
-349|Corporal Keeshan||q||A|0 -9109.7 -2501.2 117.3;0 -8756.8 -2187.1 140.0
+349|Corporal Keeshan||q||A|0 -9109.7 -2501.2 117.3;0 -8851.2 -2504.1 133.8;0 -8756.8 -2187.1 140.0
 352|Dungar Longdrink|Gryphon Master|gqf||A|0 -8835.8 490.1 109.7
 372|Karm Ironquill|Mining Supplies|qv||A|0 -5355.0 -3017.8 318.8
 374|Cog Glitzspinner||q||A|0 -10593.2 -1253.7 37.5
@@ -99,14 +99,14 @@ ns.NpcsPacked = [==[
 461|Demisette Cloyce|Warlock Trainer|gqt|WARLOCK|A|0 -8980.0 1041.1 101.5
 464|Guard Parker||q||A|0 -9609.6 -1902.4 59.8
 465|Barkeep Dobbins|Bartender|v||A|0 -9460.0 8.4 57.1
-466|General Marcus Jonathan|High Commander of Stormwind Defense|q||A|0 -8954.0 521.0 96.5
-467|The Defias Traitor||q||A|0 -10508.4 1068.0 55.2
-469|Lieutenant Doren||q||A|0 -11296.9 -206.7 75.9
+466|General Marcus Jonathan|High Commander of Stormwind Defense|q||A|0 -9006.0 480.8 96.6;0 -8973.9 513.5 97.0;0 -8954.0 521.0 96.5
+467|The Defias Traitor||q||A|0 -11039.5 1493.0 43.1;0 -10955.6 1415.7 43.5;0 -10930.9 1012.2 36.9;0 -10917.6 1197.7 37.3;0 -10756.9 1021.1 33.2;0 -10621.8 1067.0 35.3;0 -10508.4 1068.0 55.2
+469|Lieutenant Doren||q||A|0 -11364.0 -218.2 74.2;0 -11296.9 -206.7 75.9
 482|Elling Trias|Master of Cheese|q||A|0 -8854.1 575.7 101.2
 483|Elaine Trias|Mistress of Cheese|gv||A|0 -8845.7 566.5 94.8
 491|Quartermaster Lewis|Quartermaster|gqv||A|0 -10500.6 1021.6 60.6
 514|Smith Argus|Journeyman Blacksmith|gqt|Blacksmithing|A|0 -9456.6 87.9 58.4
-523|Thor|Gryphon Master|gqf||A|0 -10628.3 1037.3 34.2
+523|Thor|Gryphon Master|gqf||A|0 -10674.3 1104.8 36.0;0 -10628.3 1037.3 34.2
 543|Nalesette Wildbringer|Pet Trainer|gqt|Pet|A|1 6199.0 -1935.1 569.7
 576|Watcher Ladimore|The Night Watch|q||A|0 -10577.5 -1165.2 28.1
 633|Elaine Carevin||q||A|0 -10594.1 -1200.9 28.5
@@ -115,6 +115,7 @@ ns.NpcsPacked = [==[
 661|Jonathan Carevin||q||A|0 -10599.1 -1200.4 28.5
 663|Calor||q||A|0 -10572.9 -1212.0 26.2
 664|Benjamin Carevin||q||A|0 -10591.2 -1191.5 33.5
+679|Mosh'Ogg Shaman||||B|0 -12356.2 -1002.0 9.5
 713|Balir Frosthammer||q||A|0 -6216.5 339.0 383.5
 714|Talin Keeneye||q||A|0 -6222.5 689.0 385.0
 715|Hemet Nesingwary||gq||B|0 -11628.6 -54.6 11.0
@@ -125,7 +126,7 @@ ns.NpcsPacked = [==[
 734|Corporal Bluth|Camp Trader|v||A|0 -11295.8 -201.3 75.8
 737|Kebok||q||B|0 -14449.8 497.9 26.4
 738|Private Thorsen||gq||A|0 -11313.9 -202.8 75.6
-739|Brother Nimetz||q||A|0 -11320.2 -193.3 76.2
+739|Brother Nimetz||q||A|0 -11376.5 -221.5 73.1;0 -11320.2 -193.3 76.2
 770|Corporal Kaleb||q||A|0 -11309.1 -187.4 75.6
 773|Krazek||q||B|0 -14453.3 501.5 26.4
 777|Amy Davenport|Tradeswoman|v||A|0 -9260.2 -2203.1 64.1
@@ -186,7 +187,7 @@ ns.NpcsPacked = [==[
 980|Grimnal|Mail & Plate Merchant|vr||H|0 -10392.0 -3257.0 22.0
 981|Hartash|Weapon Merchant|vr||H|0 -10399.5 -3270.4 22.0
 982|Thultash|Food & Drink Vendor|v||H|0 -10451.0 -3290.1 20.3
-983|Thultazor|Arcane Goods Vendor|v||H|0 -10462.3 -3319.7 38.9;0 -10428.6 -3273.0 20.5
+983|Thultazor|Arcane Goods Vendor|v||H|0 -10462.3 -3319.7 38.9;0 -10444.5 -3253.2 20.5;0 -10428.6 -3273.0 20.5
 984|Thralosh|Cloth & Leather Armor Merchant|vr||H|0 -10498.8 -3260.0 21.5;0 -10406.9 -3256.6 22.2
 985|Malosh|Warrior Trainer|gt|WARRIOR|H|0 -10502.0 -3252.7 21.2
 986|Haromm|Shaman Trainer|gqt|SHAMAN|H|0 -10506.9 -3328.2 20.9
@@ -213,11 +214,11 @@ ns.NpcsPacked = [==[
 1105|Jern Hornhelm|Explorers' League|q||A|0 -5359.1 -3020.9 319.6
 1139|Magistrate Bluntnose||q||A|0 -5305.5 -2948.0 334.2
 1141|Angus Stern|Head Chef|q||A|0 -9080.5 823.2 108.4
-1146|Vharr|Superior Weaponsmith|vr||H|0 -12386.5 168.1 2.9;0 -12357.8 155.6 4.3
+1146|Vharr|Superior Weaponsmith|vr||H|0 -12388.5 200.6 2.0;0 -12386.5 168.1 2.9;0 -12357.8 155.6 4.3
 1147|Hragran|Cloth & Leather Armor Merchant|vr||H|0 -12410.2 203.7 2.4
 1148|Nerrist|Trade Goods|v||H|0 -12412.3 134.0 3.9;0 -12400.3 173.1 2.6;0 -12360.5 167.9 3.0
-1149|Uthok|General Supplies|v||H|0 -12378.0 166.0 2.9;0 -12358.0 207.4 4.2
-1153|Torren Squarejaw|Explorers' League|q||A|0 -5366.2 -3021.7 319.6
+1149|Uthok|General Supplies|v||H|0 -12378.0 166.0 2.9;0 -12372.9 194.1 2.1;0 -12358.0 207.4 4.2
+1153|Torren Squarejaw|Explorers' League|q||A|0 -5366.2 -3021.7 319.6;0 -5341.4 -3016.2 324.8
 1154|Marek Ironheart||gq||A|0 -5621.8 -4248.9 408.0
 1156|Vyrin Swiftwind||gq||A|0 -5667.5 -4248.2 407.2
 1182|Brother Anton|Scarlet Crusade Emissary|q||A|1 215.1 1242.8 197.3
@@ -240,9 +241,9 @@ ns.NpcsPacked = [==[
 1239|First Mate Fitzsimmons||q||A|0 -3791.9 -840.3 10.0
 1240|Boran Ironclink|Armorer|vr||A|0 -5576.2 -422.0 397.4
 1241|Tognus Flintfire|Journeyman Blacksmith|gqt|Blacksmithing|A|0 -5582.4 -431.0 397.3
-1242|Karl Boran||q||A|0 -3762.4 -733.7 8.0
+1242|Karl Boran||q||A|0 -3762.4 -733.7 8.0;0 -3760.0 -780.8 10.5
 1243|Hegnar Rumbleshot|Gunsmith|gqv||A|0 -6015.5 -201.5 407.4
-1244|Rethiel the Greenwarden||q||A|0 -3261.5 -2720.7 9.5
+1244|Rethiel the Greenwarden||q||A|0 -3342.7 -2758.2 23.4;0 -3261.5 -2720.7 9.5
 1245|Kogan Forgestone||q||A|0 -5576.4 -429.8 397.3
 1246|Vosur Brakthel|Journeyman Alchemist|gt|Alchemy|A|0 -4863.0 -1238.0 501.8
 1247|Innkeeper Belm|Innkeeper|gqvi||A|0 -5601.6 -531.2 399.7
@@ -251,7 +252,7 @@ ns.NpcsPacked = [==[
 1252|Senir Whitebeard||q||A|0 -5644.4 -499.2 396.8
 1254|Foreman Stonebrow|Miners' League|q||A|0 -5726.6 -1600.3 386.1
 1256|Quarrymaster Thesten|Miners' League|q||A|0 -5676.3 -1604.1 383.4
-1257|Keldric Boucher|Arcane Goods Vendor|gv||A|0 -8865.0 631.8 96.2
+1257|Keldric Boucher|Arcane Goods Vendor|gv||A|0 -8865.0 631.8 96.2;0 -8863.2 596.7 92.6
 1261|Veron Amberstill|Ram Breeder|gqv||A|0 -5537.0 -1323.7 399.2
 1263|Yarlyn Amberstill||qv||A|0 -5547.6 -1306.5 398.4
 1265|Rudra Amberstill||q||A|0 -5513.8 -1304.7 404.6
@@ -272,9 +273,9 @@ ns.NpcsPacked = [==[
 1283|Mountaineer Kalmir||q||A|0 -5835.8 -2581.6 311.2
 1284|Archbishop Benedictus||q||A|0 -8522.6 848.8 106.7
 1285|Thurman Mullby|General Goods Vendor|gv||A|0 -8831.8 596.4 95.8
-1286|Edna Mullby|Trade Supplier|gv||A|0 -8821.2 598.2 95.7
-1287|Marda Weller|Weapons Merchant|gvr||A|0 -8787.7 609.6 96.9
-1289|Gunther Weller|Weapons Merchant|gvr||A|0 -8790.4 607.3 97.0
+1286|Edna Mullby|Trade Supplier|gv||A|0 -8839.8 632.9 95.0;0 -8821.2 598.2 95.7
+1287|Marda Weller|Weapons Merchant|gvr||A|0 -8859.7 655.2 96.0;0 -8817.6 635.5 94.0;0 -8787.7 609.6 96.9
+1289|Gunther Weller|Weapons Merchant|gvr||A|0 -8817.0 634.4 94.8;0 -8790.4 607.3 97.0
 1291|Carla Granger|Cloth Armor Merchant|vr||A|0 -8781.1 645.3 97.3
 1292|Maris Granger|Skinning Trainer|gt|Skinning|A|0 -8716.4 469.4 98.7
 1294|Aldric Moore|Mail Armor Merchant|gvr||A|0 -8774.0 647.3 97.3
@@ -324,7 +325,7 @@ ns.NpcsPacked = [==[
 1339|Mayda Thane|Cobbler|gvr||A|0 -8669.9 477.4 101.4
 1340|Mountaineer Kadrell||gq||A|0 -5367.6 -2936.2 327.6
 1341|Wilhelm Strang|Mail Armor Merchant|gvr||A|0 -8705.9 376.1 103.8
-1342|Mountaineer Rockgar||q||A|0 -4678.5 -2695.4 319.6
+1342|Mountaineer Rockgar||q||A|0 -4710.3 -2700.2 319.6;0 -4678.5 -2695.4 319.6
 1343|Mountaineer Stormpike||q||A|0 -4825.9 -2676.8 341.2
 1344|Prospector Ironband||q||A|0 -5694.6 -3812.4 321.7
 1345|Magmar Fellhew||q||A|0 -5713.8 -3783.8 323.0
@@ -345,7 +346,7 @@ ns.NpcsPacked = [==[
 1376|Beldin Steelgrill||q||A|0 -5489.0 -682.3 394.4
 1377|Pilot Stonegear||q||A|0 -5473.2 -641.8 393.3
 1378|Pilot Bellowfiz||q||A|0 -5466.5 -632.1 393.9
-1379|Miran||q||A|0 -5764.8 -3433.9 305.9
+1379|Miran||q||A|0 -5764.8 -3433.9 305.9;0 -5696.0 -3682.3 314.0;0 -5676.3 -3590.4 311.7
 1381|Krakk|Superior Armorer|vr||H|0 -12357.7 142.4 4.6
 1382|Mudduk|Superior Cook|gt|Cooking|H|0 -12358.8 220.8 4.1
 1383|Snarl|Expert Blacksmith|gt|Blacksmithing|H|1 2055.8 -4797.1 22.9
@@ -357,7 +358,7 @@ ns.NpcsPacked = [==[
 1411|Ian Strom|Rogue Trainer|gqt|ROGUE|B|0 -14450.8 509.7 21.9
 1416|Grimand Elmore||gq||A|0 -8387.1 685.2 95.4
 1422|Corporal Sethman||q||A|0 -11313.0 -182.6 75.3
-1427|Harlan Bagley||q||A|0 -8782.9 640.2 97.4
+1427|Harlan Bagley||q||A|0 -8826.0 624.9 94.0;0 -8782.9 640.2 97.4
 1428|Rema Schneider||q||A|0 -8777.6 713.5 99.6
 1429|Thurman Schneider||q||A|0 -8961.8 809.2 109.6
 1430|Tomas|Cook|gt|Cooking|A|0 -9467.0 -4.5 57.0
@@ -383,11 +384,11 @@ ns.NpcsPacked = [==[
 1458|Telurinon Moonshadow|Herbalism Trainer|t|Herbalism|A|0 -3687.1 -720.0 11.2
 1459|Naela Trance|Bowyer|vr||A|0 -3758.3 -855.7 10.0
 1460|Unger Statforth|Horse Breeder|gv||A|0 -3645.8 -744.1 9.9
-1461|Murndan Derth|Gunsmith|vr||A|0 -3790.2 -857.9 11.6
-1462|Edwina Monzor|Fletcher|vr||A|0 -3755.3 -849.3 10.0
+1461|Murndan Derth|Gunsmith|vr||A|0 -3790.2 -857.9 11.6;0 -3767.9 -843.3 9.5
+1462|Edwina Monzor|Fletcher|vr||A|0 -3787.1 -835.3 9.5;0 -3755.3 -849.3 10.0
 1463|Falkan Armonis|Reagent Vendor|v||A|0 -3704.2 -734.7 10.8
 1464|Innkeeper Helbrek|Innkeeper|gqvi||A|0 -3827.9 -831.9 10.1
-1465|Drac Roughcut|Tradesman|qv||A|0 -5391.7 -2974.9 325.9
+1465|Drac Roughcut|Tradesman|qv||A|0 -5391.7 -2974.9 325.9;0 -5370.4 -2949.7 324.1
 1466|Gretta Finespindle|Journeyman Leatherworker|gqt|Leatherworking|A|0 -4742.7 -1020.5 504.5
 1469|Vrok Blunderblast|Gunsmith|vr||A|0 -5286.9 -2982.0 341.8
 1470|Ghak Healtouch|Journeyman Alchemist|gqt|Alchemy|A|0 -5395.9 -3016.2 327.7
@@ -409,7 +410,7 @@ ns.NpcsPacked = [==[
 1500|Coleman Farthing||q||H|0 2262.3 244.3 33.7
 1515|Executor Zygand||q||H|0 2278.1 295.6 36.8
 1518|Apothecary Johaan|Royal Apothecary Society|q||H|0 2259.0 347.0 36.1
-1519|Deathguard Simmer||gq||H|0 2205.8 1184.5 32.3
+1519|Deathguard Simmer||gq||H|0 2172.1 1267.4 51.4;0 2205.8 1184.5 32.3
 1521|Gretchen Dedmar||q||H|0 2249.1 236.8 41.3
 1560|Yvette Farthing||q||H|0 2252.8 250.7 34.3
 1568|Undertaker Mordo||q||H|0 1679.0 1667.9 135.9
@@ -420,7 +421,7 @@ ns.NpcsPacked = [==[
 1573|Gryth Thurden|Gryphon Master|gqf||A|0 -4821.1 -1152.4 502.3
 1632|Adele Fielder|Journeyman Leatherworker|gt|Leatherworking|A|0 -9375.7 -74.5 64.5
 1645|Quartermaster Hicks|Master Weaponsmith|vr||A|0 -9652.3 654.7 38.7
-1646|Baros Alexston|City Architect|q||A|0 -8550.2 719.7 101.8
+1646|Baros Alexston|City Architect|q||A|0 -8586.7 746.9 96.8;0 -8550.2 719.7 101.8
 1650|Terry Palin|Lumberjack|v||A|0 -9404.9 -1343.5 50.1
 1651|Lee Brown|Fisherman|gt|Fishing|A|0 -9382.1 -117.0 59.0
 1652|Deathguard Burgess||gq||H|0 2270.7 280.0 36.7
@@ -435,7 +436,7 @@ ns.NpcsPacked = [==[
 1678|Vernon Hale|Bait and Tackle Supplier|v||A|0 -9267.6 -2167.6 62.7
 1679|Avarus Kharag||q||A|0 -5719.5 -1553.7 383.0
 1680|Matthew Hooper|Fishing Trainer|gt|Fishing|A|0 -9315.4 -2156.7 63.5
-1681|Brock Stoneseeker|Mining Trainer|gqt|Mining|A|0 -5366.9 -3014.9 319.6
+1681|Brock Stoneseeker|Mining Trainer|gqt|Mining|A|0 -5366.9 -3014.9 319.6;0 -5350.4 -3019.9 326.5
 1682|Yanni Stoutheart|General Supplies|qv||A|0 -5381.9 -2952.5 322.1
 1683|Warg Deepwater|Fisherman|gqt|Fishing|A|0 -5217.7 -3112.4 301.2
 1684|Khara Deepwater|Fishing Supplies|qv||A|0 -5210.1 -3104.7 303.2
@@ -468,6 +469,7 @@ ns.NpcsPacked = [==[
 1854|High Priest Thel'danis||q||A|0 979.7 -1821.6 80.5
 1855|Tirion Fordring||gq||B|0 2623.8 -2470.6 71.2;0 2672.0 -2478.3 72.7
 1872|Tharek Blackstone||q||A|0 -5573.8 -464.5 402.1
+1883|Scarlet Worker||||B|0 2818.6 -1504.1 146.0
 1901|Kelstrum Stonebreaker|Warrior Trainer|gqt|WARRIOR|A|0 -5044.9 -1243.1 507.8
 1931|Captured Scarlet Zealot||q||H|0 2292.4 233.1 27.3
 1937|Apothecary Renferrel|Royal Apothecary Society|q||H|0 522.4 1652.3 125.8;0 543.2 1567.5 131.9
@@ -481,7 +483,7 @@ ns.NpcsPacked = [==[
 1963|Vidra Hearthstove||q||A|0 -5394.1 -2954.4 322.1
 1965|Mountaineer Thalos||q||A|0 -6235.9 153.0 428.4
 1977|Senator Mehr Stonehallow||q||A|0 -5714.7 -1580.0 383.3
-1978|Deathstalker Erland||q||H|0 1291.1 1166.5 52.9;0 1409.7 1090.3 53.8
+1978|Deathstalker Erland||q||H|0 1291.1 1166.5 52.9;0 1326.9 1108.8 51.9;0 1409.7 1090.3 53.8
 1992|Tarindrella||q||A|1 10296.9 870.2 1335.9
 2041|Ancient Protector||||A|1 9883.0 900.0 1307.9;1 9953.2 2042.4 1329.1;1 9955.4 1939.1 1328.4
 2046|Andrew Krighton|Armorer & Shieldcrafter|vr||A|0 -9464.1 87.9 58.3
@@ -499,15 +501,15 @@ ns.NpcsPacked = [==[
 2084|Natheril Raincaller|General Goods|qv||A|1 7073.9 -3969.7 745.7
 2086|Valstag Ironjaw||q||A|0 -3716.1 -807.1 10.1
 2092|Pilot Longbeard|Ironforge Siege Brigade|q||A|0 -5065.2 -1288.6 502.0
-2093|Einar Stonegrip||q||A|0 -3233.0 -2453.8 15.5
-2094|James Halloran||q||A|0 -3684.2 -743.0 10.1
+2093|Einar Stonegrip||q||A|0 -3258.8 -2431.6 18.4;0 -3233.0 -2453.8 15.5;0 -3191.9 -2456.1 9.6
+2094|James Halloran||q||A|0 -3684.2 -743.0 10.1;0 -3671.6 -779.2 10.5
 2096|Tarrel Rockweaver||q||A|0 -3586.0 -865.2 12.9
 2097|Harlo Barnaby||q||A|0 -3688.6 -838.1 11.2
 2099|Maiden's Virtue Crewman||q||A|0 -3915.3 -627.7 4.8;0 -3914.2 -619.9 5.0;0 -3904.4 -619.8 4.8;0 -3892.1 -661.0 8.2;0 -3869.3 -598.3 6.2;0 -3858.5 -812.5 8.1;0 -3850.3 -730.7 8.5;0 -3842.7 -737.8 8.7;0 -3838.2 -794.1 8.3;0 -3785.0 -750.9 8.1;0 -3755.8 -631.0 8.8;0 -3731.0 -591.8 6.5;0 -3730.8 -699.3 8.2
 2104|Captain Stoutfist||q||A|0 -3732.3 -797.6 4.5
 2105|Mountaineer Dokkin||q||A|0 -4490.6 -2691.1 267.0
 2107|Gaerolas Talvethren||q||A|1 9845.1 440.9 1317.3
-2111|Sida||q||A|0 -3746.3 -877.4 10.1
+2111|Sida||q||A|0 -3791.6 -820.5 9.4;0 -3746.3 -877.4 10.1
 2113|Archibald Kava|Cloth & Leather Armor Merchant|vr||H|0 1859.4 1568.8 94.3
 2114|Faruza|Apprentice Herbalist|gqt|Herbalism|H|0 2267.3 331.6 35.2
 2115|Joshua Kien|General Supplies|qv||H|0 1866.0 1574.5 94.4
@@ -515,7 +517,7 @@ ns.NpcsPacked = [==[
 2117|Harold Raims|Apprentice Weaponsmith|vr||H|0 1836.2 1569.2 96.6
 2118|Abigail Shiel|Trade Supplies|qv||H|0 2259.7 275.6 34.9
 2119|Dannal Stern|Warrior Trainer|gqt|WARRIOR|H|0 1862.5 1556.3 94.9
-2121|Shadow Priest Allister||q||H|0 505.4 1545.0 127.9;0 520.6 1602.9 126.5
+2121|Shadow Priest Allister||q||H|0 500.2 1585.4 126.7;0 503.2 1592.0 127.2;0 505.4 1545.0 127.9;0 520.6 1602.9 126.5
 2122|David Trias|Rogue Trainer|gqt|ROGUE|H|0 1859.7 1563.3 94.4
 2123|Dark Cleric Duesten|Priest Trainer|gqt|PRIEST|H|0 1848.3 1627.6 97.0
 2124|Isabella|Mage Trainer|gqt|MAGE|H|0 1847.4 1635.5 97.0
@@ -526,7 +528,7 @@ ns.NpcsPacked = [==[
 2130|Marion Call|Rogue Trainer|gqt|ROGUE|H|0 2271.0 243.0 41.2
 2131|Austil de Mon|Warrior Trainer|gqt|WARRIOR|H|0 2254.8 238.4 33.7
 2132|Carolai Anise|Journeyman Alchemist|gqt|Alchemy|H|0 2265.2 347.6 36.1
-2134|Mrs. Winters|General Supplies|qv||H|0 2253.2 269.8 34.4
+2134|Mrs. Winters|General Supplies|qv||H|0 2193.6 239.9 34.2;0 2253.2 269.8 34.4
 2135|Abe Winters|Apprentice Armorer|vr||H|0 2237.8 312.3 36.8
 2136|Oliver Dwor|Apprentice Weaponsmith|vr||H|0 2229.1 316.8 36.7
 2137|Eliza Callen|Leather Armor Merchant|vr||H|0 2246.3 308.2 36.8
@@ -538,22 +540,23 @@ ns.NpcsPacked = [==[
 2155|Sentinel Shayla Nightbreeze||q||A|1 10091.4 1664.9 1325.0
 2198|Crier Goodman||gq||A|0 -8854.0 743.1 100.8
 2211|Captured Mountaineer||q||H|0 2288.9 234.3 27.2
-2214|Deathstalker Lesh||q||H|0 -611.3 401.5 83.1;0 -591.5 468.8 82.4
-2215|High Executor Darthalia||q||H|0 -36.3 -927.9 54.5
+2214|Deathstalker Lesh||q||H|0 -611.3 401.5 83.1;0 -591.5 468.8 82.4;0 -582.3 436.7 80.4
+2215|High Executor Darthalia||q||H|0 -36.3 -927.9 54.5;0 -22.4 -866.9 57.7
 2216|Apothecary Lydon|Royal Apothecary Society|q||H|0 -6.6 -899.4 57.6
 2226|Karos Razok|Bat Handler|gqf||H|0 473.9 1534.0 132.0
 2227|Sharlindra||q||H|10001 1277.5 320.3 -60.0
-2228|Lieutenant Farren Orinelle||q||A|0 -845.6 -580.2 11.7
+2228|Lieutenant Farren Orinelle||q||A|0 -845.6 -580.2 11.7;0 -838.3 -550.5 12.7
 2229|Krusk||q||H|0 -40.7 -957.0 56.3
 2230|Umpi||q||H|0 -8.4 -902.9 57.5
 2238|Tog'thar||gq||H|0 -445.6 -1485.2 92.0
 2239|Drull||gq||H|0 -486.4 -1344.8 53.7
-2263|Marshal Redpath||q||A|0 -853.0 -516.4 12.1
+2260|Syndicate Rogue||||B|0 -472.7 -1490.0 91.5
+2263|Marshal Redpath||q||A|0 -853.0 -516.4 12.1;0 -844.5 -545.9 15.1
 2264|Hillsbrad Tailor||gvt||A|0 -548.9 -109.8 46.6;0 -544.2 -111.7 46.6
 2265|Hillsbrad Apprentice Blacksmith||qv||A|0 -596.7 46.1 49.2;0 -596.7 69.9 45.1;0 -577.7 44.0 50.0;0 -563.1 23.0 48.2;0 -548.9 55.3 51.6;0 -536.5 69.2 54.0
 2274|Stanley||q||B|0 -353.5 21.4 54.8
 2276|Magistrate Henry Maleb||q||A|0 -861.0 -473.7 13.4
-2277|Loremaster Dibbs||q||A|0 -817.9 -551.6 15.4
+2277|Loremaster Dibbs||q||A|0 -849.4 -542.7 10.6;0 -817.9 -551.6 15.4
 2278|Melisara||q||H|0 -80.6 -880.2 55.3;0 -40.5 -937.5 54.4;0 -32.2 -912.5 55.7
 2285|Count Remington Ridgewell|House of Nobles|q||A|0 -8549.9 386.1 108.5
 2299|Borgus Stoutarm|Gryphon Master|gqf||A|0 -8365.1 -2736.9 185.7
@@ -570,36 +573,36 @@ ns.NpcsPacked = [==[
 2357|Merideth Carlson|Horse Breeder|gqv||A|0 -783.6 -603.3 15.2
 2361|Tamara Armstrong||q||A|0 -846.4 -562.7 18.6
 2362|Hemmit Armstrong||q||A|0 -849.4 -561.3 18.6
-2363|Apprentice Honeywell||q||A|0 -814.0 -560.3 16.5
+2363|Apprentice Honeywell||q||A|0 -823.5 -535.6 17.7;0 -814.0 -560.3 16.5
 2364|Neema|Waitress|qv||A|0 -863.8 -569.4 11.3
 2365|Bront Coldcleave|Butcher|qv||A|0 -820.3 -493.2 16.5
-2366|Barkeep Kelly|Bartender|qv||A|0 -849.5 -583.5 11.7
+2366|Barkeep Kelly|Bartender|qv||A|0 -865.1 -553.8 11.5;0 -849.5 -583.5 11.7
 2367|Donald Rabonne|Fisherman|gqt|Fishing|A|0 -902.1 -558.3 7.0
 2378|Kundric Zanden|Town Historian|q||A|0 -859.0 -489.7 13.4
 2379|Caretaker Smithers||q||A|0 -706.3 -574.3 25.4
-2380|Nandar Branson|Alchemy Supplies|qv||A|0 -818.2 -563.2 16.5
+2380|Nandar Branson|Alchemy Supplies|qv||A|0 -853.9 -557.3 13.2;0 -818.2 -563.2 16.5
 2381|Micha Yance|Trade Goods|qv||A|0 -773.9 -499.3 18.9
 2382|Darren Malvew|Stablehand|q||A|0 -793.9 -610.8 15.2
 2383|Lindea Rabonne|Tackle and Bait|qv||A|0 -900.2 -553.4 7.0
 2388|Innkeeper Shay|Innkeeper|gqvi||H|0 -6.0 -942.3 57.2
 2389|Zarise|Bat Handler|gqf||H|0 2.7 -857.9 58.9
-2390|Aranae Venomblood|Herbalist|gqt|Herbalism|H|0 -16.4 -908.1 56.2
+2390|Aranae Venomblood|Herbalist|gqt|Herbalism|H|0 -78.9 -881.0 55.5;0 -26.3 -928.4 56.5;0 -16.4 -908.1 56.2
 2391|Serge Hinott|Expert Alchemist|gqt|Alchemy|H|0 -9.3 -905.5 57.6
 2393|Christoph Jeffcoat|Tradesman|gqv||H|0 -6.2 -926.6 57.2
 2394|Mallen Swain|Tailoring Supplies|qv||H|0 -47.6 -914.2 55.8
 2397|Derak Nightfall|Cook|gv||H|0 -14.0 -952.2 56.3
 2399|Daryl Stack|Master Tailor|gqt|Tailoring|H|0 -43.4 -973.3 57.0;0 -37.8 -943.3 56.1
-2401|Kayren Soothallow|General Goods|qv||H|0 -76.6 -882.0 55.8;0 -24.8 -935.2 55.3
+2401|Kayren Soothallow|General Goods|qv||H|0 -76.6 -882.0 55.8;0 -25.8 -878.8 57.3;0 -24.8 -935.2 55.3
 2404|Blacksmith Verringtan||vr||A|0 -547.7 39.1 49.4
 2409|Felicia Maline|Gryphon Master|gqf||A|0 -10513.8 -1258.8 41.5
 2410|Magus Wordeen Voidglare||q||H|0 -44.7 -904.6 57.3
 2418|Deathguard Samsa||q||H|0 -20.3 -920.9 55.4
 2419|Deathguard Humbert||q||H|0 -31.1 -941.5 54.7
 2425|Varimathras||gq||H|10001 1287.8 333.5 -60.0
-2429|Novice Thaivand||q||H|0 -19.5 -977.4 55.9
+2429|Novice Thaivand||q||H|0 -19.5 -977.4 55.9;0 -18.3 -951.0 54.5
 2430|Chef Jessen||q||A|0 -851.8 -593.7 11.7
 2432|Darla Harris|Gryphon Master|gqf||A|0 -715.1 -512.1 26.7
-2437|Keeper Bel'varil||q||H|0 -46.6 -901.3 57.3
+2437|Keeper Bel'varil||q||H|0 -46.6 -901.3 57.3;0 -16.9 -914.5 55.6
 2438|Bartolo Ginsetti||q||A|0 -784.7 -515.1 17.7
 2439|Major Samuelson|Stormwind City Guard|gq||A|0 -8421.2 405.5 121.0
 2455|Olivia Burnside|Banker|gb||A|0 -8931.2 605.8 99.6
@@ -608,11 +611,11 @@ ns.NpcsPacked = [==[
 2458|Randolph Montague|Banker|b||H|10001 1600.0 240.7 -52.1
 2459|Mortimer Montague|Banker|b||H|10001 1595.9 236.1 -52.1
 2460|Barnum Stonemantle|Banker|b||A|0 -4877.4 -990.0 504.0
-2461|Bailey Stonemantle|Banker|b||A|0 -4886.6 -997.6 504.0
+2461|Bailey Stonemantle|Banker|b||A|0 -4923.5 -942.2 502.0;0 -4886.6 -997.6 504.0
 2464|Commander Aggro'gosh||gq||H|0 -12398.4 168.0 3.1;0 -12393.2 210.9 2.0;0 -12392.3 258.1 1.9;0 -12359.7 169.6 3.0
-2465|Far Seer Mok'thardin||gq||H|0 -12412.8 171.2 3.4;0 -12379.8 232.5 2.7
+2465|Far Seer Mok'thardin||gq||H|0 -12412.8 171.2 3.4;0 -12383.6 175.9 2.4;0 -12379.8 232.5 2.7
 2466|Mountaineer Grugelm||q||A|0 -4435.5 -2566.6 235.0
-2468|Mountaineer Thar||q||A|0 -4483.2 -2693.9 266.1
+2468|Mountaineer Thar||q||A|0 -4483.2 -2693.9 266.1;0 -4463.8 -2683.5 266.0
 2469|Mountaineer Rharen||q||A|0 -4446.8 -2676.7 266.1
 2477|Gradok|Horde Runner|q||H|0 -5717.6 -3523.2 303.4
 2478|Haren Swifthoof|Horde Runner|q||H|0 -5721.2 -3523.4 302.9
@@ -625,18 +628,18 @@ ns.NpcsPacked = [==[
 2487|Fleet Master Seahorn|Blackwater Raiders|gq||B|0 -14444.8 486.8 28.8
 2488|Deeg|Blackwater Raiders|q||B|0 -14459.2 503.0 26.4
 2489|Milstaff Stormeye|Portal Trainer|gqt|MAGE|A|0 -4606.5 -915.2 501.1
-2490|First Mate Crazz|Blackwater Raiders|q||B|0 -14411.1 428.0 9.0
+2490|First Mate Crazz|Blackwater Raiders|q||B|0 -14411.1 428.0 9.0;0 -14365.6 433.0 -2.4
 2491|Whiskey Slim|Blackwater Raiders|gq||B|0 -14463.6 489.3 15.2
 2492|Lexington Mortaim|Portal Trainer|gqt|MAGE|H|10001 1778.2 65.5 -46.2
 2493|Dizzy One-Eye|Blackwater Raiders|q||B|0 -14397.6 396.3 22.7
 2494|Privateer Bloads||q||B|0 -14418.2 513.5 5.0
 2495|Drizzlik||q||B|0 -14469.6 415.4 25.5
 2496|Baron Revilgaz||gq||B|0 -14439.0 483.5 28.9
-2497|Nimboya||q||H|0 -12348.2 168.5 3.2
+2497|Nimboya||q||H|0 -12399.8 217.1 2.0;0 -12348.2 168.5 3.2;0 -12319.5 183.0 4.8
 2498|Crank Fizzlebub||q||B|0 -14453.4 490.3 15.2
-2499|Markel Smythe||q||B|0 -14355.9 433.4 7.6
-2500|Captain Hecklebury Smotts||q||B|0 -14300.4 517.4 9.0
-2501|"Sea Wolf" MacKinley||q||B|0 -14447.4 448.0 15.8
+2499|Markel Smythe||q||B|0 -14355.9 433.4 7.6;0 -14329.4 458.7 -5.9
+2500|Captain Hecklebury Smotts||q||B|0 -14325.1 471.1 -4.8;0 -14300.4 517.4 9.0
+2501|"Sea Wolf" MacKinley||q||B|0 -14447.4 448.0 15.8;0 -14432.6 428.6 0.7
 2502|"Shaky" Phillipe||q||B|0 -14299.4 504.6 9.1
 2504|Donyal Tovald|Librarian|q||A|0 -8344.7 418.9 122.4
 2506|Mountaineer Harn||q||A|0 -5416.0 -2996.4 350.5
@@ -657,20 +660,23 @@ ns.NpcsPacked = [==[
 2525|Mountaineer Barn||q||A|0 -4695.4 -3192.1 310.2
 2526|Mountaineer Morlic||q||A|0 -4747.9 -3269.1 310.3
 2527|Mountaineer Angst||q||A|0 -4753.1 -3333.1 310.3
-2528|Mountaineer Haggil||q||A|0 -4685.1 -3459.0 310.1
+2528|Mountaineer Haggil||q||A|0 -4733.7 -3507.7 298.9;0 -4685.1 -3459.0 310.1
 2542|Catelyn the Blade|Blackwater Raiders|q||B|0 -14467.0 479.8 20.5
 2543|Archmage Ansirem Runeweaver|Kirin Tor|q||A|0 34.9 255.9 42.0
+2590|Syndicate Conjuror||||B|0 -1654.3 -1849.8 79.0
 2594|Sprogger||q||B|0 -14301.7 519.8 8.9
 2607|Prince Galen Trollbane||q||A|0 -1528.0 -1887.8 70.2
 2608|Commander Amaren||q||A|0 -1255.3 -2521.5 21.1
 2610|Shakes O'Breen|Blackwater Raiders|q||B|0 -2086.3 -2028.8 3.2
 2612|Lieutenant Valorcall||q||A|0 -1383.3 -2071.6 62.6
-2616|Privateer Groy||q||B|1 -3896.2 -4588.8 9.2
+2616|Privateer Groy||q||B|1 -3896.2 -4588.8 9.2;1 -3839.1 -4527.7 9.8
 2622|Sly Garrett|Shady Goods|v||B|0 -14437.3 408.2 15.1
 2625|Viznik Goldgrubber|Banker|b||B|0 -14426.2 527.3 5.2
 2626|Old Man Heming|Fisherman|v||B|0 -14451.3 471.2 4.3
 2627|Grarnik Goodstitch|Expert Tailor|gt|Tailoring|B|0 -14437.8 384.8 32.4
 2634|Princess Poobah||q||B|0 -14596.7 -238.0 24.9
+2645|Vilebranch Shadow Hunter||||B|0 -304.4 -3774.7 238.1
+2646|Vilebranch Blood Drinker||||B|0 -344.7 -3783.2 238.3
 2663|Narkk|Pirate Supplies|gv||B|0 -14334.8 425.7 6.7
 2664|Kelsey Yance|Cook|v||B|0 -14331.2 419.3 6.7
 2668|Danielle Zipstitch|Tailoring Supplies|v||A|0 -10536.7 -1215.2 33.0
@@ -681,31 +687,31 @@ ns.NpcsPacked = [==[
 2682|Fradd Swiftgear|Engineering Supplies|qv||A|0 -2857.9 -1481.3 10.2
 2683|Namdo Bizzfizzle|Engineering Supplies|qv||A|0 -4923.1 725.5 253.1
 2684|Rizz Loosebolt|Engineering Supplies|qv||B|0 843.6 -541.1 139.9
-2685|Mazk Snipeshot|Engineering Supplies|v||B|0 -14364.5 402.1 6.7
+2685|Mazk Snipeshot|Engineering Supplies|v||B|0 -14368.0 430.3 -3.4;0 -14364.5 402.1 6.7
 2687|Gnaz Blunderflame|Engineering Supplies|v||B|0 -12666.6 -1032.1 98.0
 2688|Ruppo Zipcoil|Engineering Supplies|qv||B|0 497.5 -2896.6 165.9
-2695|Sara Balloo||q||A|0 -4924.3 -1215.7 502.6
+2695|Sara Balloo||q||A|0 -4980.7 -1228.5 503.1;0 -4924.3 -1215.7 502.6
 2696|Foggy MacKreel||q||A|0 -2356.7 -2423.4 74.9
 2697|Clyde Ranthal|Leatherworking Supplies|qv||A|0 -9601.1 -3503.2 122.0
 2698|George Candarte|Leatherworking Supplies|qv||H|0 -415.5 -1878.0 73.3
 2699|Rikqiz|Leatherworking Supplies|v||B|0 -14404.0 402.9 23.1
-2700|Captain Nials||gq||A|0 -1274.7 -2516.6 21.5
-2703|Zengu||q||H|0 -948.3 -3523.5 71.0
+2700|Captain Nials||gq||A|0 -1274.7 -2516.6 21.5;0 -1240.5 -2515.2 21.2
+2703|Zengu||q||H|0 -1000.0 -3509.9 60.4;0 -948.3 -3523.5 71.0;0 -919.3 -3516.4 70.1
 2704|Hanashi|Weapon Master|gqt|Weapon|H|1 2090.3 -4824.2 24.2
 2705|Brewmeister Bilger||q||A|0 -853.0 -601.6 4.5
 2706|Tor'gan||q||H|0 -1004.3 -3556.5 57.3;0 -961.5 -3490.4 53.6
 2708|Archmage Malin||gq||A|0 -9009.0 845.4 105.9
 2711|Phin Odelic||q||A|0 -859.6 -544.5 10.1
-2712|Quae||q||A|0 -1425.7 -3033.3 32.9
-2713|Kinelory||q||A|0 -1427.4 -3035.2 32.3
+2712|Quae||q||A|0 -1425.7 -3033.3 32.9;0 -1422.4 -2983.5 37.5
+2713|Kinelory||q||A|0 -1547.7 -3036.4 13.1;0 -1454.0 -2966.8 38.9;0 -1427.4 -3035.2 32.3;0 -1419.9 -3080.4 23.7
 2737|Durtham Greldon||t||A|0 -4648.2 -1118.8 508.6
 2738|Stromgarde Cavalryman||q||A|0 -1382.9 -2065.8 62.3;0 -1380.1 -2069.0 62.4
 2766|Lolo the Lookout|Blackwater Raiders|q||B|0 -2117.7 -2010.8 6.3;0 -2081.0 -2063.4 1.1
 2767|First Mate Nilzlix|Blackwater Raiders|q||B|0 -2089.0 -2047.4 3.5
 2768|Professor Phizzlethorpe|Blackwater Raiders|q||B|0 -2066.5 -2086.0 9.1
 2769|Captain Steelgut|Blackwater Raiders|q||B|0 -2072.4 -2090.8 9.3
-2770|Tallow||q||H|0 -17.6 -913.1 55.9
-2771|Drum Fel||gq||H|0 -947.5 -3539.4 71.0
+2770|Tallow||q||H|0 -62.0 -943.8 54.8;0 -17.6 -913.1 55.9
+2771|Drum Fel||gq||H|0 -947.5 -3539.4 71.0;0 -918.2 -3524.1 70.5
 2772|Korin Fel||q||H|0 -927.0 -3532.1 71.1
 2774|Doctor Draxlegauge|Blackwater Raiders|q||B|0 -2064.0 -2085.5 9.2
 2780|Caretaker Nevlin||q||A|0 -1560.8 -1918.5 47.1
@@ -731,7 +737,7 @@ ns.NpcsPacked = [==[
 2814|Narj Deepslice|Butcher|qv||A|0 -1275.9 -2506.2 22.0
 2816|Androd Fadran|Leatherworking Supplies|qv||A|0 -1257.2 -2489.4 22.1
 2817|Rigglefuzz||q||B|0 -6797.9 -3196.5 264.1;0 -6767.3 -3133.6 240.7
-2818|Slagg|Superior Butcher|gqt|Cooking|H|0 -993.3 -3507.7 59.3;0 -944.9 -3533.6 71.5
+2818|Slagg|Superior Butcher|gqt|Cooking|H|0 -993.3 -3507.7 59.3;0 -944.9 -3533.6 71.5;0 -918.8 -3524.1 70.5
 2819|Tunkk|Leatherworking Supplies|qv||H|0 -963.5 -3560.8 58.8
 2820|Graud|General Goods|qv||H|0 -910.3 -3534.8 72.8
 2821|Keena|Trade Goods|qv||H|0 -918.9 -3533.8 72.8
@@ -740,7 +746,7 @@ ns.NpcsPacked = [==[
 2835|Cedrik Prose|Gryphon Master|gqf||A|0 -1239.7 -2513.0 22.2
 2836|Brikk Keencraft|Master Blacksmith|gt|Blacksmithing|B|0 -14383.0 370.8 24.0
 2837|Jaxin Chong|Expert Alchemist|gt|Alchemy|B|0 -14486.7 431.5 34.7
-2838|Crazk Sparks|Fireworks Merchant|v||B|0 -14430.2 411.0 15.4
+2838|Crazk Sparks|Fireworks Merchant|v||B|0 -14443.3 434.3 0.1;0 -14430.2 411.0 15.4
 2839|Haren Kanmae|Superior Bowyer|vr||B|0 -14340.6 414.6 6.7
 2840|Kizz Bluntstrike|Macecrafter|vr||B|0 -14368.6 416.8 6.7
 2842|Wigcik|Superior Fisherman|v||B|0 -14444.0 433.8 4.3
@@ -752,7 +758,7 @@ ns.NpcsPacked = [==[
 2849|Qixdi Goodstitch|Cloth Armor and Accessories|vr||B|0 -14468.3 424.6 25.5
 2851|Urda|Wind Rider Master|gqf||H|0 -918.2 -3495.5 70.5
 2855|Snang|Journeyman Tailor|gqt|Tailoring|H|1 1813.3 -4563.3 22.9
-2856|Angrun|Superior Herbalist|t|Herbalism|H|0 -12401.8 157.0 3.0;0 -12359.3 158.4 3.0;0 -12335.5 163.2 3.1
+2856|Angrun|Superior Herbalist|t|Herbalism|H|0 -12401.8 157.0 3.0;0 -12401.8 224.6 1.9;0 -12359.3 158.4 3.0;0 -12335.5 163.2 3.1
 2857|Thund|Journeyman Engineer|gqt|Engineering|H|1 2048.0 -4746.0 29.2
 2858|Gringer|Wind Rider Master|gqf||H|0 -14448.6 506.1 26.4;0 -14392.2 568.4 -4.1
 2859|Gyll|Gryphon Master|gqf||A|0 -14477.9 464.1 36.5
@@ -769,7 +775,7 @@ ns.NpcsPacked = [==[
 2913|Archaeologist Hollee|Explorers' League|q||A|1 6506.4 489.3 6.8
 2916|Historian Karnik||gq||A|0 -4631.6 -1326.7 503.5
 2917|Prospector Remtravel|Explorers' League|q||A|1 4678.6 601.6 18.5
-2918|Advisor Belgrum||q||A|0 -4620.5 -1325.1 503.5
+2918|Advisor Belgrum||q||A|0 -4645.2 -1291.9 504.0;0 -4620.5 -1325.1 503.5
 2920|Lucien Tosselwrench||gq||B|0 -6725.5 -2690.0 242.0;0 -6686.7 -2733.7 242.0;0 -6623.2 -2721.5 244.7
 2921|Lotwil Veriatus||q||B|0 -6690.2 -2734.7 242.0;0 -6633.7 -2724.6 243.4
 2930|Sentinel Glynda Nal'Shea||q||A|1 6437.9 472.2 7.9
@@ -779,7 +785,7 @@ ns.NpcsPacked = [==[
 2947|Harken Windtotem||q||H|1 -2304.8 -454.8 -5.4
 2948|Mull Thunderhorn||q||H|1 -2341.4 -445.4 -6.4
 2980|Grull Hawkwind||gq||H|1 -2912.7 -257.5 53.0
-2981|Chief Hawkwind||gq||H|1 -2877.9 -221.8 54.9
+2981|Chief Hawkwind||gq||H|1 -2951.0 -338.0 55.1;1 -2877.9 -221.8 54.9
 2982|Seer Graytongue||q||H|1 -3430.3 -139.3 103.2
 2984|Seer Wiserunner||q||H|1 -1508.9 367.2 62.8
 2985|Ruul Eagletalon||q||H|1 -2397.1 -384.8 -2.2
@@ -805,12 +811,12 @@ ns.NpcsPacked = [==[
 3009|Bena Winterhoof|Expert Alchemist|gqt|Alchemy|H|1 -1080.8 30.1 140.9
 3010|Mani Winterhoof|Alchemy Supplies|qv||H|1 -1084.8 21.8 140.9
 3011|Teg Dawnstrider|Expert Enchanter|gt|Enchanting|H|1 -1185.0 30.1 178.2;1 -1110.9 47.9 140.5
-3012|Nata Dawnstrider|Enchanting Supplies|qv||H|1 -1170.0 32.7 146.0;1 -1119.7 47.1 141.5
+3012|Nata Dawnstrider|Enchanting Supplies|qv||H|1 -1170.0 32.7 146.0;1 -1119.7 47.1 141.5;1 -1089.0 -10.3 141.3
 3013|Komin Winterhoof|Herbalism Trainer|t|Herbalism|H|1 -1131.2 -4.7 143.6
 3014|Nida Winterhoof|Herbalism Supplier|qv||H|1 -1125.3 -0.7 143.8
 3015|Kuna Thunderhorn|Bowyer & Fletching Goods|vr||H|1 -1168.0 26.1 145.8;1 -1138.0 40.7 144.0
 3016|Tand|Basket Weaver|qv||H|1 -1136.1 32.0 144.7;1 -1088.2 4.7 140.7
-3017|Nan Mistrunner|Fruit Vendor|qv||H|1 -1145.7 22.6 145.4
+3017|Nan Mistrunner|Fruit Vendor|qv||H|1 -1145.7 22.6 145.4;1 -1103.5 7.0 142.3
 3018|Hogor Thunderhoof|Guns Merchant|vr||H|1 -1247.1 -63.1 163.0;1 -1198.4 -22.2 164.4;1 -1162.7 24.8 142.3
 3019|Delgo Ragetotem|Axe Merchant|vr||H|1 -1248.2 -47.7 164.4
 3020|Etu Ragetotem|Mace & Staff Merchant|vr||H|1 -1255.6 -38.5 164.4
@@ -819,7 +825,7 @@ ns.NpcsPacked = [==[
 3023|Sura Wildmane|War Harness Vendor|vr||H|1 -1232.9 -21.8 164.9
 3025|Kaga Mistrunner|Meat Vendor|qv||H|1 -1182.5 -29.3 164.6
 3026|Aska Mistrunner|Cooking Trainer|gqt|Cooking|H|1 -1219.6 -12.7 165.9
-3027|Naal Mistrunner|Cooking Supplier|qv||H|1 -1215.0 -15.5 166.1
+3027|Naal Mistrunner|Cooking Supplier|qv||H|1 -1215.0 -15.5 166.1;1 -1200.8 5.8 165.4;1 -1139.5 19.7 144.0
 3028|Kah Mistrunner|Fishing Trainer|gqt|Fishing|H|1 -1198.4 -22.2 164.4;1 -1172.8 -69.2 162.3
 3029|Sewa Mistrunner|Fishing Supplier|qv||H|1 -1201.3 17.8 164.2;1 -1177.2 -65.6 162.3
 3030|Siln Skychaser|Shaman Trainer|gqt|SHAMAN|H|1 -996.9 278.5 138.1
@@ -844,7 +850,7 @@ ns.NpcsPacked = [==[
 3052|Skorn Whitecloud||gq||H|1 -2335.8 -354.0 -8.7;1 -2259.5 -411.4 -6.5
 3053|Synge|Gun Merchant|vr||B|1 -6225.5 -3970.8 -58.7
 3054|Zarlman Two-Moons||q||H|1 -2243.5 -405.8 -9.3
-3055|Maur Raincaller||q||H|1 -2227.5 -365.7 -9.3
+3055|Maur Raincaller||q||H|1 -2322.8 -370.6 -8.2;1 -2227.5 -365.7 -9.3;1 -2141.2 -375.4 -4.0
 3057|Cairne Bloodhoof|High Chieftain|gq||H|1 -1209.6 -112.7 163.9
 3059|Harutt Thunderhorn|Warrior Trainer|gqt|WARRIOR|H|1 -2880.4 -213.0 54.9
 3060|Gart Mistrunner|Druid Trainer|gqt|DRUID|H|1 -2873.6 -268.6 54.1
@@ -906,7 +912,7 @@ ns.NpcsPacked = [==[
 3162|Burdrak Harglhelm|Leather Armor Merchant|vr||A|0 -5363.7 319.1 394.2
 3163|Uhgar|Weaponsmith|vr||H|1 382.4 -4713.0 16.1
 3164|Jark|General Goods|qv||H|1 321.5 -4838.4 10.6
-3165|Ghrawt|Bowyer|vr||H|1 362.1 -4763.8 12.6
+3165|Ghrawt|Bowyer|vr||H|1 328.5 -4709.4 14.7;1 362.1 -4763.8 12.6
 3166|Cutac|Cloth & Leather Armor Merchant|vr||H|1 367.9 -4770.9 12.6
 3167|Wuark|Armorer & Shieldcrafter|vr||H|1 358.1 -4706.7 14.5
 3168|Flakk|Trade Supplies|qv||H|1 328.7 -4763.8 12.6
@@ -919,7 +925,7 @@ ns.NpcsPacked = [==[
 3175|Krunn|Miner|gqt|Mining|H|1 367.2 -4702.1 16.4
 3177|Turuk Amberstill|Dwarven Weaponsmith|vr||A|0 -5515.0 -1295.8 406.2
 3178|Stuart Fleming|Fisherman|v||A|0 -3756.1 -721.4 8.2
-3179|Harold Riggs|Fishing Trainer|gqt|Fishing|A|0 -3762.8 -723.9 8.2
+3179|Harold Riggs|Fishing Trainer|gqt|Fishing|A|0 -3798.7 -752.5 0.1;0 -3762.8 -723.9 8.2
 3180|Dark Iron Entrepreneur|Speciality Goods|qv||B|0 -2654.2 -2314.8 77.7
 3181|Fremal Doohickey|First Aid Trainer|gqt|First Aid|A|0 -3840.2 -837.3 16.9
 3182|Junder Brokk||t||A|0 -3807.9 -837.6 10.1
@@ -957,10 +963,10 @@ ns.NpcsPacked = [==[
 3315|Tor'phan|Cloth & Leather Armor Merchant|vr||H|1 1802.1 -4561.6 22.9
 3316|Handor|Cloth & Leather Armor Merchant|vr||H|1 1855.8 -4562.5 24.8
 3317|Ollanus|Light Armor Merchant|vr||H|1 1583.8 -4473.3 7.8
-3318|Koma|Banker|gb||H|1 1632.4 -4382.0 11.8
+3318|Koma|Banker|gb||H|1 1609.9 -4333.5 4.0;1 1632.4 -4382.0 11.8
 3319|Sana|Mail Armor Merchant|vr||H|1 1593.5 -4465.6 7.8
 3320|Soran|Banker|gb||H|1 1608.3 -4388.8 10.0;1 1622.9 -4369.1 11.8;1 1637.5 -4417.7 15.3
-3321|Morgum|Leather Armor Merchant|vr||H|1 1589.0 -4469.5 7.7
+3321|Morgum|Leather Armor Merchant|vr||H|1 1589.0 -4469.5 7.7;1 1603.5 -4401.4 8.9
 3322|Kaja|Guns and Ammo Merchant|vr||H|1 1663.7 -4408.7 20.9;1 1670.5 -4333.4 34.0;1 1692.7 -4412.0 21.7
 3323|Horthus|Reagents Vendor|v||H|1 1694.8 -4385.5 27.0;1 1744.9 -4317.9 33.4
 3324|Grol'dar|Warlock Trainer|gqt|WARLOCK|H|1 1844.2 -4353.6 -14.8
@@ -992,10 +998,10 @@ ns.NpcsPacked = [==[
 3352|Ormak Grimshot|Hunter Trainer|gqt|HUNTER|H|1 2100.6 -4607.0 58.8
 3353|Grezz Ragefist|Warrior Trainer|gqt|WARRIOR|H|1 1980.0 -4799.7 55.9
 3354|Sorek|Warrior Trainer|gqt|WARRIOR|H|1 1971.0 -4808.2 56.8
-3355|Saru Steelfury|Artisan Blacksmith|gqt|Blacksmithing|H|1 2059.0 -4835.6 24.4
+3355|Saru Steelfury|Artisan Blacksmith|gqt|Blacksmithing|H|1 2059.0 -4835.6 24.4;1 2066.3 -4785.9 24.0
 3356|Sumi|Blacksmithing Supplier|qvr||H|1 2049.8 -4839.1 24.4
 3357|Makaru|Mining Trainer|gqt|Mining|H|1 1967.0 -4687.1 26.5;1 2029.9 -4706.2 26.9;1 2049.9 -4808.4 22.0
-3358|Gorina|Mining Supplier|v||H|1 2025.1 -4708.9 26.9
+3358|Gorina|Mining Supplier|v||H|1 1972.8 -4692.2 26.7;1 2025.1 -4708.9 26.9
 3359|Kiro|War Harness Maker|vr||H|1 1878.6 -4708.1 39.4
 3360|Koru|Mace & Staves Vendor|vr||H|1 2098.6 -4823.4 34.1
 3361|Shoma|Weapon Vendor|vr||H|1 2097.4 -4824.9 24.1
@@ -1003,14 +1009,14 @@ ns.NpcsPacked = [==[
 3363|Magar|Expert Tailor|gqt|Tailoring|H|1 1806.8 -4573.3 22.9
 3364|Borya|Tailoring Supplies|qv||H|1 1792.7 -4565.4 22.9
 3365|Karolek|Expert Leatherworker|gqt|Leatherworking|H|1 1860.9 -4561.5 24.8
-3366|Tamar|Leatherworking Supplies|qv||H|1 1848.0 -4564.9 24.8
+3366|Tamar|Leatherworking Supplies|qv||H|1 1795.2 -4534.6 23.8;1 1848.0 -4564.9 24.8
 3367|Felika|General Trade Goods Merchant|qv||H|1 1816.2 -4530.5 20.0
 3368|Borstan|Meat Vendor|qv||H|1 1775.1 -4482.9 45.5
 3369|Gotri|Bag Vendor|qv||H|1 1780.6 -4505.5 27.6
 3370|Urtrun Clanbringer|Guild Master|gpd||H|1 1575.8 -4292.7 26.0
 3373|Arnok|First Aid Trainer|gqt|First Aid|H|1 1482.7 -4159.9 43.9;1 1554.9 -4191.8 41.5
 3387|Jorn Skyseer||gq||H|1 -2428.4 -1816.5 92.0;1 -2382.8 -1922.7 95.9;1 -2374.4 -1867.8 96.0;1 -2373.9 -1915.9 96.5;1 -2347.9 -1801.6 94.4;1 -2334.7 -1959.8 96.7
-3388|Mahren Skyseer||q||B|1 -1350.7 -4048.4 6.2
+3388|Mahren Skyseer||q||B|1 -1350.7 -4048.4 6.2;1 -1349.5 -3972.2 30.9
 3389|Regthar Deathgate||gq||H|1 -307.1 -1972.0 96.5
 3390|Apothecary Helbrim||q||H|1 -463.8 -2663.0 96.0;1 -424.5 -2589.9 95.9;1 -421.4 -2514.9 110.4
 3391|Gazlowe||q||B|1 -835.6 -3728.7 26.4
@@ -1036,23 +1042,23 @@ ns.NpcsPacked = [==[
 3429|Thork||gq||H|1 -473.2 -2595.7 103.8
 3430|Mangletooth||gq||H|1 -2391.6 -1891.1 95.8
 3431|Grenthar||q||H|1 -441.4 -2634.1 96.1;1 -402.3 -2609.4 95.8;1 -369.5 -2554.7 96.2
-3432|Mankrik||gq||H|1 -521.0 -2641.4 95.9
-3433|Tatternack Steelforge||gq||H|1 -2284.7 -1947.4 96.0
-3439|Wizzlecrank's Shredder||q||B|1 976.2 -3125.2 92.0;1 1098.2 -2988.2 91.7;1 1109.2 -3104.1 82.4;1 1110.3 -3027.8 85.8
+3432|Mankrik||gq||H|1 -521.0 -2641.4 95.9;1 -483.3 -2660.0 96.5
+3433|Tatternack Steelforge||gq||H|1 -2342.8 -1962.5 96.7;1 -2284.7 -1947.4 96.0
+3439|Wizzlecrank's Shredder||q||B|1 976.2 -3125.2 92.0;1 1095.1 -3054.3 82.2;1 1098.2 -2988.2 91.7;1 1109.2 -3104.1 82.4;1 1110.3 -3027.8 85.8
 3441|Melor Stonehoof||q||H|1 -1413.1 -125.6 159.0
 3442|Sputtervalve|Tinkers' Union|gq||B|1 -902.0 -3759.4 11.6;1 -896.2 -3749.0 12.1
 3443|Grub||gqv||H|1 -535.0 -2982.2 93.1
-3446|Mebok Mizzyrix||q||B|1 -967.8 -3646.8 14.7;1 -929.0 -3697.2 8.1;1 -919.7 -3704.9 9.0
+3446|Mebok Mizzyrix||q||B|1 -967.8 -3646.8 14.7;1 -948.5 -3633.7 14.9;1 -929.0 -3697.2 8.1;1 -919.7 -3704.9 9.0
 3447|Pawe Mistrunner||q||H|1 -1038.9 248.5 135.3
 3448|Tonga Runetotem||gq||H|1 -545.0 -2672.8 95.9;1 -446.3 -2630.0 96.1
 3449|Darsok Swiftdagger||q||H|1 -487.7 -2635.2 98.6;1 -474.9 -2607.7 127.9;1 -433.9 -2644.2 96.1
 3453|Wharfmaster Dizzywig||q||B|1 -985.6 -3796.7 5.2;1 -956.7 -3761.4 5.5
-3464|Gazrog||q||H|1 -436.0 -2639.2 96.4;1 -413.7 -2549.7 108.2
-3465|Gilthares Firebough||q||B|1 -2101.0 -3656.2 61.8;1 -2076.5 -3595.4 59.5;1 -1982.7 -3666.8 19.0;1 -1841.2 -3709.6 9.1;1 -1756.9 -3745.9 9.9;1 -1671.8 -3834.4 13.8;1 -1586.9 -3848.7 15.6;1 -1523.7 -3831.8 21.2;1 -1443.6 -3840.7 20.9;1 -1303.9 -3821.5 18.8;1 -1265.0 -3781.0 27.7;1 -1181.0 -3770.0 23.4;1 -1083.6 -3730.4 18.9;1 -1049.3 -3664.5 24.0
-3468|Ancient of Lore||q||A|1 10189.5 2419.4 1328.1
-3469|Ancient of War||g||A|1 9916.5 2226.6 1329.6
+3464|Gazrog||q||H|1 -485.4 -2617.4 107.5;1 -436.0 -2639.2 96.4;1 -413.7 -2549.7 108.2
+3465|Gilthares Firebough||q||B|1 -2101.0 -3656.2 61.8;1 -2076.5 -3595.4 59.5;1 -1982.7 -3666.8 19.0;1 -1926.9 -3686.0 10.2;1 -1841.2 -3709.6 9.1;1 -1756.9 -3745.9 9.9;1 -1671.8 -3834.4 13.8;1 -1586.9 -3848.7 15.6;1 -1523.7 -3831.8 21.2;1 -1443.6 -3840.7 20.9;1 -1303.9 -3821.5 18.8;1 -1265.0 -3781.0 27.7;1 -1181.0 -3770.0 23.4;1 -1083.6 -3730.4 18.9;1 -1049.3 -3664.5 24.0
+3468|Ancient of Lore||q||A|1 10073.3 2303.2 1328.2;1 10189.5 2419.4 1328.1
+3469|Ancient of War||g||A|1 9916.5 2226.6 1329.6;1 10093.5 2252.6 1344.0
 3477|Hraq|Blacksmithing Supplier|qvr||H|1 -414.4 -2587.9 96.6;1 -343.9 -2558.1 97.9
-3478|Traugh|Expert Blacksmith|gqt|Blacksmithing|H|1 -422.9 -2616.2 96.0;1 -340.7 -2575.1 97.7
+3478|Traugh|Expert Blacksmith|gqt|Blacksmithing|H|1 -422.9 -2616.2 96.0;1 -397.8 -2597.7 96.2;1 -340.7 -2575.1 97.7
 3479|Nargal Deatheye|Weaponsmith|vr||H|1 -369.3 -2581.4 96.4;1 -357.0 -2568.9 95.9
 3480|Moorane Hearthgrain|Baker|qv||H|1 -470.0 -2623.8 99.7;1 -457.2 -2660.2 96.0;1 -451.1 -2684.3 95.7
 3481|Barg|General Supplies|qv||H|1 -410.8 -2612.9 95.8
@@ -1071,10 +1077,11 @@ ns.NpcsPacked = [==[
 3494|Tinkerwiz|Journeyman Engineer|gqt|Engineering|B|1 -840.9 -3727.2 20.0
 3495|Gagsprocket|Engineering Goods|qv||B|1 -837.8 -3724.9 26.4
 3496|Fuzruckle|Banker|b||B|1 -938.8 -3749.9 7.3;1 -915.8 -3724.5 9.7
-3497|Kilxx|Fisherman|v||B|1 -971.1 -3737.7 5.9
+3497|Kilxx|Fisherman|v||B|1 -971.1 -3737.7 5.9;1 -944.8 -3753.5 7.2
 3498|Jazzik|General Supplies|qv||B|1 -1008.7 -3651.9 20.1
 3499|Ranik|Trade Supplies|qv||B|1 -1002.1 -3652.4 20.1
 3500|Tarhus|Reagent Vendor|v||H|1 -4447.8 254.4 39.2
+3503|Silithid Protector||||B|1 -3111.2 -1719.8 94.4
 3514|Tenaron Stormgrip||q||A|1 10492.5 807.3 1397.3
 3515|Corithras Moonrage||q||A|1 9736.9 956.1 1294.2
 3516|Arch Druid Fandral Staghelm||gq||A|1 10173.0 2569.9 1367.0
@@ -1088,21 +1095,21 @@ ns.NpcsPacked = [==[
 3528|Pyrewood Armorer||vr||A|0 -346.0 1501.4 19.0
 3530|Pyrewood Tailor||vtr||A|0 -329.0 1531.2 18.0
 3532|Pyrewood Leatherworker||vr||A|0 -408.1 1604.0 18.3
-3534|Wallace the Blind|Weaponsmith|vr||B|0 -755.1 1497.2 17.1
+3534|Wallace the Blind|Weaponsmith|vr||B|0 -755.1 1497.2 17.1;0 -699.4 1605.2 28.6
 3536|Kris Legace|Freewheeling Tradeswoman|vr||B|0 -429.7 -1497.8 88.3
 3537|Zixil|Merchant Supreme|vr||B|0 -36.3 -916.4 55.1
 3539|Ott|Weaponsmith|vr||H|0 -158.5 -867.2 57.0
-3540|Hal McAllister|Fish Merchant|qv||A|0 -931.4 -528.7 7.0
+3540|Hal McAllister|Fish Merchant|qv||A|0 -933.8 -558.2 4.0;0 -931.4 -528.7 7.0
 3541|Sarah Raycroft|General Goods|qv||A|0 -774.5 -505.7 23.7
 3542|Jaysin Lanyda|Poisons & Reagents|v||A|0 -859.1 -559.6 18.6
-3543|Robert Aebischer|Superior Armorsmith|vr||A|0 -815.5 -572.2 15.3
+3543|Robert Aebischer|Superior Armorsmith|vr||A|0 -852.0 -552.9 15.0;0 -815.5 -572.2 15.3
 3544|Jason Lemieux|Mushroom Seller|qv||H|0 -16.7 -869.5 59.3
 3545|Claude Erksine|Pet Trainer|gqt|Pet|A|0 -5643.5 -4261.8 407.9
 3546|Bernie Heisten|Food & Drink|v||A|0 -10946.6 -3369.3 66.6
 3547|Hamlin Atkins|Mushroom Farmer|qv||H|0 2310.2 397.3 33.9
 3548|Selina Weston|Alchemy & Herbalism Supplies|qv||H|0 2330.4 242.5 28.5
-3549|Shelene Rhobart|Journeyman Leatherworker|gt|Leatherworking|H|0 2026.3 76.8 35.5
-3550|Martine Tramblay|Fishing Supplies|v||H|0 2015.4 33.7 34.9;0 2040.9 57.5 34.0
+3549|Shelene Rhobart|Journeyman Leatherworker|gt|Leatherworking|H|0 2018.6 88.9 34.5;0 2026.3 76.8 35.5
+3550|Martine Tramblay|Fishing Supplies|v||H|0 2015.4 33.7 34.9;0 2023.5 157.8 34.0;0 2040.9 57.5 34.0
 3551|Patrice Dwyer|Poison Supplies|v||H|0 496.0 1647.9 125.7
 3552|Alexandre Lefevre|Leather Armor Merchant|vr||H|0 571.5 1576.6 132.9
 3553|Sebastian Meloche|Armorer|vr||H|0 508.9 1630.2 104.9
@@ -1114,7 +1121,7 @@ ns.NpcsPacked = [==[
 3562|Alaindia|Reagent Vendor|v||A|1 9714.3 2525.7 1335.7
 3567|Tallonkai Swiftroot||q||A|1 9898.6 985.0 1354.9
 3568|Mist||q||A|1 10758.4 2208.9 1331.6
-3572|Zizzek|Fisherman|v||B|1 -1032.0 -3659.1 22.9;1 -973.4 -3660.2 10.6
+3572|Zizzek|Fisherman|v||B|1 -1032.0 -3659.1 22.9;1 -1009.0 -3666.9 20.5;1 -973.4 -3660.2 10.6
 3577|Dalaran Brewmaster||v||A|0 -154.8 820.2 64.2
 3578|Dalaran Miner||v||A|0 -87.5 824.1 64.0
 3583|Barithras Moonshade||q||A|1 6427.7 497.1 8.1
@@ -1153,7 +1160,7 @@ ns.NpcsPacked = [==[
 3620|Harruk|Pet Trainer|gqt|Pet|H|1 273.3 -4713.5 11.7
 3621|Kurll|Food & Drink|qv||H|1 3579.9 -4383.5 110.2
 3622|Grokor|Pet Trainer|gt|Pet|H|0 -10429.6 -3309.0 21.6
-3624|Zudd|Pet Trainer|gt|Pet|H|0 -12399.8 235.5 2.2
+3624|Zudd|Pet Trainer|gt|Pet|H|0 -12399.8 235.5 2.2;0 -12391.5 191.1 2.2
 3628|Steven Lohan||g||A|0 -9084.0 824.0 108.5
 3639|Sentinel Tysha Moonblade||q||A|1 5725.0 301.9 21.0
 3644|Cerellean Whiteclaw||q||A|1 6424.8 600.5 9.7
@@ -1162,8 +1169,8 @@ ns.NpcsPacked = [==[
 3657|Sentinel Elissa Starbreeze||q||A|1 6431.5 384.2 23.4
 3658|Lizzarik|Weapon Dealer|vr||B|1 -974.2 -3635.0 19.2;1 -441.9 -2596.2 96.3;1 -420.7 -2646.4 96.3
 3661|Balthule Shadowstrike||q||A|1 7246.6 -659.0 34.6;1 7250.0 -601.8 27.2
-3663|Delgren the Purifier||q||A|1 3185.5 189.4 4.8
-3665|Crane Operator Bigglefuzz||q||B|1 -928.3 -3769.8 6.4;1 -906.8 -3753.6 11.1
+3663|Delgren the Purifier||q||A|1 3185.5 189.4 4.8;1 3242.1 173.9 8.3
+3665|Crane Operator Bigglefuzz||q||B|1 -935.1 -3705.9 8.3;1 -928.4 -3756.6 7.8;1 -928.3 -3769.8 6.4;1 -906.8 -3753.6 11.1
 3666|Wizbang Cranktoggle||q||A|1 6406.1 519.8 24.0
 3682|Vrang Wildgore|Weaponsmith & Armorcrafter|vr||H|1 787.4 -1815.1 91.8
 3683|Kiknikle|Stylish Clothier|vr||B|1 -1001.7 -1611.8 91.9
@@ -1177,7 +1184,7 @@ ns.NpcsPacked = [==[
 3693|Terenthis||gq||A|1 6434.6 362.8 14.0
 3698|Bolyun|Pet Trainer|gqt|Pet|A|1 2365.2 663.4 153.3
 3700|Jadenvis Seawatcher|Reagent Vendor|v||A|1 -4316.8 3292.7 19.2
-3701|Tharnariun Treetender||gq||A|1 6437.5 397.5 11.8
+3701|Tharnariun Treetender||gq||A|1 6437.5 397.5 11.8;1 6454.8 430.2 9.8
 3702|Alanndarian Nightsong||gq||A|1 6557.9 473.0 9.1
 3703|Krulmoo Fullmoon|Expert Leatherworker|gqt|Leatherworking|H|1 -2404.4 -1921.1 96.8
 3704|Mahani|Expert Tailor|gqt|Tailoring|H|1 -2400.3 -1929.8 96.8
@@ -1192,7 +1199,7 @@ ns.NpcsPacked = [==[
 3842|Brombar Higgleby|The Keymaster|q||A|0 -4765.9 -1129.2 499.8
 3845|Shindrell Swiftfire||gq||A|1 2795.8 -299.4 107.2
 3846|Talen||gq||A|1 3470.0 847.1 5.5
-3847|Orendil Broadleaf||q||A|1 3189.6 175.5 4.7
+3847|Orendil Broadleaf||q||A|1 3189.6 175.5 4.7;1 3205.1 194.5 6.2
 3848|Kayneth Stillwind||gq||A|1 2954.2 -3215.4 169.2
 3880|Sentinel Melyria Frostshadow||q||A|1 2636.5 417.8 74.2
 3881|Grimtak|Butcher|gqv||H|1 305.7 -4665.9 16.5
@@ -1233,7 +1240,7 @@ ns.NpcsPacked = [==[
 3970|Llana|Reagent Supplies|v||A|1 2810.1 -317.3 109.1
 3978|Sage Truthseeker||q||H|1 -1225.5 112.5 132.0;1 -1176.1 157.6 134.8
 3979|Librarian Mae Paledust|Explorers' League|q||A|0 -4635.1 -1306.4 503.5
-3980|Raleigh the Devout||q||A|0 -844.9 -580.3 18.5
+3980|Raleigh the Devout||q||A|0 -844.9 -580.3 18.5;0 -842.1 -549.6 12.7
 3982|Monika Sengutz||q||H|0 -2.8 -938.7 57.2
 3994|Keeper Albagorm||q||A|1 2652.9 1434.0 226.4
 3995|Witch Doctor Jin'Zil||q||H|1 -272.5 -394.1 17.2
@@ -1252,7 +1259,7 @@ ns.NpcsPacked = [==[
 4079|Sentinel Thenysil||q||A|1 2759.0 -312.1 110.9
 4080|Kaela Shadowspear||q||A|1 740.0 320.8 63.4
 4081|Lomac Gearstrip||q||A|0 -4843.0 -1283.5 502.0
-4082|Grawnal|General Goods|qv||H|1 1006.4 1005.5 105.0
+4082|Grawnal|General Goods|qv||H|1 974.2 964.5 104.2;1 1006.4 1005.5 105.0
 4083|Jeeda|Apprentice Witch Doctor|v||H|1 911.1 920.7 114.6
 4084|Chylina|General Supplies|qv||A|1 2715.9 1513.0 236.9
 4085|Nizzik|Venture Armor Salesman|vr||B|1 1608.4 184.2 104.6
@@ -1268,7 +1275,7 @@ ns.NpcsPacked = [==[
 4155|Idriana|Banker|gqb||A|1 9938.8 2521.5 1317.7
 4156|Astaia|Fishing Trainer|gqt|Fishing|A|1 9838.5 2431.6 1315.8
 4159|Me'lynn|Expert Tailor|gqt|Tailoring|A|1 10080.4 2267.3 1333.1
-4160|Ainethil|Artisan Alchemist|gqt|Alchemy|A|1 10068.8 2357.6 1321.7
+4160|Ainethil|Artisan Alchemist|gqt|Alchemy|A|1 10068.8 2357.6 1321.7;1 10101.0 2373.5 1318.9
 4161|Lysheana|Guild Master|gpd||A|1 10075.9 2199.7 1346.7
 4163|Syurna|Rogue Trainer|gqt|ROGUE|A|1 10083.7 2546.9 1295.1
 4164|Cylania|Night Elf Armorer|vr||A|1 9911.1 2311.4 1330.9
@@ -1305,7 +1312,7 @@ ns.NpcsPacked = [==[
 4203|Ariyell Skyshadow|Weapon Merchant|vr||A|1 9924.3 2316.4 1330.9
 4204|Firodren Mooncaller|Herbalism Trainer|gqt|Herbalism|A|1 9758.2 2430.9 1334.0
 4205|Dorion|Hunter Trainer|gqt|HUNTER|A|1 10187.0 2491.7 1358.6
-4208|Lairn|Banker|b||A|1 9945.1 2518.4 1317.7
+4208|Lairn|Banker|b||A|1 9945.1 2518.4 1317.7;1 9946.5 2481.6 1316.5
 4209|Garryeth|Banker|b||A|1 9942.0 2519.2 1317.7
 4210|Alegorn|Cooking Trainer|gqt|Cooking|A|1 10088.4 2419.4 1321.7
 4211|Dannelor|First Aid Trainer|gqt|First Aid|A|1 10152.1 2391.1 1323.6
@@ -1336,8 +1343,8 @@ ns.NpcsPacked = [==[
 4241|Mydrannul|General Goods Vendor|gqv||A|1 9918.1 2190.3 1328.3
 4254|Geofram Bouldertoe|Mining Trainer|gqt|Mining|A|0 -4708.0 -1108.9 504.5
 4256|Golnir Bouldertoe|Mining Supplier|qv||A|0 -4708.1 -1120.9 504.5
-4258|Bengus Deepforge|Artisan Blacksmith|gt|Blacksmithing|A|0 -4788.0 -1129.0 498.9
-4259|Thurgrum Deepforge|Blacksmithing Supplies|qvr||A|0 -4795.0 -1122.6 498.9
+4258|Bengus Deepforge|Artisan Blacksmith|gt|Blacksmithing|A|0 -4820.4 -1159.4 502.0;0 -4788.0 -1129.0 498.9;0 -4753.4 -1166.9 503.4
+4259|Thurgrum Deepforge|Blacksmithing Supplies|qvr||A|0 -4824.8 -1155.0 502.0;0 -4795.0 -1122.6 498.9
 4265|Nyoma|Cooking Supplies|gqv||A|1 9752.1 902.7 1295.6
 4266|Danlyia|Food & Drink Vendor|qv||A|1 9890.2 994.7 1313.9
 4267|Daelyshia|Hippogryph Master|gqf||A|1 2828.4 -284.2 106.7
@@ -1346,11 +1353,11 @@ ns.NpcsPacked = [==[
 4307|Heldan Galesong|Fisherman|v||A|1 5872.7 519.8 9.1
 4309|Gorm Grimtotem||q||H|1 -1093.0 -320.0 154.9;1 -1060.7 -219.3 159.1
 4310|Cor Grimtotem||q||H|1 -1065.5 -220.5 159.1
-4312|Tharm|Wind Rider Master|gqf||H|1 869.7 1070.5 134.4;1 968.1 1042.3 104.6
+4312|Tharm|Wind Rider Master|gqf||H|1 869.7 1070.5 134.4;1 946.5 916.7 104.7;1 968.1 1042.3 104.6
 4314|Gorkas|Wind Rider Master|gqf||H|0 -631.7 -4720.6 5.5
 4317|Nyse|Wind Rider Master|gqf||H|1 -5407.1 -2419.6 89.7
 4319|Thyssiana|Hippogryph Master|gqf||A|1 -4491.1 -778.3 -40.1
-4320|Caelyb|Pet Trainer|gqt|Pet|A|1 2098.6 -1167.3 101.9
+4320|Caelyb|Pet Trainer|gqt|Pet|A|1 2098.6 -1167.3 101.9;1 2116.8 -1126.1 100.3
 4321|Baldruc|Gryphon Master|gqf||A|1 -3838.7 -4562.4 8.7;1 -3828.9 -4517.5 10.7
 4407|Teloren|Hippogryph Master|gqf||A|1 2682.8 1466.5 233.8
 4409|Gatekeeper Kordurus||q||A|1 2394.6 1812.5 391.9
@@ -1447,16 +1454,26 @@ ns.NpcsPacked = [==[
 4618|Martek the Exiled||gq||B|0 -6763.4 -3129.3 241.4
 4629|Trackmaster Zherin||q||B|1 -6253.3 -4025.2 -58.7
 4630|Pozzik||q||B|1 -6192.6 -3961.2 -58.7
-4631|Wharfmaster Lozgil||gq||B|0 -14298.2 539.6 8.9
+4631|Wharfmaster Lozgil||gq||B|0 -14318.1 486.1 -5.5;0 -14298.2 539.6 8.9
+4640|Magram Wrangler||||B|1 -1811.8 1185.8 90.8;1 -1650.4 1185.0 90.1
+4641|Magram Windchaser||||B|1 -1817.3 1104.5 91.5;1 -1652.9 1209.5 91.0
+4642|Magram Stormer||||B|1 -1739.7 951.5 91.4
+4644|Magram Marauder||||B|1 -1930.0 1257.0 92.2;1 -1887.7 967.2 90.7
+4645|Magram Mauler||||B|1 -1881.5 1000.0 85.9;1 -1816.6 1084.0 90.0;1 -1760.6 969.4 90.4
+4646|Gelkis Outrunner||||B|1 -2263.5 2640.9 60.8;1 -2210.0 2554.3 31.4
+4647|Gelkis Scout||||B|1 -2174.9 2645.9 60.9;1 -1928.2 2546.5 62.2
+4648|Gelkis Stamper||||B|1 -1851.4 2628.7 60.2
+4653|Gelkis Marauder||||B|1 -2228.2 2528.8 31.6
+4662|Magram Bonepaw||||B|1 -1849.5 1150.5 92.8;1 -1816.2 1149.8 92.0;1 -1726.1 947.9 90.6
 4706|Razzeric||q||B|1 -6198.8 -3967.8 -58.7
 4708|Shreev||q||B|1 -7128.1 -3735.1 8.4
-4709|Zamek||q||B|1 -6226.1 -3944.9 -58.6
-4721|Zangen Stonehoof||q||H|1 -1207.8 -57.0 158.6
+4709|Zamek||q||B|1 -6226.2 -3870.7 -59.0;1 -6226.1 -3944.9 -58.6
+4721|Zangen Stonehoof||q||H|1 -1207.8 -57.0 158.6;1 -1201.0 6.4 165.2
 4722|Rau Cliffrunner||q||H|1 -5483.6 -2463.4 89.4
 4730|Lelanai|Saber Handler|gqv||A|1 10129.9 2533.2 1323.3
 4731|Zachariah Post|Undead Horse Merchant|gv||H|0 2250.4 328.1 35.3
 4732|Randal Hunter|Horse Riding Instructor|gt|Riding|A|0 -9441.0 -1391.2 46.9
-4752|Kildar|Wolf Riding Instructor|gt|Riding|H|1 2151.4 -4654.1 50.1
+4752|Kildar|Wolf Riding Instructor|gt|Riding|H|1 2132.6 -4619.7 54.0;1 2151.4 -4654.1 50.1
 4753|Jartsam|Nightsaber Riding Instructor|gt|Riding|A|1 10126.5 2528.8 1323.7
 4772|Ultham Ironhorn|Ram Riding Instructor|gt|Riding|A|0 -5521.9 -1347.2 398.7
 4773|Velma Warnam|Undead Horse Riding Instructor|gt|Riding|H|0 2253.9 318.4 36.8
@@ -1465,15 +1482,15 @@ ns.NpcsPacked = [==[
 4783|Dawnwatcher Selgorm|The Argent Dawn|q||B|1 10066.2 2344.0 1332.0
 4784|Argent Guard Manados|The Argent Dawn|q||B|1 10069.0 2353.8 1332.0
 4786|Dawnwatcher Shaedlass|The Argent Dawn|q||B|1 10061.7 2352.5 1332.0
-4791|Nazeer Bloodpike||q||H|1 -3118.2 -2864.2 35.0;1 -3106.4 -2823.6 34.5
-4792|"Swamp Eye" Jarl||q||B|1 -2952.8 -3885.4 34.3
+4791|Nazeer Bloodpike||q||H|1 -3120.6 -2829.9 34.4;1 -3118.2 -2864.2 35.0;1 -3106.4 -2823.6 34.5
+4792|"Swamp Eye" Jarl||q||B|1 -2952.8 -3885.4 34.3;1 -2908.9 -3905.0 37.6
 4794|Morgan Stern||q||A|1 -3624.8 -4457.6 13.7
 4875|Turhaw|Butcher|qv||H|1 -5467.5 -2432.6 89.8
 4876|Jawn Highmesa|General Goods|qv||H|1 -5476.7 -2453.5 89.4
 4877|Jandia|Trade Supplies|qv||H|1 -5477.5 -2466.4 89.4
-4878|Montarr|Lorekeeper|v||H|1 -5456.4 -2419.9 89.6
+4878|Montarr|Lorekeeper|v||H|1 -5456.4 -2419.9 89.6;1 -5411.3 -2461.2 86.3
 4879|Ogg'marr|Butcher|qv||H|1 -3117.4 -2902.0 34.1
-4880|"Stinky" Ignatz||q||B|1 -2646.4 -3436.1 35.4
+4880|"Stinky" Ignatz||q||B|1 -2856.1 -3560.2 35.2;1 -2784.1 -3491.4 32.3;1 -2706.5 -3452.2 33.4;1 -2646.4 -3436.1 35.4
 4883|Krak|Armorer|vr||H|1 -3139.5 -2846.0 34.5;1 -3112.9 -2885.8 35.3
 4884|Zulrg|Weaponsmith|vr||H|1 -3146.3 -2873.8 34.4
 4885|Gregor MacVince|Horse Breeder|gv||A|1 -3835.7 -4397.7 11.0
@@ -1486,24 +1503,24 @@ ns.NpcsPacked = [==[
 4893|Bartender Lillian|Bartender|qv||A|1 -3615.7 -4475.2 14.3
 4894|Craig Nollward|Cook|v||A|1 -3617.1 -4487.1 14.3
 4895|Smiling Jim||gq||A|1 -3636.4 -4449.1 14.4
-4896|Charity Mipsy|General Goods|qv||A|1 -3843.5 -4516.1 9.8
+4896|Charity Mipsy|General Goods|qv||A|1 -3843.5 -4516.1 9.8;1 -3810.6 -4527.7 10.4
 4897|Helenia Olden|Trade Supplies|qv||A|1 -3834.5 -4462.9 12.6
 4898|Brant Jasperbloom|Herbalist|gqt|Herbalism|A|1 -3697.0 -4335.3 11.5
 4899|Uma Bartulm|Herbalism & Alchemy Supplies|qv||A|1 -3701.8 -4338.8 11.5
 4900|Alchemist Narett|Expert Alchemist|gqt|Alchemy|A|1 -3700.8 -4331.7 11.5
 4921|Guard Byron||gq||A|1 -3645.7 -4448.1 15.3
-4926|Krog||gq||H|1 -3149.2 -2887.0 34.2
+4926|Krog||gq||H|1 -3149.2 -2887.0 34.2;1 -3132.9 -2890.6 34.1
 4941|Caz Twosprocket||gq||A|1 -3798.2 -4374.6 16.9
 4943|Mosarn||q||H|1 -1412.0 -47.1 156.9
 4944|Captain Garran Vimes||gq||A|1 -3735.1 -4556.2 27.2
-4947|Theramore Lieutenant||q||A|1 -3896.0 -4496.0 13.2;1 -3819.7 -4502.3 11.5;1 -3778.0 -4609.0 10.9;1 -3720.0 -4552.0 25.9;1 -3685.0 -4395.0 10.8
+4947|Theramore Lieutenant||q||A|1 -3896.0 -4496.0 13.2;1 -3819.7 -4502.3 11.5;1 -3807.9 -4431.5 14.5;1 -3778.0 -4609.0 10.9;1 -3720.0 -4552.0 25.9;1 -3685.0 -4395.0 10.8
 4948|Adjutant Tesoran||q||A|1 -3717.3 -4547.4 25.9
 4949|Thrall|Warchief|gq||H|1 1920.1 -4125.7 43.0
-4954|Uttnar|Butcher|qv||H|0 -948.3 -3537.2 71.5
+4954|Uttnar|Butcher|qv||H|0 -997.0 -3507.5 59.9;0 -948.3 -3537.2 71.5;0 -921.4 -3524.8 70.0
 4959|Jorgen||q||A|0 -8981.8 397.4 76.0
 4960|Bishop DeLavey||q||A|0 -8506.4 328.7 120.9
 4961|Dashel Stonefist||q||A|0 -8681.2 432.5 99.3
-4962|Tapoke "Slim" Jahn||q||A|0 -3808.8 -825.6 10.3
+4962|Tapoke "Slim" Jahn||q||A|0 -3808.8 -825.6 10.3;0 -3772.2 -853.7 9.9
 4963|Mikhail|Bartender|gqv||A|0 -3822.9 -827.9 10.3
 4964|Commander Samaul||q||A|1 -3738.2 -4546.2 27.1
 4965|Pained||q||A|1 -3750.2 -4447.9 65.0
@@ -1513,9 +1530,9 @@ ns.NpcsPacked = [==[
 4973|Guard Lasiter||q||A|1 -3772.6 -4533.4 11.6
 4974|Aldwin Laughlin|Guild Master|gpd||A|0 -8885.2 614.4 95.3
 4980|Paval Reethe||q||B|1 -3365.8 -3214.1 33.6
-4981|Ben Trias|Apprentice of Cheese|gv||A|0 -8847.3 570.0 94.8
+4981|Ben Trias|Apprentice of Cheese|gv||A|0 -8847.3 570.0 94.8;0 -8831.2 608.6 92.8
 4982|Thomas|Altar Boy|q||A|0 -8511.0 860.5 109.8
-4983|Ogron||q||H|1 -3317.6 -3125.4 33.0
+4983|Ogron||q||H|1 -3357.4 -3168.4 34.8;1 -3317.6 -3125.4 33.0;1 -3270.5 -3124.5 36.5
 4984|Argos Nightwhisper||q||A|0 -8779.0 1093.3 92.6
 5047|Ellaercia|Tabard Designer|||A|1 10084.0 2195.2 1346.7
 5049|Lyesa Steelbrow|Guild Tabard Vendor|gvd||A|0 -5020.2 -1000.6 504.0
@@ -1524,7 +1541,7 @@ ns.NpcsPacked = [==[
 5081|Connor Rivers|Apprentice Chef|q||A|0 -9102.3 834.8 105.2
 5082|Vincent Hyal||q||A|0 -3850.0 -736.4 8.7;0 -3813.0 -834.0 9.8
 5083|Clerk Lendry||q||A|1 -3721.7 -4538.6 25.9
-5087|Do'gol||q||H|1 -3111.1 -2892.7 35.1
+5087|Do'gol||q||H|1 -3136.5 -2887.0 34.6;1 -3111.1 -2892.7 35.1;1 -3085.7 -3031.0 41.4
 5091|Guard Kahil||q||A|1 -3646.3 -4500.5 9.6
 5099|Soleil Stonemantle|Banker|b||A|0 -4895.6 -1004.7 504.0
 5100|Fillius Fizzlespinner|Trade Supplier|v||A|0 -4958.1 -1015.1 503.9
@@ -1572,7 +1589,7 @@ ns.NpcsPacked = [==[
 5149|Brandur Ironhammer|Paladin Trainer|gqt|PALADIN|A|0 -4601.6 -896.5 502.9
 5150|Nissa Firestone|First Aid Trainer|gqt|First Aid|A|0 -4876.6 -1149.1 512.5
 5151|Ginny Longberry|Reagent Vendor|v||A|0 -4715.9 -961.3 505.4
-5152|Bingus|Weapon Merchant|vr||A|0 -4653.2 -893.6 508.9
+5152|Bingus|Weapon Merchant|vr||A|0 -4681.6 -901.6 502.0;0 -4653.2 -893.6 508.9
 5153|Jormund Stonebrow|Expert Tailor|gt|Tailoring|A|0 -4724.1 -1054.7 504.3
 5154|Poranna Snowbraid|Tailoring Supplies|qv||A|0 -4718.6 -1053.1 504.3
 5155|Ingrys Stonebrow|Cloth Armor Merchant|vr||A|0 -4596.4 -1016.0 512.0
@@ -1584,7 +1601,7 @@ ns.NpcsPacked = [==[
 5161|Grimnur Stonebrand|Fishing Trainer|gqt|Fishing|A|0 -4605.7 -1093.6 511.7
 5162|Tansy Puddlefizz|Fishing Supplier|qv||A|0 -4603.6 -1094.5 505.1
 5163|Burbik Gearspanner|Trade Supplier|qv||A|0 -4711.1 -1080.5 502.9
-5164|Grumnus Steelshaper|Armor Crafter|gqt|Blacksmithing|A|0 -4795.1 -1108.6 498.9
+5164|Grumnus Steelshaper|Armor Crafter|gqt|Blacksmithing|A|0 -4825.7 -1076.0 502.0;0 -4795.1 -1108.6 498.9
 5165|Hulfdan Blackbeard|Rogue Trainer|gqt|ROGUE|A|0 -4647.6 -1124.4 502.0
 5166|Ormyr Flinteye|Rogue Trainer|gqt|ROGUE|A|0 -4648.4 -1131.7 508.6
 5167|Fenthwick|Rogue Trainer|gqt|ROGUE|A|0 -4650.1 -1120.8 508.6
@@ -1611,7 +1628,7 @@ ns.NpcsPacked = [==[
 5388|Ingo Woolybush|Explorers' League|q||A|1 -3615.5 -4455.0 21.2
 5389|Prospector Gunstan|Explorers' League|q||A|1 -9418.6 -2755.1 20.5
 5390|Sage Palerunner||q||H|1 -4345.6 223.1 25.6
-5391|Galen Goodward||q||B|0 -9898.5 -3724.6 22.4
+5391|Galen Goodward||q||B|0 -10034.9 -3543.9 22.0;0 -10002.3 -3698.4 22.4;0 -9898.5 -3724.6 22.4
 5392|Yarr Hammerstone|Mining Trainer|gqt|Mining|A|0 -5528.9 -660.7 393.4
 5393|Quartermaster Lungertz||q||A|0 -11044.3 -3470.2 65.0
 5394|Neeka Bloodscar||q||H|0 -6672.2 -2240.5 278.6
@@ -1619,7 +1636,7 @@ ns.NpcsPacked = [==[
 5396|Captain Pentigast||q||A|1 73.2 1223.0 160.3;1 124.3 1236.2 163.1
 5397|Uthek the Wise||q||B|1 -1923.6 2605.0 64.9
 5398|Warug||q||B|1 -1591.2 862.9 113.7
-5405|Pinto||q||B|0 -9440.5 -1379.6 47.0;0 -3649.5 -727.5 10.7;0 -779.3 -610.0 15.2;1 -3852.8 -4397.2 10.1
+5405|Pinto||q||B|0 -9440.5 -1379.6 47.0;0 -3649.5 -727.5 10.7;0 -953.3 -543.3 3.8;0 -779.3 -610.0 15.2;1 -3852.8 -4397.2 10.1
 5411|Krinkle Goodsteel|Blacksmithing Supplies|gqvr||B|1 -7200.4 -3769.8 8.8;1 -7154.4 -3814.2 8.5
 5412|Gurda Wildmane||q||H|1 -1337.1 1702.5 90.0
 5413|Furen Longbeard||q||A|0 -8427.1 600.1 94.7
@@ -1661,7 +1678,7 @@ ns.NpcsPacked = [==[
 5516|Ulfir Ironbeard|Hunter Trainer|gqt|HUNTER|A|0 -8410.3 548.6 95.5
 5517|Thorfin Stoneshield|Hunter Trainer|gqt|HUNTER|A|0 -8412.8 541.4 102.6
 5518|Lilliam Sparkspindle|Expert Engineer|gqt|Engineering|A|0 -8347.0 644.1 95.8
-5519|Billibub Cogspinner|Engineering Supplier|gv||A|0 -8342.2 638.3 95.4
+5519|Billibub Cogspinner|Engineering Supplier|gv||A|0 -8386.8 648.9 94.8;0 -8342.2 638.3 95.4
 5520|Spackle Thornberry|Demon Trainer|gqv||A|0 -8975.0 1036.0 101.5
 5543|Clarice Foster||q||H|1 -1033.7 215.3 110.8
 5564|Simon Tanner|Expert Leatherworker|gt|Leatherworking|A|0 -8725.5 477.4 98.7
@@ -1696,7 +1713,7 @@ ns.NpcsPacked = [==[
 5679|Lysta Bancroft||q||H|10001 1741.5 383.2 -62.2
 5683|Comar Villard||q||A|0 -2493.8 -2454.3 79.3
 5688|Innkeeper Renee|Innkeeper|gqvi||H|0 2269.5 244.9 34.3
-5690|Clyde Kellen|Fisherman|gqt|Fishing|H|0 2301.5 -1.9 23.3
+5690|Clyde Kellen|Fisherman|gqt|Fishing|H|0 2264.0 -35.5 21.8;0 2301.5 -1.9 23.3
 5693|Godrick Farsan||q||H|10001 1783.0 59.5 -61.4
 5694|High Sorcerer Andromath||q||A|0 -9010.8 876.6 148.7
 5695|Vance Undergloom|Journeyman Enchanter|gqt|Enchanting|H|0 2284.2 242.1 41.2
@@ -1747,7 +1764,7 @@ ns.NpcsPacked = [==[
 5883|Enyo|Mage Trainer|gqt|MAGE|H|1 1472.5 -4224.6 43.0
 5884|Mai'ah|Mage Trainer|gqt|MAGE|H|1 -625.3 -4210.2 38.3
 5885|Deino|Mage Trainer|gqt|MAGE|H|1 1468.2 -4219.9 43.0
-5886|Gwyn Farrow|Mushroom Merchant|qv||H|0 553.1 1600.1 129.2
+5886|Gwyn Farrow|Mushroom Merchant|qv||H|0 469.8 1578.9 127.0;0 518.7 1588.5 127.8;0 553.1 1600.1 129.2
 5887|Canaga Earthcaller||q||H|1 -630.0 -4204.6 38.2
 5888|Seer Ravenfeather||q||H|1 -2882.3 -250.2 54.0
 5891|Minor Manifestation of Earth||q||B|1 -3031.4 -720.8 44.9;1 -877.8 -4290.4 72.7
@@ -1775,14 +1792,14 @@ ns.NpcsPacked = [==[
 5958|Thuul|Portal Trainer|gqt|MAGE|H|1 1475.0 -4223.1 59.1;1 1489.3 -4154.4 40.0
 5994|Zayus|High Priest|gqt|PRIEST|H|1 1461.0 -4181.7 61.4
 6014|X'yera|Priest Trainer|gqt|PRIEST|H|1 1453.2 -4185.6 61.4
-6015|Torta||q||B|1 -7108.3 -4754.5 9.3;1 -7056.0 -4812.8 0.8;1 -6975.2 -4799.4 9.0
+6015|Torta||q||B|1 -7108.3 -4754.5 9.3;1 -7056.0 -4812.8 0.8;1 -7027.0 -4792.5 7.3;1 -6975.2 -4799.4 9.0
 6018|Ur'kyo|Priest Trainer|gqt|PRIEST|H|1 1452.4 -4179.8 44.1
 6019|Hornizz Brimbuzzle||q||B|1 -1401.4 2083.0 61.9
 6026|Breyk|Wind Rider Master|gqf||H|0 -10459.2 -3279.8 21.5
 6027|Kitha|Demon Trainer|gv||H|1 345.4 -4855.3 10.4
-6028|Burkrum|Heavy Armor Merchant|vr||H|1 2354.8 -2540.7 102.9
+6028|Burkrum|Heavy Armor Merchant|vr||H|1 2317.8 -2530.8 102.5;1 2354.8 -2540.7 102.9
 6030|Thorvald Deepforge||q||A|0 -5854.7 -2646.7 309.1
-6031|Tormus Deepforge||q||A|0 -4793.4 -1098.2 498.9
+6031|Tormus Deepforge||q||A|0 -4827.0 -1071.1 502.0;0 -4793.4 -1098.2 498.9
 6034|Lotherias||q||A|1 10081.5 2256.8 1343.4
 6086|Auberdine Sentinel||q||A|1 6263.6 487.5 16.3;1 6325.1 553.8 15.9;1 6371.8 364.4 22.2;1 6373.3 349.7 21.6;1 6405.0 478.8 8.3;1 6415.2 558.1 13.7;1 6417.4 393.5 12.0;1 6423.4 391.8 12.1;1 6424.1 488.7 7.9;1 6424.5 556.2 13.8;1 6425.9 560.8 13.3;1 6429.5 810.8 5.6;1 6432.2 820.0 5.6;1 6493.3 428.6 6.8;1 6507.7 376.7 32.8;1 6510.1 829.2 6.7;1 6513.1 471.3 7.2;1 6520.6 454.3 7.3;1 6573.8 764.2 5.6;1 6577.2 774.9 5.6
 6089|Harry Burlguard||q||A|0 -8612.8 382.8 103.0
@@ -1796,8 +1813,9 @@ ns.NpcsPacked = [==[
 6122|Gakin the Darkbinder||gq||A|0 -8983.0 1041.5 101.5
 6134|Lord Arkkoroc||q||B|1 3894.7 -7188.0 50.9
 6142|Mathiel||q||A|1 9918.0 2308.6 1330.9
+6148|Cliff Walker||||B|1 3490.1 -4382.3 119.5;1 3878.1 -5046.3 130.7
 6166|Yorus Barleybrew||q||A|0 -9222.6 -2147.9 63.8
-6169|Klockmort Spannerspan||q||A|0 -4812.5 -1250.6 502.0
+6169|Klockmort Spannerspan||q||A|0 -4845.2 -1279.2 502.0;0 -4812.5 -1250.6 502.0
 6171|Duthorian Rall||q||A|0 -8545.8 845.8 106.6
 6173|Gazin Tenorm||q||A|0 -8516.9 862.3 109.9
 6174|Stephanie Turner||q||A|0 -8832.3 613.7 94.3
@@ -1848,39 +1866,45 @@ ns.NpcsPacked = [==[
 6411|Velora Nitely||q||H|10001 1623.0 224.8 -44.8;10001 1627.4 277.1 -43.0
 6446|Therzok||q||H|1 1772.9 -4279.9 8.0
 6467|Mennet Carkad||q||H|10001 1435.6 72.0 -62.2
-6491|Spirit Healer||gh||B|0 -14286.0 283.8 32.7;0 -11550.2 -228.5 28.3;0 -11103.0 -1833.2 71.9;0 -10836.0 -2952.6 13.9;0 -10779.0 -1194.0 35.3;0 -10602.4 293.6 31.7;0 -10575.0 -3377.0 22.3;0 -10559.0 1206.9 31.5;0 -9554.2 -1367.1 51.2;0 -9394.0 -2022.0 58.3;0 -9341.0 165.0 61.6;0 -8924.0 -189.0 80.6;0 -7501.0 -2145.0 146.1;0 -6807.0 -2289.0 280.8;0 -6439.0 -1115.0 312.2;0 -6299.6 -3494.6 250.7;0 -6282.5 -3488.5 252.2;0 -6160.0 325.6 400.0;0 -5670.0 -528.0 398.1;0 -5352.0 -2892.0 341.7;0 -5165.0 -876.0 507.2;0 -3355.0 -845.0 1.1;0 -3299.0 -2430.0 18.6;0 -1468.0 -2625.0 48.4;0 -721.0 -592.0 25.0;0 -285.0 -4388.0 108.6;0 -20.0 -996.0 55.8;0 324.3 -2227.0 137.8;0 476.2 1595.9 126.7;0 507.9 1589.0 127.0;0 790.8 -418.6 136.9;0 902.2 -1517.0 55.0;0 1238.4 -2414.0 60.7;0 1380.4 -3701.0 77.0;0 1739.6 -672.0 45.1;0 1819.4 219.2 60.1;0 1882.3 1641.5 93.6;0 1989.3 -3650.4 120.4;0 2115.6 -5299.0 82.2;0 2348.6 492.9 33.4;0 2603.1 -535.0 89.0;0 2641.3 -4015.0 106.3;1 -8591.1 -3623.9 13.5;1 -8146.1 -4609.0 -125.1;1 -7981.1 1556.6 3.6;1 -7348.8 -1316.5 -260.9;1 -7207.0 -2439.0 -218.0;1 -7200.0 -3938.0 9.2;1 -6824.0 892.7 34.0;1 -6442.0 -290.0 3.6;1 -6154.2 -1142.7 -216.6;1 -5530.0 -3455.0 -44.0;1 -4642.0 -1778.0 -41.0;1 -4600.0 3229.7 9.0;1 -4593.0 1631.7 94.0;1 -4429.0 370.4 51.7;1 -4031.2 -3422.7 38.8;1 -3518.0 -4315.0 6.8;1 -3134.0 -3048.0 34.2;1 -3114.0 -3059.0 34.9;1 -2949.0 -142.0 67.1;1 -2549.9 1318.8 156.7;1 -2506.0 -1968.0 91.8;1 -2173.0 -342.0 -5.0;1 -1434.0 1967.0 86.0;1 -1073.0 -3479.0 63.0;1 -983.0 -75.0 20.4;1 -774.0 -4988.0 19.3;1 -639.0 -4298.0 40.9;1 -590.0 -2515.0 91.8;1 240.8 -4791.0 10.3;1 897.7 439.0 65.8;1 919.3 436.5 65.1;1 1178.2 -4467.0 21.3;1 2428.5 -2953.0 123.5;1 2644.8 -635.0 107.7;1 2683.5 -3988.0 108.4;1 2734.8 1279.5 295.8;1 2924.5 -6031.0 4.9;1 3797.0 -1622.0 219.9;1 4299.3 89.1 42.8;1 4798.4 -6846.0 89.8;1 5943.0 -1205.0 383.0;1 6736.4 202.9 23.3;1 6857.3 -4680.0 700.9;1 7412.9 -2817.0 464.9;1 9683.4 952.2 1291.9;1 10055.4 2116.3 1329.7;1 10394.7 825.1 1317.5;1 16320.2 16243.6 24.4;2991 2590.3 1995.1 781.8
+6491|Spirit Healer||gh||B|0 -14286.0 283.8 32.7;0 -14281.7 299.0 30.6;0 -11550.2 -228.5 28.3;0 -11103.0 -1833.2 71.9;0 -10836.0 -2952.6 13.9;0 -10779.0 -1194.0 35.3;0 -10602.4 293.6 31.7;0 -10575.0 -3377.0 22.3;0 -10559.0 1206.9 31.5;0 -9554.2 -1367.1 51.2;0 -9394.0 -2022.0 58.3;0 -9341.0 165.0 61.6;0 -9171.3 -4898.3 55.6;0 -8924.0 -189.0 80.6;0 -8232.2 -5573.7 6.0;0 -7948.3 -4845.9 27.1;0 -7501.0 -2145.0 146.1;0 -7496.9 -2110.8 138.9;0 -6807.0 -2289.0 280.8;0 -6439.0 -1115.0 312.2;0 -6299.6 -3494.6 250.7;0 -6282.5 -3488.5 252.2;0 -6160.0 325.6 400.0;0 -5685.6 -513.8 396.1;0 -5670.0 -528.0 398.1;0 -5352.0 -2892.0 341.7;0 -5165.0 -876.0 507.2;0 -3355.0 -845.0 1.1;0 -3299.0 -2430.0 18.6;0 -1468.0 -2625.0 48.4;0 -721.0 -592.0 25.0;0 -285.0 -4388.0 108.6;0 -23.5 -968.9 54.5;0 -20.0 -996.0 55.8;0 324.3 -2227.0 137.8;0 476.2 1595.9 126.7;0 507.9 1589.0 127.0;0 790.8 -418.6 136.9;0 902.2 -1517.0 55.0;0 1238.4 -2414.0 60.7;0 1380.4 -3701.0 77.0;0 1739.6 -672.0 45.1;0 1800.0 2238.8 149.0;0 1819.4 219.2 60.1;0 1882.3 1641.5 93.6;0 1989.3 -3650.4 120.4;0 2115.6 -5299.0 82.2;0 2348.6 492.9 33.4;0 2603.1 -535.0 89.0;0 2641.3 -4015.0 106.3;1 -8591.1 -3623.9 13.5;1 -8146.1 -4609.0 -125.1;1 -7981.1 1556.6 3.6;1 -7348.8 -1316.5 -260.9;1 -7207.0 -2439.0 -218.0;1 -7200.0 -3938.0 9.2;1 -6824.0 892.7 34.0;1 -6442.0 -290.0 3.6;1 -6154.2 -1142.7 -216.6;1 -5530.0 -3455.0 -44.0;1 -4657.2 -1773.7 -42.2;1 -4642.0 -1778.0 -41.0;1 -4600.0 3229.7 9.0;1 -4593.0 1631.7 94.0;1 -4429.0 370.4 51.7;1 -4031.2 -3422.7 38.8;1 -3518.0 -4315.0 6.8;1 -3134.0 -3048.0 34.2;1 -3114.0 -3059.0 34.9;1 -2949.0 -142.0 67.1;1 -2549.9 1318.8 156.7;1 -2506.0 -1968.0 91.8;1 -2173.0 -342.0 -5.0;1 -1434.0 1967.0 86.0;1 -1073.0 -3479.0 63.0;1 -983.0 -75.0 20.4;1 -774.0 -4988.0 19.3;1 -639.0 -4298.0 40.9;1 -590.0 -2515.0 91.8;1 240.8 -4791.0 10.3;1 897.7 439.0 65.8;1 919.3 436.5 65.1;1 1178.2 -4467.0 21.3;1 2428.5 -2953.0 123.5;1 2631.0 -615.0 107.1;1 2644.8 -635.0 107.7;1 2683.5 -3988.0 108.4;1 2734.8 1279.5 295.8;1 2924.5 -6031.0 4.9;1 3797.0 -1622.0 219.9;1 4299.3 89.1 42.8;1 4798.4 -6846.0 89.8;1 5943.0 -1205.0 383.0;1 6736.4 202.9 23.3;1 6857.3 -4680.0 700.9;1 7412.9 -2817.0 464.9;1 9683.4 952.2 1291.9;1 10055.4 2116.3 1329.7;1 10394.7 825.1 1317.5;1 16320.2 16243.6 24.4;2991 2590.3 1995.1 781.8
 6495|Riznek|Drink Vendor|qv||B|1 -6203.1 -3954.7 -58.7
 6496|Brivelthwerp|Ice Cream Vendor|qv||B|1 -6225.8 -3835.3 -58.7
+6498|Devilsaur||||B|1 -7750.9 -1691.4 -272.0;1 -7040.5 -2298.2 -266.6
+6500|Tyrant Devilsaur||||B|1 -7058.9 -590.0 -273.2
+6501|Stegodon||||B|1 -7294.4 -924.0 -270.3
+6502|Plated Stegodon||||B|1 -7728.9 -886.0 -271.4;1 -7257.3 -496.5 -266.9
+6503|Spiked Stegodon||||B|1 -7868.4 -1030.1 -269.8;1 -7257.3 -496.5 -266.9
 6522|Andron Gant||q||H|10001 1389.3 347.3 -66.0
 6546|Tabetha||gq||B|1 -4031.6 -3393.0 39.0
 6548|Magus Tirth||qv||B|1 -6187.2 -3878.2 -58.7
 6566|Estelle Gendry||g||H|10001 1389.8 122.8 -62.4
 6567|Ghok'kah|Tailoring Supplies|qv||H|1 -3119.0 -2868.2 35.0;1 -3112.5 -2820.1 34.3
 6568|Vizzklick|Tailoring Supplies|gqv||B|1 -7181.9 -3768.2 8.8;1 -7133.5 -3738.6 8.4
-6569|Gnoarn||q||A|0 -4836.0 -1260.6 502.0
+6569|Gnoarn||q||A|0 -4837.2 -1278.7 502.0;0 -4836.0 -1260.6 502.0
 6574|Jun'ha|Tailoring Supplies|qv||H|0 -1016.8 -3506.7 61.0;0 -1008.1 -3483.5 62.8
-6576|Brienna Starglow|Tailoring Supplies|qv||A|1 -4495.8 -740.7 -25.4
+6576|Brienna Starglow|Tailoring Supplies|qv||A|1 -4495.8 -740.7 -25.4;1 -4445.1 -678.6 -18.4
 6577|Bingles Blastenheimer||q||A|0 -5369.0 -3747.0 304.8
 6579|Shoni the Shilent||q||A|0 -8391.0 634.8 94.9
 6586|Rokar Bladeshadow||gq||H|1 608.5 -4896.2 25.8
 6667|Gelkak Gyromast||q||A|1 7744.5 -769.2 5.4
-6669|The Threshwackonator 4100|The First Mate|g||B|1 7534.7 -713.6 3.4
+6669|The Threshwackonator 4100|The First Mate|g||B|1 7534.7 -713.6 3.4;1 7670.7 -743.7 6.9
 6706|Baritanas Skyriver|Hippogryph Master|gqf||A|1 136.2 1326.3 193.6
 6707|Fahrad|Grand Master Rogue|gqt|ROGUE|B|0 0.7 -1581.2 203.9
 6726|Thalon|Wind Rider Master|gqf||H|1 -1770.4 3262.2 5.1
 6727|Innkeeper Brianna|Innkeeper|gqvi||A|0 -9224.0 -2157.1 64.0
 6730|Jinky Twizzlefixxit|Engineering Supplies|qv||B|1 -6251.8 -3851.1 -58.7
 6731|Harlown Darkweave|Leatherworking Supplies|qv||A|1 2365.0 649.0 152.9
-6734|Innkeeper Hearthstove|Innkeeper|gqvi||A|0 -5377.9 -2973.9 323.3
+6733|Stonevault Basher||||B|0 -6628.4 -3698.0 263.3
+6734|Innkeeper Hearthstove|Innkeeper|gqvi||A|0 -5378.0 -2951.4 323.5;0 -5377.9 -2973.9 323.3
 6735|Innkeeper Saelienne|Innkeeper|gqvi||A|1 10127.9 2224.8 1328.8
 6736|Innkeeper Keldamyr|Innkeeper|gqvi||A|1 9802.2 982.6 1314.0
 6737|Innkeeper Shaussiy|Innkeeper|gqvi||A|1 6406.5 515.4 8.7
 6738|Innkeeper Kimlya|Innkeeper|gqvi||A|1 2781.2 -433.0 116.7
 6739|Innkeeper Bates|Innkeeper|gqvi||H|0 510.9 1636.5 126.0
-6740|Innkeeper Allison|Innkeeper|gqvi||A|0 -8867.8 673.7 98.0
+6740|Innkeeper Allison|Innkeeper|gqvi||A|0 -8872.0 661.7 100.3;0 -8867.8 673.7 98.0
 6741|Innkeeper Norman|Innkeeper|gqvi||H|10001 1635.4 223.3 -43.0
 6746|Innkeeper Pala|Innkeeper|gqvi||H|1 -1300.3 38.5 129.3
-6747|Innkeeper Kauth|Innkeeper|gqvi||H|1 -2365.4 -347.3 -8.9
+6747|Innkeeper Kauth|Innkeeper|gqvi||H|1 -2365.4 -347.3 -8.9;1 -2318.4 -365.9 -8.8
 6749|Erma|Stable Master|gs||A|0 -9466.0 48.1 57.0
 6766|Ravenholdt Guard|Assassin's League|gq||B|0 -28.8 -1405.0 170.1;0 -27.7 -1421.1 174.0;0 14.9 -1604.1 195.5;0 18.2 -1583.4 194.4;0 23.3 -1612.9 195.5;0 30.7 -1585.2 193.2;0 42.4 -1512.1 173.9;0 65.3 -1497.2 174.1;0 121.9 -1524.0 168.5
 6768|Lord Jorach Ravenholdt|Lord of the Assassin's League|q||B|0 27.6 -1625.3 204.0
@@ -1920,7 +1944,7 @@ ns.NpcsPacked = [==[
 7088|Thuwd|Skinning Trainer|gqt|Skinning|H|1 1849.0 -4569.2 24.8
 7089|Mooranta|Skinning Trainer|gqt|Skinning|H|1 -1150.3 52.8 144.9
 7161|Wrenix the Wretched||q||B|1 -892.8 -3753.0 12.2;1 -841.1 -3767.8 18.0
-7166|Wrenix's Gizmotronic Apparatus||gq||B|1 -841.2 -3772.9 17.5
+7166|Wrenix's Gizmotronic Apparatus||gq||B|1 -872.0 -3761.9 17.0;1 -841.2 -3772.9 17.5
 7170|Thragomm|Horde Runner|q||H|0 -5718.9 -3519.1 302.8
 7207|Doc Mixilpixil||gq||A|0 -8805.6 332.0 95.1
 7230|Shayis Steelfury|Armor Crafter|gt|Blacksmithing|H|1 2054.6 -4806.0 22.4
@@ -1938,8 +1962,8 @@ ns.NpcsPacked = [==[
 7407|Chief Engineer Bilgewhizzle|Gadgetzan Water Co.|q||B|1 -7186.6 -3838.6 8.7
 7408|Spigot Operator Luglunket|Gadgetzan Water Co.|q||B|1 -7183.5 -3840.2 8.8
 7410|Thelman Slatefist|Alterac Valley Battlemaster|gm||A|0 -8424.5 342.8 120.9
-7427|Taim Ragetotem|Alterac Valley Battlemaster|gm||H|1 -1404.5 -117.6 160.2;1 -1382.4 -77.8 160.6
-7485|Nargatt|Food & Drink|v||H|0 -12414.0 166.2 3.5;0 -12386.5 251.3 2.7
+7427|Taim Ragetotem|Alterac Valley Battlemaster|gm||H|1 -1404.5 -117.6 160.2;1 -1382.4 -77.8 160.6;1 -1352.5 -129.7 159.2
+7485|Nargatt|Food & Drink|v||H|0 -12414.0 166.2 3.5;0 -12386.5 251.3 2.7;0 -12376.8 157.9 2.6
 7489|Silverpine Deathguard||q||H|0 453.1 1521.2 132.5;0 458.6 1556.4 129.5;0 489.5 1495.7 129.3;0 523.0 1508.7 136.8;0 540.4 1566.7 131.9;0 594.7 1593.5 134.6
 7505|Bloodmage Drazial||gq||B|0 -10883.9 -2935.1 13.0
 7506|Bloodmage Lynnore||gq||B|0 -10933.8 -2911.7 10.6;0 -10886.0 -2938.1 13.1
@@ -1953,7 +1977,7 @@ ns.NpcsPacked = [==[
 7724|Senior Surveyor Fizzledowser|Gadgetzan Water Co.|q||B|1 -7139.2 -3683.3 21.0
 7730|Stonetalon Grunt||q||H|1 677.8 1356.0 18.6;1 694.8 1350.2 16.2;1 855.1 1068.1 137.6;1 919.6 1068.6 105.7;1 923.0 912.3 105.4;1 923.4 818.2 106.8;1 929.8 864.3 105.3;1 934.9 930.7 104.2;1 937.5 822.9 105.6;1 940.7 1060.5 106.7;1 943.8 925.9 104.8;1 980.1 978.2 104.6;1 986.7 972.0 104.6;1 1003.8 909.3 107.4;1 1022.5 1005.3 105.5;1 1023.0 1001.4 105.7
 7731|Innkeeper Jayka|Innkeeper|gqvi||H|1 893.7 927.9 106.4
-7733|Innkeeper Fizzgrimble|Innkeeper|gqvi||B|1 -7159.0 -3841.6 8.8;1 -7078.5 -3793.5 8.7
+7733|Innkeeper Fizzgrimble|Innkeeper|gqvi||B|1 -7159.0 -3841.6 8.8;1 -7078.5 -3793.5 8.7;1 -7050.2 -3821.5 11.2
 7736|Innkeeper Shyria|Innkeeper|gqvi||A|1 -4381.6 3289.4 13.6
 7737|Innkeeper Greul|Innkeeper|gqvi||H|1 -4460.1 242.7 39.2
 7740|Gracina Spiritmight||q||A|1 9634.1 2495.6 1354.9
@@ -1969,14 +1993,14 @@ ns.NpcsPacked = [==[
 7774|Shay Leafrunner||q||A|1 -2843.8 2785.2 94.5
 7775|Gregan Brewspewer||gqv||B|1 -3551.3 2306.0 62.8
 7776|Talo Thornhoof||gq||H|1 -4397.7 146.9 25.6
-7777|Rok Orhan||q||H|1 -4386.1 173.3 25.9
+7777|Rok Orhan||q||H|1 -4446.0 291.0 34.7;1 -4386.1 173.3 25.9
 7778|Doran Steelwing||q||A|0 361.6 -2088.1 120.5
 7780|Rin'ji|Witherbark Troll|q||H|0 130.9 -2844.4 113.3;0 233.9 -2773.3 122.0;0 263.0 -2758.0 122.6
 7783|Loramus Thalipedes||gq||B|1 3098.2 -6361.3 8.2
-7784|Homing Robot OOX-17/TN||q||B|1 -8851.9 -4374.9 44.6;1 -8809.9 -4371.4 35.5;1 -8467.3 -4436.7 9.0;1 -8259.1 -4434.6 10.4;1 -7903.7 -4608.9 11.0;1 -7328.9 -4756.5 10.6;1 -7001.9 -4759.4 10.4
+7784|Homing Robot OOX-17/TN||q||B|1 -8851.9 -4374.9 44.6;1 -8809.9 -4371.4 35.5;1 -8491.2 -4429.4 10.7;1 -8467.3 -4436.7 9.0;1 -8259.1 -4434.6 10.4;1 -7903.7 -4608.9 11.0;1 -7785.3 -4752.5 9.2;1 -7535.3 -4784.4 9.1;1 -7328.9 -4756.5 10.6;1 -7220.1 -4747.8 9.9;1 -7001.9 -4759.4 10.4
 7790|Orokk Omosh||q||H|1 2064.3 -4792.0 23.0
-7792|Aturk the Anvil||q||H|1 2055.7 -4815.9 22.9
-7793|Ox|The Mithril Order|q||H|1 2053.9 -4808.9 22.4
+7792|Aturk the Anvil||q||H|1 2055.7 -4815.9 22.9;1 2065.1 -4788.0 24.0
+7793|Ox|The Mithril Order|q||H|1 2053.9 -4808.9 22.4;1 2064.5 -4789.3 24.0
 7794|McGavan|The Mithril Order|q||B|0 -14377.2 378.5 23.5
 7798|Hank the Hammer|The Mithril Order|q||A|0 -8422.2 630.9 95.8
 7799|Gimblethorn|Banker|b||B|1 -7205.1 -3827.3 8.6;1 -7196.3 -3818.5 8.7
@@ -1986,7 +2010,7 @@ ns.NpcsPacked = [==[
 7806|Homing Robot OOX-09/HL||q||B|0 500.2 -3475.1 116.5
 7807|Homing Robot OOX-22/FE||q||B|1 -4947.3 1733.7 62.2;1 -4816.9 1557.7 85.4
 7823|Bera Stonehammer|Gryphon Master|gqf||A|1 -7267.5 -3754.7 9.0;1 -7224.9 -3738.2 8.5
-7824|Bulkrek Ragefist|Wind Rider Master|gqf||H|1 -7045.2 -3779.4 10.3
+7824|Bulkrek Ragefist|Wind Rider Master|gqf||H|1 -7112.9 -3713.5 9.4;1 -7045.2 -3779.4 10.3
 7825|Oran Snakewrithe||q||H|10001 1667.7 172.2 -62.1
 7826|Ambassador Ardalan||q||B|0 -10997.5 -3505.2 103.2
 7852|Pratt McGrubben|Leatherworking Supplies|gqvr||A|1 -4345.4 3312.8 10.1
@@ -1998,9 +2022,9 @@ ns.NpcsPacked = [==[
 7868|Sarah Tanner|Master Elemental Leatherworker|gqt|Leatherworking|A|0 -7230.1 -1741.1 244.5
 7869|Brumn Winterhoof|Master Elemental Leatherworker|gqt|Leatherworking|H|0 -1215.5 -1884.3 87.6
 7870|Caryssia Moonhunter|Tribal Leatherworking Trainer|gqt|Leatherworking|A|1 -4523.6 -772.9 -40.9
-7871|Se'Jib|Master Tribal Leatherworker|gqt|Leatherworking|H|0 -12619.0 -111.2 18.5
+7871|Se'Jib|Master Tribal Leatherworker|gqt|Leatherworking|H|0 -12686.7 -93.6 12.1;0 -12642.5 -107.9 15.8;0 -12619.0 -111.2 18.5
 7875|Hadoken Swiftstrider||gq||H|1 -4334.1 235.6 25.7
-7876|Tran'rek||q||B|1 -7163.5 -3805.4 9.5;1 -7105.8 -3776.8 8.8
+7876|Tran'rek||q||B|1 -7163.5 -3805.4 9.5;1 -7105.8 -3776.8 8.8;1 -7044.3 -3781.7 10.4
 7877|Latronicus Moonspear||q||A|1 -4505.9 3330.3 14.1
 7878|Vestia Moonspear||q||A|1 -4454.4 3351.3 14.9
 7879|Quintis Jonespyre||gqv||A|1 -4395.6 3186.6 58.6
@@ -2018,13 +2042,13 @@ ns.NpcsPacked = [==[
 7941|Mardrack Greenwell|Food & Drink|qv||A|1 -4364.4 3284.2 13.6
 7942|Faralorn|General Supplies|qv||A|1 -4379.0 3311.8 13.6
 7943|Harklane|Fish Vendor|qv||A|1 -4509.7 3285.2 14.9
-7944|Tinkmaster Overspark|Master Gnome Engineer|gqt|Engineering|A|0 -4834.8 -1263.5 502.0
+7944|Tinkmaster Overspark|Master Gnome Engineer|gqt|Engineering|A|0 -4838.2 -1308.2 502.0;0 -4834.8 -1263.5 502.0
 7945|Savanne|Fishing Supplies|qv||A|1 -4504.5 3281.3 14.9
 7946|Brannock|Fisherman|gqt|Fishing|A|1 -4294.4 3200.0 0.5
 7947|Vivianna|Trade Supplies|qv||A|1 -4380.1 3266.1 13.6
 7948|Kylanna Windwhisper|Master Alchemist|gqt|Alchemy|A|1 -4395.1 3174.2 17.7
 7949|Xylinnia Starshine|Expert Enchanter|gt|Enchanting|A|1 -4417.0 3249.0 12.4
-7950|Master Mechanic Castpipe||q||A|0 -4823.0 -1265.7 502.0
+7950|Master Mechanic Castpipe||q||A|0 -4838.2 -1307.9 502.0;0 -4823.0 -1265.7 502.0
 7951|Zas'Tysh||g||H|1 1991.3 -4652.4 27.1
 7952|Zjolnir|Raptor Handler|gqv||H|1 -858.2 -4882.7 22.1
 7953|Xar'Ti|Raptor Riding Trainer|gt|Riding|H|1 -852.6 -4885.3 22.1
@@ -2074,19 +2098,19 @@ ns.NpcsPacked = [==[
 8178|Nina Lightbrew|Alchemy Supplies|v||A|0 -10974.0 -3481.8 103.2
 8214|Jalinde Summerdrake||q||A|0 236.1 -2739.7 116.4
 8256|Curator Thorius||q||A|0 -4652.3 -1278.9 503.5
-8284|Dorius Stonetender||q||A|0 -7007.2 -1749.2 234.2
-8305|Kixxle|Potions & Herbs|qv||B|0 -3188.0 -2465.6 9.7
+8284|Dorius Stonetender||q||A|0 -7007.2 -1749.2 234.2;0 -6787.4 -1706.4 261.9
+8305|Kixxle|Potions & Herbs|qv||B|0 -3232.1 -2447.2 15.6;0 -3188.0 -2465.6 9.7
 8306|Duhng|Cook|gqt|Cooking|H|1 -534.6 -2979.6 93.1
 8307|Tarban Hearthgrain|Baker|qv||H|1 -555.1 -2966.6 91.8;1 -535.9 -2853.3 92.0;1 -493.4 -2936.9 92.4
 8308|Alenndaar Lapidaar|Hunter Trainer|gqt|HUNTER|A|1 2373.1 661.4 153.3
 8356|Chesmu|Banker|b||H|1 -1252.8 24.7 128.3
 8357|Atepa|Banker|b||H|1 -1262.8 24.0 128.3;1 -1250.9 61.1 127.7
-8358|Hewa|Cloth Armor Merchant|vr||H|1 -1243.9 40.9 127.2
-8359|Ahanu|Leather Armor Merchant|gqvr||H|1 -1238.6 39.0 127.1
+8358|Hewa|Cloth Armor Merchant|vr||H|1 -1243.9 40.9 127.2;1 -1202.4 38.7 156.0
+8359|Ahanu|Leather Armor Merchant|gqvr||H|1 -1253.0 79.3 129.1;1 -1238.6 39.0 127.1
 8360|Elki|Mail Armor Merchant|vr||H|1 -1243.8 47.4 127.2
 8361|Chepi|Reagent Vendor|v||H|1 -1231.7 136.9 133.1
 8362|Kuruk|General Goods Vendor|qv||H|1 -1300.2 110.5 131.5
-8363|Shadi Mistrunner|Trade Goods Supplier|qv||H|1 -1295.3 92.5 129.8
+8363|Shadi Mistrunner|Trade Goods Supplier|qv||H|1 -1295.3 92.5 129.8;1 -1260.3 106.5 129.5
 8364|Pakwa|Bag Vendor|qv||H|1 -1297.2 106.4 131.3
 8379|Archmage Xylem||q||B|1 3982.1 -4760.2 304.8
 8380|Captain Vanessa Beltis||gq||B|1 2373.6 -5968.0 10.5
@@ -2132,26 +2156,26 @@ ns.NpcsPacked = [==[
 8664|Saern Priderunner||gq||H|1 -1408.0 -143.9 159.3
 8665|Shylenai|Owl Trainer|v||A|1 9914.4 2201.3 1328.0
 8666|Lil Timmy|Boy with kittens|qv||A|0 -8641.4 912.3 99.1
-8669|Auctioneer Tolon||a||A|1 9872.6 2341.7 1321.7
-8670|Auctioneer Chilton||a||A|0 -8824.3 665.7 97.5
-8671|Auctioneer Buckler||a||A|0 -4948.0 -901.5 505.2
+8669|Auctioneer Tolon||a||A|1 9851.9 2324.8 1321.2;1 9872.6 2341.7 1321.7
+8670|Auctioneer Chilton||a||A|0 -8860.7 639.2 96.0;0 -8824.3 665.7 97.5
+8671|Auctioneer Buckler||a||A|0 -4948.0 -901.5 505.2;0 -4916.8 -967.3 502.4
 8672|Auctioneer Leeka||a||H|10001 1542.4 225.2 -56.8
-8673|Auctioneer Thathung||a||H|1 1616.5 -4432.4 15.0;1 1667.1 -4424.7 19.5;1 1687.3 -4464.7 20.1;1 1695.4 -4383.4 24.6;1 1729.8 -4407.3 35.5
+8673|Auctioneer Thathung||a||H|1 1616.5 -4432.4 15.0;1 1667.1 -4424.7 19.5;1 1673.9 -4459.2 19.2;1 1687.3 -4464.7 20.1;1 1695.4 -4383.4 24.6;1 1729.8 -4407.3 35.5
 8674|Auctioneer Stampi||a||H|1 -1248.6 64.4 127.9;1 -1210.3 40.2 132.5;1 -1210.2 94.9 134.5
 8678|Jubie Gadgetspring|Engineering Supplier|qv||B|1 2266.4 -5573.0 21.7
 8679|Knaz Blunderflame|Engineering Supplies|v||B|0 -12667.6 -1037.0 97.7
 8681|Outfitter Eric|Speciality Tailoring Supplies|v||A|0 -4723.9 -1056.5 510.9
-8719|Auctioneer Fitch||a||A|0 -8821.5 659.9 97.5
-8720|Auctioneer Redmuse||a||A|0 -4963.2 -904.6 505.2
+8719|Auctioneer Fitch||a||A|0 -8854.8 668.3 98.7;0 -8821.5 659.9 97.5
+8720|Auctioneer Redmuse||a||A|0 -4963.2 -904.6 505.2;0 -4912.2 -973.4 502.4
 8721|Auctioneer Epitwee||a||H|10001 1542.5 255.2 -56.8
-8722|Auctioneer Gullem||a||H|1 -1199.3 110.7 134.9
+8722|Auctioneer Gullem||a||H|1 -1234.4 83.4 130.2;1 -1199.3 110.7 134.9
 8723|Auctioneer Golothas||a||A|1 9857.0 2343.1 1321.7
 8724|Auctioneer Wabang||a||H|1 1667.6 -4463.8 20.1
 8736|Buzzek Bracketswing|Master Engineer|gqt|Engineering|B|1 -7190.0 -3807.0 9.0;1 -7150.3 -3830.2 8.6
 8737|Linken||gq||B|1 -6166.4 -1119.0 -213.3
-8738|Vazario Linkgrease|Master Goblin Engineer|gqt|Engineering|B|1 -837.0 -3729.9 20.0
+8738|Vazario Linkgrease|Master Goblin Engineer|gqt|Engineering|B|1 -853.8 -3749.9 23.5;1 -837.0 -3729.9 20.0
 8816|Deathly Usher||g||B|0 -11083.2 -2854.9 11.0;0 -11060.7 -2806.9 8.8;0 -11004.5 -2875.5 9.7
-8878|Muuran|Superior Macecrafter|vr||H|1 -1241.6 1734.0 90.0
+8878|Muuran|Superior Macecrafter|vr||H|1 -1282.9 1714.8 87.5;1 -1241.6 1734.0 90.0
 8879|Royal Historian Archesonus||gq||A|0 -4861.0 -1016.9 505.8
 8888|Franclorn Forgewright||gq||B|0 -7595.8 -1115.4 252.8
 8931|Innkeeper Heather|Innkeeper|gqvi||A|0 -10653.3 1166.4 34.9
@@ -2191,12 +2215,12 @@ ns.NpcsPacked = [==[
 9459|Cyrus Therepentous||gq||B|0 -7647.3 -3051.9 131.2
 9465|Golhine the Hooded|Druid Trainer|gqt|DRUID|A|1 6192.8 -1919.0 569.6
 9467|Miblon Snarltooth||g||B|1 -2853.9 2340.6 39.9
-9501|Innkeeper Adegwa|Innkeeper|gqvi||H|0 -912.4 -3524.9 72.8
-9520|Grark Lorkrub||q||H|0 -7699.6 -1444.3 139.9
+9501|Innkeeper Adegwa|Innkeeper|gqvi||H|0 -1026.4 -3515.0 61.5;0 -912.4 -3524.9 72.8
+9520|Grark Lorkrub||q||H|0 -8023.7 -1247.5 133.8;0 -7954.7 -1123.1 168.6;0 -7930.9 -1410.8 136.8;0 -7886.9 -1479.4 144.8;0 -7856.9 -1519.3 138.8;0 -7699.6 -1444.3 139.9;0 -7675.3 -1465.0 134.5
 9528|Arathandris Silversky|Emerald Circle|gq||B|1 3804.7 -1471.9 210.4
 9529|Maybess Riverbreeze|Emerald Circle|gq||B|1 3946.8 -1046.4 246.1
 9536|Maxwort Uberglint||q||B|0 -7498.0 -2175.2 165.6;0 -7463.0 -2198.9 166.0
-9540|Enohar Thunderbrew||gq||A|0 -11027.4 -3373.3 65.1
+9540|Enohar Thunderbrew||gq||A|0 -11027.4 -3373.3 65.1;0 -11004.3 -3370.2 63.5
 9544|Yuka Screwspigot||gqvr||B|0 -7499.1 -2183.2 163.4;0 -7459.8 -2201.6 165.4
 9548|Cawind Trueaim|Gunsmith & Bowyer|vr||H|1 -4484.6 233.5 48.5
 9549|Borand|Bowyer|vr||H|1 984.7 978.6 104.3;1 992.2 1031.0 105.7
@@ -2204,7 +2228,7 @@ ns.NpcsPacked = [==[
 9552|Zanara|Bowyer|vr||H|1 -3086.6 -2838.9 34.5
 9553|Nadia Vernon|Bowyer|vr||H|0 528.1 1603.0 126.7;0 566.3 1559.6 132.6
 9555|Mu'uta|Bowyer|vr||H|0 -959.8 -3505.5 55.1;0 -933.9 -3477.5 51.4
-9558|Grimble|Shipmaster|g||B|1 -996.1 -3815.6 5.3
+9558|Grimble|Shipmaster|g||B|1 -996.1 -3815.6 5.3;1 -970.4 -3781.3 5.5
 9559|Grizzlowe|Shipmaster|g||B|0 -14289.1 556.6 9.0
 9560|Marshal Maxwell||q||A|0 -8378.5 -2748.9 186.7
 9561|Jalinda Sprig||q||A|0 -8398.9 -2768.6 194.9
@@ -2217,7 +2241,7 @@ ns.NpcsPacked = [==[
 9616|Laris Geardawdle||gq||A|0 -4692.6 -1312.6 503.4
 9618|Karna Remtravel||gq||B|1 -6359.9 -1216.4 -271.2;1 -6298.3 -1182.7 -269.1;1 -6278.9 -1089.4 -229.5
 9619|Torwa Pathfinder||gq||B|1 -7840.3 -2117.3 -254.3;1 -7827.6 -2055.3 -273.0
-9620|Dreka'Sur||gq||H|1 5112.2 -359.3 357.6
+9620|Dreka'Sur||gq||H|1 5112.2 -359.3 357.6;1 5142.1 -328.0 352.2
 9623|A-Me 01||q||B|1 -6400.2 -1301.1 -272.0;1 -6398.7 -1718.5 -273.9;1 -6380.1 -1970.0 -257.2;1 -6333.5 -1198.0 -271.2
 9636|Kireena|Trade Goods|qv||H|1 -1153.3 1941.5 89.0
 9660|Agnar Beastamer||q||A|0 347.1 -2120.0 104.7
@@ -2227,13 +2251,13 @@ ns.NpcsPacked = [==[
 9856|Auctioneer Grimful||a||H|1 1667.5 -4387.3 22.3;1 1695.9 -4455.6 20.1
 9857|Auctioneer Grizzlin||a||B|1 6772.4 -4679.5 723.9
 9858|Auctioneer Kresky||a||B|0 -14446.5 448.4 4.1
-9859|Auctioneer Lympkin||a||A|0 -4967.9 -917.6 505.2
+9859|Auctioneer Lympkin||a||A|0 -4967.9 -917.6 505.2;0 -4920.4 -973.2 501.7
 9976|Tharlidun|Stable Master|gs||H|0 -928.4 -3528.0 71.0
 9977|Sylista|Stable Master|gs||A|0 -8738.0 983.2 97.6
-9978|Wesley|Stable Master|gs||A|0 -854.5 -546.7 11.2
+9978|Wesley|Stable Master|gs||A|0 -872.0 -532.8 9.9;0 -854.5 -546.7 11.2
 9979|Sarah Goode|Stable Master|gs||H|0 513.7 1625.1 125.4
 9980|Shelby Stoneflint|Stable Master|gs||A|0 -5606.1 -513.1 402.3
-9981|Sikwa|Stable Master|gs||H|1 -391.7 -2620.2 95.7
+9981|Sikwa|Stable Master|gs||H|1 -391.7 -2620.2 95.7;1 -379.3 -2577.4 96.1
 9982|Penny|Stable Master|gs||A|0 -9249.1 -2152.7 64.0
 9983|Kelsuwa|Stable Master|gs||H|1 -2369.5 -1853.8 95.4;1 -2350.4 -1967.8 96.2
 9984|Ulbrek Firehand|Stable Master|gs||A|0 -5010.2 -1261.5 507.8
@@ -2246,7 +2270,7 @@ ns.NpcsPacked = [==[
 9996|Winna Hazzard||q||H|1 5126.8 -325.1 358.9
 9997|Spraggle Frock||gq||B|1 -6176.3 -1080.5 -203.8
 9998|Shizzle||q||B|1 -6252.4 -1103.3 -218.3;1 -6171.8 -1080.4 -203.9
-9999|Ringo||q||B|1 -7342.2 -1210.0 -265.4;1 -7283.0 -1311.3 -241.3;1 -7246.9 -1385.8 -232.6;1 -7196.2 -1387.1 -231.4
+9999|Ringo||q||B|1 -7342.2 -1210.0 -265.4;1 -7283.0 -1311.3 -241.3;1 -7246.9 -1385.8 -232.6;1 -7238.7 -1363.6 -231.2;1 -7196.2 -1387.1 -231.4
 10045|Kirk Maxwell|Stable Master|gs||A|0 -10638.3 1163.9 33.6
 10046|Bethaine Flinthammer|Stable Master|gs||A|0 -3794.3 -824.9 9.8
 10047|Michael|Stable Master|gs||A|1 -3625.8 -4440.3 14.5
@@ -2262,10 +2286,10 @@ ns.NpcsPacked = [==[
 10057|Theodore Mont Claire|Stable Master|gs||H|0 -74.0 -882.7 56.1;0 -20.3 -927.2 55.6
 10058|Greth|Stable Master|gs||H|0 -6678.6 -2170.2 244.2;0 -6630.9 -2217.2 244.0
 10059|Antarius|Stable Master|gs||A|1 -4365.7 3254.8 12.7
-10060|Grimestack|Stable Master|gs||B|0 -14454.0 479.1 15.1
+10060|Grimestack|Stable Master|gs||B|0 -14454.0 479.1 15.1;0 -14450.6 443.4 -2.3
 10061|Killium Bouldertoe|Stable Master|gs||A|0 305.9 -2129.7 121.9
-10062|Steven Black|Stable Master|gs||A|0 -10546.6 -1165.1 27.9
-10063|Reggifuz|Stable Master|gs||B|1 -1036.3 -3678.5 23.1
+10062|Steven Black|Stable Master|gs||A|0 -10546.6 -1165.1 27.9;0 -10530.6 -1236.9 31.6
+10063|Reggifuz|Stable Master|gs||B|1 -1064.1 -3722.7 23.1;1 -1036.3 -3678.5 23.1
 10079|Brave Moonhorn||q||H|1 -4617.0 -1852.0 86.2;1 -4566.4 -1853.5 86.0
 10085|Jaelysia|Stable Master|gs||A|1 6399.9 491.8 8.1
 10086|Hesuwa Thunderhorn|Pet Trainer|gqt|Pet|H|1 -1434.4 -47.8 157.0
@@ -2277,14 +2301,14 @@ ns.NpcsPacked = [==[
 10176|Kaltunk||q||H|1 -607.4 -4251.3 39.0
 10181|Lady Sylvanas Windrunner|Banshee Queen|gq||H|10001 1290.4 316.2 -57.2
 10182|Rexxar|Champion of the Horde|gq||H|1 -3211.7 2217.4 33.8
-10204|Misha||q||H|1 -3210.7 2212.7 34.1
+10204|Misha||q||H|1 -3210.7 2212.7 34.1;1 -1868.3 2318.3 60.0
 10216|Gubber Blump||gqv||A|1 6371.3 577.4 0.2
 10219|Gwennyth Bly'Leggonde||gq||A|1 6342.4 543.0 16.1
 10260|Kibler||gq||B|0 -7499.5 -2183.5 162.8;0 -7459.1 -2196.6 165.1
 10266|Ug'thok|Journeyman Blacksmith|gt|Blacksmithing|H|1 2052.2 -4813.5 22.5
 10267|Tinkee Steamboil||gq||B|0 -7499.8 -2177.6 165.8;0 -7463.0 -2199.0 166.0
 10276|Rotgath Stonebeard|Expert Blacksmith|gt|Blacksmithing|A|0 -4793.8 -1127.5 498.9
-10277|Groum Stonebeard|Journeyman Blacksmith|gt|Blacksmithing|A|0 -4790.5 -1126.8 498.9
+10277|Groum Stonebeard|Journeyman Blacksmith|gt|Blacksmithing|A|0 -4820.3 -1159.5 502.0;0 -4790.5 -1126.8 498.9
 10278|Thrag Stonehoof|Journeyman Blacksmith|gqt|Blacksmithing|H|1 -1246.9 76.0 128.6;1 -1244.2 105.1 129.1
 10293|Dulciea Frostmoon|Cloth Armor Merchant|vr||A|1 -4365.9 3302.0 13.6
 10300|Ranshalla||gq||A|1 5717.9 -4795.0 778.1
@@ -2298,15 +2322,15 @@ ns.NpcsPacked = [==[
 10360|Kergul Bloodaxe|Warsong Gulch Battlemaster|gm||H|1 -1382.0 -76.0 160.6
 10361|Gruul Darkblade|Weaponsmith|vr||H|1 3614.1 -4403.9 114.5
 10369|Trayexir|Weapon Merchant|vr||H|1 -769.1 -4948.5 22.9
-10377|Elu|Wind Rider Apprentice|q||H|1 -5401.7 -2410.2 89.3
-10378|Omusa Thunderhorn|Wind Rider Master|gqf||H|1 -2384.1 -1880.9 95.9
+10377|Elu|Wind Rider Apprentice|q||H|1 -5401.7 -2410.2 89.3;1 -5386.2 -2491.7 -43.5
+10378|Omusa Thunderhorn|Wind Rider Master|gqf||H|1 -2384.1 -1880.9 95.9;1 -2309.7 -1912.8 95.6
 10379|Altsoba Ragetotem|Weapon Merchant|vr||H|1 5095.6 -360.1 357.4
 10380|Sanuye Runetotem|Leather Armor Merchant|vr||H|1 -2374.3 -1948.8 96.2;1 -2359.9 -1922.0 96.0
 10427|Pao'ka Swiftmountain||q||H|1 -5156.7 -1220.5 48.8
 10428|Motega Firemane||q||H|1 -4915.6 -1381.2 -52.6
 10431|Gregor Greystone|The Argent Dawn|gq||B|1 6688.6 -4672.4 721.7
 10460|Prospector Ironboot||q||B|1 -6980.4 -4834.1 7.9
-10468|Felnok Steelspring||q||B|1 6705.6 -4692.1 721.3;1 6713.8 -4599.0 721.2
+10468|Felnok Steelspring||q||B|1 6705.6 -4692.1 721.3;1 6712.1 -4668.7 721.5;1 6713.8 -4599.0 721.2
 10537|Cliffwatcher Longhorn||q||H|1 -5454.9 -2442.8 90.0
 10539|Hagar Lightninghoof||q||H|1 -5441.8 -2397.5 89.3
 10540|Vol'jin||gq||H|1 1934.1 -4162.3 41.0
@@ -2317,7 +2341,7 @@ ns.NpcsPacked = [==[
 10616|Supervisor Raelen||q||A|0 -9469.8 -1289.2 41.2
 10618|Rivern Frostwind|Wintersaber Trainers|gqv||A|1 8067.5 -3862.4 763.1
 10637|Malyfous Darkhammer|The Thorium Brotherhood|gq||B|1 6697.6 -4647.1 721.1
-10638|Kanati Greycloud||q||H|1 -4907.2 -1368.4 -52.5
+10638|Kanati Greycloud||q||H|1 -4910.7 -1438.9 -43.9;1 -4907.2 -1368.4 -52.5;1 -4870.4 -1468.2 -45.1
 10645|Thalia Amberhide||q||H|1 -5480.7 -2456.0 89.4
 10646|Lakota Windsong||q||H|1 -4742.5 -2103.0 83.7
 10665|Junior Apothecary Holland|Royal Apothecary Society|gq||H|0 2366.0 437.6 33.4
@@ -2333,7 +2357,7 @@ ns.NpcsPacked = [==[
 10837|High Executor Derrington||gq||H|0 1760.8 -723.2 60.0
 10838|Commander Ashlam Valorfist||gq||A|0 957.7 -1419.5 66.3
 10839|Argent Officer Garush|The Argent Dawn|gq||B|0 1775.5 -725.9 59.4
-10840|Argent Officer Pureheart|The Argent Dawn|gq||B|0 971.7 -1430.9 65.2
+10840|Argent Officer Pureheart|The Argent Dawn|gq||B|0 932.6 -1450.5 63.4;0 971.7 -1430.9 65.2;0 1000.1 -1458.6 61.0
 10856|Argent Quartermaster Hasana|The Argent Dawn|gqvr||B|0 1784.7 -729.1 59.5
 10857|Argent Quartermaster Lightspark|The Argent Dawn|gqvr||B|0 966.8 -1425.3 65.3
 10877|Courier Hammerfall||gq||A|0 -4998.7 -1155.7 501.7
@@ -2365,7 +2389,7 @@ ns.NpcsPacked = [==[
 11023|Weldon Barov|House of Barov|q||A|0 966.4 -1451.7 63.8
 11025|Mukdrak|Journeyman Engineer|gqt|Engineering|H|1 370.2 -4721.6 13.4
 11026|Sprite Jumpsprocket|Journeyman Engineer|gt|Engineering|A|0 -8349.9 647.6 95.9
-11028|Jemma Quikswitch|Journeyman Engineer|gqt|Engineering|A|0 -4802.5 -1248.5 502.1
+11028|Jemma Quikswitch|Journeyman Engineer|gqt|Engineering|A|0 -4835.3 -1280.0 502.0;0 -4802.5 -1248.5 502.1
 11029|Trixie Quikswitch|Expert Engineer|gqt|Engineering|A|0 -4795.6 -1247.1 502.1
 11031|Franklin Lloyd|Expert Engineer|gqt|Engineering|H|10001 1404.1 142.9 -62.2
 11033|Smokey LaRue||gq||B|0 2303.4 -5305.5 82.1
@@ -2374,9 +2398,9 @@ ns.NpcsPacked = [==[
 11036|Leonid Barthalomew the Revered|The Argent Dawn|q||B|0 2307.2 -5348.9 91.7
 11037|Jenna Lemkenilli|Journeyman Engineer|gqt|Engineering|A|1 6537.8 432.8 7.5
 11038|Caretaker Alen|The Argent Dawn|gqv||B|0 2151.7 -5264.5 95.9
-11039|Duke Nicholas Zverenhoff|The Argent Dawn|q||B|0 2255.9 -5337.7 86.3
+11039|Duke Nicholas Zverenhoff|The Argent Dawn|q||B|0 2203.5 -5277.9 85.9;0 2255.9 -5337.7 86.3
 11040|Watcher Brownell|The Night Watch|gq||A|0 -10533.6 -1180.1 28.4
-11041|Milla Fairancora|Journeyman Alchemist|gqt|Alchemy|A|1 10078.0 2352.2 1321.7
+11041|Milla Fairancora|Journeyman Alchemist|gqt|Alchemy|A|1 10078.0 2352.2 1321.7;1 10102.0 2389.9 1318.8
 11042|Sylvanna Forestmoon|Expert Alchemist|gqt|Alchemy|A|1 10067.3 2341.6 1321.7
 11044|Doctor Martin Felben|Journeyman Alchemist Trainer|gqt|Alchemy|H|10001 1403.7 426.1 -80.3
 11046|Whuut|Journeyman Alchemist|gt|Alchemy|H|1 1966.2 -4463.1 25.8
@@ -2391,7 +2415,7 @@ ns.NpcsPacked = [==[
 11056|Alchemist Arbington||gqv||A|0 965.1 -1417.9 66.6
 11057|Apothecary Dithers||gqv||H|0 1705.2 -691.7 50.9;0 1751.8 -730.0 60.2
 11063|Carlin Redpath|The Argent Dawn|gq||B|0 2257.3 -5340.9 86.8
-11065|Thonys Pillarstone|Journeyman Enchanter|gt|Enchanting|A|0 -4808.6 -1190.1 505.9
+11065|Thonys Pillarstone|Journeyman Enchanter|gt|Enchanting|A|0 -4808.6 -1190.1 505.9;0 -4772.1 -1162.9 502.0
 11066|Jhag|Journeyman Enchanter|gt|Enchanting|H|1 1913.2 -4430.5 24.6
 11067|Malcomb Wynn|Journeyman Enchanter|gqt|Enchanting|H|10001 1491.7 273.2 -62.1
 11068|Betty Quin|Journeyman Enchanter|gt|Enchanting|A|0 -8849.9 801.5 96.4
@@ -2420,7 +2444,7 @@ ns.NpcsPacked = [==[
 11139|Yugrek|Wind Rider Master|gqf||H|1 6815.1 -4610.1 710.8
 11140|Egan||q||B|0 2929.1 -2744.7 109.7
 11145|Myolor Sunderfury||gq||A|0 -4787.7 -1122.5 498.9
-11146|Ironus Coldsteel|Special Weapon Crafter|gqt|Blacksmithing|A|0 -4799.1 -1111.5 498.9
+11146|Ironus Coldsteel|Special Weapon Crafter|gqt|Blacksmithing|A|0 -4832.1 -1080.8 502.0;0 -4801.8 -1162.9 502.0;0 -4799.1 -1111.5 498.9
 11176|Krathok Moltenfist||q||H|1 2055.5 -4802.1 22.5
 11177|Okothos Ironrager|Armorsmith|gqt||H|1 2048.8 -4799.9 22.9
 11178|Borgosh Corebender|Weaponsmith|gqt||H|1 2051.8 -4794.4 23.3
@@ -2458,7 +2482,7 @@ ns.NpcsPacked = [==[
 11438|Bibbly F'utzbuckle||q||B|1 -716.7 1431.2 90.4
 11536|Quartermaster Miranda Breechlock|The Argent Dawn|gqv||B|0 2251.3 -5345.0 87.0
 11548|Loh'atu||gq||B|1 2698.7 -3853.5 102.6
-11554|Grazle||gq||B|1 3874.8 -1286.6 220.5
+11554|Grazle||gq||B|1 3874.8 -1286.6 220.5;1 3913.9 -1270.9 223.6
 11556|Salfa||gq||B|1 6900.4 -2285.8 586.1
 11596|Smeed Scrabblescrew||q||B|1 -1402.4 1497.1 61.4
 11608|Bardu Sharpeye||gq||H|0 1677.1 -733.7 59.2
@@ -2484,7 +2508,7 @@ ns.NpcsPacked = [==[
 11716|Celes Earthborne||q||B|1 7944.3 -2638.4 492.9
 11717|Bethan Bluewater||q||A|1 -4406.4 3186.9 58.6
 11718|Sar Browneye||q||H|1 7928.1 -4455.8 711.5
-11720|Loruk Foreststrider||q||H|1 2393.6 -2525.3 111.4
+11720|Loruk Foreststrider||q||H|1 2346.4 -2536.7 103.5;1 2393.6 -2525.3 111.4
 11748|Samantha Swifthoof||q||H|0 -11338.0 -411.0 66.8
 11749|Feran Strongwind||q||H|1 1916.4 -2329.6 92.4
 11750|Ganoosh||gq||H|10001 1478.9 445.5 -62.6
@@ -2496,9 +2520,10 @@ ns.NpcsPacked = [==[
 11756|Quinn||q||B|1 -7157.4 -3745.9 8.5
 11757|Umaron Stragarelm||q||B|1 6723.9 -4708.8 722.0
 11758|Andi Lynn||q||B|1 -7135.5 -3863.1 9.5
-11798|Bunthen Plainswind|Thunder Bluff Flight Master|g||B|1 7785.5 -2403.5 489.6
+11788|Rock Worm||||B|1 -1249.1 3036.3 89.5
+11798|Bunthen Plainswind|Thunder Bluff Flight Master|gf||B|1 7785.5 -2403.5 489.6
 11799|Tajarri||gq||B|1 7874.2 -2224.2 469.2
-11800|Silva Fil'naveth|Darnassus Flight Master|g||B|1 7795.4 -2400.3 489.5
+11800|Silva Fil'naveth|Darnassus Flight Master|gf||B|1 7795.4 -2400.3 489.5
 11801|Rabine Saturna||gq||B|1 7797.4 -2574.3 488.6
 11802|Dendrite Starblaze||gq||B|1 8020.0 -2678.7 524.5
 11806|Sentinel Onaeya||q||A|1 3261.2 165.8 9.4
@@ -2511,7 +2536,7 @@ ns.NpcsPacked = [==[
 11814|Kali Remik||q||H|1 -808.6 -4930.1 23.1
 11818|Orik'ando||q||H|1 -4341.0 139.1 34.2
 11820|Locke Okarr||q||H|1 2073.2 -2417.2 87.2
-11821|Darn Talongrip||q||H|1 -173.3 -331.2 9.8
+11821|Darn Talongrip||q||H|1 -205.5 -347.8 11.7;1 -173.3 -331.2 9.8
 11823|Vark Battlescar||q||H|1 -1656.3 3189.5 44.9
 11824|Erik Felixe||q||A|1 -4335.8 3434.7 2.0
 11825|Paige Felixe||q||A|1 -4336.1 3433.8 2.1
@@ -2522,7 +2547,7 @@ ns.NpcsPacked = [==[
 11832|Keeper Remulos||gq||B|1 7848.3 -2216.3 470.9
 11833|Rahauro|Magatha's Servant|gq||H|1 -1055.4 -215.4 159.1
 11835|Theodore Griffs||gq||B|10001 1417.7 428.9 -84.9
-11856|Kaya Flathoof||q||H|1 129.7 -342.5 3.7
+11856|Kaya Flathoof||q||H|1 -29.3 -316.5 -7.8;1 3.8 -247.2 5.2;1 129.7 -342.5 3.7
 11857|Makaba Flathoof||q||H|1 -282.3 -1030.1 38.2;1 -263.0 -943.0 12.4;1 -261.0 -978.3 17.2;1 -259.3 -903.3 7.6
 11860|Maggran Earthbinder||gq||H|1 925.3 940.9 105.6;1 933.2 829.6 105.0;1 943.0 908.7 106.5
 11861|Mor'rogal||gq||H|1 831.2 939.9 155.1
@@ -2531,7 +2556,7 @@ ns.NpcsPacked = [==[
 11864|Tammra Windfield||q||H|1 950.2 943.2 105.0;1 1015.7 928.0 103.5
 11865|Buliwyf Stonehand|Weapon Master|gqt|Weapon|A|0 -5041.5 -1197.2 509.0
 11866|Ilyenia Moonfire|Weapon Master|gqt|Weapon|A|1 9908.5 2329.2 1330.9
-11867|Woo Ping|Weapon Master|gt|Weapon|A|0 -8796.1 613.0 96.9
+11867|Woo Ping|Weapon Master|gt|Weapon|A|0 -8839.9 622.9 93.2;0 -8796.1 613.0 96.9
 11868|Sayoc|Weapon Master|gqt|Weapon|H|1 2091.0 -4826.5 24.2
 11869|Ansekhwa|Weapon Master|gqt|Weapon|H|1 -1286.5 89.4 129.3;1 -1251.8 79.3 129.0;1 -1243.5 40.1 127.5
 11870|Archibald|Weapon Master|gqt|Weapon|H|10001 1668.2 323.3 -62.1
@@ -2540,7 +2565,7 @@ ns.NpcsPacked = [==[
 11874|Masat T'andr|Superior Leatherworker|v||B|0 -10102.1 -2829.8 22.4
 11877|Roon Wildmane||q||H|1 -1714.6 3107.2 33.6
 11878|Nathanos Blightcaller|Champion of the Banshee Queen|gq||H|0 1871.0 -3212.7 125.2;0 1918.0 -3263.5 118.6
-11899|Shardi|Wind Rider Master|gqf||H|1 -3149.1 -2842.1 34.7
+11899|Shardi|Wind Rider Master|gqf||H|1 -3149.1 -2842.1 34.7;1 -3147.2 -2854.6 34.8
 11900|Brakkar|Wind Rider Master|gqf||H|1 5064.7 -338.8 367.5
 11901|Andruk|Wind Rider Master|gqf||H|1 3373.7 994.4 5.4
 11936|Artist Renfray||q||B|0 1206.1 -2411.5 61.2
@@ -2565,25 +2590,25 @@ ns.NpcsPacked = [==[
 12029|Narianna|Bowyer|vr||B|1 7834.3 -2612.6 489.4
 12030|Malux|Skinning Trainer|gqt|Skinning|H|1 -1638.0 3188.7 30.0
 12031|Mai'Lahii|Fishing Supplies|gqv||H|1 -1705.5 3215.3 8.0
-12032|Lui'Mala|Fisherman|gqt|Fishing|H|1 -1719.0 3212.9 4.4
+12032|Lui'Mala|Fisherman|gqt|Fishing|H|1 -1719.0 3212.9 4.4;1 -1684.3 3154.0 18.4
 12033|Wulan|Cooking Supplies|qv||H|1 -1635.9 3056.9 51.8
 12042|Loganaar|Druid Trainer|gqt|DRUID|B|1 7867.1 -2593.7 486.9
 12043|Kulwia|Trade Supplies|qv||H|1 984.6 1029.3 105.6
 12045|Hae'Wilani|Axecrafter|vr||H|1 -1677.4 3112.1 30.4;1 -1677.0 3073.3 34.6;1 -1631.9 3104.3 36.7
 12136|Snurk Bucksquick|Zeppelin Master|g||H|1 1354.0 -4642.6 53.6
 12137|Squibby Overspeck|Zeppelin Master|g||H|0 -12417.8 208.3 31.3
-12196|Innkeeper Kaylisk|Innkeeper|gqvi||H|1 2341.9 -2567.0 102.9
+12196|Innkeeper Kaylisk|Innkeeper|gqvi||H|1 2242.6 -2538.7 89.3;1 2341.9 -2567.0 102.9
 12197|Glordrum Steelbeard|Alterac Valley Battlemaster|gm||A|0 -5046.1 -1265.8 510.4
-12198|Martin Lindsey|Arathi Basin Battlemaster|gm||H|1 -995.1 217.2 104.7
+12198|Martin Lindsey|Arathi Basin Battlemaster|gm||H|1 -1032.0 213.1 111.5;1 -995.1 217.2 104.7
 12277|Melizza Brimbuzzle||q||B|1 -1151.8 2707.1 111.2
 12336|Brother Crowley|Scarlet Crusade Emissary|q||A|0 -8496.0 808.6 96.9
 12340|Drulzegar Skraghook||gq||H|1 -1732.6 3184.9 4.1;1 -1692.5 3151.6 20.1
 12384|Augustus the Touched||gqv||B|0 2935.7 -2744.6 109.7
-12425|Flint Shadowmore|SI:7|q||A|0 944.2 -1458.5 62.6
-12576|Grish Longrunner||q||H|1 -4602.1 -1835.4 86.2
+12425|Flint Shadowmore|SI:7|q||A|0 944.2 -1458.5 62.6;0 969.7 -1433.5 64.9
+12576|Grish Longrunner||q||H|1 -4602.1 -1835.4 86.2;1 -4516.8 -1858.5 86.4
 12577|Jarrodenus|Hippogryph Master|gqf||A|1 2718.2 -3880.8 101.5
 12578|Mishellena|Hippogryph Master|gqf||A|1 6204.1 -1951.4 571.6
-12596|Bibilfaz Featherwhistle|Gryphon Master|gqf||A|0 928.3 -1429.1 64.8
+12596|Bibilfaz Featherwhistle|Gryphon Master|gqf||A|0 884.9 -1443.1 71.3;0 928.3 -1429.1 64.8
 12616|Vhulgra|Wind Rider Master|gqf||H|1 2305.6 -2520.2 103.9
 12617|Khaelyn Steelwing|Gryphon Master|gqf||A|0 2269.8 -5345.4 87.0
 12636|Georgia|Bat Handler|gqf||H|0 2328.5 -5290.7 81.9
@@ -2592,21 +2617,21 @@ ns.NpcsPacked = [==[
 12658|Adam Lind||gq||A|0 -3906.4 -609.0 5.2
 12677|Shadumbra||q||A|1 2518.4 -1615.7 144.6;1 2581.8 -1363.0 158.5
 12678|Ursangous||q||A|1 2166.5 -592.9 103.2
-12696|Senani Thunderheart||gq||H|1 2310.5 -2554.7 101.9
+12696|Senani Thunderheart||gq||H|1 2310.5 -2554.7 101.9;1 2318.3 -2529.5 102.0
 12716|Decedra Willham||g||A|1 -4003.4 -4717.4 4.9
-12717|Muglash||q||H|1 3341.7 1004.4 3.9;1 3364.6 1011.7 2.5;1 3409.6 1016.4 3.0;1 3531.9 1078.8 5.3;1 3598.7 1144.8 6.7
-12718|Gurda Ragescar||q||H|1 1937.8 -2337.0 92.8;1 1945.6 -2266.3 92.4
+12717|Muglash||q||H|1 3341.7 1004.4 3.9;1 3364.6 1011.7 2.5;1 3409.6 1016.4 3.0;1 3531.9 1078.8 5.3;1 3562.1 1106.8 5.2;1 3598.7 1144.8 6.7
+12718|Gurda Ragescar||q||H|1 1937.8 -2337.0 92.8;1 1945.6 -2266.3 92.4;1 1959.3 -2351.2 91.1
 12719|Marukai||q||H|1 3331.2 1025.9 6.4;1 3367.3 1013.4 3.0
 12720|Framnali||q||H|1 2251.3 -2503.1 125.2
-12721|Mitsuwa||q||H|1 3333.3 1028.3 6.4
+12721|Mitsuwa||q||H|1 3333.3 1028.3 6.4;1 3366.5 1011.7 3.8
 12722|Vera Nightshade||q||H|1 2358.5 -2570.3 102.9
 12723|Har'alen||q||H|1 2344.1 -2504.8 103.1
 12724|Pixel||gq||H|1 2309.8 -2513.2 105.4
-12736|Je'neu Sancrea|The Earthen Ring|gq||H|1 3355.1 1033.1 6.0
-12737|Mastok Wrilehiss||gq||H|1 2366.5 -2548.2 103.3
+12736|Je'neu Sancrea|The Earthen Ring|gq||H|1 3355.1 1033.1 6.0;1 3358.2 1009.1 3.8
+12737|Mastok Wrilehiss||gq||H|1 2319.8 -2530.6 103.5;1 2366.5 -2548.2 103.3
 12738|Nori Pridedrift||q||A|0 -6371.1 571.8 385.8
 12740|Faustron|Wind Rider Master|gqf||H|1 7466.1 -2122.1 492.4
-12757|Karang Amakkar||gq||H|1 3345.5 1013.9 3.4
+12757|Karang Amakkar||gq||H|1 3345.5 1013.9 3.4;1 3374.6 997.0 5.0
 12776|Hraug|Demon Trainer|gv||H|1 -604.0 -4107.3 43.6
 12777|Captain Dirgehammer|Armor Quartermaster|vr||A|0 -8769.1 402.6 109.8
 12781|Master Sergeant Biggins|Officer Accessories Quartermaster|v||A|0 -8777.5 417.3 104.0
@@ -2618,9 +2643,9 @@ ns.NpcsPacked = [==[
 12805|Officer Areyn|Accessories Quartermaster|vr||A|0 -8759.2 389.1 101.1
 12807|Greshka|Demon Master|qv||H|0 -10466.0 -3337.2 25.6
 12816|Xen'Zilla||q||H|1 -177.6 -233.3 8.9
-12818|Ruul Snowhoof||q||H|1 3347.3 -694.7 159.9
+12818|Ruul Snowhoof||q||H|1 3290.1 -494.5 153.1;1 3347.3 -694.7 159.9;1 3395.4 -442.7 152.9;1 3454.3 -593.2 175.2;1 3482.2 -489.4 183.6
 12836|Wandering Protector||q||A|1 2179.7 -975.5 96.5
-12837|Yama Snowhoof||q||H|1 2331.4 -2573.9 102.9
+12837|Yama Snowhoof||q||H|1 2297.0 -2530.0 100.4;1 2331.4 -2573.9 102.9
 12858|Torek||q||H|1 1778.7 -2241.1 107.9
 12862|Warsong Scout||q||H|1 2045.4 -2397.0 87.9
 12863|Warsong Runner||gq||H|1 3340.8 1014.7 2.9;1 3357.7 995.1 4.8
@@ -2653,10 +2678,11 @@ ns.NpcsPacked = [==[
 13417|Sagorne Creststrider|Shaman Trainer|gqt|SHAMAN|H|1 1937.8 -4222.8 42.2
 13476|Balai Lok'Wein|Potions, Scrolls and Reagents|v||H|1 -3095.8 -2890.5 34.7
 13656|Willow|Twilight's Hammer|q||B|1 -735.9 1437.1 91.3
-13697|Cavindra||gq||B|1 -1465.3 2790.2 94.6
+13697|Cavindra||gq||B|1 -1482.4 2857.8 94.5;1 -1465.3 2790.2 94.6
 13698|Keeper Marandis||gq||B|1 132.2 1363.8 199.2
 13699|Selendra||gq||B|1 -1876.3 3025.2 19.3
 13717|Centaur Pariah||gq||B|1 -2145.7 1966.4 84.5
+13718|The Nameless Prophet||||B|1 -1459.0 2917.6 94.5
 13776|Corporal Teeka Bloodsnarl||gq||H|0 470.8 -1052.1 108.4
 13777|Sergeant Durgen Stormpike||gq||A|0 59.1 -246.0 129.4
 13816|Prospector Stonehewer||q||A|0 14.9 -355.0 131.1
@@ -2665,10 +2691,10 @@ ns.NpcsPacked = [==[
 13840|Warmaster Laggrond||gq||H|0 400.8 -960.1 110.5
 13841|Lieutenant Haggerdin||gq||A|0 -16.3 -321.6 131.3
 13842|Frostwolf Ambassador Rokhstrom||q||H|1 1607.9 -4376.4 9.7
-13843|Lieutenant Rotimer|Stormpike Guard Recruitment Officer|q||A|0 -4903.0 -968.2 501.5
+13843|Lieutenant Rotimer|Stormpike Guard Recruitment Officer|q||A|0 -4925.8 -950.7 502.0;0 -4903.0 -968.2 501.5
 13917|Izzy Coppergrab|Banker|b||B|1 6783.2 -4679.9 724.0
 14182|Bounty Hunter Kolark||q||H|1 2048.0 -4727.3 25.6
-14183|Artilleryman Sheldonore||q||A|0 -4842.4 -868.6 502.0
+14183|Artilleryman Sheldonore||q||A|0 -4842.4 -868.6 502.0;0 -4798.3 -880.8 502.0
 14301|Brinna Valanaar|Bowyer|vr||A|1 2691.3 -3885.6 109.2
 14304|Kor'kron Elite||||H|1 1890.7 -4150.0 43.5;1 1898.3 -4149.7 41.0;1 1898.4 -4128.4 43.5;1 1901.3 -4171.2 43.6;1 1902.5 -4150.2 40.9;1 1910.2 -4169.5 41.0;1 1912.2 -4124.2 43.1;1 1914.6 -4136.6 40.5;1 1919.4 -4176.1 41.0;1 1922.2 -4204.4 42.1;1 1924.7 -4245.4 41.9;1 1924.8 -4238.4 42.0;1 1926.5 -4135.6 40.5;1 1927.0 -4123.5 43.0;1 1927.5 -4175.9 41.0;1 1928.0 -4246.2 41.7;1 1928.2 -4203.4 42.0;1 1930.5 -4238.3 42.0;1 1931.5 -4244.8 41.9;1 1933.3 -4168.8 41.0;1 1941.7 -4124.2 43.5;1 1944.4 -4146.4 41.0;1 1944.8 -4168.1 43.5;1 1952.0 -4145.7 43.5
 14347|Highlord Demitrian||gq||B|1 -6157.5 1781.2 29.1
@@ -2697,6 +2723,7 @@ ns.NpcsPacked = [==[
 14450|Orphan Matron Nightingale||gqv||A|0 -8621.2 744.4 96.9
 14451|Orphan Matron Battlewail||gq||H|1 2038.2 -4672.6 25.2
 14463|Daio the Decrepit||gq||B|0 -11686.4 -2384.9 -0.2
+14467|Kroshius||||B|1 5717.8 -969.5 388.0
 14469|Niby the Almighty||gq||B|1 5405.9 -747.9 348.3
 14470|Impsy|Niby's Minion|q||B|1 5408.4 -747.1 348.0
 14494|Eris Havenfire||q||B|0 3325.0 -2996.8 164.4
@@ -2713,7 +2740,7 @@ ns.NpcsPacked = [==[
 14720|High Overlord Saurfang||gq||H|1 1565.8 -4395.3 7.0;1 1611.9 -4392.9 10.7;1 1616.4 -4268.4 -3.0;1 1641.9 -4314.4 -1.0
 14721|Field Marshal Afrasiabi||gq||A|0 -8927.8 481.3 93.9
 14722|Clavicus Knavingham|Alliance Cloth Quartermaster|gq||A|0 -8942.0 785.8 97.4
-14723|Mistina Steelshield|Alliance Cloth Quartermaster|gq||A|0 -4735.8 -1055.3 502.3
+14723|Mistina Steelshield|Alliance Cloth Quartermaster|gq||A|0 -4735.8 -1055.3 502.3;0 -4729.4 -1100.5 502.0
 14724|Bubulo Acerbus|Alliance Cloth Quartermaster|gq||A|0 -4823.6 -1299.4 502.0
 14725|Raedon Duskstriker|Alliance Cloth Quartermaster|gq||A|1 10076.0 2260.8 1333.1
 14726|Rashona Straglash|Horde Cloth Quartermaster|gq||H|1 1794.7 -4572.7 22.9
@@ -2763,7 +2790,7 @@ ns.NpcsPacked = [==[
 15126|Rutherford Twing|Defilers Supply Officer|gqv||H|0 -845.5 -3507.9 73.7
 15127|Samuel Hawke|League of Arathor Supply Officer|gqv||A|0 -1218.5 -2521.6 21.9
 15131|Qeeju|Stable Master|gs||H|1 2309.5 -2552.5 102.5;1 2327.4 -2531.4 101.3
-15165|Haughty Modiste|Fashion Designer|gqv||B|1 -6899.2 -4811.4 8.8
+15165|Haughty Modiste|Fashion Designer|gqv||B|1 -6932.2 -4838.9 7.5;1 -6899.2 -4811.4 8.8
 15169|Ralo'shan the Eternal Watcher||g||B|1 -6547.1 92.3 170.3
 15170|Rutgar Glyphshaper||gq||B|1 -8013.1 1099.7 4.7
 15171|Frankal Stonebridge||gq||B|1 -8022.5 1115.8 2.8
@@ -2777,7 +2804,7 @@ ns.NpcsPacked = [==[
 15181|Commander Mar'alith||gq||B|1 -6752.4 823.8 57.4
 15182|Vish Kozus|Captain of the Guard|gq||B|1 -6740.1 769.6 128.5
 15183|Geologist Larksbane||gq||B|1 -6828.5 807.2 52.1
-15187|Cenarion Emissary Jademoon||q||B|0 -4818.9 -1176.4 502.3
+15187|Cenarion Emissary Jademoon||q||B|0 -4851.4 -1144.4 502.0;0 -4818.9 -1176.4 502.3;0 -4775.3 -1163.0 502.0
 15188|Cenarion Emissary Blackhoof||q||B|1 1658.7 -4348.8 29.3;1 1678.3 -4386.2 24.8
 15189|Beetix Ficklespragg||q||B|1 -6855.7 739.6 55.1
 15190|Noggle Ficklespragg||gq||B|1 -6852.6 739.2 56.0
@@ -2790,8 +2817,8 @@ ns.NpcsPacked = [==[
 15306|Bor Wildmane||gq||B|1 -6836.0 845.5 49.1
 15315|Mylini Frostmoon|Weapon Merchant|vr||A|1 6145.2 -1946.8 574.7
 15350|Horde Warbringer||gqv||H|0 -832.4 -3512.6 72.3;0 382.5 -983.1 110.0;1 -1381.1 -87.0 159.5;1 -757.5 -3938.0 22.7;1 -735.1 -3974.7 23.6;1 1026.3 -2110.5 123.1;1 1988.5 -4812.3 56.8;10001 1251.4 313.9 -63.6
-15351|Alliance Brigadier General||gqv||A|0 -8441.8 311.7 121.0;0 -5042.5 -1264.6 510.4;0 -1231.2 -2510.2 23.2;0 -36.8 -316.8 130.7;1 1450.8 -1872.1 127.0;1 9997.1 2324.5 1330.9
-15395|Nafien||gq||B|1 6821.9 -2082.5 623.3
+15351|Alliance Brigadier General||gqv||A|0 -8441.8 311.7 121.0;0 -5042.5 -1264.6 510.4;0 -1231.2 -2510.2 23.2;0 -36.8 -316.8 130.7;1 1450.8 -1872.1 127.0;1 9959.2 2342.3 1330.0;1 9997.1 2324.5 1330.9
+15395|Nafien||gq||B|1 6775.5 -2080.2 622.5;1 6821.9 -2082.5 623.3
 15419|Kania|Enchanting Supplier|v||B|1 -6880.5 727.2 55.1
 15443|Janela Stouthammer||gq||A|1 -7178.6 1392.1 2.8
 15444|Arcanist Nozzlespring||q||A|1 -7166.9 1404.1 2.9
@@ -2808,10 +2835,10 @@ ns.NpcsPacked = [==[
 15614|J.D. Shadesong||q||B|1 -6860.2 721.9 45.7
 15615|Shadow Priestess Shai||q||H|1 -7556.6 749.0 -17.6
 15624|Forest Wisp||q||B|1 10205.0 1902.6 1333.2
-15659|Auctioneer Jaxon||a||A|0 -8814.5 660.3 96.7
+15659|Auctioneer Jaxon||a||A|0 -8844.0 663.2 96.5;0 -8814.5 660.3 96.7;0 -8799.4 614.4 97.0
 15675|Auctioneer Stockton||a||H|10001 1579.1 188.0 -56.8
 15676|Auctioneer Yarly||a||H|10001 1609.7 187.2 -56.8
-15677|Auctioneer Graves||a||B|0 -14398.5 406.9 9.5
+15677|Auctioneer Graves||a||B|0 -14398.5 406.9 9.5;0 -14362.5 435.1 -4.2
 15678|Auctioneer Silva'las||a||A|1 9860.3 2331.8 1332.0
 15679|Auctioneer Cazarez||a||A|1 9868.2 2350.1 1332.0
 15681|Auctioneer O'reely||a||B|0 -14416.8 524.1 7.7
@@ -2873,11 +2900,13 @@ ns.NpcsPacked = [==[
 244511|Zet'gan||gq||H|1 5040.4 -1402.2 1337.8
 244512|Ortak Lomgok|Innkeeper|gqvi||H|1 5082.1 -1374.4 1344.4
 244517|Sefira Everbright||gq||A|1 5042.7 -1461.2 1336.6
+244525|Hyjal Bear||||B|1 5082.0 -2066.5 1368.0
+246848|Kirin Tor Guard||||B|0 74.7 24.1 61.2
 247223|Nancy Songflower|Junior Herbalism Trainer|qt|Herbalism|A|0 -8955.1 -283.6 75.7
 247226|Kelsey Fargo|Junior Mining Trainer|gqvt|Mining|A|0 -8684.5 -102.3 89.3
 247227|Riley Peltskinner|Junior Skinning Trainer|gvt|Skinning|A|0 -8863.5 -94.3 81.8
 247229|Daniel|Librarian's Assistant|gq||A|0 -8881.3 -181.8 82.0
-248366|Fraxinus||gq||B|1 4350.7 -2780.9 1104.7
+248366|Fraxinus||gq||B|1 4350.7 -2780.9 1104.7;1 4381.6 -3030.4 1047.6
 248367|Hyacinth||gq||B|1 4292.2 -2853.2 1088.1;1 4355.3 -2798.3 1102.4
 248415|Tordrin Sternblade|Hunter Trainer|gqt|HUNTER|A|0 -8884.2 -242.1 81.0
 248419|Mirt||gq||B|1 5082.1 -1471.6 1341.9
@@ -2942,6 +2971,7 @@ ns.NpcsPacked = [==[
 253136|Orgrul||gq||H|1 -2072.2 1293.1 81.5
 253177|Nerlokh||gq||H|1 -2204.8 1596.5 63.4
 253204|Dondallion Whisperwind||q||B|2991 1997.0 548.9 656.2
+253272|Magram Necromancer||||B|1 -2448.0 1081.5 130.5;1 -2311.2 1360.5 65.9;1 -2304.2 1313.0 76.7;1 -2193.4 1321.2 68.4;1 -2101.4 1309.4 67.5
 253284|Fillion Flamebreeze||q||B|2991 2382.7 1338.8 668.4
 253372|Dead Cultist||q||B|2991 2775.8 1116.2 792.8
 253471|Mordent Evenshade||gq||B|1 -2535.5 1307.5 153.6
@@ -2971,6 +3001,7 @@ ns.NpcsPacked = [==[
 255038|Veteran of the Third War||gq||B|1 5227.9 -1228.5 1371.8
 255151|Rhylin Stonethorn||gqv||B|1 5119.1 -3374.8 1630.1
 255486|Historian Biraxas||gq||B|1 -2971.5 1088.2 118.1
+255597|Father Tuttle||||B|0 -10353.4 -2754.9 21.9;0 -10272.1 -2838.3 24.2;0 -10117.8 -2826.9 22.0
 255683|Shalla'kal|Wild Demigod|gq||B|1 5137.6 -2016.9 1368.2
 255693|Kala'th|Wild Demigod|gq||B|1 5304.3 -1912.7 1347.8
 255701|Maralus|Trade Goods|gv||B|1 -2974.2 1145.6 80.3
@@ -3036,16 +3067,17 @@ ns.NpcsPacked = [==[
 258317|Benjy Wheeler||gq||A|0 -8827.0 -4549.5 28.5
 258380|Caitir Flinthew|Innkeeper|gvi||A|1 5135.3 -1464.7 1343.9
 258570|Da'grosh||gq||H|0 -7695.3 -3511.6 180.1
+258686|Farholde Lookout||||B|0 -8074.9 -3356.9 165.4
 258697|Farmer Elbrim||gq||A|0 -7840.8 -4442.8 52.5
 258935|Curly||gq||A|0 -8762.3 -4122.7 15.2
 258963|Hurley||gq||A|0 -8762.3 -4122.7 15.2;0 -8671.8 -3952.9 13.4;0 -8545.7 -3889.9 12.8
 259012|Ealaane Nimbuswalker|Ban'aethal Refugee|q||B|2991 2197.2 571.1 699.0
 259049|Robbie Holmsby||gq||A|0 -9134.2 -3996.6 37.3
 259050|Eleanor Holmsby||gq||A|0 -9130.9 -3996.6 37.5
-259057|Dunston Willis||gq||A|0 -7051.9 -5131.5 84.6
+259057|Dunston Willis||gq||A|0 -7427.2 -5145.7 61.6;0 -7269.9 -5097.7 64.9;0 -7051.9 -5131.5 84.6;0 -6877.1 -5223.7 89.7
 259158|Fuzzle||gq||B|0 -8028.4 -4093.6 23.9
 259250|Alphonse Dumas|Journeyman Blacksmith|gqt|Blacksmithing|A|0 -9118.0 -5015.1 40.5
-259254|Lost Horse||gq||B|0 -8785.0 -4559.2 30.9;0 -8620.1 -4501.0 12.0
+259254|Lost Horse||gq||B|0 -8834.5 -4606.9 26.6;0 -8785.0 -4559.2 30.9;0 -8696.5 -4540.6 12.9;0 -8620.1 -4501.0 12.0
 259287|Melanie Sable|Expert Enchanter|gqt|Enchanting|A|0 -9156.8 -5102.4 42.9
 259352|Watcher Cornelius||gq||A|0 -8503.7 -4767.7 28.0
 259353|Cedric Dalton|Watch Captain|gq||A|0 -8875.5 -3807.4 48.7

@@ -98,6 +98,7 @@ def world(tmp_path, monkeypatch):
     # (1.4.8's checks have their own tests, test_volunteers_review_side_148.py: here the made-up spots are off the real
     # walk grids' floors and the made-up reporters have no faction, so both are taken as passed)
     monkeypatch.setattr(VR, "floor_problem", lambda *a: None)
+    monkeypatch.setattr(VR, "route_problem", lambda *a: None)  # (the grids' walk: test_volunteers_route_check)
     monkeypatch.setattr(VR, "proven_side", lambda g, factions: "A")
     # (new NPCs wait for 1.4.8's NPC info records, test_new_npcs_wait_for_their_info: here they're taken as come in,
     # so the hold and ship rules for them stay tested)
