@@ -282,30 +282,30 @@ def test_the_center_map_s_key_is_set_and_cleared_here_as_in_options():
     assert lua.eval("AGPS_SETBIND.V") == "AZEROTHGPS_CENTERMAP"
 
 
-def test_options_help_s_what_s_new_is_1_4_7_s_and_the_popup_stays_1_4_4_s():
-    # (1.4.7: Help's What's new list is 1.4.7's, release.yml wants the tag's; like 1.4.5 and 1.4.6, no What's New
+def test_options_help_s_what_s_new_is_1_4_8_s_and_the_popup_stays_1_4_4_s():
+    # (1.4.8: Help's What's new list is 1.4.8's, release.yml wants the tag's; like 1.4.5 to 1.4.7, no What's New
     # popup of its own, so the popup stays 1.4.4's, players updating from 1.4.3 or older still get it, with its own
-    # 3D arrow button: not a "What's new in v1.4.4" title over 1.4.7's lines)
+    # 3D arrow button: not a "What's new in v1.4.4" title over 1.4.8's lines)
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
     assert str(W.VERSION) == "1.4.4"
-    # (the hotfix, 1.4.7.1, gives Help's list its own number for release.yml; its lines stay 1.4.7's)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.7", "1.4.7.1")
+    assert str(O.WHATS_NEW_VERSION) == "1.4.8"
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    for want in ("No Change", "next stop", "stairs and floors", "spiral stairs", "Dalaran", "timers", "Slow Fall"):
+    for want in ("opacity", "herb and ore", "city icons", "Thunder Bluff", "bridges", "enemies", "enemy camp",
+                 "zeppelin timers", "volunteers"):
         assert want in news, want
-    assert len(lines) == 6 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.6's lines gone from Help)
-    assert "Report a Problem" not in news and "libraries" not in news and "palisades" not in news
-    # (no buttons in 1.4.7's list; the popup keeps 1.4.4's title and its own arrow button)
+    assert len(lines) == 5 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
+    # (1.4.7's lines gone from Help)
+    assert "No Change" not in news and "Slow Fall" not in news and "spiral stairs" not in news
+    # (no buttons in 1.4.8's list; the popup keeps 1.4.4's title and its own arrow button)
     assert all(type(e) is str for e in O.WHATS_NEW.values())
     assert lua.eval("AGPS_NS.WhatsNew.ArrowAction() == AGPS_NS.WhatsNew.ARROW_ACTION")  # (its own)
     assert W.ArrowAction().key == "arrowStyle"
     W.Open()
     texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
     assert "What's new in v1.4.4" in texts and "Use Classic Arrow" in texts
-    assert not any(t in texts for t in lines)  # (no 1.4.7 lines in the popup)
+    assert not any(t in texts for t in lines)  # (no 1.4.8 lines in the popup)
 
 
 def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mode():

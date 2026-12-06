@@ -567,15 +567,14 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup has its own arrow action since 1.4.5: WhatsNew.lua's W.ARROW_ACTION)
-O.WHATS_NEW_VERSION = "1.4.7.1"
+O.WHATS_NEW_VERSION = "1.4.8"
 O.WHATS_NEW = {
-  -- (1.4.7: no popup of its own; the What's New popup stays 1.4.4's, its arrow action in WhatsNew.lua)
-  L["- Map style No Change keeps the game's own map and shows building and cave insides (Options > Map)."],
-  L["- New option: the arrow can point straight at the next stop (Options > Directions)."],
-  L["- The 3D arrow tilts up or down for stairs and floors just ahead."],
-  L["- Routes take zeppelin towers' spiral stairs and reach Dalaran's skyship dock."],
-  L["- Boat and zeppelin timers stay on time."],
-  L["- With Slow Fall, routes can jump down sheer drops."],
+  -- (1.4.8: no popup of its own; the What's New popup stays 1.4.4's, its arrow action in WhatsNew.lua)
+  L["- Options > Map icons: set the opacity of the herb and ore icons."],
+  L["- Options > Map icons: show or hide the city icons, and set the size of the city and flight master icons."],
+  L["- Routes no longer flip between walking and boats (Thunder Bluff) or turn around under bridges."],
+  L["- Search finds more places and enemies, and shows each enemy camp's own levels."],
+  L["- Data volunteers share boat and zeppelin timers, so they stay on time for everyone."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
