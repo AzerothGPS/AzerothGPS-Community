@@ -173,7 +173,8 @@ function V.KnownSpots(id)
   line = LineOf(ns.MobsPacked, id)
   if line then
     local spawns = line:match("^%d+|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|(.*)$") or ""
-    for group in spawns:gmatch("[^;]+") do -- ("level x y z dx dy dz ...": each after the first the change)
+    for whole in spawns:gmatch("[^;]+") do -- ("level x y z dx dy dz ...": each after the first the change)
+      local group = whole:match("^%d+,%d+:(.*)$") or whole -- (a group's own levels, "lo,hi:", left off)
       local k, lv, x, y = 0
       for txt in group:gmatch("%-?[%d%.]+") do
         local v = tonumber(txt)

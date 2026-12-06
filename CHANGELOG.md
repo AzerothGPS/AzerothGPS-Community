@@ -17,6 +17,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- Search shows each enemy camp's own levels: Riverglades' Murloc Warriors no longer read 15-41.
 - The Reload UI, Target and hearthstone/teleport buttons no longer fail with "Cannot anchor protected frames to regions" on the current client.
 - Routes such as Thunder Bluff to Thousand Needles no longer flip between walking and taking boats at each update.
 - Routes no longer turn around when you walk under a bridge or walkway, such as Orgrimmar's Drag and Cleft of Shadow, or beside the Grom'gol zeppelin tower.

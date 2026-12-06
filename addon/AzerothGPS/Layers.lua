@@ -2821,7 +2821,7 @@ function Lay.NpcOffers(n, letter)
   return n.svc ~= nil and n.svc:find(letter, 1, true) ~= nil
 end
 -- Shipped NPC `n`'s spawn nearest (x, y) on the player's continent `cont` (any level over it: Undercity's too), else
--- its first: level, x, y, z.
+-- its first: level, x, y, z, and where it starts in n.spawns (a mob's camp levels: Lay.MobCampLevels).
 function Lay.NearestSpawn(n, x, y, cont)
   local sp = n.spawns
   local base = cont and Geo.Base(cont)
@@ -2832,7 +2832,7 @@ function Lay.NearestSpawn(n, x, y, cont)
       if d < bd then bi, bd = i, d end
     end
   end
-  return sp[bi], sp[bi + 1], sp[bi + 2], sp[bi + 3]
+  return sp[bi], sp[bi + 1], sp[bi + 2], sp[bi + 3], bi
 end
 -- Every enemy mob, shipped (Data/Mobs.lua, `agps mobs`; 1.4.0, Kooki3z 2026-11-22: "add all enemy mobs to the search
 -- function, only showing the closest one in the list"): read from its one string at the first search, never at login,
@@ -2873,8 +2873,15 @@ function Lay.MobSpawns(m)
     local nl = m.src:find("\n", m.at, true)
     text = m.src:sub(m.at, (nl or 0) - 1)
   end
-  for group in text:gmatch("[^;]+") do
-    local k, lv, x, y, z = 0
+  for whole in text:gmatch("[^;]+") do
+    local group, k, lv, x, y, z = whole, 0
+    -- (a group "lo,hi:level x y z ...": its camps' own levels, not the line's; m.campLo / m.campHi by each camp's
+    -- place in sp, Lay.MobCampLevels. 1.4.8, Kooki3z 2026-12-05: each camp shows its own levels)
+    local lo, hi, rest = whole:match("^(%d+),(%d+):(.*)$")
+    if lo then
+      group, lo, hi = rest, tonumber(lo), tonumber(hi)
+      m.campLo, m.campHi = m.campLo or {}, m.campHi or {}
+    end
     for txt in group:gmatch("%-?%d+") do
       local v = tonumber(txt)
       k = k + 1
@@ -2893,11 +2900,19 @@ function Lay.MobSpawns(m)
       if k >= 4 and (k - 4) % 3 == 0 then
         local n = #sp
         sp[n + 1], sp[n + 2], sp[n + 3], sp[n + 4] = lv, x, y, z
+        if lo then m.campLo[n + 1], m.campHi[n + 1] = lo, hi end
       end
     end
   end
   m.spawns = sp
   return sp
+end
+-- Mob `m`'s levels at its camp starting at `i` in its spawns (L.MobSpawns; Layers.NearestSpawn's fifth value): the
+-- camp's own, else the line's (all its camps').
+function Lay.MobCampLevels(m, i)
+  local lo = i and m.campLo and m.campLo[i]
+  if lo then return lo, m.campHi[i] end
+  return m.lo, m.hi
 end
 -- The floor (z) learned for NPC record `n` (talked to: L.NoteNpc) at a spot within LEARNED_Z_YD of (x, y) on level
 -- `level`, or nil: the search's stop at a shipped NPC takes the learned floor first (where the player was followed

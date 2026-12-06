@@ -11,7 +11,9 @@ for some; the search lists a name once): the lowest id, the levels of all, the e
 
 Each mob's spawns are thinned to camps: a spawn within CAMP_YD of one kept on its level is that one (the search takes
 the nearest spawn, and a camp's mobs walk about anyway). Kept as `level x y z`, whole yards, delta-coded within a level
-(spawns()): one string, `ns.MobsPacked`, read at the first search (Layers' `L.ShippedMobs`: each line's head only; a
+(spawns_text()). Each camp keeps its own levels (1.4.8, Kooki3z 2026-12-05: Murloc Warrior's Riverglades camp, WoW
+Forever's own at 40-41, made the dump's 15-16 camps read 15-41; "split by camp"): the line's levels are all its camps',
+and a group of camps whose levels differ from them is written `lo,hi:level x y z ...`. One string, `ns.MobsPacked`, read at the first search (Layers' `L.ShippedMobs`: each line's head only; a
 mob's spawns are read when it is found, `L.MobSpawns`), never at login. Search only: nothing routed or drawn but the
 stop a player picks.
 
@@ -84,6 +86,9 @@ def _left_out(name: str, ctype: int, unit_flags: int, extra: int, event: bool) -
 
 
 def _add(mobs, key, cid, name, lo, hi, sd, spawn, rank=0):
+    """One spawn of creature `cid` (levels lo to hi) onto mob `key`: the spawn kept as (level, x, y, z, lo, hi), its own
+    creature's levels with it (a name's creatures can differ: each camp shows its own)."""
+    spawn = (*spawn[:4], lo, hi)
     m = mobs.get(key)
     if m is None:
         m = mobs[key] = {"id": cid, "name": name, "lo": lo, "hi": hi, "side": sd, "rank": rank, "spawns": []}
@@ -164,49 +169,73 @@ def isle_rows(path: Path = ISLE_FILE) -> list[dict]:
 
 
 def camps(spawns: list, yd: float = CAMP_YD) -> list:
-    """`spawns` (level, x, y, z) thinned: one within `yd` of one kept on its level is left out (in their order)."""
+    """`spawns` (level, x, y, z[, lo, hi]) thinned: one within `yd` of one kept on its level is left out (in their
+    order), its levels added to that camp's (a camp's levels: all of its spawns')."""
     kept: list = []
     for p in spawns:
-        if not any(k[0] == p[0] and math.hypot(k[1] - p[1], k[2] - p[2]) <= yd for k in kept):
-            kept.append(p)
-    return kept
+        k = next((k for k in kept if k[0] == p[0] and math.hypot(k[1] - p[1], k[2] - p[2]) <= yd), None)
+        if k is None:
+            kept.append(list(p))
+        elif len(p) > 4 and len(k) > 4:
+            k[4], k[5] = min(k[4], p[4]), max(k[5], p[5])
+    return [tuple(k) for k in kept]
 
 
-def spawns_text(spawns: list) -> str:
+def levels_of(spawns: list, lo: int, hi: int) -> tuple[int, int]:
+    """A mob's levels: all its camps' (lo, hi when none has its own)."""
+    own = [s for s in spawns if len(s) > 4]
+    return (min(s[4] for s in own), max(s[5] for s in own)) if own else (lo, hi)
+
+
+def spawns_text(spawns: list, lo: int | None = None, hi: int | None = None) -> str:
     """Spawns as `level x y z dx dy dz ...` a level, split by ";": whole yards, each after the first the change from the
-    one before (sorted by x within a level)."""
+    one before (sorted by x within a level). Camps (level, x, y, z, lo, hi) whose levels aren't the line's (`lo`, `hi`)
+    are a group of their own, `lo,hi:level x y z ...`."""
     groups = []
-    by: dict[int, list] = defaultdict(list)
-    for lv, x, y, z in spawns:
-        by[lv].append((round(x), round(y), round(z)))
-    for lv in sorted(by):
-        pts = sorted(set(by[lv]))
+    by: dict[tuple, list] = defaultdict(list)
+    for s in spawns:
+        lv, x, y, z = s[:4]
+        own = (s[4], s[5]) if len(s) > 4 and lo is not None and (s[4], s[5]) != (lo, hi) else None
+        by[(lv, own)].append((round(x), round(y), round(z)))
+    for lv, own in sorted(by, key=lambda k: (k[0], k[1] or (-1, -1))):
+        pts = sorted(set(by[(lv, own)]))
         nums = [lv, *pts[0]]
         for a, b in zip(pts, pts[1:]):
             nums += [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
-        groups.append(" ".join(map(str, nums)))
+        groups.append((f"{own[0]},{own[1]}:" if own else "") + " ".join(map(str, nums)))
     return ";".join(groups)
+
+
+def read_camps(text: str, lo: int = 0, hi: int = 0) -> list:
+    """spawns_text's back: [(level, x, y, z, lo, hi)], each camp's levels its group's, else the line's (`lo`, `hi`)."""
+    out = []
+    for g in text.split(";"):
+        clo, chi = lo, hi
+        if ":" in g:
+            head, g = g.split(":", 1)
+            clo, chi = (int(v) for v in head.split(","))
+        n = [int(v) for v in g.split()]
+        lv, x, y, z = n[:4]
+        out.append((lv, x, y, z, clo, chi))
+        for i in range(4, len(n), 3):
+            x, y, z = x + n[i], y + n[i + 1], z + n[i + 2]
+            out.append((lv, x, y, z, clo, chi))
+    return out
 
 
 def read_spawns(text: str) -> list:
     """spawns_text's back: [(level, x, y, z)] (the tests')."""
-    out = []
-    for g in text.split(";"):
-        n = [int(v) for v in g.split()]
-        lv, x, y, z = n[:4]
-        out.append((lv, x, y, z))
-        for i in range(4, len(n), 3):
-            x, y, z = x + n[i], y + n[i + 1], z + n[i + 2]
-            out.append((lv, x, y, z))
-    return out
+    return [c[:4] for c in read_camps(text)]
 
 
 def lua_text(mobs: dict, yd: float = CAMP_YD) -> str:
     """Data/Mobs.lua: one line a mob in one long string, `id|name|min level|max level|side|rank|spawns`."""
     lines = []
     for m in sorted(mobs.values(), key=lambda m: (m["id"], m["side"])):
-        lines.append("|".join((str(m["id"]), m["name"], str(m["lo"]), str(m["hi"]), m["side"], str(m.get("rank", 0)),
-                               spawns_text(camps(m["spawns"], yd)))))
+        kept = camps(m["spawns"], yd)
+        lo, hi = levels_of(kept, m["lo"], m["hi"])
+        lines.append("|".join((str(m["id"]), m["name"], str(lo), str(hi), m["side"], str(m.get("rank", 0)),
+                               spawns_text(kept, lo, hi))))
     body = "\n".join(lines)
     assert "]==]" not in body
     out = ["-- GENERATED by `agps mobs --write` from the CMaNGOS dump's creatures and Zephras Isle's (isle_mobs.tsv).",
@@ -214,7 +243,8 @@ def lua_text(mobs: dict, yd: float = CAMP_YD) -> str:
            "-- id|name|min level|max level|side|rank|spawns. Side: the enemy of A, H, or B (both). Rank: creature_template's",
            "-- (0 normal, 1 elite, 2 rare elite, 3 boss, 4 rare). Spawns: one camp each,",
            "-- \"level x y z dx dy dz ...\" a level (whole yards, each after the first the change from the one before),",
-           "-- split by \";\". Read at the first search (Layers.lua's L.ShippedMobs), never at login.",
+           "-- split by \";\"; a group \"lo,hi:level x y z ...\" its camps' own levels (1.4.8: each camp shows its own).",
+           "-- Read at the first search (Layers.lua's L.ShippedMobs), never at login.",
            "local _, ns = ...",
            "ns.MobsPacked = [==[",
            body,

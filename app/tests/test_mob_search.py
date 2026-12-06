@@ -13,7 +13,9 @@ from azerothgps.paths import ADDON_DIR
 
 MOBS = ADDON_DIR / "Data" / "Mobs.lua"
 BRILL = (2254.0, 293.0, 0)
-LINE = re.compile(r"^(\d+)\|([^|]+)\|(\d+)\|(\d+)\|([AHB])\|([0-4])\|(-?\d+( -?\d+)*(;-?\d+( -?\d+)*)*)$")
+# (a group "lo,hi:" its camps' own levels, 1.4.8: test_mob_camp_levels_148)
+GROUP = r"(?:\d+,\d+:)?-?\d+(?: -?\d+)*"
+LINE = re.compile(r"^(\d+)\|([^|]+)\|(\d+)\|(\d+)\|([AHB])\|([0-4])\|(" + GROUP + "(?:;" + GROUP + ")*)$")
 
 
 def _body():

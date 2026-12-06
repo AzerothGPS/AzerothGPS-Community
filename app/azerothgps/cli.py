@@ -1393,7 +1393,11 @@ def cmd_mobs(args) -> int:
         print(f"continent {cont}: {len(list_)} elite areas, {sum(len(a['circles']) for a in list_)} circles "
               f"(of {sum(a['n'] for a in list_)} elite spawns)")
     if args.write:
+        from . import volunteer_homes as VH
+
         FILE.write_text(lua_text(mobs), encoding="utf-8", newline="\n")
+        # (the data volunteers' WoW Forever enemies, overrides/volunteer_homes.json, back on: each camp its own levels)
+        VH.write_mobs(FILE.parent.parent, VH.load())
         print(f"wrote {FILE} ({FILE.stat().st_size // 1024} KB)")
         ELITES_FILE.write_text(elites_lua(areas), encoding="utf-8", newline="\n")
         print(f"wrote {ELITES_FILE} ({ELITES_FILE.stat().st_size // 1024} KB)")

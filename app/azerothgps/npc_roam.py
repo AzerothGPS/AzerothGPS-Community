@@ -125,6 +125,7 @@ def shipped_spots(addon: Path = ADDON_DIR) -> dict[int, list[tuple]]:
                     spots.append((int(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))))
                 continue
             for group in spawns.split(";"):
+                group = group.split(":")[-1]  # (a group's own levels, "lo,hi:", left off: mobs.spawns_text)
                 v = [float(t) for t in re.findall(r"-?[\d.]+", group)]
                 if len(v) < 4:
                     continue

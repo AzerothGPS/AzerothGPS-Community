@@ -5,8 +5,9 @@ spot that looks wrong is held) and ships them here:
 
 - **WoW Forever's own enemies** (ids from CUSTOM_ID up; Data/Mobs.lua held only the dump's and Zephras Isle's): into
   Data/Mobs.lua (mobs.lua_text's line, `id|name|min|max|side|rank|spawns`), the search's enemies. A mob of the same name
-  there takes the spot as one more camp. Side "B" (an enemy of both: uploads carry no faction), the levels seen, the
-  rank its own line ("u") gave. The regular game's ids stay listed (the dump's camps; a sighting off them is a mob
+  there takes the spot as one more camp, with its own levels (the line's levels all its camps'; Riverglades' Murloc
+  Warriors at 40-41 beside the dump's at 15-16, Kooki3z 2026-12-05: "split by camp"). Side "B" (an enemy of both:
+  uploads carry no faction), the levels seen, the rank its own line ("u") gave. The regular game's ids stay listed (the dump's camps; a sighting off them is a mob
   roaming).
 - **Portals** (a link record "l" of kind "portal": where the player stood by it, where it put them): one-way
   teleporter rows the planner takes (Nav.lua: a row's `oneway`, from its first end only), in Data/VolunteerPlaces.lua.
@@ -371,7 +372,7 @@ def describe(d: dict) -> str:
 def write_mobs(addon: Path, doc: dict) -> bool:
     """Data/Mobs.lua with the volunteers' enemies (a line each, or a camp more on the line of the same name: mobs.build
     lists a name once); the other lines as they are. Whether it changed."""
-    from .mobs import read_spawns, spawns_text
+    from .mobs import levels_of, read_camps, spawns_text
 
     p = Path(addon) / "Data" / "Mobs.lua"
     if not p.exists():
@@ -383,23 +384,30 @@ def write_mobs(addon: Path, doc: dict) -> bool:
     by_name = {ln.split("|")[1]: i for i, ln in enumerate(lines) if ln.count("|") >= 6}
     by_id = {ln.split("|")[0]: i for i, ln in enumerate(lines) if ln.count("|") >= 6}
     for key, m in sorted(doc.get("mobs", {}).items(), key=lambda kv: int(kv[0])):
-        spawns = [(int(s[0]), float(s[1]), float(s[2]), float(s[3])) for s in m["spawns"]]
+        # (each camp with this find's levels: a camp's own, never the line's; none seen, the line's)
+        spawns = [(int(s[0]), float(s[1]), float(s[2]), float(s[3]), m["lo"], m["hi"]) for s in m["spawns"]]
         i = by_id.get(key, by_name.get(m["name"]))
         if i is None:
             lines.append("|".join((key, m["name"], str(m["lo"]), str(m["hi"]), "B", str(m.get("rank", 0)),
-                                   spawns_text(spawns))))
+                                   spawns_text(spawns, m["lo"], m["hi"]))))
             by_id[key] = by_name[m["name"]] = len(lines) - 1
             continue
         f = lines[i].split("|")
-        have = read_spawns(f[6]) if f[6] else []
-        more = [s for s in spawns if not any(h[0] == s[0] and math.hypot(h[1] - s[1], h[2] - s[2]) <= mobs_camp_yd()
-                                             for h in have)]
         lo, hi = int(f[2]), int(f[3])
-        lo2 = min(lo, m["lo"]) if m["lo"] else lo
-        hi2 = max(hi, m["hi"])
-        if more or (lo2, hi2) != (lo, hi):
-            f[2], f[3] = str(lo2), str(hi2)
-            f[6] = spawns_text(have + more)
+        have = [list(c) for c in read_camps(f[6], lo, hi)] if f[6] else []
+        more = []
+        for s in spawns:
+            near = next((h for h in have if h[0] == s[0] and math.hypot(h[1] - s[1], h[2] - s[2]) <= mobs_camp_yd()),
+                        None)
+            if near is None:
+                more.append(s if m["lo"] else (*s[:4], lo, hi))
+            elif m["lo"]:  # (seen at a camp there: that camp's levels take its, as mobs.camps' do)
+                near[4], near[5] = min(near[4], m["lo"]), max(near[5], m["hi"])
+        camps = [tuple(c) for c in have] + more
+        lo2, hi2 = levels_of(camps, lo, hi)
+        text = spawns_text(camps, lo2, hi2)
+        if (f[2], f[3], f[6]) != (str(lo2), str(hi2), text):
+            f[2], f[3], f[6] = str(lo2), str(hi2), text
             lines[i] = "|".join(f)
 
     def order(ln):
