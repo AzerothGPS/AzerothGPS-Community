@@ -1217,6 +1217,91 @@ def cut_wall_links(g: Grid, walls: list, log=print) -> int:
     return cut
 
 
+# --- links whose step climbs more than a walk can (1.4.9) ----------------------------------------------------------------
+# Kooki3z 2026-12-05 at Durnholde Keep: the route went over the keep's outer wall, 9 yd up in a yard, on a road link the
+# bake drew from a door's road through the walls. A link is drawn by its points: one whose step from a point to the next
+# climbs more than LINK_STEP_DZ yards past its yards (45 degrees; ROAD_LINK_SPAN_SLOPE let a road's crossing from one
+# cell's surface to the next take 9 yd in its one yard) goes the mesh's way between its two surfaces instead (the way a
+# player walks there: round by a gate, up the ramp), or, with no way on the mesh within LINK_MESH_DETOUR times the
+# surfaces' yards apart and LINK_MESH_YD more, isn't made. A lift's ride is its own (KIND_LIFT). The shipped links'
+# gate: test_world_link_steps_149.py. Where the meshes aren't there (a test's grid) the links are kept as they are.
+LINK_STEP_DZ = 3.0  # yards a link's step may climb past its own yards (ROAD_LINK_DZ's)
+LINK_MESH_DETOUR = 3.0
+LINK_MESH_YD = 25.0
+LINK_MESH_Z = 2.5  # yards: the mesh's way reaches the far surface on a poly this near its height in its cell
+
+
+def steep_step(pts) -> bool:
+    """Whether a link's points climb more than LINK_STEP_DZ past their yards from one to the next, and more than
+    ROAD_FOLLOW_Z (a road's crossing from one cell's surface to the next is drawn at the surfaces' points' heights: a
+    ramp's 4 to 5 yd in a yard, Red Cloud Mesa's road down and the Dun Algaz tunnel's, is the walk's own; #1147's
+    floor too)."""
+    return any(q[2] - p[2] > max(LINK_STEP_DZ + math.dist(p[:2], q[:2]), ROAD_FOLLOW_Z) for p, q in zip(pts, pts[1:]))
+
+
+def link_mesh_way(g: Grid, M, a: int, b: int) -> list | None:
+    """The mesh's way from surface a to surface b ([(x, y, z)], thinned, ending on b's point), or None."""
+    ax, ay = g.point(a)
+    bx, by = g.point(b)
+    az, bz = float(g.z[a]), float(g.z[b])
+    half = g.cell / 2 + 1.0
+
+    def done(_n, m):
+        return abs(m[0] - bx) <= half and abs(m[1] - by) <= half and abs(m[2] - bz) <= LINK_MESH_Z
+    way = _mesh_way(M, ax, ay, az, done, LINK_MESH_DETOUR * math.dist((ax, ay), (bx, by)) + LINK_MESH_YD)
+    if not way:
+        return None
+    way = _thin([tuple(p[:3]) for p in way] + [(bx, by, bz)])
+    return None if steep_step(way) else way
+
+
+def _under_ground(ground, pts) -> bool:
+    """Whether any of a link's points lies UNDER_GROUND_Z or more under the land's ground there (a cave, a tunnel)."""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    gz = ground.sample(xs, ys)
+    return any(not math.isnan(h) and p[2] < h - UNDER_GROUND_Z for p, h in zip(pts, gz))
+
+
+def mend_steep_links(g: Grid, log=print) -> tuple:
+    """Every link (g.road) one of whose steps climbs more than a walk can (steep_step), a lift's ride's not: its points
+    the mesh's way between its two surfaces (link_mesh_way), or the link dropped with none. Returns (mended, dropped,
+    unchecked: no mesh there)."""
+    M = _Meshes(g.cont)
+    ground = getattr(g, "_ground", None) or Heights(g.cont)
+    keep, mended, dropped, unchecked = [], 0, 0, 0
+    for r_ in g.road:
+        a, b, cost, kind, pts = r_
+        if kind == CGP.KIND_LIFT or not steep_step(pts):
+            keep.append(r_)
+            continue
+        ax, ay = g.point(a)
+        if not M.get(M.key(ax, ay)):
+            keep.append(r_)
+            unchecked += 1
+            continue
+        way = link_mesh_way(g, M, a, b)
+        if way is None and _under_ground(ground, pts):
+            # (a cave's or a tunnel's own road, under the ground: the world meshes don't walk every cave's insides,
+            #  Plaguewood's tunnel never settled with its roads' links dropped; the cave's roads are its truth)
+            keep.append(r_)
+            unchecked += 1
+            continue
+        if way is None:
+            dropped += 1
+            continue
+        yd = sum(math.dist(way[i][:2], way[i + 1][:2]) for i in range(len(way) - 1))
+        keep.append((a, b, max(yd, 1.0) * ROAD_PREF, kind, way))
+        mended += 1
+    g.road = keep
+    g.road_out = defaultdict(list)
+    for r_ in g.road:
+        g.road_out[r_[0]].append(r_)
+    g.links_steep = (mended, dropped, unchecked)
+    log(f"  cont {g.cont}: {mended} links climbing more than a walk can go the mesh's way, {dropped} with no way on "
+        f"the mesh dropped ({unchecked} with no mesh there or under the ground with none, kept)")
+    return mended, dropped, unchecked
+
+
 def walls_then_roads(g: Grid, roads, walls: list, log=print) -> None:
     """The grid's links across `walls` cut, then `roads` marked (None: none) and their links, made where the grid has
     no way left, cut where they cross a wall themselves (cut_wall_links' doc)."""
@@ -1364,6 +1449,7 @@ def assemble(cont: int, per_tile: int = CELL_PER_TILE, log=print, roads=True, ti
         lift_links(g, log)
         mark_recorded(g, recorded_walks(cont), log)
         stop_links(g, walls, log)
+        mend_steep_links(g, log)
     lab, sizes = pieces(g)
     touched = np.unique(lab[(g.flags & FLAG_ROAD) > 0])
     keep = (sizes[lab] >= MIN_PIECE) | np.isin(lab, touched)
@@ -1560,10 +1646,10 @@ def encode_links(g: Grid) -> dict:
 
 
 BAKE_PARAMS = ("ZQ", "Z0", "REACH_PIECE", "IMPLIED_Q", "REGION", "ROAD_FOLLOW_Z", "ROAD_LINK_DZ", "ROAD_LINK_SLOPE",
-               "ROAD_FLOORS", "ROAD_LINK_SPAN_SLOPE", "REC_RIDE_YD", "STOP_ON_Z", "STOP_MESH_YD", "STOP_SAFE_DROP",
+               "ROAD_FLOORS", "ROAD_LINK_SPAN_SLOPE", "ROAD_LINK_STEP_DZ", "REC_RIDE_YD", "STOP_ON_Z", "STOP_MESH_YD", "STOP_SAFE_DROP",
                "STOP_THIN_YD", "STOP_DETOUR", "STOP_DETOUR_YD", "STOP_NEAR_YD", "STOP_SHORTCUTS", "STOP_STEPS",
                "STOP_PATH_YD", "STOP_REACH_Z", "UNDER_GROUND_Z",
-               "CEILING_DROP_MIN", "HOLE_DROP_MIN")
+               "CEILING_DROP_MIN", "HOLE_DROP_MIN", "LINK_STEP_DZ", "LINK_MESH_DETOUR", "LINK_MESH_YD", "LINK_MESH_Z")
 
 
 def bake_stamp() -> str:
@@ -1804,7 +1890,8 @@ def bake(cont: int, per_tile: int = CELL_PER_TILE, write: bool = False, log=prin
           "stacked_cells": int((g.count > 1).sum()), "cells": int((g.count > 0).sum()),
           "road_ground": int(((g.flags & FLAG_ROAD) > 0).sum()), "road_links": len(g.road),
           "swim": int((g.kind == KIND_SWIM).sum()), "implied_pct": round(100 * g.implied_share, 1),
-          "one_way": int(getattr(g, "one_way", 0)), "road_links_refused": int(getattr(g, "links_refused", 0)), "header_bytes": len(head), "regions": len(regions),
+          "one_way": int(getattr(g, "one_way", 0)), "road_links_refused": int(getattr(g, "links_refused", 0)),
+          "steep_links": list(getattr(g, "links_steep", ())), "header_bytes": len(head), "regions": len(regions),
           "bytes": sum(sizes.values()), "region_bytes_max": max(sizes.values()) if sizes else 0,
           "region_bytes_median": int(np.median(list(sizes.values()))) if sizes else 0}
     log(f"  {st}")

@@ -786,8 +786,9 @@ def _turns(r, cos=0.95):
     return n
 
 
-# (Goldshire 9 with its fine patch on since 1.4.9; 8 before)
-@pytest.mark.parametrize("a, b, most", [(NETHER_WEST, NETHER_SOUTH, 28), (GOLDSHIRE_INN[0], GOLDSHIRE_INN[1], 9)])
+# (Goldshire 9 with its fine patch on since 1.4.9, 12 since the 1.4.9 rebake: the walk steps onto a road link by
+#  the road at -9408,-3 and off again, from roads drawn since the last bake; 8 before)
+@pytest.mark.parametrize("a, b, most", [(NETHER_WEST, NETHER_SOUTH, 28), (GOLDSHIRE_INN[0], GOLDSHIRE_INN[1], 12)])
 def test_a_walk_beside_a_building_is_straightened(game, a, b, most):
     lua, ns = game
     WG, st = ns.WorldGrid, ns.settings.gps

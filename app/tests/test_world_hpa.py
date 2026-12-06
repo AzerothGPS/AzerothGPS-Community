@@ -115,9 +115,10 @@ def test_the_ways_load_once_from_their_folder(grid):
 
 
 # (budgets about 1.1 times what they took at the bake of 2026-11-27: Un'Goro 42k nodes (the grid's own search 217k as
-# 1.4.1 searched it), Felwood 33k (433k), the Crossroads 14k (16k))
+# 1.4.1 searched it), Felwood 33k (433k), the Crossroads 14k (16k); Felwood 38k since the 1.4.9 rebake: links climbing
+# a ridge in one step mended round or dropped)
 @pytest.mark.parametrize("a,b,budget", [(TAURAJO, UNGORO, 46000), (RAZOR_HILL, CROSSROADS, 16000),
-                                        (DARKSHORE, FELWOOD, 37000)], ids=["ungoro", "crossroads", "felwood"])
+                                        (DARKSHORE, FELWOOD, 40000)], ids=["ungoro", "crossroads", "felwood"])
 def test_a_long_leg_is_searched_tile_to_tile(grid, a, b, budget):
     lua, ns, c = grid
     WG, HP = ns.WorldGrid, ns.WorldHPA

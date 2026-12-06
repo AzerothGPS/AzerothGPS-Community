@@ -4,4 +4,4 @@
 -- (`regions`: each one's count of tiles), loaded when a route's search first reaches one (WG.LoadRegion).
 local _, ns = ...
 ns.WorldGridData = ns.WorldGridData or {}
-ns.WorldGridData[2991] = { per = 64, cell = 8.333333, zq = 0.5, z0 = -2000, road = 0.7, swim = 1.5, bake = "58d7ba33f06b", n = 65630, implied = 4, rb = 8, regions = { ["3:2"] = 2, ["3:3"] = 25 } }
+ns.WorldGridData[2991] = { per = 64, cell = 8.333333, zq = 0.5, z0 = -2000, road = 0.7, swim = 1.5, bake = "615bcce663e7", n = 65585, implied = 4, rb = 8, regions = { ["3:2"] = 2, ["3:3"] = 25 } }
