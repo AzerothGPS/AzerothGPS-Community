@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.9 (in progress)
 
+### Fixed
+
+- Quest areas on the GPS map now show in the right place as soon as it opens, matching the minimap, instead of moving a moment later.
+
 ## 1.4.8
 
 ### New

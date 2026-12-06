@@ -5228,6 +5228,49 @@ def test_quest_areas_are_filled_faintly_under_their_outlines(game):
         G.Redraw()
 
 
+def test_quest_areas_are_drawn_at_the_maps_size_on_its_first_draw(game):
+    # (Kooki3z 2026-12-05 for 1.4.9, a video in Silverpine: "fix the delayed quest area moving map vs minimap") the GPS
+    # map opened from the minimap square drew the quest areas at the square's scale (its size, the zoom the same), small
+    # and round the player, and only put them right at the next timed refresh (AREA_REFRESH, ~2 s later), while the
+    # minimap was right all along. The areas are drawn again at once when the map's size changes, as its tiles are
+    lua, ns = game
+    G, L = ns.GPS, ns.Layers
+    st = ns.settings.gps
+    real = L.EachArea
+    keep = (st.layerQuests, st.layerQuestAreas)
+    canvas = G.Canvas()
+    try:
+        lua.execute("""
+          local px, py = AGPS_NS.Geo.PlayerWorld()
+          AGPS_FILL_AT = { px - 20, py - 10, px + 20, py + 10 }
+        """)
+        L.EachArea = lua.eval("""function(cont, cx, cy, reach, maps, fn, fillFn)
+          local a = AGPS_FILL_AT
+          fn(a[1], a[2], a[3], a[2])
+          if fillFn then fillFn(a[1], a[2], a[3], a[4]) end
+        end""")
+        st.layerQuests, st.layerQuestAreas = True, True
+        lua.execute("AGPS_T = AGPS_T + 3")
+        G.Redraw()
+        G.Update()
+        assert G.areaFillUsed == 1
+        small = G.areaFills[1]._w
+        # (the map grows to twice the size, the zoom kept: a moment later, well within the timed refresh)
+        lua.eval("function(c) c.GetWidth = function() return 800 end c.GetHeight = function() return 800 end end")(canvas)
+        lua.execute("AGPS_T = AGPS_T + 0.1")
+        G.Redraw()
+        G.Update()
+        assert G.areaFillUsed == 1
+        big = G.areaFills[1]._w
+        assert abs(big / small - 2) < 0.01, (small, big)
+    finally:
+        lua.eval("function(c) c.GetWidth = nil c.GetHeight = nil end")(canvas)
+        L.EachArea = real
+        st.layerQuests, st.layerQuestAreas = keep
+        lua.execute("AGPS_T = AGPS_T + 3")
+        G.Redraw()
+
+
 def test_the_route_knows_when_the_player_is_swimming(game):
     # (q-117-canals, 2026-10-08) the player's route starts in a capital's water only while the game says they're
     # swimming (Nav.Swimming: IsSwimming; the dev tools' simulated player, its own `swimming`)
