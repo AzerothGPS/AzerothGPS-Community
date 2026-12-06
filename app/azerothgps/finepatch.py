@@ -178,22 +178,43 @@ WALLED = [
     # curtain walls the world grid's way out went over the outer wall's top, 9 yd up in a yard, on road links baked from
     # the barracks' door walk (Data/Indoors.lua), drawn straight through the keep's walls; the way out is the gate)
     (0, "Durnholde Keep", -670.0, -1670.0, -350.0, -1275.0),
+    # (1.4.9, Kooki3z 2026-12-06: every town held back from its 2 yd grid switched on, its buildings fenced as
+    # Brill's (WALLED_ROOFED): the world grid's 8.33 yd cells walk through their walls. Checked by routes into, out of
+    # and round their buildings (test_fine_towns_149.py); a town whose check failed is back in WALLED_HELD with why)
+    (1, "Cenarion Hold", -6910.0, 679.0, -6710.0, 923.0),
+    (0, "Elwynn Forest -9476,50", -9526.0, -39.0, -9426.0, 139.0),
+    (1, "Mulgore -2278,-390", -2427.0, -525.5, -2129.0, -254.5),
+    (1, "The Barrens 1044,-2129", 996.0, -2195.5, 1092.0, -2062.5),
+    (1, "Winterspring 6740,-4673", 6649.5, -4772.0, 6830.5, -4574.0),
+    (1, "Mulgore -2903,-246", -2970.5, -309.0, -2835.5, -183.0),
+    (1, "Ratchet", -1080.0, -3803.0, -738.0, -3605.0),
 ]
 # (item 164's places baked and checked whose routes changed for the worse somewhere: held for Kooki3z's look, not baked
 # or shipped; their ids as they were in WALLED then, the batch's report in worker-status.md)
+# (1.4.9: the towns switched on, fenced as Brill: WALLED_ROOFED, WALLED_OPEN)
+TOWNS_149 = ["Cenarion Hold", "Elwynn Forest -9476,50", "Mulgore -2278,-390", "The Barrens 1044,-2129", "Winterspring 6740,-4673", "Mulgore -2903,-246", "Ratchet"]
 WALLED_HELD = [
+    # (1.4.9: switched on with the rest of TOWNS_149 and checked (routes into, out of and round their buildings, the
+    # patch on and off): held again, each with why)
+    (0, "Loch Modan -5340,-2972", -5464.0, -3098.5, -5216.0, -2845.5),  # (1.4.9 held: a route ending in Thelsamar still searches over its slice budget (test_frame_budget), its old reason)
+    (1, "The Barrens -446,-2631", -581.0, -2739.5, -311.0, -2522.5),  # (1.4.9 held: the reroute test fails with it (test_rejoin_143), its old reason)
+    (0, "Tower of Azora", -9607.0, -764.5, -9493.0, -655.5),  # (1.4.9 held: its patch took more routes through walls than it saved (9 worse, 6 better), run149 towns check)
+    (1, "Theramore", -3926.5, -4586.5, -3583.5, -4337.5),  # (1.4.9 held: an NPC's route in lost with it (10 of 11 reached, 11 without) and 15 s to settle, run149 towns check)
+    (1, "Splintertree Post", 2221.0, -2603.5, 2423.0, -2472.5),  # (1.4.9 held: no route into its buildings (0 of 9 reached, 5 no way) and 39 s to settle, run149 towns check)
+    (0, "Burning Steppes -8377,-2757", -8429.0, -2810.0, -8325.0, -2704.0),  # (1.4.9 held: more routes through walls with it (2 worse, none better), run149 towns check)
+    (1, "Thousand Needles -5443,-2432", -5514.0, -2496.5, -5372.0, -2367.5),  # (1.4.9 held: more routes through walls with it (12 worse, 3 better), run149 towns check)
+    (0, "Eastern Plaguelands 2290,-5318", 2221.5, -5382.0, 2358.5, -5254.0),  # (1.4.9 held: more routes through walls with it (17 worse, none better), run149 towns check)
+    (1, "Tanaris -7161,-3773", -7269.5, -3893.0, -7052.5, -3653.0),  # (1.4.9 held: no better with it (12 routes worse, 11 better; every route still through a wall), run149 towns check)
+    (1, "Felwood 5123,-346", 5034.5, -396.5, 5211.5, -295.5),  # (1.4.9 held: more routes through walls with it (3 worse, none better) and 37 s to settle, run149 towns check)
+    (0, "Deathknell", 1804.0, 1526.5, 1912.0, 1671.5),  # (1.4.9 held: two NPCs' routes in lost with it (8 of 10 reached, 10 without), run149 towns check)
+    (0, "Flame Crest", -7534.5, -2231.5, -7429.5, -2114.5),  # (1.4.9 held: more routes through walls with it (3 worse, 1 better) and 29 s to settle, run149 towns check)
+    (1, "Valley of Trials", -675.5, -4352.0, -530.5, -4072.0),  # (1.4.9 held: more routes through walls with it (10 worse, 3 better), run149 towns check)
+    (0, "Caer Darrow", 1026.5, -2619.5, 1181.5, -2482.5),  # (1.4.9 held: no route into its buildings with it (0 of 5 reached, 5 without) and 24 s to settle, run149 towns check)
+    (1, "Razor Hill", 265.5, -4885.0, 386.5, -4797.0),  # (1.4.9 held: an NPC's route in lost with it (7 of 8 reached, 8 without) and 15 s to settle, run149 towns check)
     # (item 195: still held, more)
-    (0, "Loch Modan -5340,-2972", -5464.0, -3098.5, -5216.0, -2845.5),  # (item 195: held, Thelsamar: a route ending in it searched its whole grid from every door, ~12 s on a slow client (test_frame_budget))
     # (item 195: still held, more)
-    (1, "Cenarion Hold", -6910.0, 679.0, -6710.0, 923.0),  # (item 195: held, the coverage sample: Baristolth of the Shifting Sands not reached)
     # (item 195: still held, more)
-    (0, "Tower of Azora", -9607.0, -764.5, -9493.0, -655.5),  # (item 195: held, the coverage sample: Servant of Azora not reached)
     # (item 195: still held)
-    (0, "Elwynn Forest -9476,50", -9526.0, -39.0, -9426.0, 139.0),  # (item 195: held, its upstairs room's building tests (Goldshire))
-    (1, "Theramore", -3926.5, -4586.5, -3583.5, -4337.5),  # (item 195: held, Jaina's tower and Janene's stairs (the building tests))
-    (1, "Splintertree Post", 2221.0, -2603.5, 2423.0, -2472.5),  # (item 195: held, Astranaar to Splintertree over its settle budget)
-    (1, "The Barrens -446,-2631", -581.0, -2739.5, -311.0, -2522.5),  # (item 195: held, the reroute test (test_rejoin_143))
-    (0, "Burning Steppes -8377,-2757", -8429.0, -2810.0, -8325.0, -2704.0),  # (item 195: held, no door outside its fence: no patch)
     # (batch 9)
     (0, "Blackrock Mountain", -7750.0, -1250.0, -7100.0, -750.0),
     (1, "Wailing Caverns mouth", -900.0, -2320.0, -600.0, -2000.0),
@@ -211,35 +232,23 @@ WALLED_HELD = [
 
 
     # (batch 7)
-    (1, "Mulgore -2278,-390", -2427.0, -525.5, -2129.0, -254.5),
-
-    (1, "Thousand Needles -5443,-2432", -5514.0, -2496.5, -5372.0, -2367.5),
 
 
-    (0, "Eastern Plaguelands 2290,-5318", 2221.5, -5382.0, 2358.5, -5254.0),
-    (1, "The Barrens 1044,-2129", 996.0, -2195.5, 1092.0, -2062.5),
+
     # (batch 6)
-    (1, "Tanaris -7161,-3773", -7269.5, -3893.0, -7052.5, -3653.0),
 
 
 
-    (1, "Winterspring 6740,-4673", 6649.5, -4772.0, 6830.5, -4574.0),
     # (batch 5)
 
 
-    (1, "Felwood 5123,-346", 5034.5, -396.5, 5211.5, -295.5),
 
 
-    (1, "Mulgore -2903,-246", -2970.5, -309.0, -2835.5, -183.0),
     # (batch 4; Brill: its patch put the First Aid trainer's way through a wall, overhead)
-    (0, "Deathknell", 1804.0, 1526.5, 1912.0, 1671.5),
-    (1, "Ratchet", -1080.0, -3803.0, -738.0, -3605.0),
 
-    (0, "Flame Crest", -7534.5, -2231.5, -7429.5, -2114.5),
 
 
     # (batch 3)
-    (1, "Valley of Trials", -675.5, -4352.0, -530.5, -4072.0),
 
 
 
@@ -252,7 +261,6 @@ WALLED_HELD = [
 
 
 
-    (0, "Caer Darrow", 1026.5, -2619.5, 1181.5, -2482.5),
 
 
 
@@ -260,13 +268,12 @@ WALLED_HELD = [
 
 
 
-    (1, "Razor Hill", 265.5, -4885.0, 386.5, -4797.0),
 
 
 ]
 WALLED_ID0 = 1000  # (the walled towns' cluster ids: WALLED_ID0 + their place in WALLED, 1-based)
 # (the towns whose fence isn't filled: closed over its gaps but what the town rings round left out: Booty Bay's bay)
-WALLED_OPEN = {"Booty Bay", "Thelsamar", "Ashenvale hub 2086", "Dolanaar", "Darkshire", "Astranaar", "Nijel's Point", "Menethil Harbor", "Stonetalon Peak", "Zephras Isle 3295", "Lakeshire", "Loch Modan -5841,-2614", "Hillsbrad Foothills -823,-542", "Desolace -1682,3160", "The Barrens -2376,-1938", "Badlands -6661,-2190", "Dun Morogh -5620,-484", "Un'Goro Crater -6181,-1104", "Stranglethorn Vale -11819,1291", "Durotar -805,-4935", "Silverpine Forest 524,1574", "Thousand Needles -6205,-3903", "Deadmines entrance", "Dustwallow Marsh -3139,-2878", "Arathi Highlands -1249,-2518", "Ashenvale 3355,1035", "Mount Hyjal 5091,-1423", "Dun Morogh -5696,-1583", "Tirisfal Glades 1722,-703", "Western Plaguelands 950,-1438", "Stonetalon Mountains 919,880", "Dun Morogh -5491,-650", "Riverglades -8177,-5670", "Stonetalon Mountains 971,989", "Riverglades -7951,-4760", "Loch Modan -4832,-2668", "Camp Mojache", "Auberdine", "Aerie Peak west", "Grom'gol", "Feathermoon", "Northshire", "Zephras Isle 2145", "Ravenholdt Manor", "Zone 2548 keep", "Razor Hill center", "Thorium Point", "Searing Gorge cauldron", "Stonard", "Anvilmar", "Shadowglen", "Zone 2482 hub", "Zephras Isle hub", "Aerie Peak", "Brill", "Tarren Mill"}
+WALLED_OPEN = {"Booty Bay", "Thelsamar", "Ashenvale hub 2086", "Dolanaar", "Darkshire", "Astranaar", "Nijel's Point", "Menethil Harbor", "Stonetalon Peak", "Zephras Isle 3295", "Lakeshire", "Loch Modan -5841,-2614", "Hillsbrad Foothills -823,-542", "Desolace -1682,3160", "The Barrens -2376,-1938", "Badlands -6661,-2190", "Dun Morogh -5620,-484", "Un'Goro Crater -6181,-1104", "Stranglethorn Vale -11819,1291", "Durotar -805,-4935", "Silverpine Forest 524,1574", "Thousand Needles -6205,-3903", "Deadmines entrance", "Dustwallow Marsh -3139,-2878", "Arathi Highlands -1249,-2518", "Ashenvale 3355,1035", "Mount Hyjal 5091,-1423", "Dun Morogh -5696,-1583", "Tirisfal Glades 1722,-703", "Western Plaguelands 950,-1438", "Stonetalon Mountains 919,880", "Dun Morogh -5491,-650", "Riverglades -8177,-5670", "Stonetalon Mountains 971,989", "Riverglades -7951,-4760", "Loch Modan -4832,-2668", "Camp Mojache", "Auberdine", "Aerie Peak west", "Grom'gol", "Feathermoon", "Northshire", "Zephras Isle 2145", "Ravenholdt Manor", "Zone 2548 keep", "Razor Hill center", "Thorium Point", "Searing Gorge cauldron", "Stonard", "Anvilmar", "Shadowglen", "Zone 2482 hub", "Zephras Isle hub", "Aerie Peak", "Brill", "Tarren Mill"} | set(TOWNS_149)
 UNDER_Z = 8.0  # yards a coarse floor lies under the patch's floors in its cell to be ground under the town
 CLOSE_CELLS = 2  # coarse cells: the fence closed over gaps this wide on each side (grown, filled, shrunk back)
 # Towns on the ground whose buildings are fenced too (1.4.5, item 205, Kooki3z 2026-12-02 in Brill: "here routing tries
@@ -278,7 +285,7 @@ CLOSE_CELLS = 2  # coarse cells: the fence closed over gaps this wide on each si
 # world grid's); and a floor under a roof is never a door nor the coarse grid's, whatever its cell. A walk past the
 # buildings goes round them; a leg ending in one walks the patch, in by its door. Their fences are marked `ground`
 # (FinePatch.lua's FP.FenceZ: the ground's height there is the ground floor's, not "no height" as on Dalaran's platform).
-WALLED_ROOFED = {"Brill", "Tarren Mill"}
+WALLED_ROOFED = {"Brill", "Tarren Mill"} | set(TOWNS_149)
 ROOF_Z = 4.0  # yards: a model's face this far over a floor is a roof (or a ceiling) over it (a cart or a fence is less)
 CRAWL_Z = 4.5  # yards: a floor under a roof with another this near over it is under that one (no one stands there)
 ROOF_MIN = 4  # fine cells of a coarse cell's 16 with a roof: the cell is a building's (its edge too: 8 left the walls' cells out)

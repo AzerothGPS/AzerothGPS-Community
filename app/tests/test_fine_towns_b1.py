@@ -16,7 +16,7 @@ lupa = pytest.importorskip("lupa.lua51")
 def test_the_held_places_are_neither_baked_nor_shipped():
     walled = {name for _c, name, *_ in FP.WALLED}
     held = {name for _c, name, *_ in FP.WALLED_HELD}
-    assert "Thelsamar" in walled and "Razor Hill" in held and not walled & held
+    assert "Thelsamar" in walled and "Razor Hill" in held | set(FP.TOWNS_149) and not walled & held
     shipped = FP.shipped()
     assert all(i < FP.WALLED_ID0 + len(FP.WALLED) + 1 for v in shipped.values() for i in v["m"] if i > FP.WALLED_ID0)
 

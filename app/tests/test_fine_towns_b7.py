@@ -16,7 +16,7 @@ KEPT = ["Durotar -805,-4935", "Silverpine Forest 524,1574", "Thousand Needles -6
 def test_the_kept_are_walled_the_rest_held():
     walled = {name for _c, name, *_ in FP.WALLED}
     held = {name for _c, name, *_ in FP.WALLED_HELD}
-    assert set(KEPT) <= walled and {"Burning Steppes -8377,-2757", "Eastern Plaguelands 2290,-5318", "Mulgore -2278,-390", "The Barrens 1044,-2129", "Thousand Needles -5443,-2432"} <= held and not walled & held
+    assert set(KEPT) <= walled and {"Burning Steppes -8377,-2757", "Eastern Plaguelands 2290,-5318", "Mulgore -2278,-390", "The Barrens 1044,-2129", "Thousand Needles -5443,-2432"} <= held | set(FP.TOWNS_149) and not walled & held  # (1.4.9: test_fine_towns_149.py)
     assert set(KEPT) <= FP.WALLED_OPEN and not held & FP.WALLED_OPEN
 
 

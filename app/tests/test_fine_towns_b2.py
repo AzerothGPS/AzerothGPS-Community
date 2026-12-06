@@ -17,7 +17,7 @@ KEPT = {"Ashenvale hub 2086": 1}
 def test_the_kept_are_walled_the_rest_held():
     walled = {name for _c, name, *_ in FP.WALLED}
     held = {name for _c, name, *_ in FP.WALLED_HELD}
-    assert set(KEPT) <= walled and {"Caer Darrow", "Theramore", "Splintertree Post"} <= held and not walled & held
+    assert set(KEPT) <= walled and {"Caer Darrow", "Theramore", "Splintertree Post"} <= held | set(FP.TOWNS_149) and not walled & held  # (1.4.9: test_fine_towns_149.py)
 
 
 @pytest.fixture(scope="module")

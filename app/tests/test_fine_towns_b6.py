@@ -17,7 +17,7 @@ def test_the_kept_are_walled_the_rest_held():
     walled = {name for _c, name, *_ in FP.WALLED}
     held = {name for _c, name, *_ in FP.WALLED_HELD}
     # (Hillsbrad Foothills -22,-927 is Tarren Mill, walled since 1.4.9: test_tarren_mill_walls_149.py)
-    assert set(KEPT) <= walled and {"Tanaris -7161,-3773", "Winterspring 6740,-4673"} <= held and not walled & held
+    assert set(KEPT) <= walled and {"Tanaris -7161,-3773", "Winterspring 6740,-4673"} <= held | set(FP.TOWNS_149) and not walled & held  # (1.4.9: test_fine_towns_149.py)
     assert set(KEPT) <= FP.WALLED_OPEN and not held & FP.WALLED_OPEN
 
 

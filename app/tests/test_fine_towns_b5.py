@@ -17,7 +17,7 @@ KEPT = ["Loch Modan -5841,-2614", "Hillsbrad Foothills -823,-542", "Desolace -16
 def test_the_kept_are_walled_the_rest_held():
     walled = {name for _c, name, *_ in FP.WALLED}
     held = {name for _c, name, *_ in FP.WALLED_HELD}
-    assert set(KEPT) <= walled and {"Felwood 5123,-346", "Mulgore -2903,-246", "Elwynn Forest -9476,50"} <= held and not walled & held
+    assert set(KEPT) <= walled and {"Felwood 5123,-346", "Mulgore -2903,-246", "Elwynn Forest -9476,50"} <= held | set(FP.TOWNS_149) and not walled & held  # (1.4.9: test_fine_towns_149.py)
     assert set(KEPT) <= FP.WALLED_OPEN and not held & FP.WALLED_OPEN
 
 
