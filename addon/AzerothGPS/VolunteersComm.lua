@@ -34,6 +34,7 @@ V.HEARD_FOR = 600
 V.HANDOFF_EVERY = 30
 V.BATCH = 50
 V.CHUNK = 220 -- (characters of a message's packed part: the whole message under 255 bytes)
+V.MAX_CHUNKS = 60 -- (a batch's chunks at most: a receiver drops one over 64)
 V.PER_SENDER_HOUR = 500
 V.TAGS_MAX = 8
 V.SHARE_MAX = 4 -- (Collectors one holder hands a record to, at most: an uploading one besides)
@@ -149,11 +150,11 @@ end
 -- Records packed: per record "id,cont,x,y,z,prec,react,level,first,last,n,name[,tags]" in base 36 (x, y, z in tenths
 -- of a yard; react/level/z empty when unknown; the name with its separators taken out; tags: who reported it, V.Tag's
 -- hashes joined by "+", when it has any: the pipeline counts independent reports by them), records split by ";".
-function V.Pack(list)
+function V.Pack(list, legacy)
   local out = {}
   for _, r in ipairs(list) do
     if r.t and V.TYPES and V.TYPES[r.t] then
-      out[#out + 1] = V.PackTyped(r.t, r)
+      out[#out + 1] = V.PackTyped(r.t, r, legacy)
     else
       local name = tostring(r.name or ""):gsub("[;,\t|]", " ")
       out[#out + 1] = table.concat({ To36(r.id), To36(r.cont), To36(r.x * 10), To36(r.y * 10),
@@ -206,15 +207,22 @@ end
 -- check them field by field as here. Field kinds: k a word ([a-z], at most 12), n a whole number >= 0, i a whole
 -- number, c a coordinate or height (tenths of a yard), p a precision (yards, 1 to 100), l a level (-1 for a skull to
 -- 200), s a name (separators taken out, at most 64), g a route's first legs ("x:y:z/..." in tenths). "?": may be empty.
+-- 1.4.8 (the 2026-12-05 audit's C1/C2/C9): "q" a list of whole numbers (base 36 split by "/", at most LIST_MAX, as
+-- an NPC's quests or a vendor's items); the NPC info ("i") and vendor stock ("v") records; `fg` and `pf` on "n"; the
+-- export headed "AGPSC3 <addon version> <locale>" (V.Header3). A type's `legacy` is its field count before 1.4.8: a
+-- record of that length still reads (an older addon's), and a Collector that didn't say it reads the new ones
+-- (V.FORMAT in its announcement) is handed the old form of "n" and no "i" or "v".
 V.HEADER, V.HEADER2 = "AGPSC1\n", "AGPSC2\n"
+V.FORMAT = 2
+V.LIST_MAX = 160
 V.TYPES = {
   -- an NPC's sighting (Volunteers.lua's V.Sight, 1.4.6's spots, Kooki3z 2026-12-02): as the plain records above with
   -- the place (the game's map id, the zone and subzone: Dalaran is its own map with instance 0 on WoW Forever), the
   -- height AzerothGPS believes the player was at and its source (zsrc: floor, grid, ground; never UnitPosition's 0),
   -- indoors or out, and a precision from the range checks or the rings walked past (VolunteersRange.lua). In the
   -- records table beside the plain ones (an older build's), one key for both (V.SightKey)
-  n = { tbl = "records", fields = { "id:n", "cont:i", "x:c", "y:c", "z:c?", "zsrc:k?", "io:k?", "prec:p", "map:n?",
-    "react:n?", "level:l?", "first:n", "last:n", "n:n", "name:s", "zone:s?", "sub:s?" } },
+  n = { tbl = "records", legacy = 17, fields = { "id:n", "cont:i", "x:c", "y:c", "z:c?", "zsrc:k?", "io:k?", "prec:p",
+    "map:n?", "react:n?", "level:l?", "first:n", "last:n", "n:n", "name:s", "zone:s?", "sub:s?", "fg:k?", "pf:k?" } },
   -- an object: a crafting station, a mailbox, a meeting stone, a portal, a moonwell, a brazier, a barber chair, a guild
   -- vault (VolunteersPlaces.lua)
   o = { tbl = "objects", fields = { "kind:k", "oid:n?", "cont:i", "x:c?", "y:c?", "z:c?", "prec:p", "map:n?",
@@ -229,8 +237,15 @@ V.TYPES = {
   -- a route that turned back on the player following it (a wrong floor's sign: VolunteersFlips.lua)
   f = { tbl = "flips", fields = { "cont:i", "x:c", "y:c", "z:c?", "map:n?", "zb:c?", "za:c?", "dc:i?", "dx:c?",
     "dy:c?", "dz:c?", "why:k", "first:n", "last:n", "n:n", "legs:g?", "sub:s?" } },
+  -- an NPC's own info, one per id (1.4.8, C1: Volunteers.lua's V.Info and its windows): its title, its faction ("a",
+  -- "h", "n"), the services it offers as Data/Npcs.lua's letters, its trainer kind ("class", "trade"), its flight
+  -- node, the quests it offers and takes (QUEST_MAX each), the levels seen, its creature type (the client's word)
+  i = { tbl = "npcinfo", since = 2, fields = { "id:n", "name:s", "title:s?", "fg:k?", "svc:k?", "tk:k?", "node:n?",
+    "qo:q?", "qt:q?", "lmin:l?", "lmax:l?", "ctype:s?", "first:n", "last:n", "n:n" } },
+  -- what a vendor sells, one per id (1.4.8: the merchant window's items, VENDOR_MAX)
+  v = { tbl = "vendors", since = 2, fields = { "id:n", "name:s", "items:q", "first:n", "last:n", "n:n" } },
 }
-V.TYPE_ORDER = { "o", "u", "l", "f" }
+V.TYPE_ORDER = { "o", "u", "l", "f", "i", "v" }
 for _, t in pairs(V.TYPES) do
   t.spec = {}
   for i, f in ipairs(t.fields) do
@@ -245,6 +260,14 @@ local function Enc(kind, v)
   if kind == "k" then return type(v) == "string" and v:lower():gsub("[^a-z]", ""):sub(1, 12) or "" end
   if kind == "s" then return Clean(v) end
   if kind == "g" then return type(v) == "string" and v:gsub("[^0-9a-z:/%-]", ""):sub(1, 160) or "" end
+  if kind == "q" then
+    if type(v) ~= "table" then return "" end
+    local out = {}
+    for _, x in ipairs(v) do
+      if type(x) == "number" and x >= 0 and x < 2176782336 and #out < V.LIST_MAX then out[#out + 1] = To36(x) end
+    end
+    return table.concat(out, "/")
+  end
   if type(v) ~= "number" then return "" end
   if kind == "c" then return To36(v * 10) end
   return To36(v)
@@ -253,6 +276,14 @@ local function Dec(kind, s)
   if kind == "k" then return s:find("^[a-z]+$") and #s <= 12 and s or false end
   if kind == "s" then return #s <= 64 and not s:find("[;,\t|]") and s or false end
   if kind == "g" then return #s <= 160 and not s:find("[^0-9a-z:/%-]") and s or false end
+  if kind == "q" then
+    local out = {}
+    for part in (s .. "/"):gmatch("([^/]*)/") do
+      if not part:find("^[0-9a-z]+$") or #part > 6 or #out >= V.LIST_MAX then return false end
+      out[#out + 1] = tonumber(part, 36)
+    end
+    return out
+  end
   local v = From36(s)
   if not v then return false end
   if kind == "n" then return v >= 0 and v or false end
@@ -272,11 +303,15 @@ function V.TypedOk(t, r)
   end
   return true
 end
--- One typed record (`t` its type's letter) packed.
-function V.PackTyped(t, r)
+-- One typed record (`t` its type's letter) packed; `legacy`: in its pre-1.4.8 form (a Collector that reads no newer).
+function V.PackTyped(t, r, legacy)
   local ty = V.TYPES[t]
   local out = { "!" .. t }
-  for i, sp in ipairs(ty.spec) do out[i + 1] = Enc(sp.kind, r[sp.name]) end
+  local nf = legacy and ty.legacy or #ty.spec
+  for i = 1, nf do
+    local sp = ty.spec[i]
+    out[i + 1] = Enc(sp.kind, r[sp.name])
+  end
   local tags = (type(r.tags) == "table" and r.tags[1]) and ("," .. table.concat(r.tags, "+", 1, math.min(#r.tags,
     V.TAGS_MAX))) or ""
   return table.concat(out, ",") .. tags
@@ -287,9 +322,14 @@ function V.UnpackTyped(f)
   local ty = t and V.TYPES[t]
   if not ty then return nil end
   local nf = #ty.spec
-  if #f ~= nf + 1 and #f ~= nf + 2 then return nil end
+  if #f ~= nf + 1 and #f ~= nf + 2 then
+    -- (an older addon's form: its fields, the newer ones left empty)
+    if not ty.legacy or (#f ~= ty.legacy + 1 and #f ~= ty.legacy + 2) then return nil end
+    nf = ty.legacy
+  end
   local r = { t = t }
-  for i, sp in ipairs(ty.spec) do
+  for i = 1, nf do
+    local sp = ty.spec[i]
     local s = f[i + 1]
     if s == "" then
       if not sp.opt then return nil end
@@ -316,6 +356,7 @@ local function Cell(v, size) return v and tostring(math.floor(v / size)) or "?" 
 function V.KeyOf(t, r)
   local C = V.CELL_YD
   if t == "n" then return V.SightKey(r.id, r.cont, r.x, r.y, r.level) end
+  if t == "i" or t == "v" then return tostring(r.id) end -- (one per NPC)
   if t == "o" then
     return string.format("%s:%s:%s:%s", r.kind, tostring(r.cont), r.x and Cell(r.x, C) or Clean(r.name), Cell(r.y, C))
   elseif t == "u" then
@@ -337,7 +378,15 @@ function V.MergeTyped(r, tags, noTrim)
   local tbl = store[ty.tbl]
   local key = V.KeyOf(r.t, r)
   local have = tbl[key]
-  if have then
+  if have and V.MERGE[r.t] then
+    -- (an NPC's info, a vendor's stock: one per NPC, joined; changed, it goes again: sharing starts over)
+    if tags and not have.tags then
+      local me = V.MyTag()
+      if me then have.tags = { me } end
+    end
+    if V.MERGE[r.t](have, r) then have.sent, have.to, have.up = nil, nil, nil end
+    have.t = r.t
+  elseif have then
     -- (the same reports come round again from another Collector: their count isn't added twice)
     local known = tags and Known(tags, have.tags)
     -- (the player's own record, untagged, gets their own tag before others' come in: they reported it too)
@@ -352,6 +401,8 @@ function V.MergeTyped(r, tags, noTrim)
       have.x, have.y, have.z, have.prec = r.x, r.y, r.z, r.prec
       if r.t == "n" then have.zsrc, have.io = r.zsrc, r.io end
     end
+    -- (a sighting's reaction and its reporter's faction go together: an older one's reaction had no faction)
+    if r.t == "n" and have.pf == nil and r.pf ~= nil then have.react, have.pf = r.react, r.pf end
     -- (a field the one kept lacks: an older build's mailbox had no precision or name)
     for _, sp in ipairs(ty.spec) do
       if have[sp.name] == nil then have[sp.name] = r[sp.name] end
@@ -368,10 +419,133 @@ function V.MergeTyped(r, tags, noTrim)
   return have
 end
 
--- Everything collected as one text (a viewer's export, the pipeline's file): "AGPSC2" and every record packed.
+-- The 1.4.8 header: "AGPSC3 <addon version> <locale>" (the audit's C9).
+function V.Header3()
+  local ver = tostring(ns.VERSION or "0"):gsub("[^%w%.%-]", ""):sub(1, 20)
+  local loc = tostring(GetLocale and GetLocale() or "enUS"):gsub("[^%a]", ""):sub(1, 4)
+  return string.format("AGPSC3 %s %s\n", ver ~= "" and ver or "0", #loc == 4 and loc or "enUS")
+end
+-- The NPC info and vendor stock records (1.4.8, the audit's C1) ------------------------------------------------------
+V.VENDOR_MAX = 150 -- (items of one vendor's stock)
+local function Joined(a, b, cap)
+  local out, seen, changed = {}, {}, false
+  for _, x in ipairs(type(a) == "table" and a or {}) do
+    if not seen[x] and #out < cap then seen[x], out[#out + 1] = true, x end
+  end
+  for _, x in ipairs(type(b) == "table" and b or {}) do
+    if not seen[x] and #out < cap then seen[x], out[#out + 1], changed = true, x, true end
+  end
+  return out, changed
+end
+local function SameList(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
+  for i = 1, #a do if a[i] ~= b[i] then return false end end
+  return true
+end
+V.MERGE = {}
+-- An NPC's info `r` into the one kept: the services, quests and levels joined; a title, faction, trainer kind, node or
+-- type the newer one's. True when anything changed.
+V.MERGE.i = function(have, r)
+  local changed = false
+  local newer = (r.last or 0) >= (have.last or 0)
+  for _, k in ipairs({ "name", "title", "fg", "tk", "node", "ctype" }) do
+    if r[k] ~= nil and have[k] ~= r[k] and (newer or have[k] == nil) then have[k], changed = r[k], true end
+  end
+  if r.svc then
+    local was = have.svc
+    V.AddSvc(have, r.svc)
+    if have.svc ~= was then changed = true end
+  end
+  for _, k in ipairs({ "qo", "qt" }) do
+    if r[k] then
+      local got, more = Joined(have[k], r[k], V.QUEST_MAX or 16)
+      if more or have[k] == nil then have[k], changed = got, true end
+    end
+  end
+  if r.lmin and (have.lmin == nil or r.lmin < have.lmin) then have.lmin, changed = r.lmin, true end
+  if r.lmax and (have.lmax == nil or r.lmax > have.lmax) then have.lmax, changed = r.lmax, true end
+  if (r.first or math.huge) < (have.first or math.huge) then have.first = r.first end
+  if changed and (r.last or 0) > (have.last or 0) then have.last = r.last end
+  have.n = math.max(have.n or 1, r.n or 1)
+  return changed
+end
+-- A vendor's stock: the newer list wins. True when it changed.
+V.MERGE.v = function(have, r)
+  if (r.first or math.huge) < (have.first or math.huge) then have.first = r.first end
+  have.n = math.max(have.n or 1, r.n or 1)
+  if (r.last or 0) <= (have.last or 0) or SameList(have.items, r.items) then return false end
+  have.items, have.last = r.items, r.last
+  if r.name then have.name = r.name end
+  return true
+end
+
+local function List(v, cap)
+  local out = {}
+  for _, x in ipairs(type(v) == "table" and v or {}) do
+    if type(x) == "number" and #out < cap then out[#out + 1] = x end
+  end
+  return out[1] and out or nil
+end
+-- The player's own "i" record of NPC `id` (from V.Info: Volunteers.lua's NoteInfo and NoteWindow), or nil.
+function V.InfoRecord(id)
+  local t = rawget(_G, "AzerothGPS_Collected")
+  local n = type(t) == "table" and type(t.npcs) == "table" and t.npcs[id]
+  if type(n) ~= "table" or type(n.name) ~= "string" or n.name == "" then return nil end
+  local now = time and time() or 0
+  local lmin = type(n.lmin) == "number" and n.lmin or nil
+  local lmax = type(n.lmax) == "number" and n.lmax or nil
+  return { t = "i", id = id, name = n.name, title = type(n.title) == "string" and n.title:gsub("^<(.*)>$", "%1") or nil,
+    fg = V.FACTION_LETTER and V.FACTION_LETTER[n.fgroup or ""] or nil, svc = n.svc, tk = n.tk,
+    node = type(n.taxiNode) == "number" and n.taxiNode or nil, qo = List(n.offers, V.QUEST_MAX or 16),
+    qt = List(n.takes, V.QUEST_MAX or 16), lmin = lmin and lmin >= -1 and lmin <= 200 and lmin or nil,
+    lmax = lmax and lmax >= -1 and lmax <= 200 and lmax or nil,
+    ctype = type(n.ctype) == "string" and n.ctype or nil, first = n.first or n.seen or now, last = n.seen or now,
+    n = 1 }
+end
+-- (what a record holds, without its counts and times: the same content handed on before isn't made again)
+local function Sig(t, r)
+  local c = {}
+  for k, v in pairs(r) do c[k] = v end
+  c.first, c.last, c.n, c.tags = 0, 0, 1, nil
+  return V.PackTyped(t, c)
+end
+V.Sig = Sig
+-- The player's own NPC info into the store (`npcinfo`): kept when the NPC isn't one skipped (V.Windowed keeps a
+-- classic id whose window showed what it offers). The record, or nil.
+function V.UpdateInfo(id)
+  if not V.On() then return nil end
+  if V.SkipId(id) and not V.Windowed(id) then return nil end
+  local r = V.InfoRecord(id)
+  if not r or not V.TypedOk("i", r) then return nil end
+  local store = V.Store()
+  local have = type(store.npcinfo) == "table" and store.npcinfo[tostring(id)]
+  local sig = Sig("i", r)
+  if not have and store.npcs[id].isent == sig then return nil end -- (handed on as it is, and since swept)
+  return V.MergeTyped(r)
+end
+-- A vendor's stock (Volunteers.lua's MERCHANT_SHOW) into the store (`vendors`). The record, or nil.
+function V.UpdateVendor(id)
+  if not V.On() then return nil end
+  if V.SkipId(id) and not V.Windowed(id) then return nil end
+  local store = V.Store()
+  local n = type(store.npcs) == "table" and store.npcs[id]
+  if type(n) ~= "table" or type(n.name) ~= "string" or type(n.sells) ~= "table" then return nil end
+  local items = {}
+  for _, it in ipairs(n.sells) do
+    if type(it) == "table" and type(it.item) == "number" and #items < V.VENDOR_MAX then items[#items + 1] = it.item end
+  end
+  if not items[1] then return nil end
+  local now = time and time() or 0
+  local r = { t = "v", id = id, name = n.name, items = items, first = n.soldAt or now, last = n.soldAt or now, n = 1 }
+  local have = type(store.vendors) == "table" and store.vendors[tostring(id)]
+  if not have and n.vsent == Sig("v", r) then return nil end
+  return V.MergeTyped(r)
+end
+
+-- Everything collected as one text (a viewer's export, the pipeline's file): the header and every record packed.
 function V.ExportText()
   local t = rawget(_G, "AzerothGPS_Collected")
-  if type(t) ~= "table" then return V.HEADER2 end
+  if type(t) ~= "table" then return V.Header3() end
   local list = {}
   -- (1.4.7: a regular-game NPC's old records, kept but not sent: Volunteers.lua's V.SkipRecord)
   for _, r in pairs(type(t.records) == "table" and t.records or {}) do
@@ -385,7 +559,7 @@ function V.ExportText()
       end
     end
   end
-  return V.HEADER2 .. V.Pack(list)
+  return V.Header3() .. V.Pack(list)
 end
 
 -- Records from `tag` into the store (a Collector's): one per NPC, cell and level, as V.Note keeps them. How many, and
@@ -733,7 +907,8 @@ function V.Tick()
       -- (the game's channels not in yet: no join, and the tries wait too)
     elseif ch or announceWait >= V.CHANNEL_WAIT then
       lastAnnounce, announceWait = now, 0
-      local msg = (V.Role() == "collector" and ("C\t" .. Zone() .. (V.Uploads() and "\tu" or ""))) or ("S\t" .. Zone())
+      local msg = (V.Role() == "collector" and ("C\t" .. Zone() .. "\t" .. (V.Uploads() and "u" or "") .. "\t"
+        .. V.FORMAT)) or ("S\t" .. Zone())
       if ch then
         Send(msg, "CHANNEL", ch)
         if V.AskWho then V.AskWho(ch) end -- (who's here, once a session: VolunteersWho.lua)
@@ -749,6 +924,9 @@ function V.Tick()
     if list[1] then lastHandoff = now end
     for _, to in ipairs(list) do
       if V.HandOff(to) then break end
+    end
+    for _, to in ipairs(list) do
+      if V.HandOffReport(to) then break end
     end
   end
 end
@@ -789,6 +967,7 @@ function V.HandOff(to)
   local store = V.Store()
   local tag, c = V.Tag(to), V.collectors[to]
   local up = c and c.u or false
+  local legacy = not (c and (c.f or 1) >= 2) -- (a 1.4.7 Collector: the old "n", no "i" or "v")
   local now = GetTime()
   local hour = math.floor(now / 3600)
   local sh = sentHour[to]
@@ -797,7 +976,7 @@ function V.HandOff(to)
   if most <= 0 then return nil end
   -- (nothing changed since it last had nothing for this one: not looked through again)
   local e = emptyAt[to]
-  if e and e.v == V.changed and e.up == up and e.role == V.Role() then return nil end
+  if e and e.v == V.changed and e.up == up and e.role == V.Role() and e.legacy == legacy then return nil end
   local me = V.MyTag()
   -- (the NPC records, then the typed ones: objects, NPCs worth their own line, links, flips)
   local tables = { { "records", store.records } }
@@ -805,27 +984,35 @@ function V.HandOff(to)
     local tbl = store[V.TYPES[code].tbl]
     if type(tbl) == "table" then tables[#tables + 1] = { V.TYPES[code].tbl, tbl, code } end
   end
+  -- (1.4.8, the audit's C7: a batch sized by its bytes too, MAX_CHUNKS at most; a receiver drops one over 64)
+  local bytes, full = 0, false
   for _, tt in ipairs(tables) do
-    for k, r in pairs(tt[2]) do
-      if V.ShareOk(r, tt[3], tag, up) and not V.SkipRecord(r, tt[3]) then -- (the player's own and, a Collector's, what it merged; 1.4.7: never a skipped NPC's)
-        if tt[3] then r.t = r.t or tt[3] end
-        -- (the player's own gets their tag as it goes: a Collector's upload then counts them once, by it)
-        if not r.tags and me then r.tags = { me } end
-        list[#list + 1], keys[#keys + 1] = r, { tt[1], k }
-        if #list >= most then break end
+    local newType = tt[3] and V.TYPES[tt[3]].since
+    if not (legacy and newType) then
+      for k, r in pairs(tt[2]) do
+        if V.ShareOk(r, tt[3], tag, up) and not V.SkipRecord(r, tt[3]) then -- (the player's own and, a Collector's, what it merged; 1.4.7: never a skipped NPC's)
+          if tt[3] then r.t = r.t or tt[3] end
+          local size = #V.Pack({ r }, legacy) + 1
+          if list[1] and bytes + size > V.CHUNK * V.MAX_CHUNKS then full = true break end
+          bytes = bytes + size
+          -- (the player's own gets their tag as it goes: a Collector's upload then counts them once, by it)
+          if not r.tags and me then r.tags = { me } end
+          list[#list + 1], keys[#keys + 1] = r, { tt[1], k }
+          if #list >= most then break end
+        end
       end
     end
-    if #list >= most then break end
+    if #list >= most or full then break end
   end
   if c then c.last = now end
   if not list[1] then
-    emptyAt[to] = { v = V.changed, up = up, role = V.Role() }
+    emptyAt[to] = { v = V.changed, up = up, role = V.Role(), legacy = legacy }
     return nil
   end
   sh.count = sh.count + #list
   local batch = To36(math.floor(now * 1000) % 2176782336)
   pending[batch] = { keys = keys, who = to, tag = tag, up = up, at = now }
-  local chunks = V.Chunks(batch, V.Pack(list), Zone(), RoleFlag())
+  local chunks = V.Chunks(batch, V.Pack(list, legacy), Zone(), RoleFlag())
   V.Whisper(chunks[1], to)
   if chunks[2] then
     -- (the rest a moment later, when the first didn't come back as "not online": V.WentOffline drops the batch)
@@ -840,6 +1027,84 @@ function V.HandOff(to)
     end
   end
   return batch
+end
+
+-- Problem reports handed on (1.4.8, the audit's C5, Kooki3z 2026-12-05): a volunteer whose own Collector doesn't
+-- upload (a Scanner, the default role) hands each "?" report to a Collector heard, an uploading one first, as its
+-- notes go: "P\t<batch>\t<i>/<n>\t<chunk>", the report's fields escaped and joined by "~" (V.PackReport), at most
+-- REPORT_CHUNKS chunks; answered "A\t<batch>" as a hand-off is. A Collector keeps the ones it's handed (REPORTS_HELD at
+-- most, a report once) with its own, which its Collector app uploads. A 1.4.7 Collector (no format said) gets none.
+V.REPORT_CHUNKS = 40
+V.REPORTS_HELD = 60
+local function EscReport(v)
+  return (tostring(v or ""):gsub("[%%~\t\r\n|]", function(ch) return string.format("%%%02X", ch:byte()) end))
+end
+local function UnescReport(v)
+  return (v:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+function V.PackReport(r)
+  return table.concat({ EscReport(r.kind), To36(tonumber(r.at) or 0), EscReport(r.version), EscReport(r.text), EscReport(r.debug) }, "~")
+end
+function V.UnpackReport(text)
+  local f = { strsplit("~", tostring(text or "")) }
+  if #f ~= 5 then return nil end
+  local kind, at = UnescReport(f[1]), From36(f[2])
+  local known = false
+  for _, k in ipairs(V.REPORT_KINDS or {}) do if k == kind then known = true end end
+  if not known or not at then return nil end
+  local r = { kind = kind, at = at, version = UnescReport(f[3]):sub(1, 20), text = UnescReport(f[4]):sub(1, V.REPORT_LINE or 500),
+    debug = UnescReport(f[5]):sub(1, V.REPORT_DEBUG_MAX or 6000) }
+  if r.text == "" then r.text = nil end
+  if r.version == "" then r.version = nil end
+  return r
+end
+-- A report handed to us, kept (a report already here: once). True when kept.
+function V.KeepReport(r, tag)
+  local t = V.Store()
+  t.reports = type(t.reports) == "table" and t.reports or {}
+  for _, x in ipairs(t.reports) do
+    if type(x) == "table" and x.at == r.at and x.kind == r.kind and (x.text or "") == (r.text or "") then
+      x.to = AddTo(x.to, tag)
+      return false
+    end
+  end
+  r.to = AddTo(nil, tag)
+  t.reports[#t.reports + 1] = r
+  while #t.reports > V.REPORTS_HELD do table.remove(t.reports, 1) end
+  return true
+end
+-- One report not yet with an uploading Collector, whispered to `to`. The batch's id, or nil.
+function V.HandOffReport(to)
+  local t = rawget(_G, "AzerothGPS_Collected")
+  local reps = type(t) == "table" and type(t.reports) == "table" and t.reports or nil
+  local c = V.collectors[to]
+  if not reps or not c or (c.f or 1) < 2 or V.Uploads() then return nil end
+  local tag, up = V.Tag(to), c.u or false
+  for _, b in pairs(pending) do
+    if b.reports then return nil end -- (one report in flight at a time)
+  end
+  for _, r in ipairs(reps) do
+    if type(r) == "table" and r.kind and not r.up and not Has(r.to, tag) and (not r.sent or up) then
+      local packed = V.PackReport(r)
+      if math.ceil(#packed / V.CHUNK) <= V.REPORT_CHUNKS then
+        local now = GetTime()
+        local batch = To36(math.floor(now * 1000 + 7) % 2176782336)
+        pending[batch] = { keys = {}, reports = { r }, who = to, tag = tag, up = up, at = now }
+        local chunks = V.Chunks(batch, packed)
+        for i, m in ipairs(chunks) do chunks[i] = "P" .. m:sub(2) end
+        V.Whisper(chunks[1], to)
+        if chunks[2] then
+          local function Rest()
+            if not pending[batch] or V.Offline(to) then return end
+            for i = 2, #chunks do V.Whisper(chunks[i], to) end
+          end
+          if C_Timer and C_Timer.After then C_Timer.After(V.CHUNK_WAIT, function() pcall(Rest) end) else Rest() end
+        end
+        return batch
+      end
+    end
+  end
+  return nil
 end
 
 -- A volunteer heard (an announcement, a hand-off, an answer): in V.heard. `role` "collector" / "scanner"; `zone` its
@@ -874,7 +1139,9 @@ function V.OnMessage(prefix, text, channel, sender)
   local now = GetTime()
   if kind == "C" then
     local was = V.collectors[sender]
-    V.collectors[sender] = { zone = tonumber(a) or 0, at = now, u = b == "u" or nil, last = was and was.last }
+    -- (1.4.8: "C\t<zone>\t<u>\t<format>", the newest record format it reads: none said, 1.4.7's)
+    V.collectors[sender] = { zone = tonumber(a) or 0, at = now, u = b == "u" or nil, last = was and was.last,
+      f = tonumber(c) or 1 }
     local h = V.heard[sender] or {}
     h.role, h.zone, h.at, h.uploads = "collector", tonumber(a) or 0, now, b == "u" or nil
     V.heard[sender] = h
@@ -912,6 +1179,29 @@ function V.OnMessage(prefix, text, channel, sender)
     -- (merged a few records a frame, answered once all are in: V.DrainIncoming)
     mergeQ[#mergeQ + 1] = { list = list, i = 1, tag = V.Tag(sender), sender = sender, batch = a, h = h }
     V.DrainIncoming()
+  elseif kind == "P" and channel == "WHISPER" and V.Role() == "collector" then
+    -- (a problem report handed on: V.HandOffReport)
+    local i, n = (b or ""):match("^(%d+)/(%d+)$")
+    i, n = tonumber(i), tonumber(n)
+    if not (a and i and n and n >= 1 and n <= V.REPORT_CHUNKS and i >= 1 and i <= n and c) then return end
+    local key = "P\t" .. sender .. "\t" .. a
+    local inc = incoming[key]
+    if not inc or now - inc.at > V.INCOMING_FOR then
+      inc = { n = n, got = 0, parts = {}, at = now }
+      incoming[key] = inc
+    end
+    if not inc.parts[i] then inc.parts[i], inc.got = c, inc.got + 1 end
+    if inc.got < inc.n then return end
+    incoming[key] = nil
+    local r = V.UnpackReport(table.concat(inc.parts))
+    if not r then return end
+    local hour = math.floor(now / 3600)
+    local ps = perSender[sender]
+    if not ps or ps.hour ~= hour then ps = { hour = hour, count = 0 } perSender[sender] = ps end
+    if ps.count + 1 > V.PER_SENDER_HOUR then return end
+    ps.count = ps.count + 1
+    V.KeepReport(r, V.Tag(sender))
+    V.Whisper("A\t" .. a, sender)
   elseif kind == "A" and channel == "WHISPER" then
     local p = pending[a]
     if not p or (p.who and p.who ~= sender) then return end
@@ -927,7 +1217,17 @@ function V.OnMessage(prefix, text, channel, sender)
         r.sent = r.sent or stamp
         r.to = AddTo(r.to, p.tag)
         if p.up then r.up = stamp end
+        -- (the player's own NPC info or stock, handed on: not made again as it is once swept, V.UpdateInfo)
+        local own = (k[1] == "npcinfo" or k[1] == "vendors") and type(store.npcs) == "table" and store.npcs[r.id]
+        if type(own) == "table" then
+          own[k[1] == "npcinfo" and "isent" or "vsent"] = Sig(k[1] == "npcinfo" and "i" or "v", r)
+        end
       end
+    end
+    for _, rep in ipairs(p.reports or {}) do
+      rep.sent = rep.sent or stamp
+      rep.to = AddTo(rep.to, p.tag)
+      if p.up then rep.up = stamp end
     end
   end
 end

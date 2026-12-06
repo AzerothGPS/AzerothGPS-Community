@@ -104,7 +104,7 @@ def test_old_known_records_stay_saved_but_are_not_handed_on_or_exported(game):
     assert V.SkipRecord(lua.eval("AzerothGPS_Collected.records.a"))
     assert not V.SkipRecord(lua.eval("AzerothGPS_Collected.records.c"))
     # export: only WoW Forever's
-    back = VO.sightings(str(V.ExportText())[len(VO.HEADER2):])
+    back = VO.sightings(VO.split_header(str(V.ExportText()))[1])
     assert [r["id"] for r in back] == [FOREVER]
     # hand-off: only WoW Forever's whispered
     lua.execute("""AGPS_SENT = {}

@@ -159,7 +159,7 @@ def test_a_library_line_packs_and_reads_back(game):
     lua.execute("AGPS_NS.Volunteers.TitleOf = function() return 'Librarian' end")
     _unit(lua, "mouseover", 211022, "Owen Thadd")
     assert V.Note("mouseover")
-    body = str(V.ExportText())[len("AGPSC2\n"):]
+    body = VO.split_header(str(V.ExportText()))[1]
     u, = VO.unpack_typed_all(body)["u"]
     assert u["kind"] == "library" and u["id"] == 211022 and u["name"] == "Owen Thadd"
 

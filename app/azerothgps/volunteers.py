@@ -35,6 +35,24 @@ from statistics import median
 HEADER = "AGPSC1\n"
 HEADER2 = "AGPSC2\n"
 HEADERS = (HEADER, HEADER2)
+# 1.4.8 (the 2026-12-05 audit's C9): "AGPSC3 <addon version> <locale>" on its own line (VolunteersComm.lua V.Header3)
+HEADER3 = re.compile(r"^AGPSC3 ([0-9A-Za-z.\-]{1,20}) ([A-Za-z]{4})\n")
+
+
+def split_header(text: str) -> tuple[dict, str]:
+    """({"format": 1-3, "addon": version, "locale": ...} or {}, the packed records) of an upload's text."""
+    text = text or ""
+    m = HEADER3.match(text)
+    if m:
+        return {"format": 3, "addon": m[1], "locale": m[2]}, text[m.end():]
+    for i, h in enumerate(HEADERS):
+        if text.startswith(h):
+            return {"format": i + 1}, text[len(h):]
+    return {}, text
+
+
+def has_header(text: str) -> bool:
+    return bool(split_header(text)[0])
 MIN_REPORTERS = 1  # (the accept threshold: 3 once the volume's there; --min-reporters)
 CLUSTER_YD = 40.0
 FLIP_GROUP_YD = 20.0
@@ -93,7 +111,7 @@ TYPES = {
     # the player was at and its source (floor, grid, ground), indoors or out ("in"/"out"), zone and subzone. Read with
     # the plain records (places()), keyed by NPC, instance and map: Dalaran is its own map with instance 0.
     "n": ("records", ["id:n", "cont:i", "x:c", "y:c", "z:c?", "zsrc:k?", "io:k?", "prec:p", "map:n?", "react:n?",
-                      "level:l?", "first:n", "last:n", "n:n", "name:s", "zone:s?", "sub:s?"]),
+                      "level:l?", "first:n", "last:n", "n:n", "name:s", "zone:s?", "sub:s?", "fg:k?", "pf:k?"]),
     "o": ("objects", ["kind:k", "oid:n?", "cont:i", "x:c?", "y:c?", "z:c?", "prec:p", "map:n?", "first:n", "last:n",
                       "n:n", "name:s", "sub:s?"]),
     "u": ("notable", ["kind:k", "id:n", "cont:i", "x:c?", "y:c?", "z:c?", "prec:p", "map:n?", "level:l?", "cls:k?",
@@ -102,7 +120,19 @@ TYPES = {
                     "first:n", "last:n", "n:n", "name:s?"]),
     "f": ("flips", ["cont:i", "x:c", "y:c", "z:c?", "map:n?", "zb:c?", "za:c?", "dc:i?", "dx:c?", "dy:c?", "dz:c?",
                     "why:k", "first:n", "last:n", "n:n", "legs:g?", "sub:s?"]),
+    # an NPC's own info, one per id (1.4.8, the audit's C1): its title, its faction (a, h, n), its services as
+    # Data/Npcs.lua's letters, its trainer kind (class, trade), its flight node, the quests it offers and takes, the
+    # levels seen, its creature type (the client's word)
+    "i": ("npcinfo", ["id:n", "name:s", "title:s?", "fg:k?", "svc:k?", "tk:k?", "node:n?", "qo:q?", "qt:q?", "lmin:l?",
+                      "lmax:l?", "ctype:s?", "first:n", "last:n", "n:n"]),
+    # what a vendor sells, one per id (1.4.8: the merchant window's item ids)
+    "v": ("vendors", ["id:n", "name:s", "items:q", "first:n", "last:n", "n:n"]),
 }
+# A type's field count before 1.4.8 (an older addon's record of that length still reads, the newer fields empty):
+# "n" gained fg (the NPC's faction) and pf (the reporter's), the audit's C2.
+LEGACY = {"n": 17}
+LIST_MAX = 160  # ("q": a list of whole numbers, base 36 split by "/")
+_LIST = re.compile(r"^[0-9a-z]{1,6}(?:/[0-9a-z]{1,6})*$")
 _WORD = re.compile(r"^[a-z]{1,12}$")
 _LEGS = re.compile(r"^[0-9a-z:/\-]{0,160}$")
 _TAG = re.compile(r"^[0-9a-z]{1,8}$")
@@ -122,6 +152,10 @@ def _dec(kind: str, s: str):
         if not _LEGS.match(s):
             raise ValueError(kind)
         return s
+    if kind == "q":
+        if not _LIST.match(s) or s.count("/") >= LIST_MAX:
+            raise ValueError(kind)
+        return [int(x, 36) for x in s.split("/")]
     v = from36(s)
     if v is None or (kind == "n" and v < 0) or (kind == "c" and abs(v) > 200_000) or (kind == "p" and not 1 <= v <= 100) \
             or (kind == "l" and not -1 <= v <= 200):
@@ -137,8 +171,11 @@ def unpack_typed(item: str) -> dict | None:
         return None
     spec = TYPES[t][1]
     if len(f) not in (len(spec) + 1, len(spec) + 2):
-        return None
-    r = {"t": t}
+        old = LEGACY.get(t)
+        if not old or len(f) not in (old + 1, old + 2):
+            return None
+        spec = spec[:old]  # (an older addon's form: the newer fields empty)
+    r = {"t": t, **{fs.split(":")[0]: None for fs in TYPES[t][1][len(spec):]}}
     try:
         for fs, s in zip(spec, f[1:]):
             name, kind = fs.split(":")
@@ -175,18 +212,13 @@ def unpack_typed_all(text: str) -> dict[str, list[dict]]:
 def read_typed(path: Path) -> tuple[str, dict[str, list[dict]]]:
     """(who submitted it, its typed records by type) of one file."""
     text = Path(path).read_text(encoding="utf-8")
-    for h in HEADERS:
-        if text.startswith(h):
-            return f"file:{Path(path).name}", unpack_typed_all(text[len(h):])
+    if has_header(text):
+        return f"file:{Path(path).name}", unpack_typed_all(split_header(text)[1])
     d = json.loads(text)
     meta = d.get("meta") or {}
     who = (f"install:{meta['install']}" if meta.get("install") else f"credit:{meta['credit'].lower()}"
            if meta.get("credit") else f"sub:{Path(path).stem}")
-    data = d.get("data") or ""
-    for h in HEADERS:
-        if data.startswith(h):
-            data = data[len(h):]
-    return who, unpack_typed_all(data)
+    return who, unpack_typed_all(split_header(d.get("data") or "")[1])
 
 
 # Who reported a record (AzerothGPS 1.4.7: Collectors share with each other, so one record can come in through several
@@ -194,7 +226,8 @@ def read_typed(path: Path) -> tuple[str, dict[str, list[dict]]]:
 # reporters once. An untagged one is its own uploader's ("who"), unless the same record turns up elsewhere carrying
 # exactly one tag: then that tag is its reporter's (a volunteer's own record gets their tag as it's handed on, while
 # their own app may have uploaded it untagged before), so one player isn't counted twice, by install and by tag.
-_SIG_FIELDS = {"n": ("id",), "o": ("kind",), "u": ("kind", "id"), "l": ("kind", "c1", "c2"), "f": ()}
+_SIG_FIELDS = {"n": ("id",), "o": ("kind",), "u": ("kind", "id"), "l": ("kind", "c1", "c2"), "f": (), "i": ("id",),
+               "v": ("id",)}
 
 
 def _sig(t: str, r: dict) -> tuple:
@@ -284,8 +317,8 @@ def typed_places(subs: list[tuple[str, dict[str, list[dict]]]],
     every = [(t, r, reporters_of(t, r, who, alias)) for who, recs in subs for t, rs in recs.items() for r in rs]
     reps = {id(r): rep for (_, r, _), rep in zip(every, same_reporters(every))}
     for t, (name, _) in TYPES.items():
-        if t == "n":
-            continue  # (the NPC sightings: places())
+        if t in ("n", "i", "v"):
+            continue  # (the NPC sightings: places(); an NPC's info and stock are no places: npc_info())
         by: dict[tuple, list[tuple[dict, set]]] = {}
         for who, recs in subs:
             for r in recs.get(t, []):
@@ -351,13 +384,55 @@ def typed_places(subs: list[tuple[str, dict[str, list[dict]]]],
     return out
 
 
+SVC_LETTERS = "gqvftibasr"  # (Data/Npcs.lua's order: npcspots.SVC_ORDER, the addon's V.SVC_ORDER)
+QUEST_MAX = 16
+
+
+def npc_info(records) -> dict[int, dict]:
+    """The "i" records (any order, every submission's) joined per NPC id as the addon's V.MERGE.i joins them: the
+    services, quests and levels together; a title, faction, trainer kind, node or type the newest one's. Each with its
+    reporters' tags ("tags") and "last"."""
+    out: dict[int, dict] = {}
+    for r in sorted(records, key=lambda r: r.get("last") or 0):
+        nid = r.get("id")
+        if not isinstance(nid, int):
+            continue
+        have = out.setdefault(nid, {"id": nid, "svc": "", "qo": [], "qt": [], "tags": set(), "last": 0})
+        for k in ("name", "title", "fg", "tk", "node", "ctype"):
+            if r.get(k) not in (None, ""):
+                have[k] = r[k]
+        got = set(have["svc"]) | set(r.get("svc") or "")
+        have["svc"] = "".join(c for c in SVC_LETTERS if c in got)
+        for k in ("qo", "qt"):
+            for q in r.get(k) or []:
+                if q not in have[k] and len(have[k]) < QUEST_MAX:
+                    have[k].append(q)
+        if r.get("lmin") is not None:
+            have["lmin"] = min(have.get("lmin", r["lmin"]), r["lmin"])
+        if r.get("lmax") is not None:
+            have["lmax"] = max(have.get("lmax", r["lmax"]), r["lmax"])
+        have["tags"] |= set(r.get("tags") or [])
+        have["last"] = max(have["last"], r.get("last") or 0)
+    return out
+
+
+def vendor_lists(records) -> dict[int, list[int]]:
+    """The "v" records' stock per NPC id: the newest list seen."""
+    out: dict[int, tuple] = {}
+    for r in records:
+        nid, items = r.get("id"), r.get("items")
+        if isinstance(nid, int) and items and (nid not in out or (r.get("last") or 0) >= out[nid][0]):
+            out[nid] = (r.get("last") or 0, list(items))
+    return {k: v[1] for k, v in out.items()}
+
+
 def sightings(text: str) -> list[dict]:
     """The NPC sightings in a packed text: the plain records (an older build's: no map) and the typed ones ("!n")."""
     out = unpack(text)
     for r in unpack_typed_all(text)["n"]:
         out.append(dict(r))
     for r in out:
-        for k in ("map", "zsrc", "io", "zone", "sub", "react", "level", "z"):
+        for k in ("map", "zsrc", "io", "zone", "sub", "react", "level", "z", "fg", "pf"):
             r.setdefault(k, None)
     return out
 
@@ -365,18 +440,13 @@ def sightings(text: str) -> list[dict]:
 def read(path: Path) -> tuple[str, list[dict]]:
     """(who submitted it, its NPC sightings) of one file."""
     text = Path(path).read_text(encoding="utf-8")
-    for h in HEADERS:
-        if text.startswith(h):
-            return f"file:{Path(path).name}", sightings(text[len(h):])
+    if has_header(text):
+        return f"file:{Path(path).name}", sightings(split_header(text)[1])
     d = json.loads(text)
     meta = d.get("meta") or {}
     who = (f"install:{meta['install']}" if meta.get("install") else f"credit:{meta['credit'].lower()}"
            if meta.get("credit") else f"sub:{Path(path).stem}")
-    data = d.get("data") or ""
-    for h in HEADERS:
-        if data.startswith(h):
-            data = data[len(h):]
-    return who, sightings(data)
+    return who, sightings(split_header(d.get("data") or "")[1])
 
 
 def places(subs: list[tuple[str, list[dict]]], min_reporters: int | None = None) -> list[dict]:
@@ -509,7 +579,7 @@ def reports_of(paths: list[str]) -> list[dict]:
     seen, out = set(), []
     for p in paths:
         text = Path(p).read_text(encoding="utf-8")
-        if text.startswith(HEADERS):
+        if has_header(text):
             continue
         for r in (json.loads(text).get("reports") or []):
             if not isinstance(r, dict) or r.get("kind") not in KIND_TITLES:

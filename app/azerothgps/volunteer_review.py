@@ -67,13 +67,22 @@ STATIONS = {"anvil": "anvil", "forge": "forge", "fire": "cooking fire", "moonwel
 # an NPC line of these kinds is a place too (a librarian takes library books: craftstations.SEEDS' names)
 NOTABLE_STATIONS = {"library": "{} (library books)", "barber": "{}", "guildvault": "{}"}
 NEVER_KINDS = {"pin", "herb", "ore", "node", "vein", "treasure", "chest"}
+# ---- NPC info (1.4.8, the 2026-12-05 audit's C1/C2/P5) ----
+# An NPC's "i" records (title, faction, services, trainer kind, flight node, quests: volunteers.npc_info) fill a new
+# NPC's sub, svc, trainer and side, and add the letters a shipped NPC lacks. Kooki3z 2026-12-05: a NEW NPC (an id we
+# don't ship) never ships from sightings alone; it's held "waiting for NPC info" till an "i" record with its faction
+# and services has come in (from 1.4.8 clients), then ships by itself. More spots of NPCs we ship are unaffected.
+# An NPC line's kinds ("u") are services too (P5): an innkeeper "i", a flight master "f" (its node from `ex`), a
+# spirit healer "h".
+WAITING_INFO = "waiting for NPC info (title, faction, services: a 1.4.8 client's)"
+U_KIND_SVC = {"inn": "i", "flight": "f", "spirit": "h"}
+OFFERS = re.compile(r"[vrtfibasqh]")  # (a service beyond gossip: never a critter)
+SIDE_OF = {"a": "A", "h": "H", "n": "B"}
 NEVER_NAME = re.compile(r"\b(vein|deposit|lode|herb|bloom|weed|lotus|thistle|root|leaf|chest)\b", re.I)
 STATION_SAME_YD = 4.0  # (craftstations.MERGE_YD)
-# Kooki3z 2026-12-05: a new NPC (an id Data/Npcs.lua doesn't ship) waits for 1.4.8's NPC info records: the sightings
-# so far carry no title, faction or services, so it would ship with none. Listed till then, approved or not; spots
-# of the NPCs we already ship and the places still ship.
+# (the rule above, WAITING_INFO: a new NPC is held till its info has come in, approved or not; off only in tests that
+# take every new NPC's info as come in)
 NEW_NPCS_WAIT_FOR_INFO = True
-NO_NPC_INFO = "a new NPC: no title, faction or services yet (waits for 1.4.8's NPC info records)"
 
 # ---- names ---------------------------------------------------------------------------------------------------------
 
@@ -261,28 +270,36 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
             # (Data/Npcs.lua's spawns always carry a height, and the addon takes it as the NPC's (Nav.SpawnZ): a find
             # with none would have shipped as 0.0. It ships once a sighting with a height comes in, as a station does)
             return dict(d, cat="listed", why=["no height yet"])
-        if new_id and row["id"] < VD.CUSTOM_ID:
+        info = getattr(shipped, "npc_info", {}).get(row["id"]) or {}
+        offers = bool(OFFERS.search(info.get("svc") or ""))
+        if new_id and row["id"] < VD.CUSTOM_ID and not offers:
             # (the dump's ids: npcs.py ships every one with something to offer, the server snapshot the rest; one
             # not shipped is left out on purpose: a critter, a beast, townsfolk, a guard with nothing to offer)
             return dict(d, cat="listed", why=["a classic id the NPC data leaves out (critters, beasts, townsfolk)"])
-        if new_id and NEW_NPCS_WAIT_FOR_INFO:
-            return dict(d, cat="listed", why=[NO_NPC_INFO])
         name = row["name"] if new_id else (shipped_name(shipped, row["id"]) or row["name"])
         if z is not None and not approved:
             off = floor_problem(level, x, y, z)
             if off:
                 return dict(d, cat="listed", why=[off])
+        ready = info_ready(info)
+        waiting = new_id and NEW_NPCS_WAIT_FOR_INFO and not ready
+        side = None
         if new_id:
-            side = proven_side(g, getattr(shipped, "factions", {}))
+            # (the NPC's own faction from its info when it came in, else the side its reporters' factions proved)
+            side = (SIDE_OF.get(info.get("fg") or "") if ready else None) or proven_side(g, getattr(shipped, "factions", {}))
         why = [w for w in (trust, name_problem(name, new_id) if new_id else None,
                            "side not proven (no reporter of a known faction saw it friendly)"
                            if new_id and reacts and max(reacts) >= 5 and not side else None,
                            place_problem(cont, mapid, x, y, prec, maps, shipped),
-                           "reaction unknown" if not reacts and new_id else None,
+                           "reaction unknown" if not reacts and new_id and not info.get("fg") else None,
                            "neutral (what it offers isn't known)" if reacts and max(reacts) == 4 and new_id
-                           else None) if w]
+                           and not offers else None) if w]
         d["payload"] = {"id": row["id"], "name": name, "spawn": [level, x, y, z], "new_id": new_id,
                         **({"side": side or "B"} if new_id else {})}
+        if new_id and ready:
+            d["payload"].update(info_fields(info))
+        if waiting:  # (never shipped on sightings alone, approved or not)
+            return dict(d, cat="held", why=[WAITING_INFO] + why)
         if why and not approved:
             return dict(d, cat="held", why=why)
         return dict(d, cat="ship_npc", why=why)
@@ -306,6 +323,116 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
     got = VH.decide_link(d, row, g, trust, maps, shipped, approved, name_problem, place_problem,
                          getattr(shipped, "entrances", {}))
     return got or dict(d, cat="listed", why=[f"no shipped home ({sub or row['kind']})"])
+
+
+def info_ready(info: dict) -> bool:
+    """Whether an NPC's info is enough to ship it as a new NPC: an "i" record's faction and services."""
+    return bool(info.get("from_i") and info.get("fg") and info.get("svc"))
+
+
+def info_fields(info: dict) -> dict:
+    """A new NPC's Data/Npcs.lua fields from its info: sub (its title), svc, trainer (npcs.server_trainer_kind by the
+    title), side (its faction: a neutral one both sides')."""
+    from .npcs import server_trainer_kind
+    sub = (info.get("title") or "").strip()
+    svc = info.get("svc") or ""
+    if "i" in svc and "innkeeper" not in sub.lower() and not info.get("bound"):
+        svc = svc.replace("i", "")  # (as npcs.py: the innkeeper letter only on innkeepers)
+    return {"sub": sub, "svc": svc, "trainer": server_trainer_kind(0x10 if "t" in svc else 0, sub),
+            "side": SIDE_OF.get(info.get("fg") or "", "B")}
+
+
+def gather_info(subs: list[dict], is_me) -> dict[int, dict]:
+    """Every NPC's info from the submissions: the "i" records joined (volunteers.npc_info), the letters of its NPC
+    lines' kinds added (U_KIND_SVC; a flight master's node from `ex`), with "trusted" (Kooki3z's own, or HOLD_BELOW
+    reporters: a shipped NPC's letters are added only then) and "from_i" (an "i" record came in)."""
+    recs, reporters, me = [], {}, {}
+    for s in subs:
+        for r in s["typed"].get("i", []):
+            recs.append(r)
+            reporters.setdefault(r["id"], set()).update(r.get("tags") or [s["who"]])
+            me[r["id"]] = me.get(r["id"]) or is_me(s, r.get("tags") or [])
+    info = VO.npc_info(recs)
+    for v in info.values():
+        v["from_i"] = True
+        if "i" in (v.get("svc") or ""):
+            v["bound"] = True  # (an innkeeper's binding seen in its window: CONFIRM_BINDER)
+    for s in subs:
+        for r in s["typed"].get("u", []):
+            letter = U_KIND_SVC.get(r.get("kind"))
+            if not letter or not isinstance(r.get("id"), int):
+                continue
+            v = info.setdefault(r["id"], {"id": r["id"], "svc": "", "qo": [], "qt": [], "tags": set(), "last": 0})
+            got = set(v["svc"]) | {letter}
+            v["svc"] = "".join(c for c in npcspots.SVC_ORDER if c in got)
+            if letter == "i":
+                v["bound"] = True
+            if letter == "f" and r.get("ex") is not None:
+                v.setdefault("node", r["ex"])
+            reporters.setdefault(r["id"], set()).update(r.get("tags") or [s["who"]])
+            me[r["id"]] = me.get(r["id"]) or is_me(s, r.get("tags") or [])
+    for nid, v in info.items():
+        v["reporters"] = len(reporters.get(nid, ()))
+        v["trusted"] = bool(me.get(nid)) or v["reporters"] >= HOLD_BELOW
+    return info
+
+
+def gather_vendors(subs: list[dict], is_me) -> dict[int, list[int]]:
+    """The vendors' stock ("v" records) per NPC id: the newest list, from Kooki3z's own or HOLD_BELOW reporters."""
+    recs, reporters, me = [], {}, {}
+    for s in subs:
+        for r in s["typed"].get("v", []):
+            recs.append(r)
+            reporters.setdefault(r["id"], set()).update(r.get("tags") or [s["who"]])
+            me[r["id"]] = me.get(r["id"]) or is_me(s, r.get("tags") or [])
+    return {nid: items for nid, items in VO.vendor_lists(recs).items()
+            if me.get(nid) or len(reporters.get(nid, ())) >= HOLD_BELOW}
+
+
+def add_info_to_doc(doc: dict, info: dict, shipped_npcs: dict, vendors: dict) -> dict[str, int]:
+    """The services shipped NPCs lack (trusted info only) and the vendors' stock into the volunteers' file's doc.
+    {"services": NPCs given letters, "vendors": lists changed}."""
+    out = {"services": 0, "vendors": 0}
+    for nid, v in sorted(info.items()):
+        n = shipped_npcs.get(nid)
+        if not n or not v.get("trusted"):
+            continue
+        letters = v.get("svc") or ""
+        if "i" in letters and not v.get("bound"):
+            letters = letters.replace("i", "")
+        missing = "".join(c for c in letters if c not in n["svc"])
+        if not missing:
+            continue
+        e = doc["npcs"].setdefault(str(nid), {"name": n["name"], "spawns": []})
+        have = set(e.get("svc") or "") | set(missing)
+        new = "".join(c for c in npcspots.SVC_ORDER if c in have)
+        if new != e.get("svc"):
+            e["svc"] = new
+            out["services"] += 1
+    known = set(shipped_npcs) | {int(k) for k in doc["npcs"]}
+    for nid, items in sorted(vendors.items()):
+        if nid in known and doc.setdefault("vendors", {}).get(str(nid)) != items:
+            doc["vendors"][str(nid)] = items
+            out["vendors"] += 1
+    return out
+
+
+def write_vendors(addon: Path, volunteer_file: Path, log) -> str:
+    """Data/VendorItems.lua again with the volunteers' stock (vendors.build, the dump's item names): "written",
+    "unchanged", or why not (no dump here: `agps vendors --write` where it is)."""
+    from . import vendors as VN
+    from .hostile import DUMP
+    from .paths import data_dir
+    if not (data_dir() / DUMP).exists():
+        return "the dump isn't here: run `agps vendors --write`"
+    p = Path(addon) / "Data" / "VendorItems.lua"
+    items, sells = VN.build(data_dir(), VN.shipped_npc_ids(Path(addon) / "Data" / "Npcs.lua"),
+                            volunteer_file=volunteer_file)
+    new = VN.lua_text(items, sells)
+    if p.exists() and p.read_text(encoding="utf-8").replace("\r\n", "\n") == new:
+        return "unchanged"
+    p.write_text(new, encoding="utf-8", newline="\n")
+    return "written"
 
 
 def floor_problem(level: int, x: float, y: float, z: float) -> str | None:
@@ -395,6 +522,10 @@ def add_to_doc(doc: dict, d: dict) -> bool:
     if d["cat"] == "ship_npc":
         n = doc["npcs"].setdefault(str(p["id"]), {"name": p["name"], **({"side": p["side"]} if p.get("side") else {}),
                                                   "spawns": []})
+        if p.get("new_id") and "sub" in p:  # (its info: kept with it, and newer info replaces it)
+            n["new"] = True
+            for k in ("sub", "svc", "trainer", "side"):
+                n[k] = p[k]
         lv, x, y, z = p["spawn"]
         if any(s[0] == lv and math.hypot(s[1] - x, s[2] - y) <= npcspots.VOLUNTEER_SAME_YD for s in n["spawns"]):
             return False
@@ -546,6 +677,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     mine, is_me = VD.me_matcher(subs, me_installs, me_subs, me_tags)
     shipped = VD.Shipped(data)
     shipped.names = _npc_names(data)
+    shipped.npc_info = gather_info(subs, is_me)  # (1.4.8: the "i" records, the NPC lines' kinds)
+    vendor_stock = gather_vendors(subs, is_me)
     maps = map_bounds(data)
     items = VD._items(subs, is_me)
     items += station_items(items)
@@ -558,6 +691,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     # (beside the volunteers' file: overrides/volunteer_homes.json, VH.HOMES_FILE, for the real one)
     homes_file = Path(homes_file) if homes_file else volunteer_file.parent / VH.HOMES_FILE.name
     hdoc = VH.load(homes_file)
+    doc_before = json.dumps(doc, sort_keys=True)
     finds = []
     seen_keys = set()
 
@@ -617,16 +751,27 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
         elif d["cat"] in VH.SHIP and VH.add_to_doc(hdoc, d):
             d["new_in_data"] = True
             homes_now[VH.COUNT_KEY[d["cat"]]] += 1
+    # the services shipped NPCs lack, the vendors' stock (1.4.8)
+    npcs_lua = Path(data) / "Npcs.lua"
+    shipped_npcs = npcspots.parse_lua(npcs_lua.read_text(encoding="utf-8").replace("\r\n", "\n"))[1] \
+        if npcs_lua.exists() else {}
+    added = add_info_to_doc(doc, shipped.npc_info, shipped_npcs, vendor_stock)
     changed = []
     bullet = None
+    vendors_note = None
     if not dry_run:
-        if any(shipped_now.values()):
+        if json.dumps(doc, sort_keys=True) != doc_before:  # (finds shipped, info filled in, letters, stock)
             npcspots.save_volunteers(doc, volunteer_file)
-            changed.append("overrides/volunteer_finds.json")
+            if volunteer_file.exists():
+                changed.append("overrides/volunteer_finds.json")
         if write_npcs(addon, doc):
             changed.append("addon/AzerothGPS/Data/Npcs.lua")
         if shipped_now["places"] and write_stations(addon, volunteer_file, tsv or CS.TSV, log):
             changed.append("addon/AzerothGPS/Data/CraftStations.lua")
+        if added["vendors"] or shipped_now["npcs"]:
+            vendors_note = write_vendors(addon, volunteer_file, log)
+            if vendors_note == "written":
+                changed.append("addon/AzerothGPS/Data/VendorItems.lua")
         if any(shipped_now.values()):
             bullet = changelog(changelog_file, **shipped_now)
             if bullet:
@@ -673,7 +818,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     res = {"today": today, "dry_run": dry_run, "submissions": len(subs), "records": len(items), "s3": s3,
            "need": need, "finds": finds, "flips": flip_rows, "known": len(known_groups),
            "known_records": sum(len(g) for g in known_groups), "reports": new_reports, "issues": issues,
-           "shipped": shipped_now, "shipped_homes": homes_now, "changed": changed, "bullet": bullet, "notes": notes}
+           "shipped": shipped_now, "shipped_homes": homes_now, "changed": changed, "bullet": bullet, "notes": notes,
+           "added": added, "vendors_note": vendors_note}
     res["text"] = summary(res)
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -739,6 +885,11 @@ def summary(res: dict) -> str:
         L += _capped(lines, "(overrides/volunteer_finds.json has them all)")
     else:
         L.append("Nothing new.")
+    added = res.get("added") or {}
+    if added.get("services") or added.get("vendors"):
+        L += ["", f"NPC info: {added.get('services', 0)} shipped NPCs given services they lacked; "
+                  f"{added.get('vendors', 0)} vendors' stock" + (f" (VendorItems.lua: {res['vendors_note']})"
+                                                                 if res.get("vendors_note") else "") + "."]
     if res.get("bullet"):
         L += [""] + [f"CHANGELOG: `{b[2:]}`" for b in res["bullet"].split("\n")]
     L.append("")

@@ -272,7 +272,7 @@ def test_an_uploading_collector_says_so_and_the_tick_hands_to_it_first(game):
         V.OnMessage("AGPSv1", "C\t1420\tu", "CHANNEL", "Up-Realm")
         V.Tick()
         sent = _sent(lua)
-        assert ("CHANNEL", "5", "C\t1420\tu") in sent
+        assert ("CHANNEL", "5", "C\t1420\tu\t2") in sent  # (1.4.8: the record format it reads)
         assert {to for ch, to, _ in sent if ch == "WHISPER"} == {"Up-Realm"}
         assert all(m.endswith("\tcu") for ch, _, m in sent if ch == "WHISPER")
     finally:

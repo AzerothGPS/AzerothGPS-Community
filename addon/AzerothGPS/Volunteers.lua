@@ -26,7 +26,7 @@ V.CELL_YD = 20 -- (one record per NPC per cell this size)
 V.THROTTLE = 5 -- (seconds between looks at the same NPC)
 V.MAX_RECORDS = 5000
 -- (the typed records' tables, each capped on its own: VolunteersComm.lua's V.TYPES)
-V.CAPS = { objects = 2000, notable = 3000, links = 500, flips = 300 }
+V.CAPS = { objects = 2000, notable = 3000, links = 500, flips = 300, npcinfo = 3000, vendors = 1000 }
 -- (yards the NPC was within at most: CheckInteractDistance's 3 and 4, else a nameplate's reach)
 -- (yards: `window` a window open with the NPC, the game's own ~5 yd to talk; the rest the client's range checks, the
 -- tightest first: V.Precision. VolunteersRange.lua's rings, walked past, do better still)
@@ -46,6 +46,8 @@ end
 function V.On() return V.Role() ~= "none" end
 
 -- The collected data, made when first needed (never while Neither).
+-- (1.4.8, the 2026-12-05 audit's C9: the addon's version and the client's language kept with it, for the upload's
+-- header: a bad build's records can be found and dropped later)
 function V.Store()
   local t = rawget(_G, "AzerothGPS_Collected")
   if type(t) ~= "table" then
@@ -53,6 +55,9 @@ function V.Store()
     _G.AzerothGPS_Collected = t
   end
   if type(t.records) ~= "table" then t.records = {} end
+  if ns.VERSION and t.addon ~= ns.VERSION then t.addon = ns.VERSION end
+  local loc = GetLocale and GetLocale()
+  if type(loc) == "string" and t.locale ~= loc then t.locale = loc end
   return t
 end
 
@@ -233,11 +238,25 @@ end
 function V.SkipId(id)
   return V.KnownId(id) and not V.KnownSpots(id)
 end
+-- Whether NPC `id` had a window opened with it that shows it offers something (1.4.8, Kooki3z 2026-12-05, the
+-- audit's decision 4: "always kept"): a merchant's, a trainer's, the flight map, the bank, an innkeeper's binding, a
+-- quest's, the auction house, the stable; a gossip with a quest or a service in it. The player's own (`npcs`' `win`)
+-- or a volunteer's NPC info handed on (its services). Such an NPC is never skipped, a classic id we don't ship too.
+V.WINDOW_SVC = "[vrtfibasq]"
+function V.Windowed(id)
+  local t = rawget(_G, "AzerothGPS_Collected")
+  if type(t) ~= "table" or id == nil then return false end
+  local n = type(t.npcs) == "table" and t.npcs[id]
+  if type(n) == "table" and n.win then return true end
+  local inf = type(t.npcinfo) == "table" and t.npcinfo[tostring(id)]
+  return type(inf) == "table" and type(inf.svc) == "string" and inf.svc:find(V.WINDOW_SVC) ~= nil
+end
 -- Whether a stored record is one the rule skips: an NPC sighting (the records table's: `code` nil or "n") of a
--- skipped id. Such old records stay saved (never deleted: keep data forever) but are no longer handed on or exported.
+-- skipped id with no window opened. Such old records stay saved (never deleted: keep data forever) but are no longer
+-- handed on or exported.
 function V.SkipRecord(r, code)
   if type(r) ~= "table" or (code ~= nil and code ~= "n") or (r.t ~= nil and r.t ~= "n") then return false end
-  return V.SkipId(r.id) and true or false
+  return (V.SkipId(r.id) and not V.Windowed(r.id)) and true or false
 end
 
 -- A sighting's record key: one per NPC, place (instance and, when known, map) and 20 yd cell and level.
@@ -247,8 +266,15 @@ function V.SightKey(id, cont, x, y, level)
 end
 -- One sighting of NPC `id` at (x, y) within `prec` yd, `w` V.Here's (its spot the NPC's when solved: VolunteersRange).
 -- Records are typed ("n": VolunteersComm's V.TYPES) since 1.4.6's spots: the map, zone, floor height and its source.
+-- (1.4.8, the audit's C2: `fg` the NPC's own faction, `pf` the reporter's, "a", "h" or "n": V.Faction)
+V.FACTION_LETTER = { Alliance = "a", Horde = "h", Neutral = "n" }
+function V.Faction(unit)
+  return V.FACTION_LETTER[Safe(UnitFactionGroup, unit) or ""]
+end
 function V.Sight(id, name, level, react, prec, w, x, y, extra)
-  if V.SkipId(id) then return nil end -- (the regular game's, known and not shipped: skipped entirely, 1.4.7)
+  local pf = V.Faction("player")
+  -- (the regular game's, known and not shipped: skipped entirely, 1.4.7; unless a window showed what it offers, 1.4.8)
+  if V.SkipId(id) and not V.Windowed(id) then return nil end
   if V.Roaming(id, w.cont, x, y, prec) then return nil end -- (a shipped NPC about its own spots: nothing new)
   V.changed = (V.changed or 0) + 1 -- (something new to hand on: VolunteersComm.lua's V.HandOff looks again)
   local recs = V.Store().records
@@ -266,9 +292,11 @@ function V.Sight(id, name, level, react, prec, w, x, y, extra)
     if r.z == nil and w.z then r.z, r.zsrc = w.z, w.zsrc end
     r.io = r.io or w.io
     r.t = "n"
+    -- (the reaction and the reporter's faction go together: an older record's reaction had no faction with it)
+    if r.pf == nil and pf then r.react, r.pf = react or r.react, pf end
   else
     r = { t = "n", id = id, name = name, cont = w.cont, x = x, y = y, z = w.z, zsrc = w.zsrc, io = w.io, prec = prec,
-      map = w.map, zone = w.zone, sub = w.sub, react = react, level = level, first = stamp, last = stamp, n = 1 }
+      map = w.map, zone = w.zone, sub = w.sub, react = react, level = level, first = stamp, last = stamp, n = 1, pf = pf }
     recs[key] = r
     V.Trim(recs)
   end
@@ -285,8 +313,8 @@ function V.Note(unit, window)
   local id = V.NpcId(guid)
   if not id then return false end
   -- (the regular game's, known and not shipped: 1.4.7 skips it entirely, its own fields and rings too; a rare's or a
-  -- boss's own line is still noted)
-  local skip = V.SkipId(id)
+  -- boss's own line is still noted. 1.4.8: never one whose window showed what it offers, V.Windowed)
+  local skip = V.SkipId(id) and not V.Windowed(id)
   if V.RangeWatch and not skip then pcall(V.RangeWatch, unit, guid, id) end -- (its rings walked past: VolunteersRange)
   local now = GetTime()
   if lastLook[guid] and now - lastLook[guid] < V.THROTTLE and not window then return false end
@@ -305,11 +333,11 @@ function V.Note(unit, window)
   local level = Safe(UnitLevel, unit)
   local react = Safe(UnitReaction, unit, "player")
   local prec = V.Precision(unit, window)
-  if not skip then pcall(V.NoteInfo, unit, id, level) end
+  if not skip then pcall(V.NoteInfo, unit, id, level, name) end
   if V.NoteNotable then pcall(V.NoteNotable, unit, id, name, level, prec) end -- (a rare, a boss...: VolunteersPlaces)
   if skip then return true end
   V.Sight(id, name, level, react, prec, w, w.x, w.y,
-    { pvp = Safe(UnitIsPVP, unit) and true or nil, cls = Safe(UnitClassification, unit) })
+    { pvp = Safe(UnitIsPVP, unit) and true or nil, cls = Safe(UnitClassification, unit), fg = V.Faction(unit) })
   return true
 end
 
@@ -370,7 +398,7 @@ V.KEEP_DAYS = 7
 V.SWEEP_EVERY = 300 -- (seconds between passes)
 V.SWEEP_TICK = 0.5 -- (seconds between slices of a pass)
 V.SWEEP_SLICE = 40 -- (records looked at a tick, at most)
-V.SWEPT = { "records", "objects", "notable", "links", "flips" }
+V.SWEPT = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors" }
 local sweep = { tbl = 0, key = nil, nextAt = 0 }
 -- Whether record `r` of table `name` goes (`now`: time(), `collector`: the player's role is Collector).
 function V.SweepDrops(r, name, now, collector)
@@ -443,7 +471,7 @@ function V.SweepStart()
 end
 
 -- The counts for Options: { seen (records of every kind), sent (handed on or submitted) }.
-V.COUNTED = { "records", "objects", "notable", "links", "flips" }
+V.COUNTED = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors" }
 function V.Counts()
   local t = rawget(_G, "AzerothGPS_Collected")
   local seen, sent = 0, 0
@@ -463,8 +491,12 @@ function V.DeleteAll()
 end
 
 -- The events: registered only while a volunteer (Neither: nothing listens).
+-- (1.4.8, the audit's C3: the auction house, the stable, a quest's progress and completion, an innkeeper's binding
+-- too, as Layers.lua's own learning has them)
 local WINDOW = { GOSSIP_SHOW = true, MERCHANT_SHOW = true, TRAINER_SHOW = true, QUEST_DETAIL = true,
-  QUEST_GREETING = true, TAXIMAP_OPENED = true, BANKFRAME_OPENED = true }
+  QUEST_GREETING = true, TAXIMAP_OPENED = true, BANKFRAME_OPENED = true, AUCTION_HOUSE_SHOW = true,
+  PET_STABLE_SHOW = true, QUEST_PROGRESS = true, QUEST_COMPLETE = true, CONFIRM_BINDER = true }
+V.WINDOW = WINDOW
 
 -- (item 203 B, Kooki3z 2026-12-02: "collect as much NPC info as possible", passive, what the player's own client shows
 -- them) The NPC's own fields, once per id (the newest seen; the sightings stay per spot): its title line, type, family,
@@ -576,8 +608,9 @@ function V.ZoneNow()
   if sub and ns.IsSecret and ns.IsSecret(sub) then sub = nil end
   return zone, sub, map
 end
-function V.NoteInfo(unit, id, level)
+function V.NoteInfo(unit, id, level, name)
   local n = V.Info(id)
+  if type(name) == "string" and name ~= "" and not (ns.IsSecret and ns.IsSecret(name)) then n.name = name end
   local function set(k, fn, ...)
     local v = Safe(fn, ...)
     if v ~= nil and v ~= "" then n[k] = v end
@@ -596,16 +629,53 @@ function V.NoteInfo(unit, id, level)
   local zone, sub, map = V.ZoneNow()
   n.zone, n.subzone, n.map = zone or n.zone, sub or n.subzone, map or n.map
   n.seen = time and time() or 0
+  n.first = n.first or n.seen
+  if V.UpdateInfo then V.UpdateInfo(id) end
 end
 
 -- What a window the player opened with the NPC shows (never opened by the addon): its wares, its training, its flight
--- node, its gossip's kinds, its quests. Into V.Info(id) (the newest window replaces the list).
+-- node, its gossip's kinds, its quests. Into V.Info(id). Since 1.4.8 (the audit's C1) also the services it offers as
+-- Data/Npcs.lua's letters (`svc`: v vendor, r repairs, t trainer, f flight master, i innkeeper, b banker, a auctioneer,
+-- s stable master, q quests, g gossip), its trainer kind (`tk`: "class" or "trade"), and `win` when the window proves
+-- it offers something (V.Windowed: never skipped). The quests offered and taken are kept together, QUEST_MAX each.
+V.QUEST_MAX = 16
+V.SVC_ORDER = "gqvftibasr" -- (the letters kept in Data/Npcs.lua's order: npcspots.SVC_ORDER)
+-- (a gossip option's icon, the game's own GossipFrame icons by file id: the service it leads to)
+V.GOSSIP_ICON_SVC = { [132060] = "v", [132058] = "t", [132057] = "f", [132052] = "i", [132050] = "b" }
+-- (the window events and what each proves: its letter; a quest window "q")
+V.WINDOW_SVC_OF = { MERCHANT_SHOW = "v", TRAINER_SHOW = "t", TAXIMAP_OPENED = "f", BANKFRAME_OPENED = "b",
+  CONFIRM_BINDER = "i", AUCTION_HOUSE_SHOW = "a", PET_STABLE_SHOW = "s", QUEST_DETAIL = "q", QUEST_GREETING = "q",
+  QUEST_PROGRESS = "q", QUEST_COMPLETE = "q" }
+function V.AddSvc(n, letters)
+  local have = tostring(n.svc or "") .. tostring(letters or "")
+  local out = {}
+  for c in V.SVC_ORDER:gmatch(".") do
+    if have:find(c, 1, true) then out[#out + 1] = c end
+  end
+  n.svc = out[1] and table.concat(out) or nil
+end
+local function AddQuest(n, k, q)
+  if type(q) ~= "number" or q <= 0 then return end
+  n[k] = type(n[k]) == "table" and n[k] or {}
+  for _, x in ipairs(n[k]) do if x == q then return end end
+  if #n[k] < V.QUEST_MAX then n[k][#n[k] + 1] = q end
+end
+V.AddQuest = AddQuest
 function V.NoteWindow(ev)
   if not V.On() or InCombat() then return false end
   local id = V.NpcId(Safe(UnitGUID, "npc"))
   if not id then return false end
   local n = V.Info(id)
   local stamp = time and time() or 0
+  local name = Safe(UnitName, "npc")
+  if type(name) == "string" and name ~= "" then n.name = name end
+  n.first = n.first or stamp
+  n.seen = stamp
+  local svc = V.WINDOW_SVC_OF[ev]
+  if svc then
+    V.AddSvc(n, svc)
+    n.win = true
+  end
   if ev == "MERCHANT_SHOW" then
     local items = {}
     local count = Safe(GetMerchantNumItems) or 0
@@ -626,16 +696,19 @@ function V.NoteWindow(ev)
       end
     end
     n.sells, n.repairs, n.soldAt = items, Safe(CanMerchantRepair) and true or nil, stamp
+    if n.repairs then V.AddSvc(n, "r") end
+    if V.UpdateVendor then V.UpdateVendor(id) end
   elseif ev == "TRAINER_SHOW" then
     local list = {}
     for i = 1, math.min(Safe(GetNumTrainerServices) or 0, 300) do
-      local ok, name, rank, kind = pcall(GetTrainerServiceInfo, i)
-      if ok and Str(name) and kind ~= "header" then
-        list[#list + 1] = { name = name, rank = Str(rank), cost = Safe(GetTrainerServiceCost, i),
+      local ok, tname, rank, kind = pcall(GetTrainerServiceInfo, i)
+      if ok and Str(tname) and kind ~= "header" then
+        list[#list + 1] = { name = tname, rank = Str(rank), cost = Safe(GetTrainerServiceCost, i),
           level = Safe(GetTrainerServiceLevelReq, i) }
       end
     end
     n.trains, n.trainedAt = list, stamp
+    if IsTradeskillTrainer then n.tk = Safe(IsTradeskillTrainer) and "trade" or "class" end
   elseif ev == "TAXIMAP_OPENED" then
     local TM = C_TaxiMap
     local map = C_Map and C_Map.GetBestMapForUnit and Safe(C_Map.GetBestMapForUnit, "player")
@@ -645,31 +718,46 @@ function V.NoteWindow(ev)
       for _, nd in ipairs(nodes) do
         if nd.state == 0 then here = nd.nodeID elseif nd.state == 1 then reach[#reach + 1] = nd.nodeID end
       end
-      n.taxiNode, n.taxiReach = here, reach
+      n.taxiNode, n.taxiReach = here or n.taxiNode, reach
     end
   elseif ev == "GOSSIP_SHOW" then
     local G = C_GossipInfo
-    local kinds, offers, takes = {}, {}, {}
+    local kinds = {}
+    V.AddSvc(n, "g")
     local ok, opts = pcall(G and G.GetOptions)
     for _, o in ipairs(ok and type(opts) == "table" and opts or {}) do
-      if o.icon then kinds[#kinds + 1] = o.icon end
+      if o.icon then
+        kinds[#kinds + 1] = o.icon
+        local l = V.GOSSIP_ICON_SVC[o.icon]
+        if l then V.AddSvc(n, l) n.win = true end
+      end
     end
     local ok2, av = pcall(G and G.GetAvailableQuests)
-    for _, q in ipairs(ok2 and type(av) == "table" and av or {}) do offers[#offers + 1] = q.questID end
+    for _, q in ipairs(ok2 and type(av) == "table" and av or {}) do AddQuest(n, "offers", q.questID) end
     local ok3, ac = pcall(G and G.GetActiveQuests)
-    for _, q in ipairs(ok3 and type(ac) == "table" and ac or {}) do takes[#takes + 1] = q.questID end
+    for _, q in ipairs(ok3 and type(ac) == "table" and ac or {}) do AddQuest(n, "takes", q.questID) end
     if kinds[1] then n.gossip = kinds end
-    if offers[1] then n.offers = offers end
-    if takes[1] then n.takes = takes end
+    if (ok2 and type(av) == "table" and av[1]) or (ok3 and type(ac) == "table" and ac[1]) then
+      V.AddSvc(n, "q")
+      n.win = true
+    end
   elseif ev == "QUEST_DETAIL" then
-    local q = Safe(GetQuestID)
-    if q and q > 0 then
-      n.offers = n.offers or {}
-      local have = false
-      for _, x in ipairs(n.offers) do if x == q then have = true end end
-      if not have then n.offers[#n.offers + 1] = q end
+    AddQuest(n, "offers", Safe(GetQuestID))
+  elseif ev == "QUEST_PROGRESS" or ev == "QUEST_COMPLETE" then
+    AddQuest(n, "takes", Safe(GetQuestID))
+  elseif ev == "QUEST_GREETING" then
+    -- (several quests to pick from: the ones offered, the ones to hand in; their ids where the client gives them)
+    for i = 1, math.min(Safe(GetNumAvailableQuests) or 0, 32) do
+      if GetAvailableQuestInfo then
+        local got = { pcall(GetAvailableQuestInfo, i) }
+        if got[1] then AddQuest(n, "offers", got[6]) end
+      end
+    end
+    for i = 1, math.min(Safe(GetNumActiveQuests) or 0, 32) do
+      if GetActiveQuestID then AddQuest(n, "takes", Safe(GetActiveQuestID, i)) end
     end
   end
+  if V.UpdateInfo then V.UpdateInfo(id) end
   return true
 end
 
@@ -682,15 +770,16 @@ function V.Refresh()
   V.SweepStart() -- (the store's old and handed-on records dropped, a slice at a time: 1.4.7)
   for _, ev in ipairs({ "UPDATE_MOUSEOVER_UNIT", "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "GOSSIP_SHOW",
     "MERCHANT_SHOW", "TRAINER_SHOW", "QUEST_DETAIL", "QUEST_GREETING", "TAXIMAP_OPENED", "BANKFRAME_OPENED",
-    "MAIL_SHOW" }) do
+    "MAIL_SHOW", "AUCTION_HOUSE_SHOW", "PET_STABLE_SHOW", "QUEST_PROGRESS", "QUEST_COMPLETE", "CONFIRM_BINDER" }) do
     pcall(frame.RegisterEvent, frame, ev)
   end
   frame:SetScript("OnEvent", function(_, ev, unit)
     if ev == "MAIL_SHOW" then
       pcall(V.NoteObject, "mailbox")
     elseif WINDOW[ev] then
-      pcall(V.Note, "npc", true)
+      -- (what the window shows first: an NPC it proves offers something is then never skipped, V.Windowed)
       pcall(V.NoteWindow, ev)
+      pcall(V.Note, "npc", true)
     elseif ev == "UPDATE_MOUSEOVER_UNIT" then
       pcall(V.Note, "mouseover")
     elseif ev == "PLAYER_TARGET_CHANGED" then
@@ -1105,7 +1194,12 @@ local function Build()
   send:SetPoint("BOTTOMRIGHT", -16, 14)
   send:SetScript("OnClick", function()
     if V.AddReport(f.kind or "other", f.box:GetText(), f.debug) then
-      ns.Print(L["Report kept: it goes to us with the next upload of your collected data."])
+      -- (1.4.8, the audit's C5: a Scanner's report is handed to a Collector, VolunteersComm.lua's V.HandOffReport)
+      if V.Uploads and V.Uploads() then
+        ns.Print(L["Report kept: it goes to us with the next upload of your collected data."])
+      else
+        ns.Print(L["Report kept: it's handed to a Collector near you, who sends it to us."])
+      end
     end
     f:Hide()
   end)

@@ -54,6 +54,12 @@ def notable(kind, nid, x, y, name, cls="rare"):
                "1", name, "")
 
 
+def info(nid, name, title="", fg="a", svc="v", tk="", node=None, qo=(), qt=()):
+    """An NPC's info record (1.4.8: a new NPC ships only once one has come in)."""
+    return rec("i", b36(nid), name, title, fg, svc, tk, b36(node) if node is not None else "",
+               "/".join(map(b36, qo)), "/".join(map(b36, qt)), b36(20), b36(20), "Humanoid", b36(T0), b36(T0), "1")
+
+
 def flip(x, y, zb, za):
     return rec("f", "0", c(x), c(y), "", b36(ELWYNN), c(zb), c(za), "", "", "", "", "t", b36(T0), b36(T0), "2", "",
                "Goldshire")
@@ -121,6 +127,7 @@ def world(tmp_path, monkeypatch):
 
     submit("s1", ME, [
         npc(300500, -9000, 500, name="Bridget Hollow"),                 # new, Kooki3z's own: ships
+        info(300500, "Bridget Hollow", "Baker", "a", "v"),            # (its NPC info: 1.4.8's rule)
         npc(300503, -9010, 520, name="Bob"),                            # a player's name: held
         npc(300504, -9020, 540, name="www.gold-shop.com"),              # a link: held
         npc(300505, -12000, 500, name="Lost Wanderer"),                 # off Elwynn's map: held
@@ -139,7 +146,8 @@ def world(tmp_path, monkeypatch):
     ], reports=[{"kind": "route", "text": "the route went up the tower", "debug": "where: cont 0 x 1 y 2",
                  "version": "1.4.6", "at": T0}])
     submit("s2", OTHER1, [npc(300501, -9200, 300, name="Tomas Wright"),   # one outside reporter: held
-                          npc(300502, -9300, 200, name="Gerald Fenn")])
+                          npc(300502, -9300, 200, name="Gerald Fenn"), info(300501, "Tomas Wright"),
+                          info(300502, "Gerald Fenn", "Fisherman", "a", "gq")])
     submit("s3", OTHER2, [npc(300502, -9302, 202, name="Gerald Fenn")])   # two outside reporters: ships
     filed = []
 
@@ -254,24 +262,32 @@ def test_held_then_approved_ships(world):
 
 
 def test_new_npcs_wait_for_their_info(world, monkeypatch):
-    """Kooki3z 2026-12-05: the new NPCs found so far carry no title, faction or services, so none ships till 1.4.8's
-    NPC info records come in, approved or not; spots of the NPCs we ship and the places still do."""
+    """Kooki3z 2026-12-05: a new NPC never ships from sightings alone: it's held "waiting for NPC info" till 1.4.8's
+    NPC info record with its faction and services has come in, approved or not; spots of the NPCs we ship and the
+    places still ship. (test_volunteers_npc_info_148.py: it ships by itself once the info comes)"""
     monkeypatch.setattr(VR, "NEW_NPCS_WAIT_FOR_INFO", True)
+    day = world["cache"] / "2026" / "12" / "01"
+    (day / "s9.json").write_text(json.dumps({"meta": {"install": ME}, "data": "AGPSC2\n" + ";".join([
+        npc(300510, -9000, 900, name="Wendel Marsh"),
+        info(300511, "Ada Finch", "Baker", "a", ""),  # (an "i" with no services: still waiting)
+        npc(300511, -9000, 950, name="Ada Finch")])}), encoding="utf-8")
     res = world["go"]()
     by = _by(res)
-    for nid in (300500, 300501, 300502):
-        assert by[nid]["cat"] == "listed" and by[nid]["why"] == [VR.NO_NPC_INFO]
+    for nid in (300510, 300511):
+        assert by[nid]["cat"] == "held" and by[nid]["why"][0] == VR.WAITING_INFO, nid
+    assert by[300500]["cat"] == "ship_npc"  # (its info came in: s1)
     assert by[3248]["cat"] == "listed" and by[3248]["why"][0].startswith("a classic id")
     assert by[100]["cat"] == "ship_npc" and not by[100]["payload"]["new_id"]
     assert by["anvil"]["cat"] == "ship_station"
-    res = world["go"](approve=[by[300501]["key"]])
-    assert _by(res)[300501]["cat"] == "listed"
+    res = world["go"](approve=[by[300510]["key"]])
+    assert _by(res)[300510]["cat"] == "held"
     _, npcs = npcspots.parse_lua((world["addon"] / "Data" / "Npcs.lua").read_text(encoding="utf-8"))
-    assert not any(n >= 300000 for n in npcs)
+    assert 300510 not in npcs and 300511 not in npcs and 300500 in npcs
     assert (0, -8900.0, 1200.0, 60.0) in npcs[100]["spawns"]
-    assert '"300500"' not in world["vfile"].read_text(encoding="utf-8")
+    assert '"300510"' not in world["vfile"].read_text(encoding="utf-8")
     sec = world["log"].read_text(encoding="utf-8").split("## 1.4.6")[0]
-    assert "- Search knows 1 more spot of a known NPC and 1 more place found by data volunteers." in sec
+    # (300500 and 300502, whose info came in; never the two still waiting)
+    assert "- Search knows 2 more NPCs, 1 more spot of a known NPC and 1 more place found by data volunteers." in sec
 
 
 def test_rejected_stays_out(world):
