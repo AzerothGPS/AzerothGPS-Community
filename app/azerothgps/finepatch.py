@@ -174,6 +174,10 @@ WALLED = [
     # through its back door, which crates outside shut (ADT doodads), and straight through the chapel's walls. Held
     # in item 164 batch 6 as "Hillsbrad Foothills -22,-927"; now a ground town with its buildings fenced, as Brill)
     (0, "Tarren Mill", -77.0, -1026.0, 33.0, -828.0),
+    # (1.4.9, Kooki3z 2026-12-05 at Durnholde Keep, map 76.2, 46.2: "this isn't climbable". From the ring between the
+    # curtain walls the world grid's way out went over the outer wall's top, 9 yd up in a yard, on road links baked from
+    # the barracks' door walk (Data/Indoors.lua), drawn straight through the keep's walls; the way out is the gate)
+    (0, "Durnholde Keep", -670.0, -1670.0, -350.0, -1275.0),
 ]
 # (item 164's places baked and checked whose routes changed for the worse somewhere: held for Kooki3z's look, not baked
 # or shipped; their ids as they were in WALLED then, the batch's report in worker-status.md)
