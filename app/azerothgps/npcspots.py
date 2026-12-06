@@ -314,6 +314,9 @@ def add_logged(npcs: dict, doc: dict, dump_ids: set[int] | None = None, log=None
 # services or side known: "B"), a shipped one's spawn farther than VOLUNTEER_SAME_YD from its spawns there as one more.
 
 VOLUNTEER_FILE = RESOURCES / "overrides" / "volunteer_finds.json"
+# (1.4.8: a new NPC's info from the volunteers' "i" records, `new` true; a shipped NPC's entry may carry only `svc`,
+# the letters it lacked, added to its line; "vendors": {"<id>": [item ids]} the stock seen, for `agps vendors`)
+VOLUNTEER_INFO = ("new", "sub", "svc", "trainer", "side")
 VOLUNTEER_SAME_YD = 5.0
 
 
@@ -329,11 +332,13 @@ def save_volunteers(doc: dict, path: Path = VOLUNTEER_FILE) -> None:
     """Sorted, so writing the same finds again gives the same file."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    npcs = {k: {"name": n["name"], **({"side": n["side"]} if n.get("side") else {}),  # (volunteer_review.proven_side)
+    # (side: volunteer_review.proven_side or the NPC's info; the rest from its info, 1.4.8)
+    npcs = {k: {"name": n["name"], **{f: n[f] for f in VOLUNTEER_INFO if f in n and (f != "side" or n[f])},
                 "spawns": sorted(([int(s[0]), round(float(s[1]), 1), round(float(s[2]), 1),
                                    None if s[3] is None else round(float(s[3]), 1)]
                                   for s in n["spawns"]), key=lambda s: (s[0], s[1], s[2]))}
             for k, n in sorted(doc.get("npcs", {}).items(), key=lambda kv: int(kv[0]))}
+    vendors = {k: [int(x) for x in v] for k, v in sorted(doc.get("vendors", {}).items(), key=lambda kv: int(kv[0]))}
     stations = sorted(doc.get("stations", []), key=lambda r: (r["cont"], r["kind"], r["x"], r["y"], r["name"]))
 
     def one(v) -> str:
@@ -348,7 +353,12 @@ def save_volunteers(doc: dict, path: Path = VOLUNTEER_FILE) -> None:
     lines += [f"  {one({k: r[k] for k in ('kind', 'name', 'cont', 'x', 'y', 'z')})}," for r in stations]
     if stations:
         lines[-1] = lines[-1][:-1]
-    lines += [" ]", "}"]
+    lines += [" ]" + ("," if vendors else "")]
+    if vendors:
+        lines += [' "vendors": {'] + [f"  {one(k)}: {one(v)}," for k, v in vendors.items()]
+        lines[-1] = lines[-1][:-1]
+        lines += [" }"]
+    lines += ["}"]
     p.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
@@ -363,12 +373,23 @@ def add_volunteer_npcs(npcs: dict, doc: dict) -> list[int]:
         n = npcs.get(nid)
         if n is None:
             if spawns:
-                # (the side its reporters' factions proved: volunteer_review.proven_side; an older entry "B")
-                npcs[nid] = {"name": v["name"], "sub": "", "svc": "", "trainer": "", "side": v.get("side") or "B",
+                # (sub, svc, trainer from its info (1.4.8); the side from it or its reporters' factions
+                # (volunteer_review.proven_side); an older entry "B")
+                npcs[nid] = {"name": v["name"], "sub": v.get("sub", ""), "svc": v.get("svc", ""),
+                             "trainer": v.get("trainer", ""), "side": v.get("side") or "B",
                              "spawns": sorted(set(spawns))}
                 out.append(nid)
             continue
         added = False
+        if v.get("new"):  # (one the volunteers found: its info as they last saw it)
+            for f in ("sub", "trainer", "side"):
+                if f in v and n.get(f) != v[f]:
+                    n[f], added = v[f], True
+        if v.get("svc"):  # (the letters it lacked)
+            have = set(n["svc"]) | set(v["svc"])
+            svc = "".join(c for c in SVC_ORDER if c in have)
+            if svc != n["svc"]:
+                n["svc"], added = svc, True
         for sp in spawns:
             if not any(lv == sp[0] and math.hypot(x - sp[1], y - sp[2]) <= VOLUNTEER_SAME_YD
                        for lv, x, y, _ in n["spawns"]):

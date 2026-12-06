@@ -11,6 +11,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Options > Map icons: set the opacity of the herb and ore icons.
 - Data volunteers' finds can now add WoW Forever's own enemies, Zephras Isle crafting stations, portals, dungeon entrances and flight masters.
 - Search knows 325 more spots of known NPCs and 88 more places found by data volunteers.
+- Data volunteers also note an NPC's title, faction and services, what a vendor sells, and the quests it offers, so new NPCs arrive with their services and vendors' wares can be searched.
+- A Scanner's problem reports now reach us through a Collector nearby.
 
 ### Fixed
 

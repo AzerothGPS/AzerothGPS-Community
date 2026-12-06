@@ -186,10 +186,7 @@ def unpack_typed(text: str) -> dict[str, list[dict]]:
 
 
 def _strip_header(text: str) -> str:
-    for h in ("AGPSC1\n", "AGPSC2\n"):
-        if text.startswith(h):
-            return text[len(h):]
-    return text
+    return VO.split_header(text)[1]  # (AGPSC1, AGPSC2, 1.4.8's "AGPSC3 <addon version> <locale>")
 
 
 # ---- the submissions ----------------------------------------------------------------------------------------------
@@ -218,13 +215,15 @@ def load(cache: Path) -> list[dict]:
         if not isinstance(d, dict) or not isinstance(d.get("data", ""), str):
             continue
         meta = d.get("meta") if isinstance(d.get("meta"), dict) else {}
-        data = _strip_header(d.get("data") or "")
+        head, data = VO.split_header(d.get("data") or "")
         plain = ";".join(i for i in data.split(";") if i and not i.startswith("!"))
         install = meta.get("install") if isinstance(meta.get("install"), str) else ""
         credit = meta.get("credit") if isinstance(meta.get("credit"), str) else ""
         who = f"install:{install}" if install else f"credit:{credit.lower()}" if credit else f"sub:{p.stem}"
         subs.append({"id": p.stem, "path": p, "day": _day(meta, p), "who": who, "install": install, "credit": credit,
                      "app": str(meta.get("app") or meta.get("app_version") or meta.get("version") or "")[:20],
+                     "addon": str(meta.get("addon") or head.get("addon") or "")[:20],
+                     "locale": str(meta.get("locale") or head.get("locale") or "")[:4],
                      "npcs": VO.unpack(plain), "typed": unpack_typed(data),
                      "reports": [r for r in (d.get("reports") or []) if isinstance(r, dict)]})
     return subs
@@ -486,8 +485,12 @@ class Shipped:
         if npc_roam.new_spot(nid, cont, x, y, prec, spots, self.roam):
             return "new spot"
         reach = npc_roam.roam_yd(nid, self.roam) + (prec or 0)
-        near = [s for s in spots if s[0] == cont and math.hypot(s[1] - x, s[2] - y) <= reach]
-        if z is not None and all(s[3] is None and s[4] for s in near):
+        # (Undercity's spawns are level 10001, its sightings instance 0: one level here, as npc_roam.new_spot; with
+        # no shipped spot near at all, nothing is said about a height: all() of none was True, and every Undercity
+        # sighting was listed "new height")
+        base = lambda lv: 0 if lv == npc_roam.UNDERCITY_LEVEL else lv
+        near = [s for s in spots if base(s[0]) == base(cont) and math.hypot(s[1] - x, s[2] - y) <= reach]
+        if z is not None and near and all(s[3] is None and s[4] for s in near):
             return "new height"
         return ""
 
@@ -587,6 +590,8 @@ def _items(subs: list[dict], is_me, copies: list | None = None) -> list[dict]:
             out.append({"kind": "npc", "t": "npc", "key": ("npc", r["id"], r["cont"], r["cont"]), "cont": r["cont"],
                         "x": r["x"], "y": r["y"], "z": r["z"], "r": r, "sub": s})
         for t, rs in s["typed"].items():
+            if t in ("i", "v"):
+                continue  # (an NPC's info and a vendor's stock (1.4.8) are no places: volunteers.npc_info)
             for r in rs:
                 if t == "o" and VO.placed(r):
                     continue  # (a camp's object: never a place, as `volunteers import`)

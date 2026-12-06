@@ -292,12 +292,12 @@ def test_typed_records_pack_hand_off_and_read_back(game):
     V.MergeTyped(lua.table_from({"t": "l", "kind": "portal", "c1": 0, "x1": -8990.0, "y1": 860.0, "c2": 1,
                                  "first": 1, "last": 1, "n": 1, "name": "Portal to Darnassus"}))
     text = str(V.ExportText())
-    assert text.startswith("AGPSC2\n")
-    body = text[len("AGPSC2\n"):]
+    head, body = VO.split_header(text)
+    assert head["format"] == 3  # (1.4.8: "AGPSC3 <addon version> <locale>")
     items = body.split(";")
-    assert sorted(i[:2] for i in items if i.startswith("!")) == ["!f", "!l", "!n", "!o", "!u"]  # (the NPC's: "n")
+    assert sorted(i[:2] for i in items if i.startswith("!")) == ["!f", "!i", "!l", "!n", "!o", "!u"]  # (the NPC's: "n"; its info "i", 1.4.8)
     back = V.Unpack(body)
-    assert sorted(str(r.t) for r in back.values()) == ["f", "l", "n", "o", "u"]
+    assert sorted(str(r.t) for r in back.values()) == ["f", "i", "l", "n", "o", "u"]
     # an older reader leaves them all out; ours reads them field by field
     assert VO.unpack(body) == []
     typed = VO.unpack_typed_all(body)
@@ -326,7 +326,7 @@ def test_typed_records_pack_hand_off_and_read_back(game):
     _on(ns, "scanner")
     V.OnMessage("AGPSv1", "A\t" + str(batch), "WHISPER", "Col-Realm")
     assert all(r.sent for r in _rows(lua, ns, "objects") + _rows(lua, ns, "flips") + _rows(lua, ns, "notable"))
-    assert V.Counts()[0] == 5
+    assert V.Counts()[0] == 6  # (1.4.8: the NPC's info "i" counted too)
 
 
 def test_the_import_lists_floor_issues_by_place_and_accepts_objects_on_three_reporters(game, tmp_path):

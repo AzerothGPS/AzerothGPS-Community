@@ -3,7 +3,7 @@ this correctly. Should also do this for all items so they can be searched like "
 me to the closest vendor that sells them"; the user chose "Both": lists shipped from data, and each vendor's real stock
 learned in game when its window opens, the learned list winning: Layers' L.NoteMerchantItems).
 
-From the CMaNGOS dump (hostile.py's DUMP): `npc_vendor` (a creature's own items) and `npc_vendor_template` (the lists
+From the CMaNGOS dump (hostile.py's DUMP), and since 1.4.8 the stock data volunteers saw (volunteer_sells): `npc_vendor` (a creature's own items) and `npc_vendor_template` (the lists
 several share, by creature_template.VendorTemplateId), item names and kinds from `item_template` (English, as the
 game's). Only the NPCs Data/Npcs.lua ships (`agps npcs`: the friendly and neutral ones): run `agps npcs --write`
 first. An emulator's lists: a few may differ from WoW Forever's, which the in-game learning corrects.
@@ -46,8 +46,18 @@ def shipped_npc_ids(path: Path = NPCS_FILE) -> set[int]:
     return {int(line.split("|", 1)[0]) for line in body.splitlines() if line.strip()}
 
 
-def build(data_dir: Path, npc_ids: set[int] | None = None):
-    """(items {id: (kind, name)}, sells {npc id: sorted item ids}) for the NPCs `npc_ids` (default: Data/Npcs.lua's)."""
+def volunteer_sells(path: Path | None = None) -> dict[int, list[int]]:
+    """The stock data volunteers saw in game (1.4.8: their "v" records, kept by `agps volunteers review` in
+    overrides/volunteer_finds.json's "vendors"): {npc id: item ids}."""
+    from .npcspots import VOLUNTEER_FILE, load_volunteers
+    doc = load_volunteers(Path(path) if path else VOLUNTEER_FILE)
+    return {int(k): [int(x) for x in v] for k, v in (doc.get("vendors") or {}).items()}
+
+
+def build(data_dir: Path, npc_ids: set[int] | None = None, volunteer_file: Path | None = None):
+    """(items {id: (kind, name)}, sells {npc id: sorted item ids}) for the NPCs `npc_ids` (default: Data/Npcs.lua's).
+    A vendor's stock seen by data volunteers (volunteer_sells) replaces the dump's list for it (as the stock learned in
+    game wins in the addon); items the dump doesn't name (WoW Forever's own) are left out."""
     npc_ids = shipped_npc_ids() if npc_ids is None else npc_ids
     txt = gzip.open(Path(data_dir) / DUMP, "rt", encoding="utf-8", errors="replace").read()
     templates = {int(r["Entry"]): int(r.get("VendorTemplateId") or 0) for r in _rows(txt, "creature_template")}
@@ -62,9 +72,10 @@ def build(data_dir: Path, npc_ids: set[int] | None = None):
         name = r["name"]
         if name and name != "NULL" and "|" not in name and "\n" not in name:
             known[int(r["entry"])] = (KINDS.get((int(r["class"]), int(r["subclass"])), ""), name)
+    seen = volunteer_sells(volunteer_file)
     sells = {}
     for i in sorted(npc_ids):
-        got = own.get(i, set()) | shared.get(templates.get(i, 0), set())
+        got = set(seen[i]) if seen.get(i) else own.get(i, set()) | shared.get(templates.get(i, 0), set())
         got = sorted(x for x in got if x in known)
         if got:
             sells[i] = got
