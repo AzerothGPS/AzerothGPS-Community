@@ -6,7 +6,7 @@ foot there at all) apart."""
 
 from __future__ import annotations
 
-import random
+import zlib
 
 import pytest
 
@@ -21,6 +21,10 @@ def game():
     yield lua, ns
     ns.settings.gps.worldGrid = False
     ns.settings.gps.cityGrid = False
+
+
+def _sample_key(d):
+    return zlib.crc32(f"{d['kind']}|{d['name']}|{round(d['x'])}|{round(d['y'])}".encode())
 
 
 def _why(row):
@@ -44,9 +48,9 @@ def test_every_stop_whose_floor_the_grid_lacks_is_still_walked_to_or_a_reviewed_
 def test_a_sample_of_the_shipped_stops_is_walked_to_on_the_grids(game):
     lua, ns = game
     CG = ns.CityGrid
-    rnd = random.Random(8)
-    stops = WC.stops(ns)
-    rnd.shuffle(stops)
+    # (by a hash of each stop, not a shuffle of the list: a stop added, the data volunteers' daily ones, never changes
+    # which of the others are drawn; shuffled, each day's PR drew stops shipped long before, PR #1154)
+    stops = sorted(WC.stops(ns), key=_sample_key)
     bad, n = [], 0
     for d in stops:
         if n >= 120:

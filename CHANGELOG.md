@@ -4,6 +4,11 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.9 (in progress)
 
+### Added
+
+- Data volunteers found 304 more enemies for the search.
+- Search knows 336 more spots of known NPCs and 37 more places found by data volunteers.
+
 ### Fixed
 
 - Tarren Mill: routes no longer go through the chapel's walls or leave the two-story house through its back wall; they go round the buildings and out by the door.
