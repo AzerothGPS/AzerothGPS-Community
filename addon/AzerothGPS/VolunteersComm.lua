@@ -1152,6 +1152,8 @@ function V.OnMessage(prefix, text, channel, sender)
     h.role, h.zone, h.at, h.uploads = "scanner", tonumber(a) or 0, now, nil
     V.heard[sender] = h
     if V.OnHeard then pcall(V.OnHeard, sender, "S", tonumber(a)) end
+  elseif kind == "D" then -- (a boat's or zeppelin's departure another volunteer saw: VolunteersTimers.lua)
+    if V.TimerHeard then V.TimerHeard(sender, a, b, c, d) end
   elseif kind == "R" and channel == "WHISPER" and V.Role() == "collector" then
     local i, n = (b or ""):match("^(%d+)/(%d+)$")
     i, n = tonumber(i), tonumber(n)

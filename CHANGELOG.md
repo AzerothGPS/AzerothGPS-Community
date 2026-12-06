@@ -13,6 +13,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Search knows 325 more spots of known NPCs and 88 more places found by data volunteers.
 - Data volunteers also note an NPC's title, faction and services, what a vendor sells, and the quests it offers, so new NPCs arrive with their services and vendors' wares can be searched.
 - A Scanner's problem reports now reach us through a Collector nearby.
+- Data volunteers share the boat and zeppelin departures they see, so everyone's timers stay on time without riding.
 
 ### Fixed
 
