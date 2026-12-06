@@ -21,6 +21,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - The Reload UI, Target and hearthstone/teleport buttons no longer fail with "Cannot anchor protected frames to regions" on the current client.
 - Routes such as Thunder Bluff to Thousand Needles no longer flip between walking and taking boats at each update.
 - Routes no longer turn around when you walk under a bridge or walkway, such as Orgrimmar's Drag and Cleft of Shadow, or beside the Grom'gol zeppelin tower.
+- Data volunteers whose chat channels moved down in 1.4.7 join the volunteers' channel again, and General is back at /1.
 - With the GPS map in the game's world map, the Quest Route button's right-click icons now light up and can be clicked again.
 
 ## 1.4.7.1

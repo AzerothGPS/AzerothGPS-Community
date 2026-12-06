@@ -697,14 +697,22 @@ end
 -- - nor while the number it would get is LOW_CHANNELS or below, or below one of the game's channels' numbers (the
 --   game's, disabled ones too: Trade outside a city keeps its number). The player's own channels are never left or
 --   moved: their numbers only count as taken;
--- - our channel already at such a number (a /reload after 1.4.7's join keeps it) is left: the game's own channels
---   get their numbers back at the next login, and it joins again after them then;
+-- - our channel already at such a number (a /reload after 1.4.7's join keeps it) is left;
+-- - the game keeps each channel's number from one login to the next (the character's chat-cache.txt: General stayed
+--   at /2 after 1.4.7's join took /1), so the number ours left stays free below the game's channels for good, and the
+--   rule above never let ours join again (1.4.8: "Volunteers heard: none yet"). When the lowest free number sits right
+--   under a run of the game's own channels up to the highest of them, ours joins there and is moved up past them, one
+--   swap at a time (C_ChatInfo.SwapChatChannelsByChannelIndex, as the game's Chat Settings' Move Down does): the
+--   game's channels get back the numbers the join took from them (General /1 again), and ours ends above them. The
+--   player's own channels are never swapped. When that can't be done (no such call, a swap that didn't take, or ours
+--   still LOW_CHANNELS or below after), ours is left and not tried again this session;
 -- - never while Neither: the channel is left as Neither is picked (V.Refresh).
 V.LOW_CHANNELS = 4
 V.JOIN_SETTLE = 2
 V.JOIN_DELAY = 20
 V.MAX_CHANNELS = 20
 local joinFrom, gameAt -- (when volunteering started or the world was entered; when a game channel was seen in)
+local noMove -- (moving ours above the game's channels failed this session: not tried again)
 
 -- The game's own channel names here (EnumerateServerChannels: General, Trade... as this client names them), as a set.
 local function ServerNames()
@@ -793,7 +801,33 @@ function V.OnChannelEvent(ev, text, ...)
 end
 -- (for the tests: a new session's clocks)
 function V.ChannelReset()
-  joinFrom, gameAt, V.enteredWorld = nil, nil, nil
+  joinFrom, gameAt, V.enteredWorld, noMove = nil, nil, nil, nil
+end
+-- Whether number `n` (free) sits right under the game's own channels: every number from n + 1 to the highest of
+-- theirs is one of the game's (no player's channel in between).
+function V.HoleUnderGame(n)
+  local taken, known, top = V.ChannelList()
+  if not known or not n or top <= n then return false end
+  local set = ServerNames()
+  for k = n + 1, top do
+    if not IsServerChannel(taken[k], set) then return false end
+  end
+  return true
+end
+-- Ours (at number `id`) moved up past the game's own channels right above it, a swap at a time: its number after.
+function V.MoveAboveGame(id)
+  local swap = C_ChatInfo and C_ChatInfo.SwapChatChannelsByChannelIndex
+  if not (swap and id and id ~= 0) then return id end
+  local set = ServerNames()
+  for _ = 1, V.MAX_CHANNELS do
+    local taken = V.ChannelList()
+    if not IsServerChannel(taken[id + 1], set) then break end
+    if not pcall(swap, id, id + 1) then break end
+    local now = GetChannelName and GetChannelName(V.CHANNEL)
+    if now ~= id + 1 then break end -- (the swap didn't take)
+    id = now
+  end
+  return id
 end
 -- Our channel left, when the player is in it (Neither, or at a number the game's channels need). True when left.
 function V.LeaveChannel()
@@ -815,12 +849,27 @@ function V.ChannelId()
   end
   if (not id or id == 0) and JoinTemporaryChannel then
     local n = V.NextChannelNumber()
+    local move = false
     if n then
       local _, _, top = V.ChannelList()
-      if n <= Floor(top) then return nil end -- (it would take one of the game's numbers: not this session)
+      if n <= Floor(top) then
+        -- (it would take one of the game's numbers: only the hole under the game's channels, moved up past them)
+        if noMove or not (C_ChatInfo and C_ChatInfo.SwapChatChannelsByChannelIndex) or not V.HoleUnderGame(n) then
+          return nil
+        end
+        move = true
+      end
     end
     pcall(JoinTemporaryChannel, V.CHANNEL)
     id = GetChannelName and GetChannelName(V.CHANNEL)
+    if move and id and id ~= 0 then
+      id = V.MoveAboveGame(id)
+      if V.ChannelTooLow(id) then
+        noMove = true
+        V.LeaveChannel()
+        return nil
+      end
+    end
     for i = 1, (NUM_CHAT_WINDOWS or 0) do
       local cf = _G["ChatFrame" .. i]
       if cf and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, cf, V.CHANNEL) end
@@ -1123,7 +1172,17 @@ end
 -- An addon message received.
 function V.OnMessage(prefix, text, channel, sender)
   if prefix ~= V.PREFIX or type(text) ~= "string" then return end
-  if V.IsMe(sender) then return end
+  if V.IsMe(sender) then
+    -- (1.4.8: the player's own announcement come back on the volunteers' channel listed, `me`, for a viewer: it shows
+    -- the channel works. Only that echo: nothing else of ours is used, and the player is never handed to)
+    local kind, a = strsplit("	", text)
+    if channel == "CHANNEL" and (kind == "C" or kind == "S") and V.On() and type(sender) == "string" then
+      local h = V.heard[sender] or {}
+      h.role, h.zone, h.at, h.me = kind == "C" and "collector" or "scanner", tonumber(a) or 0, GetTime(), true
+      V.heard[sender] = h
+    end
+    return
+  end
   if sender and V.offline[sender] then V.offline[sender] = nil end -- (heard again: online)
   local kind, a, b, c, d, e = strsplit("\t", text)
   -- (everything only while a volunteer; 1.4.6's "H" is used for nothing here: passed on to V.OnHeard, else dropped)
