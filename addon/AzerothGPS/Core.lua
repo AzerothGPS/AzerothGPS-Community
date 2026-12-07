@@ -121,6 +121,7 @@ ns.DEFAULTS = {
     layerOre = true, -- ... and ore
     nodeFilter = {}, -- the herbs and veins picked in Find Herbs and Ore, { [name] = true }: only those shown (none: all)
     nodeAvailable = false, -- Find Herbs and Ore's Available: only those the character's skill gathers shown
+    farmNodeCooldown = false, -- a farming loop passes by nodes reached in the last 10 minutes (Nav's N.FarmSkipCooling)
     layerCity = true, -- city locations guards pointed out (trainers, bank, ...)
     layerInstances = true, -- dungeon and raid entrances (click one for its map, with its bosses)
     showDungeonPaths = true, -- a dungeon's dotted way through on its map (the map menu's Show Routes; GPS.DungeonPathsOn)
