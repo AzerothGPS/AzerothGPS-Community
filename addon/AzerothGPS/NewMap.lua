@@ -324,12 +324,7 @@ local function OverlayError(m, err)
   m.errorSaid[fn] = true
   local D = ns.Debug
   if D and D.Keep then pcall(D.Keep, "NewMap overlay error", { err = m.lastError }) end
-  if ns.db then
-    ns.db.errors = ns.db.errors or {}
-    local list = ns.db.errors
-    list[#list + 1] = { what = "NewMap overlay", err = m.lastError, time = time and time() or 0 }
-    while #list > 20 do table.remove(list, 1) end
-  end
+  if ns.KeepError then pcall(ns.KeepError, "NewMap overlay", m.lastError) end
 end
 
 local function RunOverlay(m, w, h, half)

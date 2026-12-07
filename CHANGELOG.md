@@ -6,6 +6,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Changed
 
+- Report a Problem now includes AzerothGPS's memory and CPU use, and its errors from earlier sessions.
 - Routes use mage teleports, spell jumps and water walking without the reagent when the game doesn't ask for one (Legacy System).
 
 ### Fixed

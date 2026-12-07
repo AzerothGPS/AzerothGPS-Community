@@ -680,18 +680,12 @@ function G.BlockEdges(cont, cx, cy, zoom)
   return {}
 end
 
--- An error in the map's work: kept (ns.db.errors, the last 20, read with `agps probes`-style
--- tools after a /reload) and said once per kind in chat.
+-- An error in the map's work: kept across sessions (ns.KeepError: ns.db.errors, the last 20 kinds, counted; in Report a
+-- Problem's text) and said once per kind in chat.
 local errorSaid = {}
 function G.LogError(what, err)
   G.lastError = tostring(err)
-  if ns.db then
-    ns.db.errors = ns.db.errors or {}
-    local list = ns.db.errors
-    list[#list + 1] = { what = what, err = G.lastError, time = time and time() or 0,
-      stack = debugstack and debugstack(2, 8, 0) or nil }
-    while #list > 20 do table.remove(list, 1) end
-  end
+  if ns.KeepError then ns.KeepError(what, G.lastError, debugstack and debugstack(2, 8, 0) or nil) end
   if ns.Debug then ns.Debug.Log("error", { what = what, err = G.lastError }) end
   if not errorSaid[what] then
     errorSaid[what] = true

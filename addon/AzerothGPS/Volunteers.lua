@@ -899,6 +899,8 @@ function V.Capture()
   add("AzerothGPS problem report")
   add(Fields({ version = ns.VERSION or "?", game = tostring(build) .. "." .. tostring(num),
     locale = GetLocale and GetLocale() or "?", date = date and date("%Y-%m-%d %H:%M:%S") or "?" }))
+  -- (the addon's memory and CPU as the client counts them: ns.ResourceLine, Core.lua; near the top, never cut)
+  add("resources: " .. tostring(Safe(ns.ResourceLine) or "?"))
   -- where: the spot, the map and the zone's names, an instance's, the floor
   local x, y, cont
   do
@@ -995,11 +997,13 @@ function V.Capture()
       (e.n or 1) > 1 and string.format(" x%d", e.n) or "", Num(e.cont), Num(e.x), Num(e.y)))
   end
   -- the recent errors (the last few, their stacks short)
-  local errors = ns.db and ns.db.errors or {}
+  -- (kept across sessions, a kind each, counted: ns.KeepError; the newest last)
+  local errors = ns.db and type(ns.db.errors) == "table" and ns.db.errors or {}
   add(string.format("errors (%d):", #errors))
   for i = math.max(1, #errors - V.CAPTURE_ERRORS + 1), #errors do
     local e = errors[i]
-    add("  " .. Fields({ what = e.what, time = e.time }) .. " " .. tostring(e.err))
+    add("  " .. Fields({ what = e.what, time = e.time, n = e.n or 1, first = e.first or e.time or false,
+      version = e.version or false }) .. " " .. tostring(e.err))
     if e.stack then
       local n = 0
       for l in tostring(e.stack):gmatch("[^\n]+") do
