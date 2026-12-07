@@ -127,10 +127,13 @@ def test_every_map_icon_doubles_from_small_to_extra_large_hit_area_and_all(sized
         for size in ("medium", "xlarge"):
             use(size)
             (s,) = _shown(lua, lambda w: w.pendingIndex == 1)
-            sizes[size] = (s._w * ppu, s.floorBadge._w)
+            # (1.4.9: over the pin's own icon, drawn at its size with the stop's badge: G.SyncStopPins)
+            (icon,) = _shown(lua, lambda w: w.pin is not None and w.pin.name == "Big")
+            assert lua.eval("rawequal")(s.covered, icon) and icon.icon.stopBadge._shown
+            sizes[size] = (icon._w * ppu, s.floorBadge._w)
             assert s.icon._filter in (None, "LINEAR")
-        assert sizes["medium"] == (pytest.approx(16), 12)
-        assert sizes["xlarge"] == (pytest.approx(26), pytest.approx(12 * 1.6))  # (16 x 1.6 on a whole pixel: drawn)
+        assert sizes["medium"] == (pytest.approx(20), 12)
+        assert sizes["xlarge"] == (pytest.approx(32), pytest.approx(12 * 1.6))
         G.RemovePending(1)
     finally:
         P.Remove(pin)

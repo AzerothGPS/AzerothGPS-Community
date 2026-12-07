@@ -15,6 +15,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Changed
 
+- Stops keep their map icon, with a small green check in the corner.
 - Collected data is now kept 14 days before it expires.
 
 ### Fixed

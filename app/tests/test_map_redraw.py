@@ -2870,7 +2870,12 @@ def test_map_icons_never_crash_the_client_and_labels_sit_on_whole_pixels(game):
         G.Update()
         stop = _shown(lua, lambda w: w.pendingIndex == 1)
         assert len(stop) == 1 and stop[0].icon._filter in (None, "LINEAR")
-        assert abs(stop[0]._w * ppu - 16) < 1e-9 and whole_px(stop[0]._pt[4]) and whole_px(stop[0]._pt[5])
+        # (1.4.9, Kooki3z: a stop keeps its map icon, with a small green check in its corner: the pin's own icon drawn
+        # as it was, its badge on it, the stop's marker only its hover and clicks over it)
+        (b,) = _shown(lua, lambda w: w.pin is not None and w.pin.name == "Sharp")
+        assert b.icon._tex == 136777 and abs(b._w * ppu - px) < 1e-9 and b.icon.stopBadge._shown
+        assert b.icon.stopBadge._filter in (None, "LINEAR")
+        assert lua.eval("rawequal")(stop[0].covered, b) and not stop[0].icon._shown
         G.RemovePending(1)
         G.Follow()  # (the map back on the player: removing the last stop leaves it where it is since 1.3.5)
         # a city place's icon too; a game icon is a file id or an Interface\Icons path, other art isn't

@@ -363,6 +363,56 @@ def write_buttons(log=print) -> list[Path]:
     return list(files)
 
 
+# A stop's badge (Kooki3z, 2026-12-06, for 1.4.9: a map icon that is a stop or the destination keeps its own look, "but
+# with a small green checkmark in the corner"): a green tick with a dark edge, drawn at each size GPSFrame's
+# G.StopBadge shows it at (G.STOP_BADGE_SIZES: about a third of the icon, whole pixels), pixel for pixel.
+STOP_CHECK_SIZES = (6, 8, 10, 12, 14, 16)
+STOP_CHECK_GREEN = (64, 230, 64)
+STOP_CHECK_POINTS = ((0.14, 0.52), (0.40, 0.80), (0.88, 0.20))  # (the tick's corners, 0-1 across and down)
+
+
+def stop_check_file(n: int) -> Path:
+    return RING_DIR / f"StopCheck{n}.tga"
+
+
+def stop_check(n: int) -> np.ndarray:
+    """The stop badge's tick at `n` px: (n, n, 4) uint8 RGBA, green with a dark edge round it, clear elsewhere, its edges
+    anti-aliased by each pixel's coverage (sampled 4 x 4). Our own: made from numbers alone."""
+    ss = 4
+    c = (np.arange(n * ss) + 0.5) / ss
+    X, Y = np.meshgrid(c, c)  # (px across, down)
+    d = np.full(X.shape, np.inf)
+    pts = [(x * n, y * n) for x, y in STOP_CHECK_POINTS]
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        vx, vy = bx - ax, by - ay
+        t = np.clip(((X - ax) * vx + (Y - ay) * vy) / (vx * vx + vy * vy), 0, 1)
+        d = np.minimum(d, np.hypot(X - (ax + t * vx), Y - (ay + t * vy)))
+    half = max(0.75, n * 0.09)  # (the green stroke's half width)
+    edge = half + max(0.6, n * 0.05)  # (and the dark edge round it)
+
+    def down(a):
+        return a.reshape(n, ss, n, ss).mean(axis=(1, 3))
+    a = down((d <= edge).astype(float))
+    g = down((d <= half).astype(float))
+    share = np.divide(g, a, out=np.zeros_like(a), where=a > 0)
+    rgba = np.zeros((n, n, 4), np.uint8)
+    for k, v in enumerate(STOP_CHECK_GREEN):
+        rgba[..., k] = np.round(share * v).astype(np.uint8)
+    rgba[..., 3] = np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)
+    return rgba
+
+
+def write_stop_checks() -> list[Path]:
+    """Media/StopCheck<n>.tga (stop_check), each size in STOP_CHECK_SIZES."""
+    out = []
+    for n in STOP_CHECK_SIZES:
+        data, f = tga_rgba(stop_check(n)), stop_check_file(n)
+        if not f.exists() or f.read_bytes() != data:
+            f.write_bytes(data)
+        out.append(f)
+    return out
+
+
 def write(log=print) -> None:
     data = tga(feather())
     if not FEATHER_FILE.exists() or FEATHER_FILE.read_bytes() != data:
@@ -375,6 +425,7 @@ def write(log=print) -> None:
     old = RING_DIR / "IconRing.tga"  # (the one size before)
     if old.exists():
         old.unlink()
+    write_stop_checks()
     write_buttons(log)
     masks = build(log)
     MEDIA.mkdir(parents=True, exist_ok=True)
