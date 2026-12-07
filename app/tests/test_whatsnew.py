@@ -281,6 +281,29 @@ def test_the_buttons_and_dropdowns_are_the_newer_look():
         assert d.padGet and d.padSet and d.padList, k  # (PadOptions' own dropdown)
 
 
+def test_options_help_s_what_s_new_is_1_4_9_s_and_so_is_the_popup():
+    # (1.4.9: Help's What's new list is 1.4.9's, release.yml wants the tag's; the What's New popup is 1.4.9's too, with
+    # its own settings and picture. Help's lines are text only (Kooki3z: no button on the arrow tattoo's line))
+    lua, ns = _start(saved=UPDATING)
+    O, W = ns.Options, ns.WhatsNew
+    assert str(W.VERSION) == "1.4.9"
+    assert str(O.WHATS_NEW_VERSION) == "1.4.9"
+    lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
+    news = " ".join(lines)
+    for want in ("Arrow tattoo", "Horde or Alliance", "map menu button", "Route color", "raid icon", "Rainbow",
+                 "Draw a Farming Area", "green check", "dungeon entrance"):
+        assert want in news, want
+    assert len(lines) == 6 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
+    # (1.4.8's lines gone from Help)
+    assert "opacity" not in news and "Thunder Bluff" not in news and "zeppelin timers" not in news
+    # (no buttons in 1.4.9's list)
+    assert all(type(e) is str for e in O.WHATS_NEW.values())
+    # (Help's lines are its own: none of them in the popup)
+    W.Open()
+    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
+    assert not any(t in texts for t in lines)
+
+
 def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mode():
     lua, ns = _start(saved=UPDATING)
     W, O = ns.WhatsNew, ns.Options

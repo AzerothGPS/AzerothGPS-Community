@@ -2,45 +2,43 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.9 (in progress)
+## 1.4.9
 
-### Added
+### New
 
-- Right-click any map menu button for its settings (the map menu button itself for the map view), and a new All Options button in the menu.
+- Arrow tattoo: ink a Horde or Alliance emblem on the 3D arrow (Options > Directions).
+- Route color can match each stop's raid icon (the new default), or be pink, black or rainbow for the first stop or all stops.
+- Choose which raid icon your first stop gets.
+- Right-click any map menu button for just its own settings, and a new All Options button in the menu.
 - With a controller, the map menu button can be picked in the open menu: X on it opens the map view settings.
-- Data volunteers found 592 more enemies for the search.
-- Search knows 8 more NPCs, 691 more spots of known NPCs and 61 more places found by data volunteers.
 - Right-click Draw a Farming Area to route every herb or ore node in the zone.
 - New option: farming routes skip nodes you reached in the last 10 minutes.
 - Collectors get a reminder to upload their data before it expires.
 - Players not volunteering get a short login reminder that they can opt in any time.
-- Directions arrow: new Arrow tattoo option (Horde or Alliance).
-- Choose which raid icon your first stop gets.
+- Data volunteers found 592 more enemies for the search.
+- Search knows 8 more NPCs, 691 more spots of known NPCs and 61 more places found by data volunteers.
 
 ### Changed
 
 - Stops keep their map icon, with a small green check in the corner.
-- Route color can match the stop's raid icon (new default), or be pink, black or rainbow for the first stop or all stops.
 - Collected data is now kept 14 days before it expires.
-- Each map layer button's right-click now shows only that layer's settings, and each layer group's button the group's; icon size is on Map Layers.
+- Map icon size is now on Map Layers.
 
 ### Fixed
 
-- A map menu button's settings now close on a left-click on any button or the map, and when the map is closed or collapsed to the minimap.
-- Right-clicking a button in a map layer group's column now opens its settings instead of closing the group.
-- Fixed a Lua error from the map menu when an open button group closed as the map was laid out again.
-- Tarren Mill: routes no longer go through the chapel's walls or leave the two-story house through its back wall; they go round the buildings and out by the door.
-- Routes out of buildings inside walled keeps and forts no longer cut through the walls to the road.
-- Quest areas on the GPS map now show in the right place as soon as it opens, matching the minimap, instead of moving a moment later.
-- Durnholde Keep: routes no longer climb over the keep's outer wall; they follow the keep's real ways out.
-- Wildhammer Keep (Aerie Peak): the directions now say "Take the stairs up" on the keep's stairs.
-- Routes no longer climb a wall, cliff or ledge in one step; they go round by the ramp or the path.
-- Goldshire, Cenarion Hold, Everlook, Ratchet and three Mulgore and Barrens camps: routes now go round their buildings and in by the doors.
-- Orgrimmar's Cleft of Shadow: routes from there appear again in a moment, as a solid line, instead of a faint line out toward the zeppelins that never finished (and slowed the game).
+- A map menu button's settings close on a left-click anywhere on the map or its buttons, and with the map.
+- Right-clicking a button in a map layer group opens its settings instead of closing the group.
+- No more Lua error from the map menu when a button group closed as the map was laid out again.
+- Routes now go around buildings and in by the doors in Tarren Mill, Goldshire, Cenarion Hold, Everlook, Ratchet and three Mulgore and Barrens camps.
+- Routes no longer cut through walls out of walled keeps and forts, such as Durnholde Keep.
+- Routes no longer climb a wall, cliff or ledge in one step; they take the ramp or the path.
+- Wildhammer Keep: the directions now say "Take the stairs up" on the keep's stairs.
+- Orgrimmar's Cleft of Shadow: routes from there show again, as a solid line.
+- Quest areas on the GPS map show in the right place as soon as it opens.
 - Dungeon quests now route to the dungeon entrance.
 - Drawing a farming area now says when Available hides every node in it.
 - Search results can always be clicked again (no /reload needed).
-- The Target button no longer errors when clicked in combat; in a fight its key targets the NPC without marking it.
+- The Target button no longer errors when clicked in combat.
 
 ## 1.4.8
 

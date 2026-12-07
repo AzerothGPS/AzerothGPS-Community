@@ -1,5 +1,5 @@
 {
- "next": "1.4.8",
+ "next": "1.4.9",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -208,6 +208,12 @@
   "cityGrid": {
    "default": true
   },
+  "cityIconSize": {
+   "control": true,
+   "default": 100,
+   "max": 200,
+   "min": 50
+  },
   "cityKeepOrder": {
    "control": true,
    "default": true
@@ -348,6 +354,12 @@
    "control": true,
    "default": true
   },
+  "herbIconOpacity": {
+   "control": true,
+   "default": 100,
+   "max": 100,
+   "min": 10
+  },
   "hz": {
    "choices": "5|10|15|20|30",
    "control": true,
@@ -458,6 +470,10 @@
    "default": true
   },
   "layerCity": {
+   "control": true,
+   "default": true
+  },
+  "layerCityIcons": {
    "control": true,
    "default": true
   },
@@ -577,6 +593,12 @@
   },
   "nodeFilter": {
    "default": "{}"
+  },
+  "oreIconOpacity": {
+   "control": true,
+   "default": 100,
+   "max": 100,
+   "min": 10
   },
   "otherAddonPins": {
    "control": true,
@@ -870,6 +892,12 @@
    "control": true,
    "default": true
   },
+  "taxiIconSize": {
+   "control": true,
+   "default": 100,
+   "max": 200,
+   "min": 50
+  },
   "terrainZoomOut": {
    "control": true,
    "default": true
@@ -913,7 +941,7 @@
   "volunteerRole": {
    "choices": "none|scanner|collector",
    "control": true,
-   "default": "scanner"
+   "default": "none"
   },
   "waypointUI": {
    "control": true,
@@ -954,5 +982,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.7"
+ "release": "1.4.8"
 }
