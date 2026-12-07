@@ -18,7 +18,7 @@ from test_options import HOME  # noqa: E402
 # Every setting's key before Option A (origin/main, 1.4.9): none renamed or dropped, none added by the flyouts.
 # (firstStopMarker, routeColorAllStops: 1.4.9's First stop's raid icon and For all stops, Options > Map)
 GPS_KEYS = """acceptMapPins acceptShared acceptWay allowSwim alpha approachZoom arrivalEffect arrow arrowBg arrowCombatAlpha
-arrowEase arrowHz arrowLocked arrowPoint arrowPx arrowShown arrowSide arrowSize arrowSnap arrowStyle arrowTilt
+arrowEase arrowHz arrowLocked arrowPoint arrowPx arrowShown arrowSide arrowSize arrowSnap arrowStyle arrowTattoo arrowTilt
 arrowToStop autoPauseRouting autoPauseSeconds avoidElites avoidHighZones avoidHostile buildingGrid centerMapAlpha
 centerMapArt centerMapArtOutside centerMapFade centerMapKeep centerMapOutlines centerMapRotate centerMapShape
 centerMapShapeAuto centerMapSize centerMapToggle centerMapToggleCombat centerMapUnlocked centerMapX centerMapY

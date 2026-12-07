@@ -100,6 +100,7 @@ NEW = ["farmNodeCooldown",  # (1.4.9, Kooki3z 2026-12-06: Skip nodes reached in 
        "centerMapArtOutside",  # (Kooki3z: round, faded, kept, moved)
        "centerMapToggle", "centerMapToggleCombat",  # (1.4.4, Kooki3z: its key tapped toggles it; hidden as combat starts)
        "collectorReminder",  # (1.4.9, Kooki3z: a Collector reminded at login to upload, VolunteersReminder.lua)
+       "arrowTattoo",  # (1.4.9, Kooki3z: a faction tattoo on the 3D arrow, Arrow tattoo)
        "firstStopMarker",  # (1.4.9, Kooki3z: First stop's raid icon, Options > Map next to Route color)
        "routeColorAllStops"]  # (1.4.9, Kooki3z: For all stops, under Route color)
 # Where each setting's control is: the page a player would look on.
@@ -125,7 +126,7 @@ HOME = {
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flightMapRing useHearthstone useTeleports usePartyPortals avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
                "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf",
-    "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
+    "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
     "Performance": "hz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause gentleBackground arrowHz",
@@ -258,6 +259,7 @@ DEPENDENTS = [
     # (the arrow and the directions text on or off each on its own, Kooki3z 2026-11-24: the arrow's options gray with
     # the arrow off, the text's with the text off; the snapping and its side need both)
     ("arrowLocked", "arrowShown", False), ("arrowEase", "arrowShown", False), ("arrowToStop", "arrowShown", False), ("arrowTilt", "arrowShown", False), ("arrowPx", "arrowShown", False), ("arrowStyle", "arrowShown", False),
+    ("arrowTattoo", "arrowShown", False), ("arrowTattoo", "arrowStyle", "classic"),  # (the 3D arrow's only)
     ("arrowBg", "arrowShown", False), ("dirStopsOnly", "dirShown", False), ("dirLocked", "dirShown", False),
     ("arrowSnap", "dirShown", False), ("dirTextScale", "dirShown", False), ("dirBg", "dirShown", False),
     ("arrowSide", "dirShown", False), ("arrowSnap", "arrowShown", False), ("arrowSide", "arrowShown", False),
@@ -275,7 +277,7 @@ DEPENDENTS = [
 # (the parents' values with every dependent on)
 ALL_ON = {"replaceMinimap": True, "fadeMoving": True, "combatHideMap": False, "combatHideArrow": False,
           "locked": False, "lockSize": False, "windowFrame": True, "charm": "thunderfury", "fastestOrder": True,
-          "layerQuests": True, "style": "seamless", "arrow": True, "arrowShown": True, "dirShown": True, "arrowSnap": True, "arrowSide": "left",
+          "layerQuests": True, "style": "seamless", "arrow": True, "arrowShown": True, "dirShown": True, "arrowSnap": True, "arrowSide": "left", "arrowStyle": "3d",
           "poiTaxi": True, "poiPoi": True, "layerCity": True, "layerInstances": True, "layerCaves": True,
           "layerHerbs": True, "layerOre": True, "showCustomPins": True, "navPanelDetached": True,
           "useClassSpells": True, "expertJumper": True}

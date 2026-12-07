@@ -433,12 +433,18 @@ def cmd_toolicons(args) -> int:
 
 
 def cmd_arrow3d(args) -> int:
-    from . import arrow3d
+    from . import arrow3d, arrowtattoo
 
     f = arrow3d.write()
     print(f"wrote {f} ({f.stat().st_size // 1024} KB; a new file: log out and back in)")
+    # (the tattoos' overlays, 1.4.9: Media/ArrowTattoo/)
+    for t in arrowtattoo.write_tattoos():
+        print(f"wrote {t} ({t.stat().st_size // 1024} KB)")
     if args.preview:
         for p in arrow3d.preview(Path(args.preview)):
+            print(f"preview {p}")
+    if args.tattoo_preview:
+        for p in arrowtattoo.tattoo_preview(Path(args.tattoo_preview)):
             print(f"preview {p}")
     return 0
 
@@ -1956,8 +1962,9 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")
     sp.set_defaults(fn=cmd_toolicons)
 
-    sp = sub.add_parser("arrow3d", help="the direction arrow's 3D look: our faceted arrowhead in 36 turns x 3 tilts (Media/Arrow3D/Arrow3D.tga), and x 2 steep tilts (Arrow3DSteep.tga)")
+    sp = sub.add_parser("arrow3d", help="the direction arrow's 3D look: our faceted arrowhead in 36 turns x 3 tilts (Media/Arrow3D/Arrow3D.tga), and x 2 steep tilts (Arrow3DSteep.tga); and the arrow tattoos' overlays (Media/ArrowTattoo/)")
     sp.add_argument("--preview", metavar="DIR", help="also every frame, the colors and mock-ups to look at, in DIR")
+    sp.add_argument("--tattoo-preview", metavar="DIR", help="also the arrow tattoos' preview sheets (each tattoo on the 3D arrow in the state colors at three angles), in DIR")
     sp.set_defaults(fn=cmd_arrow3d)
 
     sp = sub.add_parser("keyicons", help="the controller's on-screen keyboard's key caps (Media/Keyboard/)")

@@ -19,7 +19,7 @@ local ARROW_ATLAS = "ui-hud-minimap-arrow-questtracking-2x"
 local ARROW_FILE = "Interface\\Minimap\\MinimapArrow"
 local TEXT_EVERY = 0.25 -- seconds between text updates (the arrow itself turns every frame)
 
-local frame, dir, arrow, slot, bang, dist, line1, line2, line3, line4, grip, stale
+local frame, dir, arrow, ink, slot, bang, dist, line1, line2, line3, line4, grip, stale
 -- the route's first step a hearthstone or teleport: its icon where the arrow is, glowing (pulsing like
 -- the quest route's remake button), and over it its button, clear (GPSFrame's NewUseButton: a click uses it)
 local useBtn, useIcon, useGlow
@@ -919,9 +919,75 @@ function A.ApplyStyle()
     ns.SetIcon(arrow, "atlas:" .. ARROW_ATLAS, ARROW_FILE)
   end
   lastSet.rot = nil
+  A.SyncInk()
 end
+-- The arrow tattoo (1.4.9, Kooki3z: "a dropdown for the directions arrow that puts a faction tattoo on it", `arrowTattoo`:
+-- nil none, "horde", "alliance"; a free pick, never from the character's own faction): the faction's emblem in faded
+-- black ink on the arrow's face, the 3D arrow only (Kooki3z: "no need for classic arrow, no tattoo option for that":
+-- Options grays it out with Classic picked). Its own texture over the arrow (`ink`, the same size and place:
+-- SetAllPoints), never tinted, so the ink reads the same over every state color and the arrow's own color is untouched
+-- round it: an overlay atlas matching the arrow's frame for frame (Media/ArrowTattoo/<Faction>.tga and
+-- <Faction>Steep.tga, app/azerothgps/arrowtattoo.py: the ink drawn on the arrowhead's top in each frame's perspective,
+-- the arrow's own resolution, the same texture coordinates; the client's own faction logos as the emblems), the
+-- same frame and SetRotation as the arrow. New files in
+-- 1.4.9: until the game knows the one needed (a relog after updating) no tattoo shows (A.TattooShown).
+A.TATTOOS = { horde = "Horde", alliance = "Alliance" }
+A.TATTOO_DIR = "Interface\\AddOns\\AzerothGPS\\Media\\ArrowTattoo\\"
+function A.Tattoo()
+  local t = S().arrowTattoo
+  return A.TATTOOS[t] and t or nil
+end
+-- The overlay file of tattoo `t` for the 3D arrow's atlas, or its steep atlas' (`steep`).
+function A.TattooFile(t, steep)
+  local name = A.TATTOOS[t]
+  if not name then return nil end
+  return A.TATTOO_DIR .. name .. (steep and "Steep" or "")
+end
+-- The overlay the arrow shown takes now, or nil: none picked, not the 3D arrow shown (Classic picked, or the 3D art not
+-- known yet), or the overlay's file not known to the game yet.
+function A.TattooShown()
+  local t = A.Tattoo()
+  if not t or A.styleShown ~= "3d" then return nil end
+  local file = A.TattooFile(t, A.steepShown)
+  local G = ns.GPS
+  if G and G.ArtFileKnown and G.ArtFileKnown(file) ~= true then return nil end
+  return file
+end
+-- The ink kept on the arrow: its file, the arrow's frame, rotation, alpha and shown, each set only when changed.
+-- From A.Turn, A.ApplyStyle, A.Apply and after each text update (where the arrow is shown, hidden, made small).
+local inkSet = {}
+function A.SyncInk()
+  if not ink then return end
+  local file = arrow:IsShown() and A.frame3D and A.TattooShown() or nil
+  if not file then
+    if inkSet.shown ~= false then ink:Hide() inkSet.shown = false end
+    return
+  end
+  if inkSet.file ~= file then
+    ink:SetTexture(file, nil, nil, "LINEAR")
+    inkSet.file, inkSet.frame = file, nil
+  end
+  local i = A.frame3D
+  if inkSet.frame ~= i then
+    ink:SetTexCoord(A.Arrow3DCoords(i))
+    inkSet.frame = i
+  end
+  local rot = A.rotShown or 0
+  if inkSet.rot ~= rot then
+    ink:SetRotation(rot)
+    inkSet.rot = rot
+  end
+  local a = arrow:GetAlpha() or 1
+  if inkSet.alpha ~= a then
+    ink:SetAlpha(a)
+    inkSet.alpha = a
+  end
+  if inkSet.shown ~= true then ink:Show() inkSet.shown = true end
+end
+A.inkSet = inkSet -- (the tests)
+
 -- The arrow turned to `rot` (radians, counterclockwise from up): the classic arrow by SetRotation; the 3D one by its
--- nearest frame at `tilt` (else the slope's, A.tilt) and SetRotation for the rest.
+-- nearest frame at `tilt` (else the slope's, A.tilt) and SetRotation for the rest. The tattoo follows (A.SyncInk).
 function A.Turn(rot, tilt)
   if A.styleShown == "3d" then
     local i, rest, steep = A.Arrow3DFrame(rot, tilt or A.tilt)
@@ -934,9 +1000,12 @@ function A.Turn(rot, tilt)
       A.frame3D = i
     end
     arrow:SetRotation(rest)
+    A.rotShown = rest
   else
     arrow:SetRotation(rot)
+    A.rotShown = rot
   end
+  A.SyncInk()
 end
 -- The tilt from the route's slope ahead (we can't read the player's height, but the route's is known): the grade
 -- (rise over run) of the net climb or drop over the next TILT_AHEAD_YD of the walk, from the route's own heights first
@@ -1136,6 +1205,7 @@ local function Update(dt)
     A.textHeld = nil
     textWait = TEXT_EVERY
     local active = px and UpdateText(px, py, cont)
+    A.SyncInk() -- (the arrow shown, hidden or made small there: the tattoo with it)
     -- no route: hidden and click-through (kept shown so this keeps checking), except while either is unlocked and
     -- Options or the tutorial is open (to place and size them). Not always while unlocked (the default): a player,
     -- 1.3.10, couldn't find how to turn off the arrow with no route.
@@ -1342,6 +1412,7 @@ function A.Apply()
   frame:SetShown(on)
   dir:SetShown(on and st.dirShown ~= false)
   A.ApplyStyle() -- (Arrow style: classic or 3D)
+  A.SyncInk() -- (Arrow tattoo: none, Horde, Alliance)
   lastSet.rot = nil -- (its size may have changed: set again)
   textWait = 0 -- refresh now
 end
@@ -1545,6 +1616,11 @@ function A.Init()
   ns.SetIcon(arrow, "atlas:" .. ARROW_ATLAS, ARROW_FILE)
   A.styleShown = "classic"
   A.arrowTex = arrow -- (the tests: the unchanged-skip counts its Sets)
+  -- the arrow tattoo's ink over it, never tinted (A.SyncInk)
+  ink = frame:CreateTexture(nil, "ARTWORK", nil, 1)
+  ink:SetAllPoints(arrow)
+  ink:Hide()
+  A.inkTex = ink -- (the tests)
   -- a drop off a ledge coming up: a flashing jump icon by the arrow
   jumpIcon = frame:CreateTexture(nil, "OVERLAY")
   jumpIcon:SetTexture("Interface\\Icons\\Spell_Magic_FeatherFall")

@@ -144,6 +144,7 @@ M.SetDesaturated = function(s, d) s._desat = d and true or false end -- (recorde
 M.IsDesaturated = function(s) return s._desat or false end
 M.SetThickness = function(s, t) s._thick = t end -- (recorded)
 M.SetTexCoord = function(s, ...) s._coords = { ... } end -- (recorded)
+M.SetRotation = function(s, r) s._rot = r end -- (recorded: the arrow and its tattoo turned alike)
 M.SetDrawLayer = function(s, layer, sub) s._layer, s._sub = layer, sub end -- (recorded)
 -- (recorded; false for a file in AGPS_MISSING_FONTS, as the game says when a font file does not load)
 M.SetFont = function(s, f, size, flags)

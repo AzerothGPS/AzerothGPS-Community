@@ -249,6 +249,8 @@ ns.DEFAULTS = {
     -- A.Style, Media\Arrow3D\Arrow3D.tga, app/azerothgps/arrow3d.py). 3D by default since 1.4.4 (Kooki3z: "make the 3d
     -- arrow default"); 1.4.3's saved "classic", its default then, moved to it once (InitDB, arrowStyle144). Until the
     -- game knows the art (an update from before 1.4.3, before a relog) the classic arrow shows (Arrow.lua's A.Showing3D)
+    arrowTattoo = "none", -- a faction's emblem inked on the arrow: "none", "horde" or "alliance" (1.4.9, Kooki3z; a free
+    -- pick, never the character's faction: Arrow.lua's A.Tattoo, Media\ArrowTattoo\, app/azerothgps/arrowtattoo.py)
     arrowSnap = true, -- the arrow against a side of the directions, the two moved as one (off: each on its own)
     arrowSide = "left", -- that side: "left", "right", "top", "bottom"; "hide": no arrow, the directions alone (asked
     -- 2026-11-17; only while the directions show: Arrow.lua's Hidden)

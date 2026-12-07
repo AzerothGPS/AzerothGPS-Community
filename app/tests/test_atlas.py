@@ -123,6 +123,10 @@ def test_no_blizzard_art_outside_the_atlas_folder():
         own = own or rel.parent == Path("Media/Arrow3D") and p.name in ("Arrow3D.tga", "Arrow3DSteep.tga")
         # (the center map's soft-edge masks, 1.4.3: white gradients drawn from numbers by centerfade.py;
         # test_center_map.py checks they're what it makes)
+        # (the sixth exception, 1.4.9, CLAUDE.md: the arrow tattoo's ink, Kooki3z's picks of the client's own Horde and
+        # Alliance logos drawn in faded ink on our 3D arrow by arrowtattoo.py; test_arrow_tattoo.py checks they're
+        # what it makes)
+        own = own or rel.parent == Path("Media/ArrowTattoo") and re.fullmatch(r"(Horde|Alliance)(Steep)?\.tga", p.name)
         own = own or rel.parent == Path("Media/CenterFade") and re.fullmatch(r"(Round|Square|TL|TR|BL|BR)\d+\.tga", p.name)
         if not own:
             stray.append(str(rel))
