@@ -341,6 +341,8 @@ C_Timer = { After = function() end,
   NewTimer = function() return { Cancel = function() end } end }
 GetCursorPosition = function() return 0, 0 end
 InCombatLockdown = function() return false end
+-- (the game's secure state driver: recorded on the frame, { [state] = its macro conditions })
+RegisterStateDriver = function(f, state, values) f._drivers = f._drivers or {} f._drivers[state] = values end
 IsShiftKeyDown = function() return false end
 IsControlKeyDown = function() return false end
 IsAltKeyDown = function() return false end

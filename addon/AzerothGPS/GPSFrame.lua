@@ -19961,6 +19961,9 @@ end
 -- else when the NPC isn't found. Options: solo
 -- (`targetNpcMarkSolo`, on), in a party or raid (`targetNpcMarkGroup`, off: the others see the marks, and the
 -- leader may do the marking); in a raid only with lead or assist (the game's rule). Otherwise the macro targets only.
+-- Never marking in combat (Kooki3z, 2026-12-06: "clicked the target icon in combat and got a lua error"): the
+-- template's raidtarget action compares GetRaidTargetIndex, a secret value in a fight, so the "/cleartarget" and
+-- "/click" lines are [nocombat]; in combat (its key: a hidden button's binding still clicks it) it only targets.
 G.TARGET_NPC_YD = 40 -- shown this close to the NPC's stop (about where /targetexact finds it)
 G.TARGET_NPC_LEAVE_YD = 50 -- ... and hidden again beyond this
 G.TARGET_NPC_EVERY = 0.25 -- seconds between looks (the map closed too: its key works then)
@@ -19997,7 +20000,8 @@ function G.TargetNpcMacro(d)
   if not name then return nil end
   local icon = tonumber(d.icon)
   if icon and icon >= 1 and icon <= 8 and icon % 1 == 0 and G.TargetNpcMarkOk() then
-    return "/cleartarget\n/targetexact " .. name .. "\n/click [@target,exists] " .. G.TARGET_NPC_MARK_BTN, icon
+    return "/cleartarget [nocombat]\n/targetexact " .. name .. "\n/click [@target,exists,nocombat] "
+      .. G.TARGET_NPC_MARK_BTN, icon
   end
   return "/targetexact " .. name
 end
@@ -20037,10 +20041,26 @@ function G.TargetNpcPulse(t) return 0.55 + 0.45 * math.sin((t or GetTime()) * 4)
 function G.TargetNpcIcon()
   return ns.SpellIcon and ns.SpellIcon(G.TARGET_NPC_SPELL) or G.TARGET_NPC_ICON_FILE
 end
+-- Hidden all through a fight whatever else happens: its parent a secure frame on UIParent that the game's own state
+-- driver hides in combat ("[combat] hide; show"), so it is never seen or clicked there even if the hide as combat
+-- starts came too late (a protected frame can't be hidden by us in combat). Its own shown or hidden as before.
+-- (set up out of combat only: made in a fight, after a /reload in one, at its end)
+G.TARGET_NPC_DRIVER = "[combat] hide; show"
+function G.DriveTargetHolder(holder)
+  if not holder or holder.driven or not RegisterStateDriver or (InCombatLockdown and InCombatLockdown()) then return end
+  holder:SetAllPoints(UIParent)
+  RegisterStateDriver(holder, "visibility", G.TARGET_NPC_DRIVER)
+  holder.driven = true
+end
 function G.MakeTargetButton(panel)
   if G.targetBtn or not CreateFrame or G.clone then return end
-  local ok, b = pcall(CreateFrame, "Button", "AzerothGPSTargetButton", UIParent, "SecureActionButtonTemplate")
+  local okh, holder = pcall(CreateFrame, "Frame", "AzerothGPSTargetHolder", UIParent, "SecureFrameTemplate")
+  if not (okh and holder) then holder = nil end
+  G.DriveTargetHolder(holder)
+  local ok, b = pcall(CreateFrame, "Button", "AzerothGPSTargetButton", holder or UIParent, "SecureActionButtonTemplate")
   if not ok or not b then return end
+  b.holder = holder
+  b.fight = InCombatLockdown and InCombatLockdown() and true or nil -- (made in a fight: nothing shown till its end)
   -- (both halves: this client's secure buttons act on the key's down while "cast on key down" is on, its default, and
   -- an up-only button does nothing; a mouse click acts on the up)
   b:RegisterForClicks("AnyUp", "AnyDown")
@@ -20079,11 +20099,20 @@ function G.MakeTargetButton(panel)
   b:SetScript("OnLeave", GameTooltip_Hide)
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_REGEN_DISABLED") -- (fired before combat's lockdown: still allowed)
+  ev:RegisterEvent("PLAYER_REGEN_ENABLED") -- (the fight over: shown again at once if still near)
   -- (the group changed: the macro made again at once, with or without its mark; out of combat only)
   ev:RegisterEvent("GROUP_ROSTER_UPDATE")
   ev:RegisterEvent("PARTY_LEADER_CHANGED")
   ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" then
+      b.fight = nil
+      G.DriveTargetHolder(b.holder)
+    end
     if event ~= "PLAYER_REGEN_DISABLED" then return G.UpdateTargetButton() end
+    -- (in a fight from now: nothing set or shown till PLAYER_REGEN_ENABLED, even in the moment before
+    -- InCombatLockdown turns true, when the OnUpdate below could otherwise show it again for the whole fight)
+    b.fight = true
+    if InCombatLockdown and InCombatLockdown() then return end -- (too late for us: the state driver hides it)
     -- (off the directions panel too: a protected button anchored to it makes the map window protected in combat; on
     -- UIParent now, ns.AnchorSecure, but it can't follow the panel in a fight)
     b:Hide()
@@ -20105,7 +20134,7 @@ end
 -- Set and shown or hidden by where the player is (out of combat only: a secure button).
 function G.UpdateTargetButton()
   local b = G.targetBtn
-  if not b or (InCombatLockdown and InCombatLockdown()) then return end
+  if not b or b.fight or (InCombatLockdown and InCombatLockdown()) then return end
   local cand = G.TargetNpcCandidate()
   if b.macro == nil and not b:IsShown() and not cand then return end -- (no NPC stop: nothing to do)
   local px, py, cont = Geo.PlayerWorld()

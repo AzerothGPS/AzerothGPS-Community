@@ -617,7 +617,8 @@ def test_every_popup_window_is_made_with_ns_window():
     # (the map, the options) are on the client's PortraitFrameTemplate)
     window_template = re.compile(
         r'CreateFrame\s*[(,][^\n]*?"(\w*(?:FrameTemplate|DialogTemplate|PanelTemplate)\w*|DialogBoxFrame)"')
-    allowed = {"UIPanelScrollFrameTemplate", "UIPanelButtonTemplate"}
+    # (SecureFrameTemplate: no window, a bare protected frame; the Target button's holder, hidden in combat)
+    allowed = {"UIPanelScrollFrameTemplate", "UIPanelButtonTemplate", "SecureFrameTemplate"}
     own_chrome = {"Core.lua", "GPSFrame.lua", "Options.lua"}
     # (every file, in folders too: the modules in their own folders; not the generated data)
     for f in sorted(p for p in ADDON.rglob("*.lua") if "Data" not in p.relative_to(ADDON).parts):
