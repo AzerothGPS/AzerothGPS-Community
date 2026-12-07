@@ -285,7 +285,9 @@ CLOSE_CELLS = 2  # coarse cells: the fence closed over gaps this wide on each si
 # world grid's); and a floor under a roof is never a door nor the coarse grid's, whatever its cell. A walk past the
 # buildings goes round them; a leg ending in one walks the patch, in by its door. Their fences are marked `ground`
 # (FinePatch.lua's FP.FenceZ: the ground's height there is the ground floor's, not "no height" as on Dalaran's platform).
-WALLED_ROOFED = {"Brill", "Tarren Mill"} | set(TOWNS_149)
+# (1.4.10, Kooki3z 2026-12-06 in Camp Taurajo's long tent, "The Barrens -2376,-1938": "sends me out the side wall
+# here, only way out of the building is green"; its fence held only the tent's upstairs: test_camp_taurajo_walls_1410)
+WALLED_ROOFED = {"Brill", "Tarren Mill", "The Barrens -2376,-1938"} | set(TOWNS_149)
 ROOF_Z = 4.0  # yards: a model's face this far over a floor is a roof (or a ceiling) over it (a cart or a fence is less)
 CRAWL_Z = 4.5  # yards: a floor under a roof with another this near over it is under that one (no one stands there)
 ROOF_MIN = 4  # fine cells of a coarse cell's 16 with a roof: the cell is a building's (its edge too: 8 left the walls' cells out)

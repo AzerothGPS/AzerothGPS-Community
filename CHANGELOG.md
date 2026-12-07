@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.10 (in progress)
 
+### Fixed
+
+- Camp Taurajo: routes leave the tents by their doors, not through the walls.
+
 ## 1.4.9
 
 ### New
