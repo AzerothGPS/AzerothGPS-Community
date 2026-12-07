@@ -8291,7 +8291,7 @@ def test_the_window_options_tint_the_frame_and_color_the_route(game):
     blue = "0.05,0.28,0.85"
     rainbow = {"%.2f,%.2f,%.2f" % tuple(G.RAINBOW[i][k] for k in (1, 2, 3)) for i in range(1, G.RAINBOW_STEPS + 1)}
     defaults = (st.windowTint, st.windowButtons, st.windowClose, st.routeColor)
-    assert defaults == ("default", "default", "buttons", "blue") and G.ownFrameLook is None and G.ownRouteLook is None
+    assert defaults == ("default", "default", "buttons", "marker") and G.ownFrameLook is None and G.ownRouteLook is None
     lua.execute("AGPS_OLD_FACTION = UnitFactionGroup")
     try:
         st.windowTint = "fel"
@@ -8327,7 +8327,7 @@ def test_the_window_options_tint_the_frame_and_color_the_route(game):
         G.Update()
         assert "1.00,0.82,0.00" in _colors(_lines(lua))
         A.SetRouteLook("Plugin", None)
-        st.routeColor = "blue"
+        st.routeColor = "marker"  # (1.4.9: Match raid icon; a lone square stop as blue as ever)
         L.Apply()
         lua.execute("AGPS_T = 1966")
         G.Update()

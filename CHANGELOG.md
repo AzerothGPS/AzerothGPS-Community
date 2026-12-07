@@ -13,10 +13,12 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Right-click Draw a Farming Area to route every herb or ore node in the zone.
 - New option: farming routes skip nodes you reached in the last 10 minutes.
 - Collectors get a reminder to upload their data before it expires.
+- Choose which raid icon your first stop gets.
 
 ### Changed
 
 - Stops keep their map icon, with a small green check in the corner.
+- Route color can match the stop's raid icon (new default), or be pink, black or rainbow for the first stop or all stops.
 - Collected data is now kept 14 days before it expires.
 
 ### Fixed

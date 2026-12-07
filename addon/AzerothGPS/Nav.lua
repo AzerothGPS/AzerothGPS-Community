@@ -86,9 +86,38 @@ N.ICON = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_%d"
 -- Marker for the k-th stop placed (raid icon numbers): square, star, triangle, diamond,
 -- moon, circle. Cross and skull aren't used: after the six, the markers start over.
 N.MARKER_ORDER = { 6, 1, 4, 3, 5, 2 }
-function N.MarkerFor(k) return N.MARKER_ORDER[(k - 1) % #N.MARKER_ORDER + 1] end
+N.SQUARE = 6
+-- (1.4.9, Kooki3z 2026-12-06: "allow players to start with another raid icon and its route color in the raid icon
+-- rotation instead of square") The first stop's marker, Options > Map's "First stop's raid icon" (`firstStopMarker`,
+-- one of the rotation's six, square by default): the rotation starts there and goes round in MARKER_ORDER's order, so
+-- it never reaches cross or skull. (Kooki3z 2026-12-06: "cross and skull shouldn't be in the list at all": a cross or
+-- skull saved before is the square)
+function N.FirstMarker()
+  local gps = ns.settings and ns.settings.gps
+  local m = gps and tonumber(gps.firstStopMarker)
+  for _, k in ipairs(N.MARKER_ORDER) do
+    if m == k then return m end
+  end
+  return N.SQUARE
+end
+N.markerOrders = {} -- [first marker] = its rotation (not a file-level local: Nav.lua is at the 200 limit)
+function N.MarkerOrder()
+  local first = N.FirstMarker()
+  local o = N.markerOrders[first]
+  if o then return o end
+  o = {}
+  local at = 1
+  for i, m in ipairs(N.MARKER_ORDER) do if m == first then at = i end end
+  for i = 0, #N.MARKER_ORDER - 1 do o[#o + 1] = N.MARKER_ORDER[(at - 1 + i) % #N.MARKER_ORDER + 1] end
+  N.markerOrders[first] = o
+  return o
+end
+function N.MarkerFor(k)
+  local o = N.MarkerOrder()
+  return o[(k - 1) % #o + 1]
+end
 
--- The first marker (in MARKER_ORDER) that none of the given stop lists uses yet.
+-- The first marker (in the rotation, N.MarkerOrder) that none of the given stop lists uses yet.
 function N.NextMarker(...)
   local used = {}
   for _, list in ipairs({ ... }) do
@@ -96,12 +125,45 @@ function N.NextMarker(...)
   end
   local count = 0
   for _, list in ipairs({ ... }) do count = count + #list end
-  if count < #N.MARKER_ORDER then
-    for _, m in ipairs(N.MARKER_ORDER) do
+  local order = N.MarkerOrder()
+  if count < #order then
+    for _, m in ipairs(order) do
       if not used[m] then return m end
     end
   end
-  return N.MarkerFor(count + 1) -- all six in use: start over
+  return N.MarkerFor(count + 1) -- all in use: start over
+end
+-- The route's color (Options > Map's "Route color", `routeColor`; 1.4.9, Kooki3z 2026-12-06: "Raid icon color, pink,
+-- or rainbow"): "marker" (the default: each leg in the color of the stop it leads to; a lone stop with the square keeps
+-- the usual blues, as before), "pink", "black" (Kooki3z 2026-12-06: "Also add a color option for black") or "rainbow".
+-- Anything else saved (1.4.8's "blue") reads as "marker".
+N.ROUTE_COLORS = { "marker", "pink", "black", "rainbow" }
+N.PINK = { 1, 0.4, 0.78 }
+-- (near black, still seen over dark ground; rides a dark gray rather than a darker black, to tell them apart)
+N.BLACK, N.BLACK_RIDE = { 0.06, 0.06, 0.06 }, { 0.3, 0.3, 0.3 }
+function N.RouteColorMode()
+  local gps = ns.settings and ns.settings.gps
+  local v = gps and gps.routeColor
+  if v == "pink" or v == "black" or v == "rainbow" then return v end
+  return "marker"
+end
+-- Pink or Rainbow on every stop's leg (Options > Map's "For all stops", `routeColorAllStops`, off by default; Kooki3z
+-- 2026-12-06: "add a tick box under this thats off by default and says "For all stops""). Off: only the way to the
+-- first stop takes it, the legs after match their stops' raid icons.
+function N.RouteAllStops()
+  local gps = ns.settings and ns.settings.gps
+  return gps and gps.routeColorAllStops == true or false
+end
+-- Stop `d`'s marker color for its leg (the `stop`-th; nil: the first), or nil for the route's own: "Match raid icon"'s
+-- lone stop (`multi` false) with the square or no marker keeps the usual blues; with Pink or Rainbow the first stop's
+-- leg (every leg with "For all stops") is the route look's (Looks.RouteLook). A stop drawn with a map icon (`tex`, the
+-- green check of 1.4.9) still has its marker number from the rotation, and its leg takes that color.
+function N.StopLegColor(d, multi, stop)
+  if not d or d.corpse then return nil end
+  if N.RouteColorMode() ~= "marker" and ((stop or 1) <= 1 or N.RouteAllStops()) then return nil end
+  local m = d.icon or 1
+  if not multi and (d.icon == nil or m == N.SQUARE) then return nil end
+  return N.MARKER_COLORS[m]
 end
 -- Route color per marker (star, circle, diamond, triangle, moon, square, cross, skull),
 -- for trips with several stops: each leg in the color of the stop it leads to.
@@ -114,6 +176,13 @@ N.MARKER_COLOR_NAMES = { L["Yellow"], L["Orange"], L["Purple"], L["Green"], L["L
   L["White"] }
 -- (and their ids, the saved `dungeonPathColor`: the same in every language)
 N.MARKER_COLOR_KEYS = { "yellow", "orange", "purple", "green", "lightblue", "blue", "red", "white" }
+-- A raid icon's name (1 star ... 8 skull) in the game's language (its own RAID_TARGET_n); English where it has none.
+N.MARKER_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
+function N.MarkerName(m)
+  local g = _G["RAID_TARGET_" .. tostring(m)]
+  if type(g) == "string" and g ~= "" then return g end
+  return N.MARKER_NAMES[m] or tostring(m)
+end
 local version = 0 -- bumped when the stops change (cache key for the stretches between stops)
 
 local function Copy(d)

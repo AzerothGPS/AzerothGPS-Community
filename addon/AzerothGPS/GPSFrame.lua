@@ -3962,14 +3962,16 @@ end
 -- A route leg's color, width and dotting with the route's look `l` (nil: as AzerothGPS draws it): `col` its color
 -- as worked out (its stop's, a ride's), `kind` (Router's: 0 road, 1 off the road, 2 a ride, 3 the far side of a
 -- ride, 5 and 6 a lift), `along` the yards along the route to its middle, `own` false for the way back to your body.
-function G.RouteLegLook(l, col, width, dotted, kind, along, multi, own)
-  if not l then return col, width, dotted end
+-- (`stop`: the leg's stop; a look with `firstOnly`, Options > Map's Pink or Rainbow without "For all stops", is only the
+-- first stop's leg's)
+function G.RouteLegLook(l, col, width, dotted, kind, along, multi, own, stop)
+  if not l or (l.firstOnly and (stop or 1) > 1) then return col, width, dotted end
   if own and kind ~= 3 then
     local ride = kind ~= 0 and kind ~= 1
     if l.rainbow then
       local i = math.floor(along / G.RAINBOW_YD * G.RAINBOW_STEPS) % G.RAINBOW_STEPS + 1
       col = G.RAINBOW[ride and -i or i]
-    elseif l.color and not multi then
+    elseif l.color and (not multi or l.every) then -- (`every`: Options > Map's Pink, on every stop's leg)
       col = ride and l.shade or l.color
     end
   end
@@ -7299,6 +7301,16 @@ end
 ---------------------------------------------------------------------------
 G.MINIMAP_ROUTE_HZ = 20
 G.MINIMAP_ROUTE_COLOR = { 0.3, 0.8, 1 }
+-- The minimap line's color for the way to stop `d` (Options > Map's "Route color"): Pink's pink, Black's black; with "Match raid icon"
+-- its marker's (Nav.StopLegColor, as a lone stop: the square keeps the light blue); else (and Rainbow) the light blue.
+function G.MinimapRouteColor(d)
+  local N = ns.Nav
+  if not (N and N.RouteColorMode) or (d and d.corpse) then return G.MINIMAP_ROUTE_COLOR end
+  local mode = N.RouteColorMode()
+  if mode == "pink" then return N.PINK end
+  if mode == "black" then return N.BLACK end
+  return N.StopLegColor(d, false) or G.MINIMAP_ROUTE_COLOR
+end
 G.MINIMAP_ROUTE_WIDTH = 3
 G.MINIMAP_ROUTE_REACH = 0.72 -- (of the minimap's yards across, round the player: past its square's corner, sqrt(2) / 2)
 local mm ={ lines = {}, used = 0, draws = 0 }
@@ -7394,18 +7406,20 @@ function G.UpdateMinimapRoute(force)
   if not force and mm.route == r and mm.pts == r.pts and mm.dest == N.dest and mm.yards == yards and mm.width == width
       and math.abs(mm.px - px) < step and math.abs(mm.py - py) < step and math.abs(mm.facing - facing) < 0.005
       and mm.square == square and mm.level == level and mm.paused == paused and mm.slope == G.SlopeShadeOn()
+      and mm.col == G.MinimapRouteColor(N.dest)
       and mm.floor == G.FloorFadeKey(level) then
     return mm.used -- (nothing it shows changed)
   end
   local t0 = ns.PerfStart and ns.PerfStart()
   mm.route, mm.pts, mm.dest, mm.yards, mm.width, mm.px, mm.py, mm.facing = r, r.pts, N.dest, yards, width, px, py, facing
   mm.square, mm.level, mm.paused, mm.slope = square, level, paused, G.SlopeShadeOn()
+  mm.col = G.MinimapRouteColor(N.dest)
   local floorKey = G.FloorFadeKey(level) -- (the player's floor: the route's stretches faded by theirs, G.FloorFade)
   mm.floor = floorKey
   mm.draws = mm.draws + 1
   local rad = width / 2 - 1
   local n = 0
-  local col = G.MINIMAP_ROUTE_COLOR
+  local col = mm.col
   G.waveLeft = G.SWIM_WAVE_MAX
   local Line
   local floorA = 1
@@ -13650,8 +13664,8 @@ function G.Update()
       local dx, dy = Geo.ScreenOffset(cx, cy, x, y)
       return Geo.Rotate(dx * s, dy * s, rot)
     end
-    -- Several stops: each leg in the color of its stop's marker (off-road and rides a
-    -- darker shade of it); a single destination keeps the usual blues.
+    -- Each leg in the color of its stop's marker (off-road a darker shade of it; rides their own light blue); a single
+    -- destination with the square keeps the usual blues (Nav.StopLegColor).
     local stops = ns.Nav.stops
     local multi = #stops > 1
     local shades = {}
@@ -13663,11 +13677,12 @@ function G.Update()
         shades.corpse[k] = shades.corpse[k] or { c[1] * k, c[2] * k, c[3] * k }
         return shades.corpse[k]
       end
-      if not multi then return base end
       -- (a ride, a flight, zeppelin, boat or lift: always its own light blue, asked 2026-11-14: "once a route uses a
       -- flight path / zeppelin / boat and another stop is added the ... dotted line color changes, keep this the same")
       if G.RIDE_KINDS[kind] then return base end
-      local c = d and ns.Nav.MARKER_COLORS[d.icon or 1]
+      -- (Options > Map's "Match raid icon", the default: its stop's marker color; a lone stop with the square, the usual
+      -- blues. Pink and Rainbow: the route's look, G.RouteLegLook)
+      local c = ns.Nav.StopLegColor(d, multi, stop)
       if not c then return base end
       local k = kind == 0 and 1 or 0.7
       local key = (d.icon or 1) * 10 + (kind == 0 and 0 or 1)
@@ -13766,7 +13781,7 @@ function G.Update()
       floorA = fk and G.FloorFade(route, part, i, fk) or 1
       local col, width, dotted = G.RouteLegLook(look, color(stop, kind, style[1]), style[2],
         style[3] and not (kind == 1 and G.WalksSolid()), kind, mid,
-        multi, not (stops[stop] and stops[stop].corpse))
+        multi, not (stops[stop] and stops[stop].corpse), stop)
       -- (world routing's line while it works the leg out, no sketch found: dashed, fainter, its first UNKNOWN_LINE_YD
       -- only; G.SketchLook)
       if part and part.unknown then

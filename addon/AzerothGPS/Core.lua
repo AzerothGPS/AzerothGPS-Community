@@ -221,7 +221,11 @@ ns.DEFAULTS = {
     windowTint = "default", -- the window frame's tint: "default" (the game's own) or one of Looks.TINTS' keys
     windowButtons = "default", -- its buttons' color: "default", "frame" (the tint's) or a tint's key
     windowClose = "buttons", -- its X's: "buttons" (as the buttons), "default", "frame" or a tint's key
-    routeColor = "blue", -- "blue" (AzerothGPS's own) or "rainbow"
+    -- the route's color (1.4.9, Kooki3z 2026-12-06: "Raid icon color, pink, or rainbow"): "marker" (each leg its stop's
+    -- raid icon color; a lone square stop the usual blue), "pink" or "rainbow". 1.4.8's "blue": "marker" (InitDB)
+    routeColor = "marker",
+    routeColorAllStops = false, -- Pink, Black or Rainbow on every leg; off: the first stop's leg, the rest their raid icons
+    firstStopMarker = 6, -- the first stop's raid icon (1 star ... 6 square; square by default): the rotation starts there
     -- the route lighter uphill, darker downhill (Kooki3z 2026-11-20: "can we use shades of lighter or darker path colors
     -- to indicate elevation or de-elevation of a route?"; GPSFrame's G.SlopeColor)
     routeSlopeShade = true,
@@ -904,6 +908,17 @@ function ns.QuestsToLayers(gps)
   end
 end
 
+-- A profile's saved route color as 1.4.9 has it: "pink" and "rainbow" kept, anything else saved ("blue", the old
+-- default, or a value no version had) "marker" (Match raid icon); nothing saved stays nothing (the default fills it).
+-- The first stop's raid icon kept only as one of the rotation's six (cross and skull aren't offered: the square).
+function ns.RouteColorFix(gps)
+  if type(gps) ~= "table" then return end
+  local v = gps.routeColor
+  if v ~= nil and v ~= "marker" and v ~= "pink" and v ~= "black" and v ~= "rainbow" then gps.routeColor = "marker" end
+  -- (one of the rotation's six; cross, skull or anything else: nothing, the square)
+  local m = gps.firstStopMarker
+  if m ~= nil and not (m == 1 or m == 2 or m == 3 or m == 4 or m == 5 or m == 6) then gps.firstStopMarker = nil end
+end
 local function InitDB()
   local fresh = AzerothGPSDB == nil -- (no saved data before this session: a first install, for the setup and the tips)
   AzerothGPSDB = AzerothGPSDB or {}
@@ -1107,6 +1122,12 @@ local function InitDB()
       db.volunteerAsked = nil
     end
   end
+  -- (1.4.9: Route color's Blue became "Match raid icon", which draws a lone square stop as blue as ever; Rainbow kept.
+  -- The key isn't renamed. Every time, in every profile: a profile copied or imported from an older one too)
+  ns.RouteColorFix(gps)
+  for _, t in pairs(type(db.profiles) == "table" and db.profiles or {}) do
+    if type(t) == "table" then ns.RouteColorFix(t.gps) end
+  end
   Merge(db.settings, ns.DEFAULTS)
   db.chars = db.chars or {}
   -- (stand-ins saved before the character's name was known, by older versions: whose can't be told, so not anyone's;
@@ -1174,6 +1195,7 @@ function ns.UseProfile(name)
   end
   if t and type(t.gps) == "table" then t.gps.seamWorldYd = nil end -- (the first world slider's: InitDB's)
   if t then ns.SplitDirLock(t.gps) end
+  if t then ns.RouteColorFix(t.gps) end
   if t then Merge(t, ns.DEFAULTS) end -- (options added since it was last used)
   ns.settings = t or db.settings
   ns.CharDB().profile = t and name or nil
@@ -1199,6 +1221,7 @@ function ns.CopyProfile(from)
   for k in pairs(cur) do cur[k] = nil end
   for k, v in pairs(src) do cur[k] = type(v) == "table" and CopyTable(v) or v end
   ns.SplitDirLock(cur.gps)
+  ns.RouteColorFix(cur.gps)
   Merge(cur, ns.DEFAULTS)
   return true
 end

@@ -16,6 +16,7 @@ pytest.importorskip("lupa.lua51")
 from test_options import HOME  # noqa: E402
 
 # Every setting's key before Option A (origin/main, 1.4.9): none renamed or dropped, none added by the flyouts.
+# (firstStopMarker, routeColorAllStops: 1.4.9's First stop's raid icon and For all stops, Options > Map)
 GPS_KEYS = """acceptMapPins acceptShared acceptWay allowSwim alpha approachZoom arrivalEffect arrow arrowBg arrowCombatAlpha
 arrowEase arrowHz arrowLocked arrowPoint arrowPx arrowShown arrowSide arrowSize arrowSnap arrowStyle arrowTilt
 arrowToStop autoPauseRouting autoPauseSeconds avoidElites avoidHighZones avoidHostile buildingGrid centerMapAlpha
@@ -25,7 +26,7 @@ centerMapZoom charm charmSwing cityGrid cityIconSize cityKeepOrder clickThroughC
 combatAlpha
 combatHideArrow combatHideMap companionsInMenu copyPins copyRoads copyRoutes copyWalls dirLocked dirShown
 dirStopsOnly dirTextScale dirTextStyle distanceUnits dungeonPathColor dungeonRoute eliteOffset escClosesMap
-expertJumper extraWindow fadeMoving fastestOrder flightMapRing floorPicker followOnMove freeSize gentleBackground
+expertJumper extraWindow fadeMoving fastestOrder firstStopMarker flightMapRing floorPicker followOnMove freeSize gentleBackground
 guideStepsAhead heightProfile herbIconOpacity hz iconSize iconYdCaves iconYdCity iconYdHerbs iconYdInstances
 iconYdOre iconYdPins iconYdPoi iconYdQuests iconYdTaxi importKeepOrder interiorHoldSec interiorZoomYd interiors
 jumpBlessingOfProtection jumpDivineProtection jumpDivineShield jumpIceBlock keyBlockedInCombat layerCaves layerCity
@@ -38,7 +39,7 @@ questTrackedOnly questTurninsOnly questZoneOnly questing quietChat reopenFollow 
 replaceMinimapCollapseOnCombat replaceMinimapCollapseOnMove replaceMinimapHide replaceMinimapIdle
 replaceMinimapKeepSquare replaceMinimapLogo replaceMinimapLogoKeep replaceMinimapLogoUnlocked replaceMinimapNoBorder
 replaceMinimapResume replaceMinimapRoute replaceMinimapSize rerouteSeconds roadTolerance rotate roundIcons
-routeColor routeSlopeShade safeDropYd seamContinentAt seamContinentBlend seamExploredOnly seamTerrainBlend
+routeColor routeColorAllStops routeSlopeShade safeDropYd seamContinentAt seamContinentBlend seamExploredOnly seamTerrainBlend
 seamWorldAt seamWorldBlend searchCommonNpcs searchEnemies shareRouteSpf showAvoided showCoords showCrosshair
 showCustomPins showDungeonPaths showParty showRoads showWalls shown size stepsAll stepsCollapsed stopsAhead
 stutterPause style svFlightOffer targetNpcButton targetNpcMarkGroup targetNpcMarkSolo taxiIconSize terrainZoomOut
