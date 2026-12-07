@@ -1,5 +1,5 @@
 {
- "next": "1.4.9",
+ "next": "1.4.10",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -88,6 +88,11 @@
    "choices": "classic|3d",
    "control": true,
    "default": "3d"
+  },
+  "arrowTattoo": {
+   "choices": "none|horde|alliance",
+   "control": true,
+   "default": "none"
   },
   "arrowTilt": {
    "control": true,
@@ -226,6 +231,10 @@
    "control": true,
    "default": false
   },
+  "collectorReminder": {
+   "control": true,
+   "default": true
+  },
   "combatAlpha": {
    "control": true,
    "default": 1,
@@ -321,9 +330,18 @@
    "control": true,
    "default": true
   },
+  "farmNodeCooldown": {
+   "control": true,
+   "default": false
+  },
   "fastestOrder": {
    "control": true,
    "default": true
+  },
+  "firstStopMarker": {
+   "choices": "1|2|3|4|5|6",
+   "control": true,
+   "default": 6
   },
   "flightMapRing": {
    "control": true,
@@ -750,9 +768,13 @@
    "default": true
   },
   "routeColor": {
-   "choices": "blue|rainbow",
+   "choices": "marker|pink|black|rainbow",
    "control": true,
-   "default": "blue"
+   "default": "marker"
+  },
+  "routeColorAllStops": {
+   "control": true,
+   "default": false
   },
   "routeSlopeShade": {
    "control": true,
@@ -982,5 +1004,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.8"
+ "release": "1.4.9"
 }

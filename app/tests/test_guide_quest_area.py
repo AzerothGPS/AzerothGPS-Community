@@ -257,9 +257,18 @@ def test_a_non_quest_step_moving_in_a_quest_area_is_routed_as_before(game):
         _frame(lua, ns, 0.3)
         assert not A.held and not A.questHeldShown
         removes = lua.globals().AGPS_REMOVES
+        # (1.4.9.1: a few yards over, the same step: the stop kept where it is, nothing worked out again, Nav's
+        # GUIDE_SAME_YD; a waypoint moving about each look made a whole new trip each time, a player's stutter)
         _rxp_step(lua, wx=345.0, wy=2285.0, elements="{ { tag = 'goto' } }")
         X.Tick()
-        assert lua.globals().AGPS_REMOVES == removes + 1  # (a new stop, as before)
+        assert lua.globals().AGPS_REMOVES == removes and str(N.dest.rxp) == "60:345.0,2285.0@0"
+        # (farther: a new stop, as before, once it has stayed there GUIDE_MOVE_HOLD seconds)
+        _rxp_step(lua, wx=345.0, wy=2385.0, elements="{ { tag = 'goto' } }")
+        X.Tick()
+        assert lua.globals().AGPS_REMOVES == removes
+        lua.execute(f"AGPS_T = AGPS_T + {N.GUIDE_MOVE_HOLD}")
+        X.Tick()
+        assert lua.globals().AGPS_REMOVES == removes + 1
         _settle(lua, ns)
         assert not A.held and N.route is not None
     finally:
@@ -347,7 +356,10 @@ def test_a_guide_that_names_no_quests_is_held_once_its_waypoint_moves_in_an_open
         assert N.GuideStepMoved(d, "polestar", "3.1:1,2,2", "3", 2280.0, 340.0, 0, None, None)
         assert (d.x, d.y, str(d.polestar)) == (2280.0, 340.0, "3.1:1,2,2") and list(d.guideMoved.values()) == [QUEST]
         assert N.GuideQuestHold(2262.0, 320.0, 0)
-        # a move out of the area: a new stop, as before
+        # a move out of the area: a new stop, as before, once it has stayed there GUIDE_MOVE_HOLD seconds (1.4.9.1)
+        assert N.GuideStepMoved(d, "polestar", "3.1:1,3,3", "3", 2400.0, 340.0, 0, None, None)
+        assert (d.x, d.y, str(d.polestar)) == (2280.0, 340.0, "3.1:1,2,2")
+        lua.execute(f"AGPS_T = AGPS_T + {N.GUIDE_MOVE_HOLD}")
         assert not N.GuideStepMoved(d, "polestar", "3.1:1,3,3", "3", 2400.0, 340.0, 0, None, None)
     finally:
         N.Clear()
