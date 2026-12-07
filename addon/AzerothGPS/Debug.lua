@@ -48,6 +48,7 @@ function D.Second()
   local now = Snapshot()
   local prev = last
   last = now
+  local mem, gcd, bg, jobs, replans = D.SecondExtras() -- (every second, the first too: its baseline)
   if not prev or now.total < prev.total then return end -- (the first, or the timings started over: /agps debug perf)
   local parts = {}
   for k, v in pairs(now.by) do
@@ -58,7 +59,30 @@ function D.Second()
   local top = {}
   for i = 1, math.min(D.SECOND_TOP, #parts) do top[i] = string.format("%s %.1f", parts[i][1], parts[i][2]) end
   D.Log("second", { ms = string.format("%.1f", now.total - prev.total), fps = GetFramerate and GetFramerate() or false,
-    top = #top > 0 and table.concat(top, ", ") or false })
+    top = #top > 0 and table.concat(top, ", ") or false, mem = mem, gc = gcd, bg = bg, jobs = jobs, replans = replans })
+end
+-- (1.4.9.1, a player's "STUTTER and STUTTER", 90% of a fast CPU: what a second's line didn't say) The Lua memory in MB
+-- (the whole UI's: a climb, then a drop, is garbage being collected), whether it dropped since the last second (a
+-- collection), the route's background work this second (the bigger slices' reason: warm, build, fresh, landing,
+-- reroute; keep at 1 ms; none), the background jobs queued, and how often the stops changed (each a whole route worked
+-- out again: another addon or a guide setting them over and over shows here).
+local lastMem, lastVersion
+function D.SecondExtras()
+  local mem = collectgarbage and collectgarbage("count") / 1024 or nil
+  local gcd = mem and lastMem and mem < lastMem or false
+  lastMem = mem
+  local R, N = ns.Router, ns.Nav
+  local bg = "none"
+  if R and R.HasWork and R.HasWork() then
+    bg = (R.Warming and R.Warming() and "warm") or (R.Building and R.Building() and "build")
+      or (N and N.Fresh and N.Fresh() and "fresh") or (N and N.Landing and N.Landing() and "landing")
+      or (N and N.Rerouting and N.Rerouting() and "reroute") or "keep"
+  end
+  local jobs = R and R.JobCount and R.JobCount() or false
+  local v = N and N.Version and N.Version()
+  local replans = (v and lastVersion and v - lastVersion) or 0
+  lastVersion = v
+  return mem and string.format("%.1f", mem) or false, gcd, bg, jobs, replans
 end
 function D.StartSeconds()
   last = Snapshot()

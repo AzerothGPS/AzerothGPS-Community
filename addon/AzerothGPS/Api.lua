@@ -267,6 +267,30 @@ end
 
 -- (API 22's ShowRecorder, Recording and RecordedWalks went in 1.3.14, with the recorder: no longer in this table.)
 
+-- The same route asked for again (1.4.9.1): another addon calling RouteTo or RouteToStops over and over with the stops
+-- it set last time (each frame, on a timer, on every event it gets) worked the whole route out again each time, the
+-- map redrawn with it: some 85 ms of work a second at 4 calls a second, ten times a route being followed, and the
+-- route never settled (Shortest Path Forever's lag: an addon asking it for routes again and again). Kept: the call's
+-- signature and the stops it made (Nav's own tables). Asked again while those are still the route's stops, all of them
+-- and no others (in any order: the fastest order may have moved them since), the answer it got, nothing worked out
+-- again. Any change to the stops (the player's own, a stop reached, the route cleared, another's) asks afresh.
+local lastAsk -- { sig, stops = { [stop] = true }, count, n, ... the answer }
+local function AskedBefore(sig)
+  local N = ns.Nav
+  local a = lastAsk
+  if not (a and a.sig == sig and N and N.stops and #N.stops == a.count and a.count > 0) then return nil end
+  for _, d in ipairs(N.stops) do
+    if not a.stops[d] then return nil end
+  end
+  return a
+end
+local function Asked(sig, ...)
+  local N = ns.Nav
+  local made = {}
+  for _, d in ipairs(N and N.stops or {}) do made[d] = true end
+  lastAsk = { sig = sig, stops = made, count = #(N and N.stops or {}), n = select("#", ...), ... }
+end
+local function Num(v) return v == nil and "-" or string.format("%.2f", v) end
 -- (API 23, for a companion reviewing routes: the live route set to a place, and to a recorded walk being checked)
 -- RouteTo(level, x, y, z, name): the route replaced by one stop there (`level` as PlayerLevel's, `z` its height, for its
 -- floor, or nil), as a stop the player made on the map; the route is worked out from wherever the player is. True when
@@ -274,9 +298,12 @@ end
 function API.RouteTo(level, x, y, z, name)
   level, x, y = tonumber(level), tonumber(x), tonumber(y)
   if not (level and x and y and ns.Nav and ns.Nav.SetStops) then return false end
+  local sig = "to|" .. level .. "|" .. Num(x) .. "|" .. Num(y) .. "|" .. Num(tonumber(z)) .. "|" .. tostring(name)
+  if AskedBefore(sig) then return true, nil end
   -- (another addon's route, not the player's own: a leveling guide's route waits behind it, Nav's N.ByCode, item 206)
   local ok, asking = ns.Nav.ByCode(ns.Nav.SetStops,
     { { x = x, y = y, cont = level, z = tonumber(z), name = name, icon = 1 } })
+  if ok then Asked(sig, true) end
   if ok and GPS() then GPS().Redraw() end
   return ok and true or false, asking and true or nil
 end
@@ -419,15 +446,22 @@ local function RouteToStops(stops, opts)
   end
   if keys ~= n then return false, "bad_stops" end
   local list, quests = {}, nil
+  local sig = { "stops", tostring(fastest) }
   for i = 1, n do
     local d, field = StopsRead(stops[i])
     if not d then return false, "bad_stop", i, field end
     list[i] = d
+    sig[#sig + 1] = table.concat({ d.cont, Num(d.x), Num(d.y), Num(d.z), tostring(d.name), tostring(d.quest),
+      tostring(d.turnin) }, ",")
     if d.quest then
       quests = quests or {}
       quests[d.quest] = true
     end
   end
+  sig = table.concat(sig, "|")
+  -- (the same stops as last time, nothing changed since: the answer it got, nothing worked out again; see RouteTo)
+  local before = AskedBefore(sig)
+  if before then return unpack(before, 1, before.n) end
   -- (the Quest Route button's checks, in its order: the dungeon route first (said in chat, as it does), then combat)
   if N.DungeonLocked() then
     if N.SayLocked then N.SayLocked() end
@@ -477,6 +511,7 @@ local function RouteToStops(stops, opts)
       if N.CheckQuestsDone and Lay.LogQuests then N.CheckQuestsDone(Lay.LogQuests(), true) end
     end
     if G.RouteChanged then G.RouteChanged() end
+    Asked(sig, true, #N.stops)
     return true, #N.stops
   end
   -- (a group or red quest not decided yet: asked first, one after another, as the button asks; the route on the answers)

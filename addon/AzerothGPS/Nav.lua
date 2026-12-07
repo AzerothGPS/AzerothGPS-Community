@@ -10716,7 +10716,33 @@ end
 -- quests it's to do there `quests` (nil: the guide doesn't say, the open quests whose area holds the stop; false: not
 -- a quest step): moved quietly when it's the stop's step and in the area it's held in (or the player and both places
 -- in an open quest's area). True when moved; false: a new stop, as before.
+-- (1.4.9.1, a player's "STUTTER and STUTTER", 90% of a fast CPU) Not in a quest's area, the same step's waypoint moved
+-- too: a guide's arrow that moves its waypoint about as the player goes (the nearest of a step's spots, a spot worked
+-- out afresh each look) made a new stop and a whole new trip each time it moved, every look (RestedXP's every half a
+-- second): in the game harness, 210-290 ms of route work a second while it did, peaks over a second, against 10 for
+-- the same step held still. Within GUIDE_SAME_YD of the stop: kept where it is, the guide's new place taken as its
+-- (nothing worked out again; the guide checks the step off, not the arrival). Farther: moved as before, but not until it
+-- has been somewhere else for GUIDE_MOVE_HOLD seconds (a waypoint flipping between two spots routes at most that often).
+N.GUIDE_SAME_YD = 25
+N.GUIDE_MOVE_HOLD = 3
 function N.GuideStepMoved(d, field, key, step, x, y, cont, z, quests)
+  if N.GuideAreaMoved(d, field, key, step, x, y, cont, z, quests) then
+    if d then d.guideAwaySince = nil end
+    return true
+  end
+  if not (d and step ~= nil and d.guideStep == step and d.cont == cont and d.x and x and y) then return false end
+  if (d.x - x) ^ 2 + (d.y - y) ^ 2 <= N.GUIDE_SAME_YD ^ 2 then
+    d[field], d.guideAwaySince = key, nil -- (kept: nothing worked out again)
+    return true
+  end
+  local now = GetTime()
+  if not d.guideAwaySince or now < d.guideAwaySince then d.guideAwaySince = now end
+  if now - d.guideAwaySince < N.GUIDE_MOVE_HOLD then return true end -- (held: looked at again next time)
+  d.guideAwaySince = nil
+  return false
+end
+-- (in an open quest's area, the player there too: moved quietly)
+function N.GuideAreaMoved(d, field, key, step, x, y, cont, z, quests)
   if not (d and step ~= nil and d.guideStep == step and N.dest == d and d.cont == cont and x and y) then return false end
   if quests == false or d.guideQuests == false then return false end -- (not a quest step: as before)
   if N.paused or not QuestingOn() then return false end

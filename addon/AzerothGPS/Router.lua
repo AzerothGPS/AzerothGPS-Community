@@ -4091,6 +4091,7 @@ function R.Pump(deadline, now, keepOn, plain)
 end
 
 function R.HasWork() return walkJobs[1] ~= nil end
+function R.JobCount() return #walkJobs end -- (the background jobs queued: Debug.lua's line a second)
 -- A queued job put behind the others (`low`: run only when nothing else is waiting): a search waited on too long
 -- (WorldGrid.WaitedTooLong, item 56) no longer takes every slice from the walks the route can settle on meanwhile.
 -- Returns whether it was queued.

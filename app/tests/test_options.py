@@ -514,7 +514,9 @@ def test_the_help_pages_debug_log_is_exported_without_a_reload(game):
         assert "gathered added=true name=Copper Vein x=-1059.0" in text
         assert "error err=boom what=test" in text and "errors (" in text and "settings: " in text
         assert "where: " in text
-        assert "second fps=60 ms=15.0 top=redraw 12.0, minimap icons 3.0" in text
+        # (1.4.9.1: the Lua memory, a collection, the background work, its jobs and the stops' changes too)
+        assert "second bg=none fps=60 gc=false jobs=0 mem=" in text
+        assert " ms=15.0 replans=0 top=redraw 12.0, minimap icons 3.0" in text
         assert "performance (" in text and "  redraw: " in text
         # (the window closed: the log off and its box unticked, the log kept; asked 2026-11-13)
         win.Hide(win)

@@ -287,7 +287,8 @@ def test_options_help_s_what_s_new_is_1_4_9_s_and_so_is_the_popup():
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
     assert str(W.VERSION) == "1.4.9"
-    assert str(O.WHATS_NEW_VERSION) == "1.4.9"
+    # (the hotfix, 1.4.9.1, gives Help's list its own number for release.yml; its lines stay 1.4.9's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.9", "1.4.9.1")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
     for want in ("Arrow tattoo", "Horde or Alliance", "map menu button", "Route color", "raid icon", "Rainbow",

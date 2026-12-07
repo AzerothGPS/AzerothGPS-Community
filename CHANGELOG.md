@@ -13,6 +13,13 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.
 
+## 1.4.9.1
+
+### Fixed
+
+- Fewer stutters while following a leveling guide (RestedXP, Zygor and others).
+- Fewer stutters when another addon asks for the same route over and over.
+
 ## 1.4.9
 
 ### New
