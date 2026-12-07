@@ -1,4 +1,7 @@
-"""What's New's pictures for 1.4.3 (`agps whatsnew-art`): Kooki3z's two screenshots of the center map over Stormwind's
+"""What's New's pictures (`agps whatsnew-art`): 1.4.9's (`--set 1.4.9`, the default, at the end: TATTOO_SHOTS) and
+1.4.3's (`--set 1.4.3`), kept for Options' and the setup's center map cards.
+
+1.4.3's: Kooki3z's two screenshots of the center map over Stormwind's
 Trade District, the 3D direction arrow beside them.
 
 Media/WhatsNew/centerMap.tga (shown normally) and centerMapArt.tga (shown while "Faint map art under the center map"
@@ -104,6 +107,103 @@ def write(media: Path, shots_dir: Path) -> list[Path]:
         canvas = Image.new("RGBA", CANVAS, (0, 0, 0, 0))
         canvas.paste(render(name, shots_dir).convert("RGBA"), (0, 0))
         p = media / "WhatsNew" / f"{name}.tga"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        canvas.save(p, compression=None)
+        out.append(p)
+    return out
+
+
+# 1.4.9's popup (Kooki3z 2026-12-07, approved from the preview: "everything else is good"): his two screenshots, the pink
+# route on the map (Route color and First stop's raid icon) at the left and a map button's right-click settings panel
+# at the top right, with our 3D arrow wearing a faction tattoo under the panel; one picture per tattoo (TATTOOS), the
+# same but for the arrow's ink, so the popup's swap doesn't jump. Each in the top left of a CANVAS, like 1.4.3's.
+TATTOO_PX = PX  # (512 x 352: as 1.4.3's, so it's shown at its own pixels in the popup)
+TATTOO_NAME = "tattoo"  # (Media/WhatsNew/tattooHorde.tga and tattooAlliance.tga; WhatsNew.lua's W.IMAGE .. faction)
+TATTOOS = ("Horde", "Alliance")  # (Media/ArrowTattoo/<faction>.tga's names, Arrow.lua's A.TATTOOS)
+# (his screenshot, the box cropped from it): the map with the pink route, shrunk to the picture's height (never grown);
+# the right-click panel at its own pixels, top right
+TATTOO_SHOTS = {
+    "route": ("01-route-color-pink-first-raid-icon.webp", (508, 0, 830, 488)),
+    "panel": ("02-flight-masters-right-click-panel.png", (101, 16, 380, 243)),
+}
+TATTOO_FEATHER = (14, 6)  # (the map's edges fade over this many pixels, the panel's)
+TATTOO_PANEL_AT = (2, 6)  # (the panel's gap from the picture's right edge, from its top)
+TATTOO_SEED = 1490
+
+
+def _feather(im: Image.Image, f: int) -> Image.Image:
+    a = np.asarray(im.convert("RGBA"), np.float32).copy()
+    h, w = a.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    edge = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+    a[..., 3] *= np.clip(edge / f, 0, 1)
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
+def _tattooed_arrow(faction: str):
+    """The 3D arrow, level and straight ahead, on-course green, with `faction`'s tattoo over it (the overlay atlas'
+    same frame, as Arrow.lua draws it: never tinted), cut to its drawn pixels; None without the art."""
+    from . import arrow3d
+    media = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Media"
+    base, ink = media / "Arrow3D" / "Arrow3D.tga", media / "ArrowTattoo" / f"{faction}.tga"
+    if not (base.exists() and ink.exists()):
+        return None
+    x, y = arrow3d.frame_box(arrow3d.frame_index(0, 0))
+    c = arrow3d.CELL_PX
+    f = arrow3d.read_tga(base)[y:y + c, x:x + c].astype(np.float32)
+    f[..., :3] *= np.array(ARROW_GREEN, np.float32)[None, None, :]
+    a = Image.fromarray(np.clip(f, 0, 255).astype(np.uint8), "RGBA")
+    a.alpha_composite(Image.fromarray(arrow3d.read_tga(ink)[y:y + c, x:x + c].astype(np.uint8), "RGBA"))
+    return a.crop(a.getbbox())
+
+
+def render_tattoo(faction: str, shots_dir: Path) -> Image.Image:
+    """1.4.9's picture with `faction`'s tattoo on the arrow, TATTOO_PX."""
+    w, h = TATTOO_PX
+    rng = np.random.default_rng(TATTOO_SEED)  # (the backdrop: 1.4.3's look, its own seed)
+    pic = _backdrop_seeded(w, h, rng)
+    file, box = TATTOO_SHOTS["route"]
+    with Image.open(shots_dir / file) as im:
+        assert box[2] <= im.width and box[3] <= im.height, (file, im.size, box)
+        part = im.convert("RGB").crop(box)
+    mw = round(part.width * h / part.height)
+    assert mw <= part.width  # (shrunk, never grown)
+    pic.alpha_composite(_feather(part.resize((mw, h), Image.LANCZOS), TATTOO_FEATHER[0]), (0, 0))
+    file, box = TATTOO_SHOTS["panel"]
+    with Image.open(shots_dir / file) as im:
+        assert box[2] <= im.width and box[3] <= im.height, (file, im.size, box)
+        panel = im.convert("RGBA").crop(box)  # (its own pixels)
+    px0 = w - panel.width - TATTOO_PANEL_AT[0]
+    pic.alpha_composite(_feather(panel, TATTOO_FEATHER[1]), (px0, TATTOO_PANEL_AT[1]))
+    arrow = _tattooed_arrow(faction)
+    if arrow is not None:  # (its own pixels, centered under the panel)
+        top = TATTOO_PANEL_AT[1] + panel.height
+        pic.alpha_composite(arrow, (px0 + (panel.width - arrow.width) // 2, top + (h - top - arrow.height) // 2))
+    return pic
+
+
+def _backdrop_seeded(w: int, h: int, rng) -> Image.Image:
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    img = np.ones((h, w, 3), np.float32) * np.array([44, 52, 66], np.float32)
+    blot = Image.new("L", (w, h), 128)
+    d = ImageDraw.Draw(blot)
+    for _ in range(60):
+        cx, cy, r = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(8, 30)
+        d.ellipse([cx - r, cy - r * 0.6, cx + r, cy + r * 0.6], fill=int(rng.uniform(100, 160)))
+    blot = np.asarray(blot.filter(ImageFilter.GaussianBlur(10)), np.float32) / 128.0
+    img = img * blot[..., None]
+    v = ((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2
+    img = img * (1 - 0.35 * np.clip(v, 0, 1))[..., None]
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+
+
+def write_tattoo(media: Path, shots_dir: Path) -> list[Path]:
+    """Media/WhatsNew/tattooHorde.tga and tattooAlliance.tga: each picture in the top left of its canvas, RGBA."""
+    out = []
+    for faction in TATTOOS:
+        canvas = Image.new("RGBA", CANVAS, (0, 0, 0, 0))
+        canvas.paste(render_tattoo(faction, shots_dir), (0, 0))
+        p = media / "WhatsNew" / f"{TATTOO_NAME}{faction}.tga"
         p.parent.mkdir(parents=True, exist_ok=True)
         canvas.save(p, compression=None)
         out.append(p)

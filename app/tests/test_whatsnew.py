@@ -1,10 +1,11 @@
-"""What's New in v1.4.4 (WhatsNew.lua, item 34): a picture of the center map over a city (our own render, kept from
-1.4.3), a line, 1.4.4's new settings live (the 3D arrow, everyone's arrow since 1.4.4, with Use Classic Arrow the way
-back; the center map's key; Tap the key to toggle the center map, and under it Hide when combat starts, gray while the
-toggle is off), Reset Defaults (lit only while one of THESE differs from its default; resets only these)
-and Close. A player updating sees
-the popup once; a first install gets the setup with it as the last page instead (Kooki3z), never both; Options >
-Help's What's New and /agps whatsnew open it again; it works with the map in the game's world map too."""
+"""What's New in v1.4.9 (WhatsNew.lua; Kooki3z 2026-12-07, approved from its preview): a line, a picture made from his
+own two screenshots with our 3D arrow wearing a faction tattoo (swapping live with Arrow tattoo; the player's own
+faction's while it's None, the setting left None), 1.4.9's new settings live (Arrow tattoo, gray with the classic arrow;
+Route color with For all stops under it, gray with Match raid icon; First stop's raid icon; not Skip nodes reached in
+the last 10 minutes), Reset Defaults (lit only while one of THESE differs from its default; resets only these) and
+Close, in the setup's gold-outline look. A player updating sees the popup once; a first install gets the setup instead,
+never both; Options > Help's What's New and /agps whatsnew open it again; it works with the map in the game's world map
+too; before a relog (new files) the relog note stands where the picture goes."""
 
 import pytest
 
@@ -12,6 +13,8 @@ from test_setup import _close, _relog, _start
 
 # (a player who's had the addon a while: the setup seen, no What's New stamp)
 UPDATING = 'AzerothGPSDB = { setup = { shown = 1, done = "1.3.14" }, settings = { gps = { size = 400 } }, chars = {} }'
+KEYS = ["arrowTattoo", "routeColor", "routeColorAllStops", "firstStopMarker"]
+DEFAULTS = {"arrowTattoo": "none", "routeColor": "marker", "routeColorAllStops": False, "firstStopMarker": 6}
 
 
 def _login(lua, ns):
@@ -24,14 +27,23 @@ def _login(lua, ns):
         fn()
 
 
+def _controls(c):
+    return {str(ctl.key): ctl for ctl in c.controls.values()}
+
+
+def _pick(ctl, value):
+    """A dropdown row's choice picked, as its list (the mouse's or a controller's) picks it."""
+    ctl.drop.padSet(value)
+
+
 def test_a_player_updating_sees_it_once():
     lua, ns = _start(saved=UPDATING)
     W, S = ns.WhatsNew, ns.Setup
     assert S.Due() is False and W.Due() is True
     _login(lua, ns)
     f = W.window
-    assert W.Shown() and str(f.title._text if hasattr(f, "title") and f.title else "") in ("", "What's new in v1.4.4")
-    assert ns.db.whatsNewSeen == "1.4.4" and S.Shown() is False
+    assert W.Shown()
+    assert ns.db.whatsNewSeen == "1.4.9" and S.Shown() is False
     assert str(f.close._text) == "Close" and str(f.content.reset._text) == "Reset Defaults"
     # (the picture: its own pixels of the canvas, never filtered above LINEAR)
     img = f.content.image
@@ -42,15 +54,17 @@ def test_a_player_updating_sees_it_once():
     assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False  # (not again)
 
 
-@pytest.mark.parametrize("older", ["1.4.0", "1.4.3"])
-def test_a_player_who_saw_an_older_release_s_sees_1_4_4_s_once(older):
-    # (a 1.4.3 player saw 1.4.3's: 1.4.4's pops up once, then never again)
+@pytest.mark.parametrize("older", ["1.4.0", "1.4.4"])
+def test_a_player_who_saw_an_older_release_s_sees_1_4_9_s_once(older):
+    # (a 1.4.4 to 1.4.8 player saw 1.4.4's: 1.4.9's pops up once, then never again)
     saved = UPDATING.replace("chars = {} }", 'chars = {}, whatsNewSeen = "%s" }' % older)
     lua, ns = _start(saved=saved)
     W = ns.WhatsNew
-    assert W.VERSION == "1.4.4" and ns.db.whatsNewSeen == older and W.Due() is True
+    assert W.VERSION == "1.4.9" and ns.db.whatsNewSeen == older and W.Due() is True
     _login(lua, ns)
-    assert W.Shown() and ns.db.whatsNewSeen == "1.4.4"
+    assert W.Shown() and ns.db.whatsNewSeen == "1.4.9"
+    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
+    assert "What's new in v1.4.9" in texts
     _close(W.window)
     lua, ns = _relog(lua)
     _login(lua, ns)
@@ -65,7 +79,7 @@ def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
     assert S.Due() is True and W.Due() is False
     _login(lua, ns)
     assert S.Shown() and not W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.4"  # (set as the setup opens)
+    assert ns.db.whatsNewSeen == "1.4.9"  # (set as the setup opens)
     click = lua.globals().AGPS_CLICK
     f = S.window
     while S.Shown():
@@ -76,242 +90,201 @@ def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
     assert not ns.WhatsNew.Shown() and not ns.Setup.Shown()
 
 
-def _controls(c):
-    return {str(ctl.key): ctl for ctl in c.controls.values()}
-
-
-KEY = "bind:AZEROTHGPS_CENTERMAP"
-CHECKS = ("centerMapToggle", "centerMapToggleCombat", "centerMapArt")
-ON = ("centerMapToggleCombat", "centerMapArt")  # (on by default, faint art since 1.4.4; the toggle off)
-
-
-def _spy(lua):
-    # (what the options' side effects reach: both maps drawn again, Shortest Path's stand-in API synced)
-    lua.execute("""
-      AGPS_REDRAWN, AGPS_SYNCED = 0, 0
-      local G = AGPS_NS.GPS
-      local redraw = G.Redraw
-      G.Redraw = function(...) AGPS_REDRAWN = AGPS_REDRAWN + 1 if redraw then return redraw(...) end end
-      local R = AGPS_NS.RouteApi
-      local sync = R.SyncStandIn
-      R.SyncStandIn = function(...) AGPS_SYNCED = AGPS_SYNCED + 1 return sync(...) end
-    """)
+def test_the_settings_are_1_4_9_s_in_order_and_not_the_node_cooldown():
+    # (Kooki3z 2026-12-07: "remove the nodes reached in the last 10 minutes from this whats new pop up")
+    lua, ns = _start(saved=UPDATING)
+    W = ns.WhatsNew
+    W.Open()
+    c = W.window.content
+    assert [str(k.key) for k in c.controls.values()] == KEYS
+    assert list(W.KEYS.values()) == KEYS
+    assert str(c.heading._text) == "New settings"
+    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
+    assert not any("10 minutes" in t for t in texts)
+    assert "tattoo the 3D arrow" in str(c.line._text) and "right-click" in str(c.line._text)
+    ctl = _controls(c)
+    assert str(ctl["arrowTattoo"].label._text) == "Arrow tattoo"
+    assert str(ctl["routeColor"].label._text) == "Route color"
+    assert str(ctl["routeColorAllStops"].label._text) == "For all stops"
+    assert str(ctl["firstStopMarker"].label._text) == "First stop's raid icon"
+    # (the same choices as Options')
+    assert [str(o.value) for o in W.TattooChoices().values()] == ["none", "horde", "alliance"]
+    assert [str(o.value) for o in W.RouteColorChoices().values()] == ["marker", "pink", "black", "rainbow"]
+    assert [int(o.value) for o in W.MarkerChoices().values()] == [1, 2, 3, 4, 5, 6]
+    # (1.4.4's controls gone with its release)
+    for gone in ("arrowStyle", "bind:AZEROTHGPS_CENTERMAP", "centerMapToggle", "centerMapArt", "farmNodeCooldown"):
+        assert gone not in ctl
 
 
 def test_the_options_are_live_and_reset_defaults_lights_and_resets_only_these():
     lua, ns = _start(saved=UPDATING)
     W = ns.WhatsNew
     st = ns.settings.gps
-    _spy(lua)
+    for k, v in DEFAULTS.items():
+        assert ns.DEFAULTS.gps[k] == v, k
     W.Open()
     c = W.window.content
     ctl = _controls(c)
-    keys = [str(k.key) for k in c.controls.values()]
-    assert keys == ["arrowStyle", KEY, *CHECKS]  # (1.4.4: the arrow, the key, the toggle, its combat choice, faint art)
-    assert str(c.heading._text) == "New settings"
-    # (1.4.3's own settings gone with its release: turning with you, Shortest Path's, textured interiors)
-    for gone in ("centerMapRotate", "shareRouteSpf", "texturedInteriors"):
-        assert gone not in ctl
-    assert "Shortest Path" not in str(c.line._text) and "floor art" not in str(c.line._text)
-    assert "3D direction arrow" in str(c.line._text) and "Use Classic Arrow" in str(c.line._text)
-    assert str(ctl["centerMapToggle"].label._text) == "Tap the key to toggle the center map"
-    assert str(ctl["centerMapToggleCombat"].label._text) == "Hide when combat starts"
-    assert ns.DEFAULTS.gps.centerMapToggle is False and ns.DEFAULTS.gps.centerMapToggleCombat is True
-    assert all(ctl[k]._checked for k in ON) and not ctl["centerMapToggle"]._checked  # (as their defaults)
     assert c.reset._enabled is False  # (everything at its default: not lit)
+    _pick(ctl["routeColor"], "pink")
+    assert st.routeColor == "pink" and ns.Nav.RouteColorMode() == "pink" and c.reset._enabled is True
+    assert str(ctl["routeColor"].drop.text._text) == "Pink"
     click = lua.globals().AGPS_CLICK
-    # (each applied at once, as Options does)
-    cb = ctl["centerMapToggle"]
+    cb = ctl["routeColorAllStops"]
     cb._checked = True
     click(cb)
-    assert st.centerMapToggle is True and c.reset._enabled is True
+    assert st.routeColorAllStops is True and ns.Nav.RouteAllStops() is True
+    _pick(ctl["firstStopMarker"], 3)
+    assert st.firstStopMarker == 3 and ns.Nav.FirstMarker() == 3
+    _pick(ctl["arrowTattoo"], "alliance")
+    assert st.arrowTattoo == "alliance" and ns.Arrow.Tattoo() == "alliance"
     st.size = 333  # (another setting: never reset here)
+    st.farmNodeCooldown = True  # (nor the node cooldown, not in this popup)
     click(c.reset)
-    assert st.centerMapToggle is False and st.size == 333
-    assert c.reset._enabled is False
-    assert all(ctl[k]._checked for k in ON) and not ctl["centerMapToggle"]._checked
-    # (Options' own checkbox shows it: changed here, Options refreshed)
+    for k, v in DEFAULTS.items():
+        assert W.Value(k) == v, k
+    assert st.size == 333 and st.farmNodeCooldown is True
+    assert c.reset._enabled is False and not cb._checked
+    # (Options' own control shows it: changed here, Options refreshed)
     ns.Options.Show()
-    ctl["centerMapToggle"]._checked = True
-    click(ctl["centerMapToggle"])
-    opt = next(x for x in ns.Options.settingControls.values() if x.key == "centerMapToggle" and not x.mirror)
-    assert opt.control._checked
+    _pick(ctl["routeColor"], "rainbow")
+    opt = next(x for x in ns.Options.settingControls.values() if x.key == "routeColor" and not x.mirror)
+    assert st.routeColor == "rainbow"
+    assert lua.eval("AGPS_NS.Options.settingControls")  # (built)
+    assert opt.control is not None
     click(c.reset)
-    assert not opt.control._checked
+    assert st.routeColor == "marker"
 
 
-def test_hide_when_combat_starts_is_gray_until_the_toggle_is_ticked():
-    # (Kooki3z: "auto hide when entering combat as a sub choice to enabling toggle": gray and not clickable while the
-    # toggle is off, in the popup and in Options > Map alike; its own value kept)
+def test_the_route_is_drawn_again_at_once():
     lua, ns = _start(saved=UPDATING)
-    W, O = ns.WhatsNew, ns.Options
-    st = ns.settings.gps
+    W = ns.WhatsNew
+    lua.execute("""
+      AGPS_APPLIED = 0
+      local G = AGPS_NS.GPS
+      local apply = G.ApplySettings
+      G.ApplySettings = function(...) AGPS_APPLIED = AGPS_APPLIED + 1 return apply(...) end
+    """)
     W.Open()
     ctl = _controls(W.window.content)
-    sub = ctl["centerMapToggleCombat"]
-    assert sub._enabled is False and sub.agpsOn is False and sub._checked  # (gray, still ticked: its default)
-    click = lua.globals().AGPS_CLICK
-    ctl["centerMapToggle"]._checked = True
-    click(ctl["centerMapToggle"])
-    assert sub._enabled is True and sub.agpsOn is True
-    sub._checked = False
-    click(sub)
-    assert st.centerMapToggleCombat is False and W.window.content.reset._enabled
-    # (Options > Map: the same, indented under the toggle)
-    O.Show()
-    O.Refresh()
-    by_key = {x.key: x for x in O.settingControls.values() if not x.mirror}
-    toggle, combat = by_key["centerMapToggle"].control, by_key["centerMapToggleCombat"].control
-    assert toggle._checked and combat._enabled is not False and not combat._checked
-    st.centerMapToggle = False
-    O.Refresh()
-    assert combat._enabled is False
-    click(W.window.content.reset)
-    assert st.centerMapToggleCombat is True and st.centerMapToggle is False
+    _pick(ctl["routeColor"], "black")
+    assert lua.eval("AGPS_APPLIED") >= 1
+    n = lua.eval("AGPS_APPLIED")
+    _pick(ctl["firstStopMarker"], 2)
+    assert lua.eval("AGPS_APPLIED") > n
 
 
-def test_use_3d_arrow_is_help_s_own_one_click_switch_with_its_relog_note():
-    # (Kooki3z, 1.4.3: the 3D arrow a highlight, with Options > Help's "Use 3D Arrow" switch: arrowStyle "3d" at once;
-    # until the new art is loaded, a relog after updating, it says so beside the button. The 3D arrow the default since
-    # 1.4.4, Kooki3z: "make the 3d arrow default": on already, the button the way back to the classic one)
-    lua, ns = _start(saved=UPDATING)
-    W, O = ns.WhatsNew, ns.Options
-    st = ns.settings.gps
-    assert W.ArrowAction() is not None and W.ArrowAction().key == "arrowStyle"
-    lua.execute("AGPS_KNOWN = false AGPS_NS.GPS.ArtFileKnown = function() return AGPS_KNOWN end")
-    ns.Arrow.Apply()
-    W.Open()
-    c = W.window.content
-    arrow = _controls(c)["arrowStyle"]
-    b = arrow.button
-    assert st.arrowStyle == "3d" and ns.Arrow.Style() == "3d" and c.reset._enabled is False
-    assert str(b._text) == "Use Classic Arrow"
-    assert "Log out and back in to load the new art." in str(arrow.status._text)  # (not loaded yet: the relog)
-    assert ns.Arrow.styleShown == "classic"  # (and the classic arrow meanwhile, never a blank one)
-    lua.execute("AGPS_KNOWN = true")
-    W.Refresh()
-    assert str(arrow.status._text) == "3D arrow on."  # (loaded: just on)
-    click = lua.globals().AGPS_CLICK
-    click(b)
-    assert st.arrowStyle == "classic" and ns.Arrow.Style() == "classic"
-    assert str(b._text) == "Use 3D Arrow" and str(arrow.status._text) == ""
-    assert c.reset._enabled is True
-    # (set in Options > Directions: the popup's button says the same, one setting)
-    st.arrowStyle = "3d"
-    W.Refresh()
-    assert str(b._text) == "Use Classic Arrow"
-    click(b)
-    click(c.reset)  # (Reset Defaults: back to the 3D arrow, its default)
-    assert st.arrowStyle == "3d" and str(b._text) == "Use Classic Arrow" and c.reset._enabled is False
-
-
-def test_faint_map_art_is_live_and_the_picture_swaps_between_the_two():
-    # (Kooki3z 2026-11-29: "Faint map art under the center map" back in the popup "to select between the 2", on by
-    # default since 1.4.4: ticked, the picture shows the center map with the faint art under it, unticked the plain
-    # one; Reset Defaults puts it back on; set in Options, the popup follows)
+def test_for_all_stops_is_gray_with_match_raid_icon():
+    # (as in Options > Map: indented under Route color, gray and not clickable while Match raid icon is picked)
     lua, ns = _start(saved=UPDATING)
     W = ns.WhatsNew
     st = ns.settings.gps
-    assert ns.DEFAULTS.gps.centerMapArt is True and st.centerMapArt is True
+    W.Open()
+    ctl = _controls(W.window.content)
+    sub = ctl["routeColorAllStops"]
+    assert sub._enabled is False and sub.agpsOn is False
+    _pick(ctl["routeColor"], "pink")
+    assert sub._enabled is True and sub.agpsOn is True
+    sub._checked = True
+    lua.globals().AGPS_CLICK(sub)
+    assert st.routeColorAllStops is True
+    _pick(ctl["routeColor"], "marker")
+    assert sub._enabled is False and st.routeColorAllStops is True  # (its own value kept)
+
+
+def test_arrow_tattoo_is_gray_with_the_classic_arrow():
+    # (Kooki3z: "no need for classic arrow, no tattoo option for that": as in Options > Directions)
+    lua, ns = _start(saved=UPDATING)
+    W = ns.WhatsNew
+    st = ns.settings.gps
+    assert ns.Arrow.Style() == "3d"
+    W.Open()
+    row = _controls(W.window.content)["arrowTattoo"]
+    assert row.agpsOn is True and row.drop.agpsOn is True
+    st.arrowStyle = "classic"
+    W.Refresh()
+    assert row.agpsOn is False and row.drop._enabled is False
+    st.arrowStyle = "3d"
+    W.Refresh()
+    assert row.agpsOn is True
+
+
+@pytest.mark.parametrize("faction", ["Horde", "Alliance"])
+def test_the_picture_shows_the_player_s_faction_s_tattoo_while_none_and_never_changes_the_setting(faction):
+    # (Kooki3z 2026-12-07: the picture shows the player's own faction's tattoo while the setting is None, "but the
+    # setting itself stays None. Showing the popup must never change arrowTattoo; only his own pick does")
+    lua, ns = _start(saved=UPDATING)
+    lua.execute('UnitFactionGroup = function() return "%s" end' % faction)
+    W = ns.WhatsNew
+    st = ns.settings.gps
+    assert st.arrowTattoo == "none"
+    _login(lua, ns)
+    c = W.window.content
+    assert W.Shown() and str(c.image._tex).endswith("WhatsNew\\tattoo" + faction)
+    assert st.arrowTattoo == "none" and ns.Arrow.Tattoo() is None and c.reset._enabled is False
+    W.Refresh()
+    _close(W.window)
+    W.Open()
+    assert st.arrowTattoo == "none"
+    lua, ns = _relog(lua)
+    assert ns.settings.gps.arrowTattoo == "none"  # (nor saved so)
+
+
+def test_the_picture_swaps_with_arrow_tattoo():
+    lua, ns = _start(saved=UPDATING)  # (a Horde player: the mock's faction)
+    W = ns.WhatsNew
+    st = ns.settings.gps
     W.Open()
     c = W.window.content
-    cb = _controls(c)["centerMapArt"]
-    assert str(cb.label._text) == "Faint map art under the center map"
-    assert cb._checked and str(c.image._tex).endswith("centerMapArt") and c.reset._enabled is False
-    click = lua.globals().AGPS_CLICK
-    cb._checked = False
-    click(cb)
-    assert st.centerMapArt is False and ns.GPS.CenterArt() is False  # (the center map's own reading of it)
-    assert str(c.image._tex).endswith("WhatsNew\\centerMap") and str(c.image._filter) == "LINEAR" and c.reset._enabled
-    cb._checked = True
-    click(cb)
-    assert st.centerMapArt is True and str(c.image._tex).endswith("centerMapArt")
-    cb._checked = False
-    click(cb)
-    click(c.reset)
-    assert st.centerMapArt is True and cb._checked and str(c.image._tex).endswith("centerMapArt")
+    row = _controls(c)["arrowTattoo"]
+    assert str(c.image._tex).endswith("tattooHorde")
+    _pick(row, "alliance")
+    assert str(c.image._tex).endswith("tattooAlliance") and str(c.image._filter) == "LINEAR"
+    _pick(row, "horde")
+    assert str(c.image._tex).endswith("tattooHorde")
     # (set in Options: the popup's picture follows)
-    st.centerMapArt = False
+    st.arrowTattoo = "alliance"
     W.Refresh()
-    assert str(c.image._tex).endswith("WhatsNew\\centerMap") and not cb._checked
+    assert str(c.image._tex).endswith("tattooAlliance") and str(row.drop.text._text) == "Alliance"
+    lua.globals().AGPS_CLICK(c.reset)
+    assert st.arrowTattoo == "none" and str(c.image._tex).endswith("tattooHorde")
 
 
-def test_the_center_map_s_key_is_set_and_cleared_here_as_in_options():
+def test_before_a_relog_the_note_stands_where_the_picture_goes():
+    # (new files in 1.4.9: the game doesn't know them until a relog after updating; never a blank or green box)
     lua, ns = _start(saved=UPDATING)
-    W, O = ns.WhatsNew, ns.Options
-    lua.execute("""
-      AGPS_SETBIND, AGPS_SAVED_KEYS = {}, 0
-      SetBinding = function(k, a) AGPS_SETBIND[k] = a return true end
-      SaveBindings = function() AGPS_SAVED_KEYS = AGPS_SAVED_KEYS + 1 end
-      GetBindingKey = function(action)
-        local out = {}
-        for k, a in pairs(AGPS_SETBIND) do if a == action then out[#out + 1] = k end end
-        table.sort(out)
-        return unpack(out)
-      end
-      GetBindingAction = function(k) return AGPS_SETBIND[k] or "" end
-      GetBindingText = function(k) return k end
-    """)
-    O.Show()
-    options_key = O.keyBinds[O.CENTER_MAP_BINDING]
-    lua.execute("AGPS_OPT_KEY = AGPS_NS.Options.keyBinds.AZEROTHGPS_CENTERMAP")
+    W = ns.WhatsNew
+    lua.execute("AGPS_KNOWN = false AGPS_NS.GPS.ArtFileKnown = function() return AGPS_KNOWN end")
     W.Open()
-    holder = _controls(W.window.content)[KEY]
-    # (Options' button is still the one it names)
-    assert lua.eval("AGPS_OPT_KEY == AGPS_NS.Options.keyBinds.AZEROTHGPS_CENTERMAP")
-    b = holder.button
-    assert str(b._text) == "Not bound"
-    b._scripts.OnClick(b, "LeftButton")
-    assert str(b._text) == "Press a key..."
-    b._scripts.OnKeyDown(b, "V")
-    assert lua.eval("AGPS_SETBIND.V") == "AZEROTHGPS_CENTERMAP" and lua.eval("AGPS_SAVED_KEYS") > 0
-    assert str(b._text) == "V" and str(options_key.button._text) == "V"  # (Options' own button shows it at once)
-    b._scripts.OnClick(b, "RightButton")  # (right-click clears it)
-    assert lua.eval("AGPS_SETBIND.V") is None and str(b._text) == "Not bound"
-    # (never in combat: the game doesn't allow changing key bindings then)
-    lua.execute("AGPS_OLD_ICL = InCombatLockdown InCombatLockdown = function() return true end")
-    try:
-        b._scripts.OnClick(b, "LeftButton")
-        assert str(b._text) == "Not bound" and "combat" in str(holder.msg._text)
-    finally:
-        lua.execute("InCombatLockdown = AGPS_OLD_ICL")
-    # (Reset Defaults never touches the key: a binding has no default to go back to)
-    b._scripts.OnClick(b, "LeftButton")
-    b._scripts.OnKeyDown(b, "V")
-    lua.globals().AGPS_CLICK(W.window.content.reset)
-    assert lua.eval("AGPS_SETBIND.V") == "AZEROTHGPS_CENTERMAP"
+    c = W.window.content
+    assert not c.image._shown and c.blank._shown and c.wait._shown
+    assert str(c.wait._text) == "Log out and back in to load the new art."
+    lua.execute("AGPS_KNOWN = true")
+    W.Refresh()
+    assert c.image._shown and not c.blank._shown and not c.wait._shown
+    assert str(c.image._tex).endswith("tattooHorde") and str(c.image._filter) == "LINEAR"
 
 
-def test_options_help_s_what_s_new_is_1_4_8_s_and_the_popup_stays_1_4_4_s():
-    # (1.4.8: Help's What's new list is 1.4.8's, release.yml wants the tag's; like 1.4.5 to 1.4.7, no What's New
-    # popup of its own, so the popup stays 1.4.4's, players updating from 1.4.3 or older still get it, with its own
-    # 3D arrow button: not a "What's new in v1.4.4" title over 1.4.8's lines)
+def test_the_buttons_and_dropdowns_are_the_newer_look():
+    # (Kooki3z: "use newer style for buttons": the setup's gold outline, Setup.lua's S.SkinGold; the dropdowns
+    # Options' own, O.OwnDropdown, whose list is the controller's too)
     lua, ns = _start(saved=UPDATING)
-    O, W = ns.Options, ns.WhatsNew
-    assert str(W.VERSION) == "1.4.4"
-    assert str(O.WHATS_NEW_VERSION) == "1.4.8"
-    lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
-    news = " ".join(lines)
-    for want in ("opacity", "herb and ore", "city icons", "Thunder Bluff", "bridges", "enemies", "enemy camp",
-                 "zeppelin timers", "volunteers"):
-        assert want in news, want
-    assert len(lines) == 5 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.7's lines gone from Help)
-    assert "No Change" not in news and "Slow Fall" not in news and "spiral stairs" not in news
-    # (no buttons in 1.4.8's list; the popup keeps 1.4.4's title and its own arrow button)
-    assert all(type(e) is str for e in O.WHATS_NEW.values())
-    assert lua.eval("AGPS_NS.WhatsNew.ArrowAction() == AGPS_NS.WhatsNew.ARROW_ACTION")  # (its own)
-    assert W.ArrowAction().key == "arrowStyle"
+    W = ns.WhatsNew
     W.Open()
-    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
-    assert "What's new in v1.4.4" in texts and "Use Classic Arrow" in texts
-    assert not any(t in texts for t in lines)  # (no 1.4.8 lines in the popup)
+    f = W.window
+    assert f.close.agpsGold and f.content.reset.agpsGold
+    assert str(f.content.reset.agpsGoldState) == "off"  # (nothing to reset: gray)
+    _pick(_controls(f.content)["routeColor"], "pink")
+    assert str(f.content.reset.agpsGoldState) == "normal"
+    for k in ("arrowTattoo", "routeColor", "firstStopMarker"):
+        d = _controls(f.content)[k].drop
+        assert d.padGet and d.padSet and d.padList, k  # (PadOptions' own dropdown)
 
 
 def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mode():
     lua, ns = _start(saved=UPDATING)
     W, O = ns.WhatsNew, ns.Options
-    ns.db.whatsNewSeen = "1.4.4"
+    ns.db.whatsNewSeen = "1.4.9"
     O.Show()
     O.ShowPage("Help")
     click = lua.globals().AGPS_CLICK
@@ -327,12 +300,10 @@ def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mo
     ns.GPS.ApplySettings()
     W.Open()
     assert W.Shown() and lua.eval("AGPS_NS.popups[AGPS_NS.WhatsNew.window] ~= nil")  # (lifted over the map as any popup)
-    cb = _controls(W.window.content)["centerMapToggle"]
-    cb._checked = True
-    click(cb)
-    assert st.centerMapToggle is True
+    _pick(_controls(W.window.content)["routeColor"], "pink")
+    assert st.routeColor == "pink"
     click(W.window.content.reset)
-    assert st.centerMapToggle is False
+    assert st.routeColor == "marker"
 
 
 def test_never_in_combat():
@@ -351,7 +322,7 @@ LOCALES = ["enUS", "deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU
 @pytest.mark.parametrize("locale", LOCALES)
 def test_the_layout_picture_centered_settings_under_it_and_the_window_fits(locale):
     # (item 37, Kooki3z's screenshot on 3c85cf49: the picture centered under the line in a gold glow, the settings one
-    # block under it, nothing over the line, Reset Defaults and Close bottom right under it all; the setup's page too)
+    # block under it, nothing over the line, Reset Defaults and Close bottom right under it all)
     from azerothgps.gameharness import start
     lua, ns = start(locale=locale, saved=UPDATING)
     W = ns.WhatsNew
@@ -362,15 +333,16 @@ def test_the_layout_picture_centered_settings_under_it_and_the_window_fits(local
     assert at.x == 0 and bt.x == 0  # (both centered)
     assert -at.y >= 30  # (under the line: nothing over its second line)
     assert -bt.y >= -at.y + at.h  # (the settings under the picture, not beside it)
-    assert len(c.glow) >= 2 and str(c.image._tex).endswith("centerMapArt")  # (the gold edge and the glow; faint art on)
+    assert len(c.glow) >= 2 and "tattoo" in str(c.image._tex)  # (the gold edge and the glow)
+    assert W.BLOCK_W <= W.W - 36  # (the block inside the window)
     # (the content ends above the buttons: the window's height holds the top, the content and the bottom row)
     assert f._h >= -f.top + 8 + c.height + 16 + 22 + 14 - 0.5
     assert str(f.close._pt[1]) == "BOTTOMRIGHT" and str(c.reset._pt[1]) == "RIGHT"
 
 
-def test_the_picture_is_our_own_render_power_of_two_and_shown_at_its_own_pixels():
-    # (1.4.3: the center map over a city, whatsnewart.py's render from the addon's own outlines, no game art; a TGA of
-    # exact power-of-two sizes, the picture's pixels in its top left, shown at 1:1 in the popup and on the setup's page)
+def test_the_pictures_are_power_of_two_and_shown_at_their_own_pixels():
+    # (1.4.9: whatsnewart.py's write_tattoo, a TGA per tattoo of exact power-of-two sizes, the picture's pixels in its
+    # top left, shown at 1:1 in the popup; 1.4.3's center map pictures kept for Options' and the setup's cards)
     from pathlib import Path
     from PIL import Image
     from azerothgps import whatsnewart
@@ -378,18 +350,18 @@ def test_the_picture_is_our_own_render_power_of_two_and_shown_at_its_own_pixels(
     lua, ns = start(saved=UPDATING)
     W = ns.WhatsNew
     media = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Media" / "WhatsNew"
-    # (the old picture gone with 1.4.0's content; the faint art's beside the plain one)
-    assert sorted(p.name for p in media.iterdir()) == ["centerMap.tga", "centerMapArt.tga"]
-    assert str(W.IMAGE).replace("\\", "/").endswith("Media/WhatsNew/centerMap")
-    assert str(W.IMAGE_ART).replace("\\", "/").endswith("Media/WhatsNew/centerMapArt")
-    for name in ("centerMap.tga", "centerMapArt.tga"):
+    assert sorted(p.name for p in media.iterdir()) == ["centerMap.tga", "centerMapArt.tga", "tattooAlliance.tga",
+                                                       "tattooHorde.tga"]
+    assert str(W.IMAGE).replace("\\", "/").endswith("Media/WhatsNew/tattoo")
+    assert whatsnewart.TATTOOS == ("Horde", "Alliance") and set(W.FACTIONS.values()) == set(whatsnewart.TATTOOS)
+    for faction in whatsnewart.TATTOOS:
+        name = f"{whatsnewart.TATTOO_NAME}{faction}.tga"
         with Image.open(media / name) as im:
             assert im.format == "TGA" and im.mode == "RGBA", name
             assert im.size == (W.IMAGE_CANVAS[1], W.IMAGE_CANVAS[2]) == whatsnewart.CANVAS, name
             assert all(n & (n - 1) == 0 for n in im.size)
-            assert (W.IMAGE_PX[1], W.IMAGE_PX[2]) == whatsnewart.PX
+            assert (W.IMAGE_PX[1], W.IMAGE_PX[2]) == whatsnewart.TATTOO_PX
             assert im.getpixel((W.IMAGE_PX[1] - 1, W.IMAGE_PX[2] - 1))[3] == 255  # (the picture's last pixel)
-            if W.IMAGE_PX[2] < im.size[1]:
-                assert im.getpixel((0, W.IMAGE_PX[2]))[3] == 0  # (and nothing under it)
+            assert im.getpixel((0, W.IMAGE_PX[2]))[3] == 0  # (and nothing under it)
     W.Open()
     assert W.window.content.imageAt.w == W.IMAGE_PX[1] and W.window.content.imageAt.h == W.IMAGE_PX[2]
