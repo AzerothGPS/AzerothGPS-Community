@@ -2305,7 +2305,7 @@ local function BuildWindow()
   -- VolunteersReminder.lua; its Don't Show Again turns this off)
   Key("collectorReminder")
   check(L["Remind me to upload my collected data"],
-    string.format(L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not."],
+    string.format(L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not. (Use the AzerothGPS Collector app for Windows to do this automatically.)"],
       math.floor(((ns.Volunteers and ns.Volunteers.KEEP_DAYS) or 14) * ((ns.CollectorReminder and ns.CollectorReminder.REMIND_SHARE) or 0.5)),
       (ns.Volunteers and ns.Volunteers.KEEP_DAYS) or 14),
     function() return GPS().collectorReminder ~= false end, function(v) GPS().collectorReminder = v and true or false end,

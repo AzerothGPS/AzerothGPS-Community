@@ -2265,7 +2265,7 @@ L["Only Collectors upload collected data. Scanners hand theirs to a Collector ne
 L["You have no collected data to upload."] = "올릴 수집 데이터가 없습니다."
 L["The upload reminder can't open in combat. Try again after the fight."] = "전투 중에는 업로드 알림을 열 수 없습니다. 전투가 끝난 뒤 다시 시도하세요."
 L["Remind me to upload my collected data"] = "수집한 데이터 올리기 알림 받기"
-L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not."] = "수집가로서 가장 오래된 기록이 %d일이 되면 접속할 때 데이터를 올리라는 알림을 받습니다: 기록은 올렸든 아니든 처음 발견된 지 %d일 후에 삭제됩니다."
+L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not. (Use the AzerothGPS Collector app for Windows to do this automatically.)"] = "수집가로서 가장 오래된 기록이 %d일이 되면 접속할 때 데이터를 올리라는 알림을 받습니다: 기록은 올렸든 아니든 처음 발견된 지 %d일 후에 삭제됩니다. (Windows용 AzerothGPS Collector 앱을 쓰면 자동으로 올립니다.)"
 L["/agps upload              (a Collector: how much collected data you hold, and where to upload it)"] = "/agps upload              (수집가: 가진 수집 데이터의 양과 올리는 곳)"
 L["Wrong route"] = "잘못된 경로"
 L["Missing NPC or place"] = "누락된 NPC 또는 장소"

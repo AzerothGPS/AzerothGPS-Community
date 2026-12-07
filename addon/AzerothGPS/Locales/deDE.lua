@@ -2265,7 +2265,7 @@ L["Only Collectors upload collected data. Scanners hand theirs to a Collector ne
 L["You have no collected data to upload."] = "Du hast keine gesammelten Daten zum Hochladen."
 L["The upload reminder can't open in combat. Try again after the fight."] = "Die Upload-Erinnerung kann im Kampf nicht geöffnet werden. Versuch es nach dem Kampf erneut."
 L["Remind me to upload my collected data"] = "Erinnere mich, meine gesammelten Daten hochzuladen"
-L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not."] = "Als Sammler wirst du beim Einloggen ans Hochladen erinnert, sobald dein ältester Eintrag %d Tage alt ist: Einträge werden %d Tage nach dem ersten Sehen entfernt, hochgeladen oder nicht."
+L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not. (Use the AzerothGPS Collector app for Windows to do this automatically.)"] = "Als Sammler wirst du beim Einloggen ans Hochladen erinnert, sobald dein ältester Eintrag %d Tage alt ist: Einträge werden %d Tage nach dem ersten Sehen entfernt, hochgeladen oder nicht. (Mit der App AzerothGPS Collector für Windows geht das automatisch.)"
 L["/agps upload              (a Collector: how much collected data you hold, and where to upload it)"] = "/agps upload              (Sammler: wie viele gesammelte Daten du hast und wo du sie hochlädst)"
 L["Wrong route"] = "Falsche Route"
 L["Missing NPC or place"] = "Fehlender NPC oder Ort"
