@@ -231,3 +231,19 @@ def test_every_string_is_in_all_ten_locales():
         text = (addon / "Locales" / f"{loc}.lua").read_text(encoding="utf-8")
         missing = [k for k in keys if f'L["{k}"] =' not in text]
         assert not missing, (loc, missing)
+
+
+def test_the_options_tooltip_points_to_the_collector_app_in_every_locale():
+    """Kooki3z 2026-12-06: the option's tooltip ends by naming the Collector app, which uploads by itself."""
+    from pathlib import Path
+    addon = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS"
+    key = ("As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: "
+           "records are removed %d days after they were first seen, uploaded or not. "
+           "(Use the AzerothGPS Collector app for Windows to do this automatically.)")
+    assert f'L["{key}"]' in (addon / "Options.lua").read_text(encoding="utf-8")
+    for loc in ("deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"):
+        text = (addon / "Locales" / f"{loc}.lua").read_text(encoding="utf-8")
+        line = next((ln for ln in text.splitlines() if ln.startswith(f'L["{key}"] = "')), None)
+        assert line is not None, loc
+        value = line.split('"] = "', 1)[1]
+        assert "AzerothGPS Collector" in value and "Windows" in value and value.count("%d") == 2, loc

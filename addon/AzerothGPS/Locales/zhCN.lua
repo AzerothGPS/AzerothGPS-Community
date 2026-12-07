@@ -2265,7 +2265,7 @@ L["Only Collectors upload collected data. Scanners hand theirs to a Collector ne
 L["You have no collected data to upload."] = "你没有可上传的收集数据。"
 L["The upload reminder can't open in combat. Try again after the fight."] = "战斗中无法打开上传提醒。请在战斗结束后再试。"
 L["Remind me to upload my collected data"] = "提醒我上传收集的数据"
-L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not."] = "作为收集者，当你最早的记录满 %d 天时，登录时会提醒你上传数据：记录在首次发现 %d 天后删除，无论是否已上传。"
+L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not. (Use the AzerothGPS Collector app for Windows to do this automatically.)"] = "作为收集者，当你最早的记录满 %d 天时，登录时会提醒你上传数据：记录在首次发现 %d 天后删除，无论是否已上传。（使用 Windows 版 AzerothGPS Collector 应用即可自动完成。）"
 L["/agps upload              (a Collector: how much collected data you hold, and where to upload it)"] = "/agps upload              （收集者：你保存的收集数据有多少，以及在哪里上传）"
 L["Wrong route"] = "路线错误"
 L["Missing NPC or place"] = "缺少NPC或地点"
