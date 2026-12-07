@@ -19,8 +19,10 @@ NPC_GUID = f"Creature-0-1-0-1-{NPC_ID}-0000ABCDEF"
 TARGET_ONLY = "/targetexact Innkeeper Renee"
 # (the target cleared first and "[@target,exists]": with the NPC not found, nothing else is marked. The marker button
 # it clicks does the marking, with the stop's icon: its "set-unmarked" leaves a unit with any mark alone, ours from a
-# click before included, so a second click never toggles it off)
-MARKED = "/cleartarget\n/targetexact Innkeeper Renee\n/click [@target,exists] AzerothGPSTargetMarkButton"
+# click before included, so a second click never toggles it off. Out of combat only, "[nocombat]": the raidtarget action
+# compares GetRaidTargetIndex, a secret value in a fight; in one the macro only targets)
+MARKED = ("/cleartarget [nocombat]\n/targetexact Innkeeper Renee\n"
+          "/click [@target,exists,nocombat] AzerothGPSTargetMarkButton")
 MARK_BTN = "AzerothGPSTargetMarkButton"
 
 
@@ -89,6 +91,8 @@ def clean(game):
     _at(lua, 2254.0, 293.0)
     ns.settings.gps.targetNpcButton = True
     ns.Nav.Clear()
+    if ns.GPS.targetBtn is not None:
+        ns.GPS.targetBtn.fight = None  # (a test's fight over)
     ns.GPS.UpdateTargetButton()
     assert not list(lua.eval("AGPS_PROTECTED").values())
 
@@ -97,7 +101,9 @@ def test_the_target_button_shows_near_an_npc_stop_and_targets_it_by_name(clean):
     lua, ns = clean
     _npc_route(lua, ns)
     b = _update(lua, ns, 1000)
-    assert b._name == "AzerothGPSTargetButton" and b._parent._name == "UIParent"  # (not the map's: it may hide in combat)
+    # (not the map's: it may hide in combat. On UIParent, in a secure holder the game hides in combat)
+    assert b._name == "AzerothGPSTargetButton" and b._parent._name == "AzerothGPSTargetHolder"
+    assert b._parent._parent._name == "UIParent"
     assert b._shown
     # (solo, the default: marked too, with the stop's route marker, its raid icon: the first stop's is the square, 6)
     assert ns.Nav.stops[1].icon == 6
@@ -181,7 +187,9 @@ def test_the_target_button_is_hidden_as_combat_starts_and_left_alone_in_it(clean
         assert lua.eval("AGPS_SET") == 0 and not b._shown
     finally:
         lua.execute("AzerothGPSTargetButton.SetAttribute = AGPS_SA InCombatLockdown = function() return false end")
-    assert _update(lua, ns, 1301)._shown
+    assert not _update(lua, ns, 1301)._shown  # (lockdown over, but no PLAYER_REGEN_ENABLED yet: still the fight)
+    lua.eval("AGPS_FIRE")("PLAYER_REGEN_ENABLED")
+    assert _update(lua, ns, 1302)._shown
 
 
 def test_the_target_button_works_the_same_with_the_controller_ui_and_touches_no_game_panel(clean):
@@ -439,7 +447,7 @@ def test_it_pulses_as_the_quest_route_icon_does_and_says_when_it_marks(clean):
 
 def test_it_is_still_a_secure_button_made_once():
     src = (ADDON / "GPSFrame.lua").read_text(encoding="utf-8")
-    assert 'CreateFrame, "Button", "AzerothGPSTargetButton", UIParent, "SecureActionButtonTemplate")' in src
+    assert 'CreateFrame, "Button", "AzerothGPSTargetButton", holder or UIParent, "SecureActionButtonTemplate")' in src
 
 
 def test_the_mark_is_made_by_the_games_secure_raidtarget_action_not_tm(clean):
@@ -449,7 +457,7 @@ def test_the_mark_is_made_by_the_games_secure_raidtarget_action_not_tm(clean):
     lua, ns = clean
     _npc_route(lua, ns)
     b = _update(lua, ns, 2100)
-    assert "/tm" not in b._attr["macrotext"] and b._attr["macrotext"].endswith("/click [@target,exists] " + MARK_BTN)
+    assert "/tm" not in b._attr["macrotext"] and b._attr["macrotext"].endswith("/click [@target,exists,nocombat] " + MARK_BTN)
     m = _marker(lua)
     assert m._name == MARK_BTN and m._parent._name == "UIParent" and not m._shown
     # (it acts on the up, which is what /click sends: with "cast on key down" on (the default) it would do nothing)
@@ -474,3 +482,69 @@ def test_the_marker_button_is_a_secure_raidtarget_button_that_never_toggles():
     assert 'G.TARGET_NPC_MARK_BTN = "AzerothGPSTargetMarkButton"' in src
     assert 'm:SetAttribute("action", "set-unmarked")' in src  # (never "toggle", the template's default)
 
+
+
+def test_in_combat_the_macro_only_targets_and_never_reaches_the_marker():
+    # (Kooki3z, 2026-12-06: "clicked the target icon in combat and got a lua error". The marker's raidtarget action
+    # compares GetRaidTargetIndex, a secret value in a fight: the lines that clear the target and click the marker are
+    # [nocombat]; the /targetexact line still runs in combat, by its key too)
+    lines = MARKED.split("\n")
+    assert lines[0] == "/cleartarget [nocombat]"
+    assert lines[1].startswith("/targetexact ") and "[" not in lines[1]
+    assert lines[2].startswith("/click [") and "nocombat" in lines[2].split("]")[0]
+    src = (ADDON / "GPSFrame.lua").read_text(encoding="utf-8")
+    assert '"/cleartarget [nocombat]' in src and "/click [@target,exists,nocombat] " in src
+
+
+def test_the_target_button_sits_in_a_holder_the_game_hides_in_combat(clean):
+    lua, ns = clean
+    _npc_route(lua, ns)
+    b = _update(lua, ns, 1800)
+    h = lua.eval("AzerothGPSTargetHolder")
+    assert b._shown and h._protected and lua.eval("AzerothGPSTargetButton._parent == AzerothGPSTargetHolder")
+    assert lua.eval("AzerothGPSTargetHolder._parent == UIParent and AzerothGPSTargetHolder._all == UIParent")
+    assert h._drivers["visibility"] == "[combat] hide; show"
+    # (the button still anchored to UIParent, following its region: the holder covers UIParent at its scale)
+    assert lua.eval("AGPS_ON(AzerothGPSTargetButton, AGPS_NS.GPS.navPanel)")
+
+
+def test_the_target_button_stays_hidden_in_the_moment_before_combats_lockdown(clean):
+    # (PLAYER_REGEN_DISABLED fires before InCombatLockdown turns true: the button's own look a moment later must not
+    # show it again then, or it stays up, clickable, all fight)
+    lua, ns = clean
+    _npc_route(lua, ns)
+    b = _update(lua, ns, 1900)
+    assert b._shown
+    lua.eval("AGPS_FIRE")("PLAYER_REGEN_DISABLED")
+    assert not b._shown
+    ns.GPS.UpdateTargetButton()  # (InCombatLockdown still false)
+    ticked = 0
+    for f in lua.eval("AGPS_WIDGETS").values():
+        if f._events["PLAYER_REGEN_DISABLED"] and f._events["PARTY_LEADER_CHANGED"] and f._scripts.OnUpdate:
+            f._scripts.OnUpdate(f, 1.0)  # (its own look, due)
+            ticked += 1
+    assert ticked == 1 and not b._shown
+    lua.eval("AGPS_FIRE")("PLAYER_REGEN_ENABLED")  # (the fight over: back at once)
+    assert b._shown
+
+
+def test_the_holders_driver_waits_for_the_fight_to_end(clean):
+    # (made in a fight, after a /reload in one: RegisterStateDriver sets a secure frame's attributes, so at its end)
+    lua, ns = clean
+    G = ns.GPS
+    h = lua.eval("CreateFrame('Frame', nil, UIParent, 'SecureFrameTemplate')")
+    lua.execute("InCombatLockdown = function() return true end")
+    G.DriveTargetHolder(h)
+    assert h._drivers is None and not h.driven
+    lua.execute("InCombatLockdown = function() return false end")
+    G.DriveTargetHolder(h)
+    assert h._drivers["visibility"] == G.TARGET_NPC_DRIVER and h.driven
+
+
+def test_hovering_the_target_button_in_combat_is_safe(clean):
+    lua, ns = clean
+    _npc_route(lua, ns)
+    b = _update(lua, ns, 2000)
+    lua.execute("InCombatLockdown = function() return true end")
+    b._scripts.OnEnter(b)
+    b._scripts.OnLeave(b)

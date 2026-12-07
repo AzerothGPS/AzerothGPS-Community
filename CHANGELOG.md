@@ -39,6 +39,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Dungeon quests now route to the dungeon entrance.
 - Drawing a farming area now says when Available hides every node in it.
 - Search results can always be clicked again (no /reload needed).
+- The Target button no longer errors when clicked in combat; in a fight its key targets the NPC without marking it.
 
 ## 1.4.8
 
