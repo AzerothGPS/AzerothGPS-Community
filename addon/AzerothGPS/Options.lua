@@ -596,15 +596,16 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- (what the button sets), back (what its second click puts back), useLabel, backLabel (the button's text either way),
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
--- (the What's New popup has its own arrow action since 1.4.5: WhatsNew.lua's W.ARROW_ACTION)
-O.WHATS_NEW_VERSION = "1.4.8"
+-- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
+O.WHATS_NEW_VERSION = "1.4.9"
 O.WHATS_NEW = {
-  -- (1.4.8: no popup of its own; the What's New popup stays 1.4.4's, its arrow action in WhatsNew.lua)
-  L["- Options > Map icons: set the opacity of the herb and ore icons."],
-  L["- Options > Map icons: show or hide the city icons, and set the size of the city and flight master icons."],
-  L["- Routes no longer flip between walking and boats (Thunder Bluff) or turn around under bridges."],
-  L["- Search finds more places and enemies, and shows each enemy camp's own levels."],
-  L["- Data volunteers share boat and zeppelin timers, so they stay on time for everyone."],
+  -- (1.4.9: the What's New popup is 1.4.9's too, WhatsNew.lua; these lines are text only, Kooki3z)
+  L["- Arrow tattoo: ink a Horde or Alliance emblem on the 3D arrow (Options > Directions)."],
+  L["- Right-click any map menu button for just its own settings."],
+  L["- Route color can match your raid icon, or be Pink, Black or Rainbow, and you can pick the first stop's raid icon."],
+  L["- Farming: right-click Draw a Farming Area to route every node in the zone."],
+  L["- Stops keep their map icon, with a small green check in the corner."],
+  L["- Dungeon quests now route to the dungeon entrance."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
