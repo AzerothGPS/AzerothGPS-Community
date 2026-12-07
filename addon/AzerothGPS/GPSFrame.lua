@@ -9765,6 +9765,7 @@ function G.HookWorldMap()
   pcall(wm.HookScript, wm, "OnHide", function()
     -- (the map in it closed with stops placed: the route starts, as when the map's window closes)
     if G.wmState and G.wmState.on and G.ConfirmPendingOnClose then pcall(G.ConfirmPendingOnClose) end
+    if G.CloseMenuFlyout then G.CloseMenuFlyout() end -- (a map menu button's settings flyout: shut with the map it's on)
     G.WorldMapChanged()
   end)
   local box = G.WorldMapBox()
@@ -11333,6 +11334,8 @@ function G.SetMinimapExpanded(on, own)
     return
   end
   m.backAfterCombat = nil
+  -- (back into the square: a map menu button's settings flyout shut, the menu's buttons gone with the map)
+  if not on and G.CloseMenuFlyout then G.CloseMenuFlyout() end
   -- (back into the square: Find Herbs and Ore closes with it, asked 2026-11-19; it was opened for the map now gone)
   if not on and ns.Layers and ns.Layers.finder and ns.Layers.finder:IsShown() then ns.Layers.finder:Hide() end
   local t0 = on and ns.PerfStart and ns.PerfStart() -- ("map opening: key frame (AzerothGPS)", /agps debug perf)
@@ -21778,6 +21781,11 @@ function G.Init()
   -- (on the world map's scroll frame, G.PlaceHud: shown and hidden with the map)
   frame:HookScript("OnShow", function() if G.hudOut then hud:Show() end end)
   frame:HookScript("OnHide", function() if G.hudOut then hud:Hide() end end)
+  -- (a map menu button's settings flyout shut with the map: closed, or the world map it's in closed; Kooki3z
+  -- 2026-12-06. Hidden with its parent it never ran its own check, and came back with the map)
+  local function ShutFlyout() if G.CloseMenuFlyout then G.CloseMenuFlyout() end end
+  frame:HookScript("OnHide", ShutFlyout)
+  hud:HookScript("OnHide", ShutFlyout)
   if G.sizeGrip then -- (made with the window, before this layer)
     G.sizeGrip:SetParent(hud)
     G.sizeGrip:SetFrameLevel(G.HudLevel(20))
@@ -23210,20 +23218,26 @@ function G.Init()
     return on
   end
   local groupDriver = CreateFrame("Frame", nil, top)
+  -- (the group open as it starts, `g`: asking where the mouse is can lay the map's buttons out again first, `top`'s
+  -- OnSizeChanged (G.LayoutQuick, PlaceGroup), which shuts a group whose button is hidden. Kooki3z 2026-12-06, "attempt
+  -- to index upvalue 'openGroup' (a nil value)": nothing done here when that happened meanwhile, the layout's done it)
   groupDriver:SetScript("OnUpdate", function(_, dt)
-    if not openGroup then return end
-    local over = openGroup.button:IsMouseOver()
-    for _, m in ipairs(openGroup.members) do over = over or (m.button:IsShown() and m.button:IsMouseOver()) end
+    local g = openGroup
+    if not g then return end
+    local over = g.button:IsMouseOver()
+    for _, m in ipairs(g.members) do over = over or (m.button:IsShown() and m.button:IsMouseOver()) end
     for _, b in ipairs(G.SubButtons()) do over = over or b:IsMouseOver() end
     -- (a member's settings flyout out, MenuFlyouts.lua: the group kept out under it)
     over = over or (G.MenuFlyoutOpen and G.MenuFlyoutOpen()) or false
+    if openGroup ~= g then return end -- (shut or another opened meanwhile)
     groupIdle = over and 0 or groupIdle + dt
     if over and G.mapMenu then G.mapMenu.idle = 0 end
-    if groupIdle >= G.GROUP_IDLE or not openGroup.button:IsShown() then
+    if groupIdle >= G.GROUP_IDLE or not g.button:IsShown() then
       openGroup = nil
       PlaceGroup()
     end
   end)
+  G.groupDriver = groupDriver -- (tests: its tick)
   if ns.TimeScript then ns.TimeScript(groupDriver, "OnUpdate", "map buttons") end
 
   -- Quick Find's flyout (asked 2026-11-14): a round button for each of G.QuickFindEntries() out beside it, as a
