@@ -908,6 +908,8 @@ local function Place(layer, icon, dx, dy, zoom, wx, wy, cont, title, dup)
   b.orig, b.wx, b.wy, b.cont, b.title = icon, wx, wy, cont, title
   b.stopName = nil -- (the original's tooltip's first line, read when hovered)
   local t = b.tex
+  -- (a stop's badge: put back on by GPSFrame's G.CoverStopsWithOtherPins)
+  if t.stopBadge and ns.GPS and ns.GPS.StopBadge then ns.GPS.StopBadge(b, t, false) end
   if look.atlas then
     t:SetAtlas(look.atlas)
     t:Show()

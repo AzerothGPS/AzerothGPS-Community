@@ -781,3 +781,31 @@ def test_questies_tooltip_goes_by_the_crosshair_with_the_controller(g):
     finally:
         ns.Pad.used = False
         lua.execute("QuestieLoader = nil GameTooltip:Hide()")
+
+
+def test_a_stop_at_another_addons_icon_keeps_it_with_the_stops_badge(g):
+    # (Kooki3z, 2026-12-06, for 1.4.9: a map icon that is a stop keeps its look, with a small green tick in its corner;
+    # GPSFrame's G.CoverStopsWithOtherPins) a GatherMate2 vein double-clicked for a stop: the copy as it was, the badge
+    # on it, the stop's raid marker not drawn over it; the stop removed, the badge gone
+    lua, ns = g
+    icon = lua.eval("AGPS_ICON(136001)")
+    lua.globals().AGPS_HBD.AddWorldMapIconWorld(lua.globals().AGPS_HBD, "GatherMate2", icon, 0, 293 - 40, 2254 + 60, 1)
+    _redraw(lua, ns)
+    c = _copy_of(lua, icon)
+    assert c and not (c.tex.stopBadge and c.tex.stopBadge._shown)
+    c._scripts.OnDoubleClick(c, "LeftButton")
+    G = ns.GPS
+    assert G.PendingStop(1) or len(ns.Nav.stops) == 1  # (a stop there: pending in free view, else the route's)
+    _redraw(lua, ns)
+    c = _copy_of(lua, icon)
+    assert c.tex._tex == 136001  # (its own look)
+    assert c.tex.stopBadge and c.tex.stopBadge._shown
+    pins = [p for p in G.stopPins.values() if p._shown and p.stopD]
+    assert len(pins) == 1 and lua.eval("rawequal")(pins[0].covered, c)
+    assert not pins[0].icon._shown  # (no raid marker over it)
+    ns.Nav.Clear()
+    while G.PendingStop(1):
+        G.RemovePending(1)
+    _redraw(lua, ns)
+    c = _copy_of(lua, icon)
+    assert not (c.tex.stopBadge and c.tex.stopBadge._shown)

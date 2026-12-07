@@ -2945,6 +2945,7 @@ local AUTO_CONFIRM = 5 -- seconds without map activity before pending stops star
 local DOUBLE_CLICK = 0.4 -- seconds
 local poiLayer, poiButtons, poiLabels = nil, {}, {}
 G.poiButtons, G.stopPins = poiButtons, stopPins -- (the minimap hover's tests)
+G.stopCover = {} -- stop -> the map icon drawn for it, with the stop's badge (DrawPois, OtherPins: G.SyncStopPins)
 
 -- Whether the still map shows nothing that moves by the second: no dock's countdown, no party dots, the mouse off it,
 -- and the layers as last drawn. The idle redraw then waits for REDRAW_IDLE_QUIET instead of a second (the 2026-10-07
@@ -6155,6 +6156,7 @@ G.ZONE_VIEW_ZOOM_YD = 4000 -- (his screenshot: some 2,100, the Barrens and Durot
 local function DrawPois(pois, zoom)
   local known, seen = TaxiKnowledge()
   local nb, nl = 0, 0
+  wipe(G.stopCover) -- (the stops' icons drawn now: G.SyncStopPins)
   for _, p in ipairs(pois) do
     if p[1] == 3 then
       if zoom <= LABEL_MAX_ZOOM then
@@ -6321,7 +6323,11 @@ local function DrawPois(pois, zoom)
         b:SetPoint("CENTER", poiLayer, "CENTER", p[2], p[3])
       end
       G.RoundIcon(b, b.icon, G.PoiGameIcon(p))
-      if p.under and b.icon.ring then b.icon.ring:Hide() end -- (its icon hidden under a stop's marker: its ring too)
+      if p.under and b.icon.ring then b.icon.ring:Hide() end -- (its icon hidden under a ride's pin: its ring too)
+      -- (a stop's or the destination's icon: as it is, with the stop's badge; DropUnderStops' `stopOf`)
+      G.StopBadge(b, b.icon, p.stopOf ~= nil and not p.under)
+      b.stopOf = p.stopOf
+      if p.stopOf and not p.under then G.stopCover[p.stopOf] = b end
       b:Show()
     end
   end
@@ -6627,6 +6633,12 @@ local function DrawStopPins(toScreen, viewCont)
     -- (the tram's and the lift's gear round too, as the map's tram ends under it: G.PoiGameIcon)
     local gear = d.ride and (d.kind == "tram" or d.kind == "lift") and G.RideIcon(d) or nil
     G.RoundIcon(b, b.icon, gear or not (d.learnNode or d.ride) and ns.Nav.StopIcon(d) or nil)
+    -- (a stop's: its map icon drawn under it, when it is, with the badge, and this pin only its hover and clicks over
+    -- it, G.SyncStopPins; else this pin's own icon, the badge on it when it's an icon's (`tex`), not a raid marker)
+    b.stopD = (stopIndex or pendingIndex) and d or nil
+    b.covered = nil
+    b.icon:Show()
+    G.StopBadge(b, b.icon, b.stopD ~= nil and d.tex ~= nil)
     if G.center then b:SetAlpha(G.CenterFade(sx, sy)) end -- (the center map: faded to its edge)
     b:Show()
   end
@@ -6651,7 +6663,65 @@ local function DrawStopPins(toScreen, viewCont)
   for _, p in ipairs(routeShown and ns.Nav.route and ns.Nav.RidePins and ns.Nav.RidePins(ns.Nav.route) or {}) do
     pin(p, p.title)
   end
-  for i = n + 1, #stopPins do stopPins[i]:Hide() end
+  for i = n + 1, #stopPins do
+    stopPins[i]:Hide()
+    stopPins[i].stopD = nil
+  end
+  G.SyncStopPins()
+end
+
+-- A stop with no map icon of ours under it, at another addon's icon (OtherPins: a GatherMate2 vein, a guide's marker,
+-- double-clicked for a stop there): that icon, as it is, with the stop's badge (G.stopCover). Its badge goes when the
+-- copies are placed again (OtherPins' Place).
+function G.CoverStopsWithOtherPins()
+  local OP = ns.OtherPins
+  if not (OP and OP.copies) or not G.LayerOn("stops") then return end
+  for _, list in ipairs({ ns.Nav.stops, pending }) do
+    for _, d in ipairs(list) do
+      if not G.stopCover[d] and d.tex == nil then
+        for i = 1, OP.used or 0 do
+          local c = OP.copies[i]
+          if c and c:IsShown() and c.tex and c.wx and G.StopAtSpot(d, c.cont, c.wx, c.wy) then
+            G.StopBadge(c, c.tex, true)
+            G.stopCover[d] = c
+            break
+          end
+        end
+      end
+    end
+  end
+end
+-- The stops' pins over their map icons (G.stopCover, by the last gather of the icons: DrawPois, OtherPins): such a pin
+-- takes its icon's size and spot, its own art hidden (the icon under it shows, with the stop's badge), its hover (the
+-- stop's tooltip) and right-click (remove) as before; the stairs badge on it still. Each redraw, after the pins and
+-- after the icons.
+function G.SyncStopPins()
+  for _, b in ipairs(stopPins) do
+    local cover = b.stopD and b:IsShown() and G.stopCover[b.stopD]
+    if cover and not cover:IsShown() then cover = nil end
+    if cover then
+      if b.covered ~= cover then
+        b.icon:Hide()
+        if b.icon.ring then b.icon.ring:Hide() end
+        G.StopBadge(b, b.icon, false)
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", cover, "CENTER", 0, 0)
+        b.covered = cover
+      end
+      local w, h = cover:GetSize()
+      if w and w > 0 then b:SetSize(w, h) end
+    elseif b.covered and not (b.stopD and b:IsShown()) then
+      b.covered = nil -- (not a stop's pin now, or not shown: laid out afresh when it is)
+    elseif b.covered then
+      -- (its icon gone from under it since the pins were placed, the icons gathered again: its own art back where it
+      -- is, laid out again at the next redraw)
+      b.covered = nil
+      b.icon:Show()
+      if b.icon.ring and b.icon.roundOn and b.icon.ringLoaded then b.icon.ring:Show() end
+      G.StopBadge(b, b.icon, b.stopD.tex ~= nil)
+      if G.Redraw then G.Redraw() end
+    end
+  end
 end
 
 -- Party and raid members on the map (option showParty): a dot each in their class's color, their
@@ -7045,6 +7115,87 @@ function G.RoundIcon(owner, t, icon)
   t.ring:SetShown(t.ringLoaded and true or false)
   return true
 end
+-- A stop's badge (Kooki3z, 2026-12-06, for 1.4.9: "instead of showing the non ring icon for the destination set
+-- indicator, show the same ring + icon but with a small green checkmark in the corner instead as the indicator that is a
+-- stop"): a map icon that is a stop or the destination (a herb, a vein, an NPC, a flight master, a place, a pin, an
+-- entrance, another addon's icon) keeps its own look, its ring, art and size, and gets a small green tick in its
+-- bottom-right corner. One for every kind (G.StopBadge), on the icon drawn: the map's own (DrawPois), another addon's
+-- (OtherPins), the stop pin's when the icon under it isn't drawn, the minimap's next stop. About a third of the icon
+-- (STOP_BADGE_SHARE), on whole pixels at a size it's drawn at (Media\StopCheck<n>.tga, coast.stop_check: our own),
+-- never filtered above the client's own (LINEAR). One texture per icon, made once and kept with it: the map's buttons
+-- are pooled, so are their badges. A file the client doesn't know yet (new since the last login: new files need a
+-- relog) is the game's ready check tick till then.
+G.STOP_BADGE = "Interface\\AddOns\\AzerothGPS\\Media\\StopCheck"
+G.STOP_BADGE_SIZES = { 6, 8, 10, 12, 14, 16 } -- (coast.py's STOP_CHECK_SIZES)
+G.STOP_BADGE_SHARE = 0.36
+G.STOP_BADGE_FALLBACK = "Interface\\RaidFrame\\ReadyCheck-Ready"
+-- the badge's px for an icon `iconPx` screen pixels across
+function G.StopBadgePx(iconPx)
+  return G.NearestSize(G.STOP_BADGE_SIZES, (tonumber(iconPx) or 16) * G.STOP_BADGE_SHARE)
+end
+-- texture `t` (an icon on frame `owner`) marked as a stop (`on`) or not; true when marked
+function G.StopBadge(owner, t, on)
+  local badge = t.stopBadge
+  if not on then
+    if badge and badge.agpsOn then
+      badge:Hide()
+      badge.agpsOn = nil
+    end
+    return false
+  end
+  if not badge then
+    badge = owner:CreateTexture(nil, "OVERLAY", nil, 7) -- (over the icon and its ring)
+    badge:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 0, 0)
+    G.SnapTexture(badge)
+    t.stopBadge = badge
+  end
+  local ppu = ns.PixelsPerUnit(owner.GetEffectiveScale and owner:GetEffectiveScale() or 1)
+  local w = t.GetWidth and t:GetWidth() or 0
+  if not (w and w > 0) then w = owner.GetWidth and owner:GetWidth() or 16 end
+  local px = G.StopBadgePx(w * ppu)
+  local file = G.STOP_BADGE .. px
+  if not G.ArtFileKnown(file) then file = G.STOP_BADGE_FALLBACK end
+  if badge.agpsFile ~= file then
+    badge:SetTexture(file)
+    badge.agpsFile = file
+  end
+  if badge.agpsPx ~= px or badge.agpsPpu ~= ppu then
+    badge:SetSize(px / ppu, px / ppu)
+    badge.agpsPx, badge.agpsPpu = px, ppu
+  end
+  if not badge.agpsOn then
+    badge:Show()
+    badge.agpsOn = true
+  end
+  return true
+end
+-- Whether map icon `p` (a POI as DrawPois takes it) shows a stop's icon `tex` (the one a stop made from it carries,
+-- DrawPois' `stopTex`): any icon for a stop with none (set on the ground there, or from an icon that gives none)
+function G.PoiIsStopIcon(p, tex)
+  if tex == nil then return true end
+  local k, own = p[1], nil
+  if k == 1 then
+    for _, t in pairs(TAXI_ICON) do
+      if t == tex then return true end -- (known or not: learned since the stop was made)
+    end
+    return false
+  elseif k == 10 then own = DOCK_ICON[p.kind]
+  elseif k == 11 then own = CAVE_ICON
+  elseif k == 7 then own = BOSS_ICON
+  elseif k == 12 then own = ns.Pins and ns.Pins.IconTexture(p.icon)
+  elseif k == 16 then own = p.npcIcon
+  elseif k == 4 then own = p.icon end
+  return own ~= nil and tostring(own):lower() == tostring(tex):lower()
+end
+-- Whether stop `d` (a route stop or a pending one) is at world spot (x, y) on `cont` (within STOP_UNDER_YD: as the map's
+-- icon it was made from)
+G.STOP_UNDER_YD = 3
+function G.StopAtSpot(d, cont, x, y)
+  if not (d and d.x and x) then return false end
+  local sx, sy = Geo.ToContinent(d.cont, d.x, d.y, cont)
+  if not sx then return false end
+  return (sx - x) ^ 2 + (sy - y) ^ 2 <= G.STOP_UNDER_YD ^ 2
+end
 function G.TextureLoaded(t)
   if not t.GetTextureFileID then return true end
   local ok, id = pcall(t.GetTextureFileID, t)
@@ -7151,6 +7302,14 @@ G.MINIMAP_ROUTE_COLOR = { 0.3, 0.8, 1 }
 G.MINIMAP_ROUTE_WIDTH = 3
 G.MINIMAP_ROUTE_REACH = 0.72 -- (of the minimap's yards across, round the player: past its square's corner, sqrt(2) / 2)
 local mm ={ lines = {}, used = 0, draws = 0 }
+-- the minimap's next stop hidden, its ring and badge with it (textures of their own on the minimap's frame)
+function G.HideMinimapStop()
+  local t = mm.stop
+  if not t then return end
+  t:Hide()
+  if t.ring then t.ring:Hide() end
+  G.StopBadge(t, t, false)
+end
 G.minimapRoute = mm
 -- World (x, y) on the minimap, from its middle (the player at px, py), in its units: `yards` across `width`, turned
 -- by `facing` when the minimap turns (Layers.MinimapOffset the other way round).
@@ -7221,7 +7380,7 @@ function G.UpdateMinimapRoute(force)
   -- (not for the dev tools' simulated player: the game's minimap is round the real one)
   if (S().minimapRoute == false and not G.mmState.standIn) or not (r and px and N.dest) or N.RedAsking() or Geo.override or G.MinimapTaken() then
     MinimapHide(1)
-    mm.stop:Hide()
+    G.HideMinimapStop()
     mm.route, mm.used = nil, 0
     if not N.dest then mm.last, mm.lastDest = nil, nil end
     return 0
@@ -7323,15 +7482,20 @@ function G.UpdateMinimapRoute(force)
     local dist = math.sqrt(sx * sx + sy * sy)
     if square then dist = math.max(math.abs(sx), math.abs(sy)) end
     if dist > edge then sx, sy = sx * edge / dist, sy * edge / dist end
-    mm.stop:SetTexture(N.StopIcon(d))
+    -- (a stop made from a map icon: that icon, round with its ring as the map's, and the stop's badge, G.StopBadge;
+    -- else its raid marker)
+    local icon = N.StopIcon(d)
+    ns.SetIcon(mm.stop, icon)
     local ss = G.MinimapIconSize(14)
     mm.stop:SetSize(ss, ss)
     mm.stop:ClearAllPoints()
     mm.stop:SetPoint("CENTER", f, "CENTER", sx, sy)
     mm.stop:Show()
+    G.RoundIcon(f, mm.stop, d.tex and icon or nil)
+    G.StopBadge(f, mm.stop, d.tex ~= nil)
     mm.stop.tipX, mm.stop.tipY, mm.stop.tipName = sx, sy, d.name or L["Destination"]
   else
-    mm.stop:Hide()
+    G.HideMinimapStop()
   end
   if t0 then ns.PerfEnd("minimap route", t0) end
   return n
@@ -13858,21 +14022,22 @@ function G.Update()
       end
     end
   end
-  -- a stop made from a map icon (a trainer, a flight master) shows that icon: the map's
-  -- own one under it isn't drawn as well
+  -- a map icon that is a stop (made from it, or set right on it) is drawn as it always is, with the stop's badge
+  -- (G.StopBadge; `stopOf`: the stop), and the stop's own pin over it only its hover and clicks (G.SyncStopPins). Till
+  -- 1.4.9 the icon was dropped for the stop's pin, drawn at the stop pins' size and lifted off its spot, and a stop with
+  -- no icon of its own (a dungeon's entrance, a quest's area, another addon's icon) put a raid marker over it.
+  -- The icons under a ride's or a detour's pin aren't drawn: the pin is that icon, right-clickable.
   local function DropUnderStops(pois)
-    local under = {}
-    -- (only the markers drawn: with Map Layers' stops or route hidden, the icons under them show)
+    local under, stops = {}, {}
+    -- (only the markers drawn: with Map Layers' stops or route hidden, the icons under them show, no badge)
     local stopsShown, routeShown = G.LayerOn("stops"), G.LayerOn("route")
     for _, list in ipairs(stopsShown and { ns.Nav.stops, pending } or {}) do
       for _, d in ipairs(list) do
-        if d.tex then
-          local x, y = Geo.ToContinent(d.cont, d.x, d.y, viewCont)
-          if x then under[#under + 1] = { x, y } end
-        end
+        local x, y = Geo.ToContinent(d.cont, d.x, d.y, viewCont)
+        if x then stops[#stops + 1] = { x, y, d } end
       end
     end
-    -- (and a flight master's detour: its pin is that flight master's icon, right-clickable)
+    -- (a flight master's detour: its pin is that flight master's icon, right-clickable)
     for _, h in ipairs(routeShown and ns.Nav.route and ns.Nav.LearnOnRoute(ns.Nav.route) or {}) do
       local x, y = Geo.ToContinent(h.cont, h.x, h.y, viewCont)
       if x then under[#under + 1] = { x, y } end
@@ -13883,14 +14048,26 @@ function G.Update()
       if x then under[#under + 1] = { x, y } end
     end
     local out = {}
+    local r2 = G.STOP_UNDER_YD ^ 2
     for _, p in ipairs(pois) do
       local drop = false
+      p.stopOf = nil
       if p[1] ~= 3 and p[5] then
         for _, u in ipairs(under) do
-          if (u[1] - p[5]) ^ 2 + (u[2] - p[6]) ^ 2 <= 9 then drop = true break end
+          if (u[1] - p[5]) ^ 2 + (u[2] - p[6]) ^ 2 <= r2 then drop = true break end
+        end
+        if not drop and p[1] ~= 9 then -- (not a stairs icon: the route's way up, not a place)
+          for _, u in ipairs(stops) do
+            if (u[1] - p[5]) ^ 2 + (u[2] - p[6]) ^ 2 <= r2 then
+              -- (a stop with an icon of its own another than this one's, a searched NPC's by a city place's: its own
+              -- pin, this one not drawn, as before)
+              if G.PoiIsStopIcon(p, u[3].tex) then p.stopOf = u[3] else drop = true end
+              break
+            end
+          end
         end
       end
-      -- (a dock under a stop keeps its countdown under the stop's marker: its icon only goes)
+      -- (a dock under a ride's pin keeps its countdown under it: its icon only goes)
       if p[1] == 10 then p.under = drop or nil end
       if not drop or p[1] == 10 then out[#out + 1] = p end
     end
@@ -14090,7 +14267,9 @@ function G.Update()
       ((inst and not browse) or worldView) and "none" or (far and "far" or "near"))
     ns.PerfEnd("redraw: other addons' icons", ot)
   end
+  G.CoverStopsWithOtherPins()
   end -- (not iconsKept)
+  G.SyncStopPins() -- (the stops' pins over the icons just gathered)
   ns.PerfEnd("redraw: icons", pt)
   pt = ns.PerfStart()
   -- (not on the center map: it shows no text, and the route's upkeep is the other maps', the arrow's or the pump

@@ -89,7 +89,7 @@ def test_no_blizzard_art_outside_the_atlas_folder():
         if not p.is_file() or p.suffix.lower() not in IMAGES or ATLAS in p.parents:
             continue
         rel = p.relative_to(ADDON)
-        own = rel.parent == Path("Media") and (p.name in OWN_MEDIA or re.fullmatch(r"(CornerLogo|IconRing)\d+\.tga", p.name))
+        own = rel.parent == Path("Media") and (p.name in OWN_MEDIA or re.fullmatch(r"(CornerLogo|IconRing|StopCheck)\d+\.tga", p.name))
         # (the coastline masks, issue #73: made from the terrain grid's numbers, white with only an alpha;
         # test_coast.py checks every one is)
         own = own or rel.parent == Path("Media/Coast") and re.fullmatch(r"\d+_\d+_\d+\.tga", p.name)
