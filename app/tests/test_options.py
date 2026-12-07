@@ -99,7 +99,9 @@ NEW = ["farmNodeCooldown",  # (1.4.9, Kooki3z 2026-12-06: Skip nodes reached in 
        "centerMapShape", "centerMapShapeAuto", "centerMapFade", "centerMapKeep", "centerMapUnlocked",
        "centerMapArtOutside",  # (Kooki3z: round, faded, kept, moved)
        "centerMapToggle", "centerMapToggleCombat",  # (1.4.4, Kooki3z: its key tapped toggles it; hidden as combat starts)
-       "collectorReminder"]  # (1.4.9, Kooki3z: a Collector reminded at login to upload, VolunteersReminder.lua)
+       "collectorReminder",  # (1.4.9, Kooki3z: a Collector reminded at login to upload, VolunteersReminder.lua)
+       "firstStopMarker",  # (1.4.9, Kooki3z: First stop's raid icon, Options > Map next to Route color)
+       "routeColorAllStops"]  # (1.4.9, Kooki3z: For all stops, under Route color)
 # Where each setting's control is: the page a player would look on.
 HOME = {
     "General": "volunteerRole collectorReminder shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
@@ -107,7 +109,7 @@ HOME = {
     "Controller": "padControl padLegend",
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)
     "Map": "style noMapInsides seamExploredOnly seamTerrainYd seamTerrainBlend seamContinentAt seamContinentBlend seamWorldAt "
-           "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
+           "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeColorAllStops firstStopMarker routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
            "useWorldMap showCrosshair escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked centerMapToggle centerMapToggleCombat",
     # (2026-11-19: a Minimap page again, the GPS map in its place and the game's own)
     "Minimap": "replaceMinimap replaceMinimapSize replaceMinimapCollapseOnMove replaceMinimapCollapseOnCombat "

@@ -2744,3 +2744,75 @@ def test_the_show_hide_keys_set_key_takes_a_controller_button_too(pad):
             P.CancelCapture()
         P.ResetBinds()
         _ungame(lua)
+
+
+def test_route_color_first_icon_and_for_all_stops_work_with_the_pad(pad):
+    # (1.4.9, Kooki3z 2026-12-06: "any dropdowns added are staying compatible with controller mode UI correct?") Options >
+    # Map's Route color (4 choices), First stop's raid icon (6, each with its icon) and For all stops, through the same
+    # path as every Options control: focused, a dropdown stepped, opened, moved through, picked and backed out of, the
+    # box ticked; For all stops grayed under Match raid icon is skipped by the focus
+    lua, ns = pad
+    O, P, PO = _opts(lua, ns)
+    st = ns.settings.gps
+    was = (st.routeColor, st.firstStopMarker, st.routeColorAllStops)
+    try:
+        st.routeColor, st.firstStopMarker, st.routeColorAllStops = "marker", 6, False
+        O.ShowPage("Map")
+        O.Refresh()
+        PO.Refocus()
+        rc, fm, al = _control(ns, "routeColor"), _control(ns, "firstStopMarker"), _control(ns, "routeColorAllStops")
+        # Route color: left and right step its choices, A opens the list, the D-pad moves, A picks, B backs out
+        assert PO.FocusOn(rc)
+        _press(lua, "PADDRIGHT")
+        assert st.routeColor == "pink"
+        _press(lua, "PADDRIGHT")
+        assert st.routeColor == "black"
+        _press(lua, "PADDLEFT")
+        assert st.routeColor == "pink"
+        _press(lua, "PAD1")
+        assert PO.listOpen and PO.list._shown and "Pick" in str(PO.hint._text)
+        rows = [str(r.text._text) for r in PO.list.rows.values() if r._shown]
+        assert rows[:4] == ["Match raid icon", "Pink", "Black", "Rainbow"]
+        _press(lua, "PADDDOWN")
+        _press(lua, "PADDDOWN")
+        assert st.routeColor == "pink"  # (moving picks nothing yet)
+        _press(lua, "PAD1")
+        assert st.routeColor == "rainbow" and not PO.listOpen
+        _press(lua, "PAD1")
+        _press(lua, "PADDUP")
+        _press(lua, "PAD2")  # (B: closed, nothing picked, Options still open)
+        assert st.routeColor == "rainbow" and not PO.listOpen and lua.eval("AzerothGPSOptions._shown")
+        assert "Select" in str(PO.hint._text)
+        # For all stops: on with a color picked; A ticks it and unticks it
+        O.Refresh()
+        assert al.agpsOn is True and PO.FocusOn(al)
+        _press(lua, "PAD1")
+        assert st.routeColorAllStops is True
+        _press(lua, "PAD1")
+        assert st.routeColorAllStops is False
+        # First stop's raid icon: six choices, each with its icon in the pad's list too
+        assert PO.FocusOn(fm)
+        _press(lua, "PADDRIGHT")
+        assert st.firstStopMarker == 6  # (the last of the six: no seventh)
+        _press(lua, "PADDLEFT")
+        assert st.firstStopMarker == 5
+        _press(lua, "PAD1")
+        assert PO.listOpen
+        texts = [str(r.text._text) for r in PO.list.rows.values() if r._shown]
+        assert len(texts) == 6 and all("UI-RaidTargetingIcon_%d:" % m in t for m, t in zip(range(1, 7), texts))
+        _press(lua, "PADDUP")
+        _press(lua, "PAD1")
+        assert st.firstStopMarker == 4 and not PO.listOpen
+        # Match raid icon again: For all stops grayed, and the focus passes it by
+        st.routeColor = "marker"
+        O.Refresh()
+        assert al.agpsOn is False
+        assert not PO.FocusOn(al)
+        assert not any(_is(lua, f, al) for r in PO.Rows().values() for f in r.values())
+        assert PO.FocusOn(rc)
+        _press(lua, "PADDDOWN")
+        assert _is(lua, PO.focus, fm)  # (from Route color straight to the next one)
+    finally:
+        st.routeColor, st.firstStopMarker, st.routeColorAllStops = was
+        PO.CloseList()
+        O.Refresh()

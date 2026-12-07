@@ -73,10 +73,23 @@ function LK.FrameLook()
   return { border = t and t.border, title = t and t.title, text = t and t.text, buttons = buttons, close = close }
 end
 
--- The route's look from the settings: nil for AzerothGPS's blue, else the rainbow.
+-- The route's look from the settings (Options > Map's "Route color", Nav.RouteColorMode): nil for "Match raid icon"
+-- (the stops' marker colors, GPSFrame's own), the rainbow, or Pink or Black on every stop's leg (`every`; rides a darker
+-- pink, Black's a dark gray). Pink, Black and Rainbow are the first stop's leg's alone (`firstOnly`) unless "For all stops" is ticked (Nav.RouteAllStops).
 function LK.RouteLook()
-  if S().routeColor ~= "rainbow" then return nil end
-  return { rainbow = true, width = 1, dotted = false }
+  local N = ns.Nav
+  local mode = N and N.RouteColorMode and N.RouteColorMode() or S().routeColor
+  local firstOnly = not (N and N.RouteAllStops and N.RouteAllStops())
+  if mode == "rainbow" then return { rainbow = true, width = 1, dotted = false, firstOnly = firstOnly } end
+  if mode == "pink" then
+    local c = N.PINK
+    return { color = c, shade = { c[1] * 0.7, c[2] * 0.7, c[3] * 0.7 }, every = true, width = 1, dotted = false,
+      firstOnly = firstOnly }
+  end
+  if mode == "black" then
+    return { color = N.BLACK, shade = N.BLACK_RIDE, every = true, width = 1, dotted = false, firstOnly = firstOnly }
+  end
+  return nil
 end
 
 ---------------------------------------------------------------------------
@@ -561,6 +574,12 @@ function LK.Apply()
   local g = G()
   if not g then return end
   g.ownFrameLook, g.ownRouteLook = LK.FrameLook(), LK.RouteLook()
+  -- (the GPS map in the game's world map: the same route look at once, not at its next showing)
+  local c = ns.mapClone
+  if c and c ~= g then
+    c.ownRouteLook = g.ownRouteLook
+    if c.Redraw then c.Redraw() end
+  end
   if g.ApplyFrameLook then g.ApplyFrameLook() end
   if g.ApplyButtonLooks then g.ApplyButtonLooks() end
   if g.Redraw then g.Redraw() end

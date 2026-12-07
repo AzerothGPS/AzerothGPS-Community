@@ -403,6 +403,9 @@ O.NEW_TAGS = {
   -- 1.4.9
   farmNodeCooldown = "1.4.9", -- (Map icons, after Ore: Skip nodes reached in the last 10 minutes; Kooki3z)
   collectorReminder = "1.4.9", -- (General, Data volunteer: Remind me to upload my collected data; VolunteersReminder.lua)
+  routeColor = "1.4.9", -- (Map: Route color: Match raid icon (the default), Pink, Black or Rainbow; Blue gone; Kooki3z)
+  firstStopMarker = "1.4.9", -- (Map: First stop's raid icon; Kooki3z)
+  routeColorAllStops = "1.4.9", -- (Map: For all stops, under Route color; Kooki3z)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -1585,6 +1588,7 @@ local function BuildWindow()
     if not g then return end
     for i = 1, select("#", ...) do
       local s = select(i, ...)
+      if type(s) == "string" then s = s:gsub("|T.-|t", "") end -- (a choice's icon: not searched)
       if type(s) == "string" and s ~= "" then g.text = g.text .. " " .. s:lower() end
     end
   end
@@ -2445,10 +2449,32 @@ local function BuildWindow()
   note(L["OpenMap (the default, AzerothGPS's own style, not the OpenMap addon): the ground from above, and the wheel zooms out to the whole world. Picked again after another style, it needs a /reload."])
   note(L["Terrain: the ground alone, zoomed out only as far as the land."])
   note(L["No change (with the GPS map in the game's world map): the game's world map or the OpenMap addon's left as it is, with the route, stops and icons over it. The one to use with the OpenMap addon."])
+  -- (1.4.9, Kooki3z 2026-12-06: "Remove blue from the dropdown. So 3 options, Raid icon color, pink, or rainbow";
+  -- Nav.RouteColorMode. Blue saved by 1.4.8 reads as Match raid icon, whose lone square stop is as blue as before)
   Key("routeColor")
-  Dropdown(L["Route color"], { { value = "blue", text = L["Blue"] },
+  Dropdown(L["Route color"], {
+    { value = "marker", text = L["Match raid icon"],
+      tip = L["Each part of the route takes the color of the raid icon on the stop it leads to. A single stop with the square keeps the usual blue."] },
+    { value = "pink", text = L["Pink"], tip = L["The way to your first stop is pink, or the whole route with \"For all stops\"."] },
+    { value = "black", text = L["Black"], tip = L["The way to your first stop is black, or the whole route with \"For all stops\"."] },
     { value = "rainbow", text = L["Rainbow"], tip = L["The colors of the rainbow along the route."] } },
-    function() return GPS().routeColor == "rainbow" and "rainbow" or "blue" end, function(v) GPS().routeColor = v end)
+    function() return ns.Nav.RouteColorMode() end, function(v) GPS().routeColor = v end)
+  -- (Kooki3z 2026-12-06: "add a tick box under this thats off by default and says "For all stops"": Nav.RouteAllStops)
+  Key("routeColorAllStops")
+  check(L["For all stops"], L["Use this color for every part of the route. Unticked, only the way to your first stop takes it, and the rest match their raid icons."],
+    function() return GPS().routeColorAllStops == true end, function(v) GPS().routeColorAllStops = v and true or false end,
+    function() return ns.Nav.RouteColorMode() ~= "marker" end, INDENT)
+  -- (and "add a new section to allow players to start with another raid icon and its route color in the raid icon
+  -- rotation instead of square": Nav.FirstMarker. Stops already placed keep theirs)
+  Key("firstStopMarker")
+  local markers = {}
+  for _, m in ipairs({ 1, 2, 3, 4, 5, 6 }) do -- (star to square; never cross or skull, Kooki3z 2026-12-06)
+    markers[#markers + 1] = { value = m,
+      text = string.format("|T%s:14|t %s", ns.Nav.ICON:format(m), ns.Nav.MarkerName(m)) }
+  end
+  Dropdown(L["First stop's raid icon"], markers, function() return ns.Nav.FirstMarker() end,
+    function(v) GPS().firstStopMarker = v end)
+  note(L["The raid icon your first stop gets. The next stops take the icons after it in the usual order, and with \"Match raid icon\" the route takes their colors. Stops already placed keep theirs."])
   -- (Kooki3z 2026-11-20: "since we have height indication now, can we use shades of lighter or darker path colors to
   -- indicate elevation or de-elevation of a route?": GPSFrame's G.SlopeColor; both maps drawn again at once)
   Key("routeSlopeShade")
