@@ -8268,7 +8268,8 @@ function G.LevelOffsets()
         list[#list + 1] = { kid, off, over = ks and ks ~= (b and hudStrata or strata) and ks ~= strata and l or nil,
           buttons = b or nil, lvl = l }
       end
-      Gather(kid, b)
+      -- (the search panel's box, rows and Pins: placed over the panel by the panel, G.PlaceSearchLevels)
+      if kid ~= G.searchPanel then Gather(kid, b) end
     end
   end
   Gather(frame)
@@ -8388,6 +8389,7 @@ function G.SetLevelTree(level, offsets, boost)
     end
     G.wmOffset[kid] = e[2]
   end
+  if G.PlaceSearchLevels then G.PlaceSearchLevels() end -- (its rows over it wherever it went)
   return top
 end
 -- The HUD layer (G.hudLayer: the directions' panel, the height strip, every button of ours on the map) over every map
@@ -14874,6 +14876,7 @@ function G.ApplySettings()
     -- (the search's panel has a strata of its own: over the map out too)
     if G.searchPanel then
       G.searchPanel:SetFrameStrata((strata == "BACKGROUND" or panel) and "DIALOG" or ns.POPUP_OVER_STRATA)
+      if G.PlaceSearchLevels then G.PlaceSearchLevels() end -- (its rows with it)
     end
     G.SyncPopupsOver() -- (our popups over the map out)
   end
@@ -21979,6 +21982,11 @@ function G.Init()
   local function Pick(e)
     if not e then return end
     panel:Hide()
+    -- (one with no spot known, or no map: said so, not an error halfway through the click)
+    if not (tonumber(e.x) and tonumber(e.y) and tonumber(e.cont)) then
+      ns.Print(Format(L["%s: no spot known to route to"], tostring(e.name or "?")))
+      return
+    end
     local _, _, cont = Geo.PlayerWorld()
     local vc = ViewCont(cont)
     local mine = e.pin or e.place or e.npc or e.mob -- (a pin, a city place, an NPC or a mob: maybe on a city's level)
@@ -21996,10 +22004,23 @@ function G.Init()
     else
       G.AddStopAt(e.x, e.y, e.name, e.cont)
     end
-    ns.Print(Format(L["stop: %s (%s)"], e.name, e.sub))
+    ns.Print(Format(L["stop: %s (%s)"], tostring(e.name or "?"), tostring(e.sub or "")))
   end
   G.PickSearchEntry = Pick -- (Quick Find's click: as picking a search result)
-  local function Refresh()
+  local function RowClick(self)
+    -- (an NPC's row Shift-clicked: another addon's first, API.OnIconShiftClick; else a stop, as before)
+    if IsShiftKeyDown and IsShiftKeyDown() and G.SearchShiftClick(self.entry) then
+      panel.idle = 0
+      return
+    end
+    Pick(self.entry)
+  end
+  local function PinClick(self)
+    panel.idle = 0
+    G.PinSearchEntry(self:GetParent().entry)
+  end
+  local Refresh
+  Refresh = function()
     results = G.SearchPlaces(box:GetText(), 8)
     panel.sel = nil -- (the text changed: no row highlighted till an arrow key or the mouse picks one)
     local eff = panel.GetEffectiveScale and panel:GetEffectiveScale() or 1
@@ -22021,14 +22042,7 @@ function G.Init()
         r.text:SetPoint("RIGHT", -4, 0)
         r.text:SetJustifyH("LEFT")
         r.text:SetWordWrap(false)
-        r:SetScript("OnClick", function(self)
-          -- (an NPC's row Shift-clicked: another addon's first, API.OnIconShiftClick; else a stop, as before)
-          if IsShiftKeyDown and IsShiftKeyDown() and G.SearchShiftClick(self.entry) then
-            panel.idle = 0
-            return
-          end
-          Pick(self.entry)
-        end)
+        r:SetScript("OnClick", RowClick)
         r:SetScript("OnEnter", function(self)
           panel.idle = 0
           G.SetSearchHighlight(self.index)
@@ -22050,10 +22064,7 @@ function G.Init()
         pin.label = pin:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
         pin.label:SetPoint("CENTER")
         pin.label:SetText(L["Pin"])
-        pin:SetScript("OnClick", function(self)
-          panel.idle = 0
-          G.PinSearchEntry(self:GetParent().entry)
-        end)
+        pin:SetScript("OnClick", PinClick)
         pin:SetScript("OnEnter", function(self)
           panel.idle = 0
           G.SetSearchHighlight(self:GetParent().index)
@@ -22083,6 +22094,58 @@ function G.Init()
     local extra = (#results == 0 and #(box:GetText() or "") >= 2) and 18 or 0
     panel:SetHeight(36 + #results * 18 + extra)
     panel.none:SetShown(extra > 0)
+    G.PlaceSearchLevels() -- (rows made just now: over the panel too)
+  end
+  -- The box, the rows and their Pin buttons over the panel itself, by level: each set to the panel's own + 1 (+ 2 for a
+  -- Pin), not left to follow it. (A player on 1.4.8: "I can't click on the search result ... the only thing that
+  -- helps is /reload". The world map's level passes, G.SetLevelTree, set each row's level as a number of its own and
+  -- put it back to that after; the panel, lifted each time it opens (ns.RaiseOver), then lay over the rows made
+  -- before, its backdrop taking their clicks for good. The rows are left out of those passes now, G.LevelOffsets.)
+  G.SEARCH_LEVEL_MAX = 9990 -- (the game's frame levels end at 10000: room for the rows and Pins over it)
+  function G.PlaceSearchLevels()
+    local l = panel:GetFrameLevel() or 0
+    if l > G.SEARCH_LEVEL_MAX then
+      l = G.SEARCH_LEVEL_MAX
+      panel:SetFrameLevel(l)
+    end
+    local strata = panel:GetFrameStrata()
+    local function Put(f, n)
+      if strata and f:GetFrameStrata() ~= strata then f:SetFrameStrata(strata) end
+      if f:GetFrameLevel() ~= l + n then f:SetFrameLevel(l + n) end
+    end
+    Put(box, 1)
+    for _, r in ipairs(rows) do
+      Put(r, 1)
+      Put(r.pin, 2)
+    end
+  end
+  -- Each time it opens: anything that could have kept its rows from the mouse put right (self-heal, as a /reload
+  -- would): the panel, the rows and Pins taking the mouse and enabled with their own clicks, their levels over the
+  -- panel (in the world map over the map's icons as well, its level pass run now, not a second later), and the other
+  -- pop-outs that open where it does shut (Quick Find's, the Quest Route icons and their catcher, a group's, a
+  -- button's settings).
+  function G.HealSearchPanel()
+    panel:EnableMouse(true)
+    if panel.SetAlpha then panel:SetAlpha(1) end
+    for _, r in ipairs(rows) do
+      for _, b in ipairs({ r, r.pin }) do
+        b:EnableMouse(true)
+        if b.Enable then b:Enable() end
+        if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+      end
+      if r:GetScript("OnClick") ~= RowClick then r:SetScript("OnClick", RowClick) end
+      if r.pin:GetScript("OnClick") ~= PinClick then r.pin:SetScript("OnClick", PinClick) end
+    end
+    if G.CloseMenuFlyout then G.CloseMenuFlyout() end -- (its settings flyout opens where the search does)
+    if G.HideFlyoutHint then G.HideFlyoutHint() end
+    if G.CloseQuestWays then G.CloseQuestWays() end
+    if G.quickFindOpen and G.SetQuickFindOpen then G.SetQuickFindOpen(false) end
+    local open = G.OpenGroupSlot and G.OpenGroupSlot()
+    local mine = G.QuickGroupSlotOf and G.QuickGroupSlotOf("search")
+    if open and open ~= mine and G.CloseOpenGroup then G.CloseOpenGroup() end
+    local wm = G.wmState
+    if wm and wm.on and wm.level then G.SetLevelTree(wm.level, nil, true) end
+    G.PlaceSearchLevels()
   end
   panel.none = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   panel.none:SetPoint("TOPLEFT", 16, -34)
@@ -22112,6 +22175,7 @@ function G.Init()
     -- (over the map it opens from, whatever strata that has as it opens: item 176, Kooki3z 2026-12-01, with Leatrix
     -- Plus loaded "sometimes it won't show at all": fixed at DIALOG, it drew under a map at a higher strata)
     ns.RaiseOver(self, search, "DIALOG")
+    G.HealSearchPanel()
   end)
   panel:SetScript("OnUpdate", function(self, dt)
     if self:IsMouseOver() or search:IsMouseOver() then

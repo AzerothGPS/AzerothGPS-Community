@@ -2335,3 +2335,4 @@ L["Right-click for its settings."] = "Правый щелчок: настрой�
 L["All settings for this..."] = "Все настройки этого..."
 L["Right-click any button for its settings."] = "Щёлкните правой кнопкой по любой кнопке, чтобы открыть её настройки."
 L["Right-click any button in the map menu for its settings, and a link to all of them here."] = "Щёлкните правой кнопкой по кнопке меню карты, чтобы открыть её настройки и ссылку на все настройки здесь."
+L["%s: no spot known to route to"] = "%s: место для маршрута неизвестно"

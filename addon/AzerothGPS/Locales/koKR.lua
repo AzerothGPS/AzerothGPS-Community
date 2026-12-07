@@ -2335,3 +2335,4 @@ L["Right-click for its settings."] = "오른쪽 클릭하면 설정이 열립니
 L["All settings for this..."] = "이것의 모든 설정..."
 L["Right-click any button for its settings."] = "아무 버튼이나 오른쪽 클릭하면 설정이 열립니다."
 L["Right-click any button in the map menu for its settings, and a link to all of them here."] = "지도 메뉴의 버튼을 오른쪽 클릭하면 그 설정과 여기의 전체 설정으로 가는 링크가 열립니다."
+L["%s: no spot known to route to"] = "%s: 경로를 안내할 알려진 위치가 없습니다"
