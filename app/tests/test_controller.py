@@ -605,13 +605,98 @@ def test_the_map_menu_button_opens_and_closes_the_menu_and_the_pan_moves_its_foc
     assert same(P.focus, row[1])
     _press(lua, "PADDLEFT")
     _press(lua, "PADDLEFT")
+    assert same(P.focus, G.mapButton)  # (the map menu button itself: the corner)
+    _press(lua, "PADDLEFT")
     assert same(P.focus, row[-1])  # (round to the row's last)
     _press(lua, "PADDUP")  # (from the row: the column's first)
     assert same(P.focus, col[0])
+    _press(lua, "PADDDOWN")  # (the map menu button itself: the corner, Kooki3z's rule 2026-12-06)
+    assert same(P.focus, G.mapButton)
     _press(lua, "PADDDOWN")
     assert same(P.focus, col[-1])  # (round to the column's last)
     _press(lua, "PAD4")
     assert not G.mapMenu._shown and P.focus is None and P.reticle._shown
+
+
+def _menu_open(lua, ns):
+    G, P = ns.GPS, ns.Pad
+    P.Apply()
+    _press(lua, "PAD4")
+    G.LayoutQuick()
+    _frames(lua)
+    P.Apply()
+    assert P.MenuOpen()
+
+
+def _x_on_the_map_menu_button(lua, ns):
+    same = lua.eval("rawequal")
+    G, P = ns.GPS, ns.Pad
+    _menu_open(lua, ns)
+    col, row = P.MenuParts()
+    col, row = list(col.values()), list(row.values())
+    # (the corner: down from the column's first, left from the row's first; from it up the column, right the row)
+    P.SetFocus(col[0])
+    _press(lua, "PADDDOWN")
+    assert same(P.focus, G.mapButton) and P.ring._shown
+    _press(lua, "PADDUP")
+    assert same(P.focus, col[0])
+    P.SetFocus(row[0])
+    _press(lua, "PADDLEFT")
+    assert same(P.focus, G.mapButton)
+    _press(lua, "PADDRIGHT")
+    assert same(P.focus, row[0])
+    _press(lua, "PADDLEFT")
+    # its hints: A's and X's over it, not Menu's
+    hints = [(e[1], str(e[2])) for e in P.HintTargets().values()]
+    on_it = [h for b, h in hints if same(b, G.mapButton)]
+    assert "select" in on_it and "remove" in on_it and "menu" not in on_it, on_it
+    # X: its right-click, the Map View settings (X on a button opens its settings)
+    remove = P.Key("remove")
+    assert remove
+    _press(lua, remove)
+    assert G.MenuFlyoutOpen() and str(G.menuFlyout.fid) == "mapView"
+    assert same(G.menuFlyout.owner, G.mapButton) and P.MenuOpen()
+    _press(lua, P.Key("back"))  # (B: the flyout shut, the focus still on the button)
+    assert not G.MenuFlyoutOpen() and same(P.focus, G.mapButton) and P.MenuOpen()
+    # A: opens and shuts the menu, as before
+    _press(lua, P.Key("select"))
+    assert not G.mapMenu._shown and P.focus is None
+
+
+def test_x_on_the_map_menu_button_opens_map_view(pad):
+    lua, ns = pad
+    _x_on_the_map_menu_button(lua, ns)
+    # (its tooltip in the controller's words while it's in use: X's button for it)
+    G, P = ns.GPS, ns.Pad
+    lua.execute("AGPS_MB_TIP = {} AGPS_MB_ADD = GameTooltip.AddLine "
+                "GameTooltip.AddLine = function(_, t) AGPS_MB_TIP[#AGPS_MB_TIP + 1] = tostring(t) end")
+    try:
+        G.mapButton._scripts.OnEnter(G.mapButton)
+        tip = [str(x) for x in lua.eval("AGPS_MB_TIP").values()]
+    finally:
+        lua.execute("GameTooltip.AddLine = AGPS_MB_ADD")
+    want = str(lua.eval("function(f, a) return string.format(f, a) end")(ns.L["%s: map view settings."],
+                                                                            P.ActionLabel("remove")))
+    assert want in tip and str(ns.L["Right-click for map view settings."]) not in tip, tip
+
+
+def test_x_on_the_map_menu_button_opens_map_view_in_world_map_mode(pad):
+    from test_world_map_host import SETUP
+
+    lua, ns = pad
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(SETUP)
+    was = (st.useWorldMap, st.shown, st.minimized)
+    try:
+        st.shown, st.minimized, st.useWorldMap = True, None, True
+        G.ApplySettings()
+        lua.globals().AzerothGPS_ToggleMap()
+        assert G.WorldMapHosted()
+        _x_on_the_map_menu_button(lua, ns)
+    finally:
+        lua.execute("WorldMapFrame:Hide() ToggleWorldMap = nil")
+        st.useWorldMap, st.shown, st.minimized = was
+        G.ApplySettings()
 
 
 def test_the_mouse_used_takes_the_map_menus_focus_away(pad):

@@ -21725,10 +21725,17 @@ function G.Init()
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(G.MapMenuName(), 1, 1, 1) -- (asked 2026-11-11: "Map" said nothing of what it opens)
     GameTooltip:AddLine(L["Opens the quick buttons you keep in the menu: map styles, layers, drawing a farming area and more (Options: Quick buttons). Closes after 20 seconds untouched."], nil, nil, nil, true)
-    GameTooltip:AddLine(L["Right-click for map view settings."], 0.6, 0.6, 0.6, true)
+    local P = ns.Pad
+    if P and P.used and P.ActionLabel then -- (the controller in use: its button for it, the focus on this one)
+      GameTooltip:AddLine(Format(L["%s: map view settings."], P.ActionLabel("remove")), 0.6, 0.6, 0.6, true)
+    else
+      GameTooltip:AddLine(L["Right-click for map view settings."], 0.6, 0.6, 0.6, true)
+    end
     GameTooltip:Show()
   end)
   mapButton:SetScript("OnLeave", GameTooltip_Hide)
+  -- (a controller's X on it, the focus on it in the open menu: its right-click, Pad.MenuRun, as every map menu button's)
+  mapButton.agpsRightClick = true
   G.mapButton, G.mapMenu = mapButton, menu
 
   -- (the zone under the mouse on a continent's map, beside the cursor)
