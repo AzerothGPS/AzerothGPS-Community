@@ -20,9 +20,13 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Stops keep their map icon, with a small green check in the corner.
 - Route color can match the stop's raid icon (new default), or be pink, black or rainbow for the first stop or all stops.
 - Collected data is now kept 14 days before it expires.
+- Each map layer button's right-click now shows only that layer's settings, and each layer group's button the group's; icon size is on Map Layers.
 
 ### Fixed
 
+- A map menu button's settings now close on a left-click on any button or the map, and when the map is closed or collapsed to the minimap.
+- Right-clicking a button in a map layer group's column now opens its settings instead of closing the group.
+- Fixed a Lua error from the map menu when an open button group closed as the map was laid out again.
 - Tarren Mill: routes no longer go through the chapel's walls or leave the two-story house through its back wall; they go round the buildings and out by the door.
 - Routes out of buildings inside walled keeps and forts no longer cut through the walls to the road.
 - Quest areas on the GPS map now show in the right place as soon as it opens, matching the minimap, instead of moving a moment later.

@@ -21,6 +21,7 @@
 local _, ns = ...
 local L = ns.L
 local G = ns.GPS
+local Format = ns.Format or string.format
 
 local function Opt() return ns.Options end
 local function Combat() return (InCombatLockdown and InCombatLockdown()) and true or false end
@@ -31,11 +32,74 @@ G.MENU_FLYOUTS = {
   search = { title = L["Search Places"], keys = { "searchEnemies", "useQuestieData", "searchCommonNpcs" },
     page = "General", section = L["Search"] },
   quickFind = { title = L["Quick Find"], list = "quickFind", page = "Quick buttons", section = L["Search buttons"] },
-  mapLayers = { title = L["Map Layers"], keys = { "layerRoute", "layerStops", "layerQuests", "layerQuestAreas", "poiTaxi",
-    "layerDocks", "iconSize", "herbIconOpacity", "oreIconOpacity" }, page = "Layers", section = L["What the map shows"] },
+  -- (Map Layers' own: what every icon on the map shares; each layer group and each layer has its own below. Kooki3z
+  -- 2026-12-06: "some of these mini menus are the same when really they could be more specific to the setting right
+  -- clicked")
+  mapLayers = { title = L["Map Layers"], keys = { "iconSize", "roundIcons" }, page = "Layers",
+    section = L["Icon size and shape"] },
+  -- (Route color's two under it as in Options > Map, 1.4.9: For all stops, gray under Match raid icon; First stop's
+  -- raid icon)
+  layersRoute = { title = L["Route"], keys = { "layerRoute", "layerStops", "routeColor", "routeColorAllStops",
+    "firstStopMarker", "heightProfile", "floorPicker", "showAvoided" }, page = "Map", section = L["Map style"] },
+  layersTravel = { title = L["Travel"], keys = { "poiTaxi", "layerDocks", "layerInstances", "layerCaves", "useFlights" },
+    page = "Layers", section = L["What the map shows"] },
+  layersPlaces = { title = L["Places"], keys = { "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "showCustomPins",
+    "showParty" }, page = "Layers", section = L["What the map shows"] },
+  -- (each layer's button its own, only that layer's settings: Kooki3z 2026-12-06, "clicked the top one for party
+  -- members, got options for pins, we can continue to filter more per button, only show relevant settings for that
+  -- option". Its group's button keeps them all)
+  layer_route = { title = L["Route line"], keys = { "layerRoute", "routeColor", "routeColorAllStops", "firstStopMarker",
+    "routeSlopeShade" }, page = "Map", section = L["Map style"] },
+  layer_stops = { title = L["Stops and destination"], keys = { "layerStops" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_heightProfile = { title = L["Height profile"], keys = { "heightProfile" }, page = "Map",
+    section = L["Map style"] },
+  layer_floorPicker = { title = L["Floor picker where floors stack"], keys = { "floorPicker" }, page = "Map",
+    section = L["Map style"] },
+  layer_avoided = { title = L["Enemy areas"], keys = { "showAvoided", "avoidHostile" }, page = "Routing",
+    section = L["Ways to travel"] },
+  layer_taxi = { title = L["Flight masters"], keys = { "poiTaxi", "taxiIconSize", "iconYdTaxi", "useFlights",
+    "flightMapRing" }, page = "Layers", section = L["What the map shows"] },
+  layer_docks = { title = L["Boats, zeppelins and the tram"], keys = { "layerDocks" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_instances = { title = L["Dungeons and raids"], keys = { "layerInstances", "iconYdInstances" },
+    page = "Layers", section = L["What the map shows"] },
+  -- (Routes through dungeons: no Options control of its own; its line the layer's own button's setting, G.SetLayer)
+  layer_dungeonPaths = { title = L["Routes through dungeons"], layers = { "dungeonPaths" }, keys = {}, page = "Layers",
+    section = L["What the map shows"] },
+  layer_caves = { title = L["Cave entrances"], keys = { "layerCaves", "iconYdCaves" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_labels = { title = L["Place names"], keys = { "poiLabels" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_poi = { title = L["Points of interest"], keys = { "poiPoi", "iconYdPoi" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_cityIcons = { title = L["City icons"], keys = { "layerCityIcons", "cityIconSize" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_city = { title = L["City locations"], keys = { "layerCity", "iconYdCity" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_npcs = { title = L["NPCs in buildings"], keys = { "layerNpcs" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_pins = { title = L["Pins"], keys = { "showCustomPins", "iconYdPins" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_otherPins = { title = L["Other addons' icons"], keys = { "otherAddonPins" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_party = { title = L["Party members"], keys = { "showParty" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_quests = { title = L["Quests"], keys = { "layerQuests", "iconYdQuests" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_questAreas = { title = L["Quest areas on the map"], keys = { "layerQuestAreas", "layerQuestAreasMinimap",
+    "questAreaShiftClick" }, page = "Layers", section = L["What the map shows"] },
+  layersQuestsGather = { title = L["Quests and gathering"], keys = { "layerQuests", "layerQuestAreas", "layerHerbs",
+    "layerOre", "herbIconOpacity", "oreIconOpacity" }, page = "Layers", section = L["What the map shows"] },
   gather = { title = L["Herbs, Ore and Farming"], keys = { "layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity",
     "farmNodeCooldown" }, -- (1.4.9: Skip nodes reached in the last 10 minutes, Nav's N.FarmSkipCooling)
     page = "Layers", section = L["What the map shows"] },
+  -- (Herbs' and Ore's own buttons, each only its own: Kooki3z 2026-12-06, "right clicking for herb should just be
+  -- settings for herbs, same for ores"; the group keeps both)
+  herbs = { title = L["Herbs"], keys = { "layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown" },
+    page = "Layers", section = L["What the map shows"] },
+  ore = { title = L["Ore"], keys = { "layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown" }, page = "Layers",
+    section = L["What the map shows"] },
   mapView = { title = L["Map View"], keys = { "style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap" },
     page = "Map", section = L["Map style"] },
   hearth = { title = L["Ways to travel"], keys = { "useHearthstone", "useFlights", "useTeleports", "usePartyPortals" },
@@ -45,7 +109,8 @@ G.MENU_FLYOUTS = {
   import = { title = L["Import and Share"], keys = { "acceptWay", "acceptMapPins", "acceptShared", "shareRouteSpf" },
     page = "Routing", section = L["Waypoints and sharing"] },
   guides = { title = L["Leveling guides"], keys = { "guideStepsAhead" }, page = "Routing", section = L["Leveling guides"] },
-  city = { title = L["City Locations"], keys = { "layerCity", "layerNpcs", "layerCityIcons" }, page = "Layers",
+  city = { title = L["City Locations"], keys = { "layerCity", "layerNpcs", "layerCityIcons", "cityIconSize", "iconYdCity" },
+    page = "Layers",
     section = L["What the map shows"] },
   report = { title = L["Help improve AzerothGPS"], keys = { "volunteerRole" }, page = "General",
     section = L["Help improve AzerothGPS"] },
@@ -56,6 +121,12 @@ G.MENU_FLYOUTS = {
 -- (buttons sharing another's flyout: the Map Style group is Map View's; the leveling guides' routes, Leveling guides)
 G.FLYOUT_ALIAS = { styles = "mapView", rxpRoute = "guides", zygorRoute = "guides", polestarRoute = "guides",
   questifyRoute = "guides", aprRoute = "guides", openxpRoute = "guides", flowupRoute = "guides" }
+-- Map Layers' buttons: each group's own flyout, and each layer's (G.MAP_LAYERS' ids) its kind's. None falls back on
+-- Map Layers' own (only its group, Show All and Hide All have that one).
+G.LAYER_GROUP_FLYOUT = { route = "layersRoute", travel = "layersTravel", places = "layersPlaces",
+  questsGather = "layersQuestsGather" }
+-- (each layer's button: its own, "layer_<id>" above; Herbs' and Ore's the Herbs and Ore buttons' own)
+G.LAYER_FLYOUT = { herbs = "herbs", ore = "ore" }
 G.FLYOUT_W = 250
 G.FLYOUT_IDLE = 20 -- seconds untouched (the map menu's own, MENU_IDLE)
 G.FLYOUT_HINT_SECONDS = 12
@@ -69,7 +140,11 @@ function G.FlyoutFor(id)
   id = G.FLYOUT_ALIAS[id] or id
   if G.MENU_FLYOUTS[id] then return id end
   if id:find("^cs:") then return "customSearch" end -- (a search's own button, Searches.lua)
-  if id:find("^layer_") or id:find("^layers") then return "mapLayers" end -- (Map Layers' own buttons)
+  if id == "layersShowAll" or id == "layersHideAll" then return "mapLayers" end
+  local lg = id:match("^layers_(.+)$")
+  if lg then return G.LAYER_GROUP_FLYOUT[lg] end
+  local lid = id:match("^layer_(.+)$")
+  if lid then return G.LAYER_FLYOUT[lid] end -- (one of its own, "layer_<id>", was found above)
   if id:find("^style_") then return "mapView" end
   local grp = G.QuickGroupSlotOf and G.QuickGroupSlotOf(id)
   if grp and grp.id ~= id then return G.FlyoutFor(grp.id) end
@@ -98,6 +173,17 @@ function G.FlyoutRows(fid)
     end
     return out
   end
+  -- (a layer with no Options control: its own button's setting, as its button sets it)
+  for _, lid in ipairs(def.layers or {}) do
+    local e = G.layerById and G.layerById[lid]
+    if e then
+      local need = e.needs
+      out[#out + 1] = { kind = "check", label = e.label, tip = e.tip, key = e.key, layer = lid,
+        get = function() return G.LayerSet(lid) end,
+        set = function(v) G.SetLayer(lid, v and true or false) end,
+        enabled = need and function() return G.LayerOn(need) end or nil }
+    end
+  end
   local O = Opt()
   for _, key in ipairs(def.keys or {}) do
     local ok, c = pcall(function() return O and O.SettingSpec and O.SettingSpec(key) or nil end)
@@ -105,6 +191,8 @@ function G.FlyoutRows(fid)
       local r = {}
       for k, v in pairs(c.spec) do r[k] = v end
       r.key = key
+      -- (how far out a kind of icon shows: its slider's name is the kind's, the same as its check box's beside it)
+      if key:find("^iconYd") then r.label = Format(L["%s: how far out"], r.label or "") end
       out[#out + 1] = r
     end
   end
@@ -426,10 +514,20 @@ local function Build()
     f:RegisterEvent("PLAYER_REGEN_DISABLED")
     pcall(f.RegisterEvent, f, "GLOBAL_MOUSE_DOWN")
   end
-  f:SetScript("OnEvent", function(self, event)
+  -- (a mouse button down anywhere off it shuts it; a left one on its own button too, which goes on to do its own job:
+  -- Kooki3z 2026-12-06, "it only closes on right click. Also close it if any button is left clicked". A right one on
+  -- its button is the right-click's own: shut or opened again by it, G.ToggleMenuFlyout. Nothing caught: the click
+  -- goes on to what's under it, the map's own included)
+  f:SetScript("OnEvent", function(self, event, button)
     if not self:IsShown() then return end
     if event == "PLAYER_REGEN_DISABLED" then G.CloseMenuFlyout() return end
-    if event == "GLOBAL_MOUSE_DOWN" and not G.MenuFlyoutMouseOver() then G.CloseMenuFlyout() end
+    if event == "GLOBAL_MOUSE_DOWN" then
+      if button == "LeftButton" then
+        if not Over(self) then G.CloseMenuFlyout() end
+      elseif not G.MenuFlyoutMouseOver() then
+        G.CloseMenuFlyout()
+      end
+    end
   end)
   f:SetScript("OnUpdate", function(self, dt)
     local owner = self.owner
@@ -458,6 +556,26 @@ local function Build()
   return f
 end
 
+-- A Map Layers group's button that button `id` is out of (a layer's, in its group's own column or row), or nil.
+local function SubParent(id)
+  for _, t in pairs(G.QUICK or {}) do
+    if type(t) == "table" and t.subMembers then
+      for _, sid in ipairs(t.subMembers) do
+        if sid == id then return t end
+      end
+    end
+  end
+  return nil
+end
+-- The map menu group button `id` is in, a layer's button its group button's (kept out while its flyout is).
+local function GroupOf(id)
+  local grp = G.QuickGroupSlotOf and G.QuickGroupSlotOf(id)
+  if grp then return grp end
+  local sub = SubParent(id)
+  return sub and G.QuickGroupSlotOf and G.QuickGroupSlotOf(sub.id) or nil
+end
+G.FlyoutGroupOf = GroupOf
+
 -- Where its button is: in a column (going up) the flyout opens to its right, in a row (going right) above it. A
 -- group's member is in the other way from its group.
 local function Column(id)
@@ -467,6 +585,9 @@ local function Column(id)
   if not where then
     local grp = G.QuickGroupSlotOf and G.QuickGroupSlotOf(id)
     if grp then return not (grp.where == "barUp" or grp.where == "menuUp") end
+    -- (a layer's, out from its group's button the other way again: a column from a row; beside it, not over the next)
+    grp = GroupOf(id)
+    if grp then return grp.where == "barUp" or grp.where == "menuUp" end
   end
   return where == "barUp" or where == "menuUp"
 end
@@ -516,7 +637,9 @@ function G.OpenMenuFlyout(id, owner)
     if sp.box and sp.box.ClearFocus then sp.box:ClearFocus() end
     sp:Hide()
   end
-  local grp = G.QuickGroupSlotOf and G.QuickGroupSlotOf(id)
+  -- (a layer's button in Map Layers' column: its group, and its column with it, stay out. Kooki3z 2026-12-06: right-click
+  -- on one shut the menu's group, its button gone with it, so no flyout)
+  local grp = GroupOf(id)
   local open = G.OpenGroupSlot and G.OpenGroupSlot()
   if open and open ~= grp and G.CloseOpenGroup then G.CloseOpenGroup() end
   if GameTooltip:GetOwner() == owner then GameTooltip:Hide() end

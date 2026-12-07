@@ -142,9 +142,9 @@ def test_every_map_menu_button_has_a_flyout(g):
         assert str(f.title._text) == str(G.MENU_FLYOUTS[fid].title)
         _right_click(b)  # (again: shut)
         assert not G.MenuFlyoutOpen(), sid
-    # a group's members share its flyout: Herbs and Ore in Herbs, Ore and Farming; Map Layers' own buttons
-    assert G.FlyoutFor("herbs") == "gather" and G.FlyoutFor("farm") == "gather"
-    assert G.FlyoutFor("layer_quests") == "mapLayers" and G.FlyoutFor("style_minimap") == "mapView"
+    # a group's members share its flyout: Herbs and Ore in Herbs, Ore and Farming; Map Layers' buttons their own kind's
+    assert G.FlyoutFor("herbs") == "herbs" and G.FlyoutFor("ore") == "ore" and G.FlyoutFor("farm") == "gather"
+    assert G.FlyoutFor("layer_quests") == "layer_quests" and G.FlyoutFor("style_minimap") == "mapView"
 
 
 def test_the_flyouts_hold_the_asked_for_settings(g):
@@ -158,9 +158,9 @@ def test_the_flyouts_hold_the_asked_for_settings(g):
     assert keys("pauseRoute") == ["autoPauseRouting", "autoPauseSeconds", "stutterPause"]
     assert keys("import")[:3] == ["acceptWay", "acceptMapPins", "acceptShared"]
     assert keys("gather") == ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown"]
-    assert {"iconSize", "herbIconOpacity", "oreIconOpacity", "layerQuests"} <= set(keys("mapLayers"))
+    assert keys("mapLayers") == ["iconSize", "roundIcons"]
     assert keys("mapView") == ["style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap"]
-    kinds = {str(r.key): str(r.kind) for r in _vals(G.FlyoutRows("mapLayers"))}
+    kinds = {str(r.key): str(r.kind) for fid in ("mapLayers", "layer_quests", "gather") for r in _vals(G.FlyoutRows(fid))}
     assert kinds["iconSize"] == "choice" and kinds["herbIconOpacity"] == "slider" and kinds["layerQuests"] == "check"
     # Quick Find: which places it lists, a line each
     qf = _vals(G.FlyoutRows("quickFind"))
@@ -199,7 +199,7 @@ def test_no_setting_key_changed_and_each_flyout_line_is_an_options_control(g):
             assert c is not None and c.spec is not None and not c.mirror, (fid, key)
     # (the second control is the Options control's own: the same get and set)
     c = O.SettingSpec("layerQuests")
-    row = next(r for r in _vals(G.FlyoutRows("mapLayers")) if str(r.key) == "layerQuests")
+    row = next(r for r in _vals(G.FlyoutRows("layer_quests")) if str(r.key) == "layerQuests")
     assert lua.eval("rawequal")(row.get, c.spec.get) and lua.eval("rawequal")(row.set, c.spec.set)
 
 
@@ -209,7 +209,7 @@ def test_a_check_box_changes_the_setting_and_options_follow(g):
     was = st.layerQuests
     try:
         st.layerQuests = True
-        _right_click(_button(ns, "mapLayers"))
+        _right_click(_button(ns, "layers_questsGather"))
         r = _line(ns, "layerQuests")
         assert r.box._checked is True
         r.box._checked = False  # (the game ticks it, then OnClick)
@@ -634,7 +634,7 @@ def test_in_world_map_mode_too(g):
         G.ApplySettings()
         lua.globals().AzerothGPS_ToggleMap()
         assert G.WorldMapHosted()
-        b = _button(ns, "mapLayers")
+        b = _button(ns, "layers_travel")
         _right_click(b)
         f = G.menuFlyout
         assert G.MenuFlyoutOpen()
@@ -731,3 +731,464 @@ def test_draw_a_farming_areas_right_click_stays_its_whole_zone_and_its_group_kee
     _open_farm_button(lua, ns)
     _right_click(_button(ns, "gather"))
     assert G.MenuFlyoutOpen() and str(G.menuFlyout.fid) == "gather"
+
+
+# (Kooki3z on live 2026-12-06: "when these pop ups are up, it only closes on right click. Also close it if any button is
+# left clicked as well or the map is closed/collapsed to minimap")
+def _over(lua, f, on):
+    """The mouse over frame `f` (True / False), or as the stand-in game has it (None)."""
+    lua.eval("function(f, on) if on == nil then f.IsMouseOver = nil else f.IsMouseOver = function() return on end end end")(
+        f, on)
+
+
+def _left_click_shuts_it(lua, ns):
+    G = ns.GPS
+    fire = lua.eval("AGPS_FIRE")
+    ids = _menu_ids(ns) + ["mapView"]
+    for sid in ids:
+        b = _button(ns, sid)
+        _right_click(_button(ns, "gather"))  # (Herbs, Ore and Farming's, as in his screenshot)
+        assert G.MenuFlyoutOpen()
+        shown = b._shown
+        b.Show(b)  # (as it is while it's clicked)
+        _over(lua, b, True)  # (the mouse on that button: its own included)
+        try:
+            fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+            assert not G.MenuFlyoutOpen(), sid
+        finally:
+            _over(lua, b, None)
+            b._shown = shown
+    # its own button: the left button down on it shuts it, and its click does its own job (Search Places: the search)
+    sb = _button(ns, "search")
+    G.searchPanel.Hide(G.searchPanel)
+    _right_click(sb)
+    _over(lua, sb, True)
+    try:
+        fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        assert not G.MenuFlyoutOpen()
+        sb._scripts.OnClick(sb, "LeftButton")
+    finally:
+        _over(lua, sb, None)
+    assert G.searchPanel.IsShown(G.searchPanel)
+    G.searchPanel.Hide(G.searchPanel)
+    # a click on the flyout itself keeps it; a right button down on its own button too (its right-click shuts it)
+    b = _button(ns, "gather")
+    _right_click(b)
+    f = G.menuFlyout
+    _over(lua, f, True)
+    try:
+        fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        assert G.MenuFlyoutOpen()
+    finally:
+        _over(lua, f, None)
+    b.Show(b)  # (the menu's drawer may have tucked it in: shown, as it is while it's clicked)
+    _over(lua, b, True)
+    try:
+        fire("GLOBAL_MOUSE_DOWN", "RightButton")
+        assert G.MenuFlyoutOpen()
+        _right_click(b)
+        assert not G.MenuFlyoutOpen()
+    finally:
+        _over(lua, b, None)
+
+
+def test_a_left_click_on_any_button_or_the_map_shuts_it(g):
+    lua, ns = g
+    _left_click_shuts_it(lua, ns)
+
+
+def test_the_map_closed_shuts_it(g):
+    lua, ns = g
+    G = ns.GPS
+    frame = lua.eval("AzerothGPSFrame")
+    _right_click(_button(ns, "gather"))
+    assert G.MenuFlyoutOpen()
+    frame._scripts.OnHide(frame)  # (the map's window closed)
+    assert not G.MenuFlyoutOpen()
+    _right_click(_button(ns, "import"))
+    G.hudLayer._scripts.OnHide(G.hudLayer)
+    assert not G.MenuFlyoutOpen()
+
+
+def test_collapsed_to_the_minimap_shuts_it(g):
+    from test_map_redraw import MM_SETUP
+
+    lua, ns = g
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(MM_SETUP)
+    was = (st.replaceMinimap, st.replaceMinimapKeepSquare)
+    try:
+        st.replaceMinimap, st.replaceMinimapKeepSquare = True, False
+        G.ApplySettings()
+        G.SetMinimapExpanded(True)
+        assert G.mmState.expanded
+        _right_click(_button(ns, "gather"))
+        assert G.MenuFlyoutOpen()
+        G.SetMinimapExpanded(False)
+        assert not G.MenuFlyoutOpen()
+    finally:
+        st.replaceMinimap, st.replaceMinimapKeepSquare = was
+        G.ApplySettings()
+
+
+def test_in_world_map_mode_a_left_click_or_the_world_map_closed_shuts_it(g):
+    from test_world_map_host import SETUP
+
+    lua, ns = g
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(SETUP)
+    was = (st.useWorldMap, st.shown, st.minimized)
+    try:
+        st.shown, st.minimized, st.useWorldMap = True, None, True
+        G.ApplySettings()
+        lua.globals().AzerothGPS_ToggleMap()
+        assert G.WorldMapHosted()
+        _left_click_shuts_it(lua, ns)
+        _right_click(_button(ns, "gather"))
+        assert G.MenuFlyoutOpen()
+        wm = lua.eval("WorldMapFrame")
+        wm._scripts.OnHide(wm)  # (the world map closed)
+        assert not G.MenuFlyoutOpen()
+    finally:
+        lua.execute("WorldMapFrame:Hide() ToggleWorldMap = nil")
+        st.useWorldMap, st.shown, st.minimized = was
+        G.ApplySettings()
+
+
+# Each button's own settings (Kooki3z 2026-12-06: "some of these mini menus are the same when really they could be more
+# specific to the setting right clicked. for example, only route related ones ... for right clicking route"). Map
+# Layers' own: what every icon shares (Icon size); each group and each layer its kind's.
+OWN_FLYOUTS = {
+    "mapLayers": ("mapLayers", ["iconSize", "roundIcons"]),
+    "layersShowAll": ("mapLayers", None),
+    "layersHideAll": ("mapLayers", None),
+    "layers_route": ("layersRoute", ["layerRoute", "layerStops", "routeColor", "routeColorAllStops", "firstStopMarker",
+                                     "heightProfile", "floorPicker", "showAvoided"]),
+    "layers_travel": ("layersTravel", ["poiTaxi", "layerDocks", "layerInstances", "layerCaves", "useFlights"]),
+    "layers_places": ("layersPlaces", ["poiLabels", "poiPoi", "layerCityIcons", "layerCity", "showCustomPins",
+                                       "showParty"]),
+    "layers_questsGather": ("layersQuestsGather", ["layerQuests", "layerQuestAreas", "layerHerbs", "layerOre",
+                                                   "herbIconOpacity", "oreIconOpacity"]),
+    # (each layer's button: only its own settings, Kooki3z 2026-12-06: "clicked the top one for party members, got
+    # options for pins ... only show relevant settings for that option")
+    "layer_route": ("layer_route", ["layerRoute", "routeColor", "routeColorAllStops", "firstStopMarker",
+                                    "routeSlopeShade"]),
+    "layer_stops": ("layer_stops", ["layerStops"]),
+    "layer_heightProfile": ("layer_heightProfile", ["heightProfile"]),
+    "layer_floorPicker": ("layer_floorPicker", ["floorPicker"]),
+    "layer_avoided": ("layer_avoided", ["showAvoided", "avoidHostile"]),
+    "layer_taxi": ("layer_taxi", ["poiTaxi", "taxiIconSize", "iconYdTaxi", "useFlights", "flightMapRing"]),
+    "layer_docks": ("layer_docks", ["layerDocks"]),
+    "layer_instances": ("layer_instances", ["layerInstances", "iconYdInstances"]),
+    "layer_dungeonPaths": ("layer_dungeonPaths", ["showDungeonPaths"]),
+    "layer_caves": ("layer_caves", ["layerCaves", "iconYdCaves"]),
+    "layer_labels": ("layer_labels", ["poiLabels"]),
+    "layer_poi": ("layer_poi", ["poiPoi", "iconYdPoi"]),
+    "layer_cityIcons": ("layer_cityIcons", ["layerCityIcons", "cityIconSize"]),
+    "layer_city": ("layer_city", ["layerCity", "iconYdCity"]),
+    "layer_npcs": ("layer_npcs", ["layerNpcs"]),
+    "layer_pins": ("layer_pins", ["showCustomPins", "iconYdPins"]),
+    "layer_otherPins": ("layer_otherPins", ["otherAddonPins"]),
+    "layer_party": ("layer_party", ["showParty"]),
+    "layer_quests": ("layer_quests", ["layerQuests", "iconYdQuests"]),
+    "layer_questAreas": ("layer_questAreas", ["layerQuestAreas", "layerQuestAreasMinimap", "questAreaShiftClick"]),
+    "layer_herbs": ("herbs", ["layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown"]),
+    "layer_ore": ("ore", ["layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown"]),
+    # (Herbs' and Ore's own buttons in Herbs, Ore and Farming: each only its own; the group both)
+    "herbs": ("herbs", None),
+    "ore": ("ore", None),
+    "gather": ("gather", ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown"]),
+}
+NEW_TITLES = ["%s: how far out"]
+
+
+def test_each_map_layers_button_opens_its_own_settings(g):
+    lua, ns = g
+    G = ns.GPS
+    # every layer and group of Map Layers is listed here: none left on another's
+    want = {"layer_" + str(e.id) for e in _vals(G.MAP_LAYERS)} | {"layers_" + str(lg.id) for lg in _vals(G.LAYER_GROUPS)}
+    assert want <= set(OWN_FLYOUTS), want - set(OWN_FLYOUTS)
+    for sid, (fid, keys) in OWN_FLYOUTS.items():
+        assert G.FlyoutFor(sid) == fid, sid
+        t = G.QuickById(sid)
+        b = t.button if t and t.button else _button(ns, sid)
+        assert b.agpsRightClick, sid
+        _right_click(b)
+        f = G.menuFlyout
+        assert G.MenuFlyoutOpen() and str(f.fid) == fid, sid
+        lines = _lines(ns)
+        assert str(lines[-1].kind) == "link", sid
+        got = [str(r.spec.key) for r in lines[:-1]]
+        assert 1 <= len(got) <= 8, (sid, got)  # (the Route group's: Route color's two under it, 1.4.9)
+        if keys is not None:
+            assert got == keys, (sid, got)
+        G.CloseMenuFlyout()
+
+
+def test_no_button_falls_back_on_map_layers_own(g):
+    lua, ns = g
+    G = ns.GPS
+    ids = _menu_ids(ns) + [str(t.id) for t in G.QUICK.values()
+                           if t.nested or (G.QuickGroupSlotOf(str(t.id)) and not (t.companion or t.custom or t.dev))]
+    shared = sorted(sid for sid in ids if G.FlyoutFor(sid) == "mapLayers")
+    assert shared == ["layersHideAll", "layersShowAll", "mapLayers"], shared
+    assert G.FlyoutFor("layer_noSuchLayer") is None and G.FlyoutFor("layers_noSuchGroup") is None
+    # each layer's button: its own layer's line first, and no other layer's (Party members: no Pins)
+    mains = {str(e.id): str(e.key) for e in _vals(G.MAP_LAYERS)}
+    for lid, main in mains.items():
+        fid = G.FlyoutFor("layer_" + lid)
+        assert fid not in ("layersRoute", "layersTravel", "layersPlaces", "layersQuestsGather", "gather"), lid
+        keys = [str(r.key) for r in _vals(G.FlyoutRows(fid))]
+        assert keys[0] == main, (lid, keys)
+        others = set(mains.values()) - {main}
+        assert not others & set(keys), (lid, others & set(keys))
+    # Icon size: Map Layers' own only
+    assert [fid for fid, d in G.MENU_FLYOUTS.items() if "iconSize" in [str(k) for k in _vals(d["keys"])]] == ["mapLayers"]
+
+
+def test_how_far_out_sliders_say_which_icons_and_the_new_names_are_translated(g):
+    lua, ns = g
+    G = ns.GPS
+    rows = {str(r.key): r for r in _vals(G.FlyoutRows("layer_instances"))}
+    assert str(rows["iconYdInstances"].label) == "Dungeons and raids: how far out"
+    assert str(rows["layerInstances"].label) == "Dungeons and raids"
+    rows = {str(r.key): r for r in _vals(G.FlyoutRows("layer_caves"))}
+    assert str(rows["iconYdCaves"].label) == "Cave entrances: how far out"
+    import pathlib
+    loc = pathlib.Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Locales"
+    for code in ("deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"):
+        text = (loc / (code + ".lua")).read_text(encoding="utf-8")
+        for s in NEW_TITLES:
+            assert 'L["%s"] = "' % s in text, (code, s)
+
+
+def _group_members_keep_their_group_out(lua, ns):
+    """Every group's buttons, and Map Layers' groups' own columns: a right-click opens that button's flyout beside it,
+    the group (and the column it's in) staying out; a click on the flyout keeps it; a left button down on the button
+    shuts it, the column still out (Kooki3z 2026-12-06: a right-click in the column shut the menu's group, no flyout)."""
+    G = ns.GPS
+    fire = lua.eval("AGPS_FIRE")
+    same = lua.eval("rawequal")
+    checked = 0
+    for gid, grp in G.groupOf.items():
+        gid = str(gid)
+        if grp.keep:  # (Map Editing: open on its own)
+            continue
+        G.CloseOpenGroup()
+        grp.button.Show(grp.button)  # (in the open menu)
+        G.ToggleGroup(grp)
+        assert same(G.OpenGroupSlot(), grp), gid
+        for m in _vals(grp.members):
+            mid = str(m.id)
+            if not (m.button and m.button._shown and G.FlyoutFor(mid)) or m.rightClick:  # (Draw a Farming Area: its own)
+                continue
+            targets = [(mid, m.button, None)]
+            if m.subMembers:
+                targets += [(str(x), G.QuickById(str(x)).button, m) for x in _vals(m.subMembers)]
+            for sid, b, parent in targets:
+                if parent is not None and not same(G.OpenSubSlot(), parent):
+                    G.ToggleSubGroup(parent)
+                if parent is not None:
+                    assert same(G.OpenSubSlot(), parent) and b._shown, sid
+                _over(lua, b, True)
+                try:
+                    fire("GLOBAL_MOUSE_DOWN", "RightButton")
+                    _right_click(b)
+                finally:
+                    _over(lua, b, None)
+                f = G.menuFlyout
+                assert G.MenuFlyoutOpen() and str(f.fid) == G.FlyoutFor(sid), (gid, sid)
+                assert same(f.owner, b), sid
+                assert same(G.OpenGroupSlot(), grp), (gid, sid)  # (the group still out)
+                assert b._shown, sid
+                if parent is not None:
+                    assert same(G.OpenSubSlot(), parent), sid  # (its column still out)
+                    if str(grp.where) in ("barUp", "menuUp"):  # (the group a row: the column goes up; beside it)
+                        pt = f._pt
+                        assert str(pt[1]) == "BOTTOMLEFT" and str(pt[3]) == "BOTTOMRIGHT", (sid, str(pt[1]), str(pt[3]))
+                # a click on the flyout keeps it
+                _over(lua, f, True)
+                try:
+                    fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+                finally:
+                    _over(lua, f, None)
+                assert G.MenuFlyoutOpen(), sid
+                checked += 1
+                # a left button down on the button: shut, the column still out
+                _over(lua, b, True)
+                try:
+                    fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+                finally:
+                    _over(lua, b, None)
+                assert not G.MenuFlyoutOpen(), sid
+                if parent is not None:
+                    assert same(G.OpenSubSlot(), parent), sid
+        G.CloseOpenGroup()
+    return checked
+
+
+def test_right_click_in_a_groups_column_opens_its_flyout_and_keeps_the_column(g):
+    lua, ns = g
+    G = ns.GPS
+    n = _group_members_keep_their_group_out(lua, ns)
+    assert n >= 30, n  # (every layer's and every group member's)
+    # a layer's left-click still toggles it, its column out
+    same = lua.eval("rawequal")
+    gb = G.groupOf["mapLayers"].button
+    gb.Show(gb)
+    G.ToggleGroup(G.groupOf["mapLayers"])
+    t = G.QuickById("layers_questsGather")
+    G.ToggleSubGroup(t)
+    b = G.QuickById("layer_herbs").button
+    was = G.LayerSet("herbs")
+    try:
+        b._scripts.OnClick(b, "LeftButton")
+        assert G.LayerSet("herbs") != was and same(G.OpenSubSlot(), t)
+    finally:
+        G.SetLayer("herbs", was)
+        G.CloseOpenGroup()
+
+
+def test_right_click_in_a_groups_column_in_world_map_mode_too(g):
+    from test_world_map_host import SETUP
+
+    lua, ns = g
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(SETUP)
+    was = (st.useWorldMap, st.shown, st.minimized)
+    try:
+        st.shown, st.minimized, st.useWorldMap = True, None, True
+        G.ApplySettings()
+        lua.globals().AzerothGPS_ToggleMap()
+        assert G.WorldMapHosted()
+        assert _group_members_keep_their_group_out(lua, ns) >= 30
+    finally:
+        lua.execute("WorldMapFrame:Hide() ToggleWorldMap = nil")
+        st.useWorldMap, st.shown, st.minimized = was
+        G.ApplySettings()
+
+
+def test_herbs_and_ore_each_only_their_own(g):
+    lua, ns = g
+    G = ns.GPS
+    herb = [str(k) for k in _vals(G.MENU_FLYOUTS["herbs"]["keys"])]
+    ore = [str(k) for k in _vals(G.MENU_FLYOUTS["ore"]["keys"])]
+    assert herb == ["layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown"], herb
+    assert ore == ["layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown"], ore
+    for sid, fid in (("herbs", "herbs"), ("ore", "ore"), ("layer_herbs", "herbs"), ("layer_ore", "ore"),
+                     ("gather", "gather"), ("farm", "gather"), ("nodeFind", "gather")):
+        assert G.FlyoutFor(sid) == fid, sid
+    assert str(G.MENU_FLYOUTS["herbs"].title) == "Herbs" and str(G.MENU_FLYOUTS["ore"].title) == "Ore"
+
+
+def test_the_party_members_button_is_the_top_of_places_and_opens_only_party_members(g):
+    """Kooki3z 2026-12-06: "clicked the top one for party members, got options for pins". The Places column goes up:
+    its top button is Party members (the priest class icon); it opened the shared "Pins and party" flyout, Pins its first
+    line. Now its own: Party members only."""
+    lua, ns = g
+    G = ns.GPS
+    sub = [str(x) for x in _vals(G.QuickById("layers_places").subMembers)]
+    assert sub[-1] == "layer_party" and str(G.QuickById("layer_party").icon) == "atlas:classicon-priest"
+    _right_click(G.QuickById("layer_party").button)
+    assert str(G.menuFlyout.title._text) == "Party members"
+    assert [str(r.spec.key) for r in _lines(ns)[:-1]] == ["showParty"]
+    G.CloseMenuFlyout()
+
+
+def test_routes_through_dungeons_line_is_its_layer_buttons_own(g):
+    lua, ns = g
+    G = ns.GPS
+    was = G.LayerSet("dungeonPaths")
+    instances = G.LayerSet("instances")
+    try:
+        G.SetLayer("instances", True)
+        _right_click(G.QuickById("layer_dungeonPaths").button)
+        (r,) = [r for r in _lines(ns) if r.spec]
+        assert str(r.spec.key) == "showDungeonPaths" and r.agpsOn is not False
+        r.box._checked = not was
+        r.box._scripts.OnClick(r.box)
+        assert G.LayerSet("dungeonPaths") == (not was)
+        G.SetLayer("instances", False)  # (it needs Dungeons and raids: gray)
+        G.menuFlyout.Refresh(G.menuFlyout)
+        assert r.agpsOn is False
+    finally:
+        G.CloseMenuFlyout()
+        G.SetLayer("dungeonPaths", was)
+        G.SetLayer("instances", instances)
+
+
+def test_the_groups_tick_survives_the_layout_shutting_its_group(g):
+    """Kooki3z 2026-12-06 on live: "GPSFrame.lua:23224: attempt to index upvalue 'openGroup' (a nil value)", the map
+    buttons' group tick. Asking a button where the mouse is can make the game lay the map out first, `top`'s
+    OnSizeChanged (G.LayoutQuick), and that shuts a group whose button is hidden (the menu shut meanwhile): the group
+    gone in the middle of the tick. The tick does nothing more then; a group still open goes on as before."""
+    lua, ns = g
+    G = ns.GPS
+    same = lua.eval("rawequal")
+    grp = G.groupOf["mapLayers"]
+    drv = G.groupDriver
+    top = drv.GetParent(drv)
+    G.mapMenu.Show(G.mapMenu)
+    G.LayoutQuick()
+    grp.button.Show(grp.button)
+    G.ToggleGroup(grp)
+    assert same(G.OpenGroupSlot(), grp)
+    # (the layout run from inside the mouse check, as the game does: the menu shut meanwhile)
+    lua.eval("""function(b, menu, top)
+      b.IsMouseOver = function(self)
+        menu:Hide()
+        top._scripts.OnSizeChanged(top)
+        return false
+      end
+    end""")(grp.button, G.mapMenu, top)
+    try:
+        drv._scripts.OnUpdate(drv, 0.1)  # (raised "attempt to index upvalue 'openGroup'" before)
+        assert G.OpenGroupSlot() is None
+    finally:
+        lua.eval("function(b) b.IsMouseOver = nil end")(grp.button)
+    # a group left open: its tick as ever, shut after GROUP_IDLE untouched
+    G.mapMenu.Show(G.mapMenu)
+    G.LayoutQuick()
+    grp.button.Show(grp.button)
+    G.ToggleGroup(grp)
+    assert same(G.OpenGroupSlot(), grp)
+    drv._scripts.OnUpdate(drv, 0.1)
+    assert same(G.OpenGroupSlot(), grp)
+    drv._scripts.OnUpdate(drv, G.GROUP_IDLE + 1)
+    assert G.OpenGroupSlot() is None
+    G.mapMenu.Hide(G.mapMenu)
+
+
+def test_route_color_s_two_sit_under_it_and_for_all_stops_grays_under_match_raid_icon(g):
+    """#1172 (1.4.9): For all stops and First stop's raid icon under Route color, in Options > Map and in the route
+    flyouts the same: Options' own controls, For all stops gray while Match raid icon is picked."""
+    lua, ns = g
+    G, st = ns.GPS, ns.settings.gps
+    was = (st.routeColor, st.routeColorAllStops, st.firstStopMarker)
+    try:
+        for fid in ("layer_route", "layersRoute"):
+            keys = [str(r.key) for r in _vals(G.FlyoutRows(fid))]
+            i = keys.index("routeColor")
+            assert keys[i + 1:i + 3] == ["routeColorAllStops", "firstStopMarker"], (fid, keys)
+        st.routeColor = "marker"
+        _right_click(G.QuickById("layer_route").button)
+        box = _line(ns, "routeColorAllStops")
+        assert box.agpsOn is False and box.box._enabled is False
+        before = st.routeColorAllStops
+        assert not G.FlyoutActivate(box) and st.routeColorAllStops == before
+        pick = _line(ns, "routeColor")
+        pick.pick._scripts.OnClick(pick.pick, "LeftButton")  # (Match raid icon -> Pink)
+        assert st.routeColor == "pink"
+        box = _line(ns, "routeColorAllStops")
+        assert box.agpsOn is True
+        box.box._checked = not before
+        box.box._scripts.OnClick(box.box)
+        assert st.routeColorAllStops == (not before)
+        first = _line(ns, "firstStopMarker")
+        assert str(first.spec.kind) == "choice"
+        f0 = st.firstStopMarker
+        first.pick._scripts.OnClick(first.pick, "LeftButton")
+        assert st.firstStopMarker != f0
+    finally:
+        G.CloseMenuFlyout()
+        st.routeColor, st.routeColorAllStops, st.firstStopMarker = was

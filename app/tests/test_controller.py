@@ -2746,6 +2746,147 @@ def test_the_show_hide_keys_set_key_takes_a_controller_button_too(pad):
         _ungame(lua)
 
 
+# Every map menu button's settings flyout with the controller (Kooki3z 2026-12-06: "any dropdowns added are staying
+# compatible with controller mode UI correct?"): X on the button in focus (a layer's in its group's column too) opens
+# it, beside it, the column still out; the d-pad moves down its lines; A toggles a check box, left and right move a
+# slider and step a choice (Route color's list), A on "All settings for this..." opens Options; B shuts it, the focus
+# back on its button, the column still out. The hints: A's over the line picked, Back's over the button.
+def _flyout_owners(ns):
+    """(id, its group or None, the group's member it's out of or None) for one button of each flyout, every layer's
+    column's included."""
+    G = ns.GPS
+    out, seen = [], set()
+    for gid, grp in G.groupOf.items():
+        if grp.keep or str(grp.where) == "hidden":  # (Map Editing; a group not in the menu: Map Style's, Map View now)
+            continue
+        for m in grp.members.values():
+            mid = str(m.id)
+            if m.rightClick:  # (Draw a Farming Area: its own right-click)
+                continue
+            fid = G.FlyoutFor(mid)
+            if fid and fid not in seen:
+                seen.add(fid)
+                out.append((mid, grp, None))
+            for sid in (m.subMembers.values() if m.subMembers else []):
+                sid = str(sid)
+                fid = G.FlyoutFor(sid)
+                if fid and fid not in seen:
+                    seen.add(fid)
+                    out.append((sid, grp, m))
+    for gid in G.groupOf.keys():
+        fid = G.FlyoutFor(str(gid))
+        if fid and fid not in seen and not G.groupOf[gid].keep and str(G.groupOf[gid].where) != "hidden":
+            seen.add(fid)
+            out.append((str(gid), None, None))
+    out.append(("mapView", None, None))  # (the map menu button's own: Map View, a choice and checks)
+    return out
+
+
+def _pad_works_each_flyout(lua, ns):
+    same = lua.eval("rawequal")
+    G, P, st = ns.GPS, ns.Pad, ns.settings.gps
+    O = ns.Options
+    _menu_open(lua, ns)
+    owners = _flyout_owners(ns)
+    kinds = set()
+    for sid, grp, parent in owners:
+        G.CloseOpenGroup()
+        if grp is not None:
+            grp.button.Show(grp.button)
+            G.ToggleGroup(grp)
+            if parent is not None:
+                G.ToggleSubGroup(parent)
+            b = (G.QuickById(sid).button if G.QuickById(sid) else None)
+        elif sid == "mapView":
+            b = G.mapButton
+        else:
+            b = G.groupOf[sid].button
+            b.Show(b)
+        assert b is not None and b._shown, sid
+        P.SetFocus(b)
+        assert same(P.focus, b) and b.agpsRightClick, sid
+        _press(lua, P.Key("remove"))  # (X: its right-click)
+        assert G.MenuFlyoutOpen() and str(G.menuFlyout.fid) == G.FlyoutFor(sid), sid
+        f = G.menuFlyout
+        assert same(f.owner, b), sid
+        if parent is not None:
+            assert same(G.OpenSubSlot(), parent) and b._shown, sid  # (the column still out)
+        lines = list(f.lines.values())
+        for i, r in enumerate(lines):
+            if i:  # (the first picked as it opens with the controller)
+                _press(lua, "PADDDOWN")
+            sel = G.FlyoutSelected()
+            assert same(sel, r), (sid, i)
+            hints = [(e[1], str(e[2])) for e in P.HintTargets().values()]
+            assert any(same(h[0], r) and h[1] == "select" for h in hints), (sid, i)
+            assert any(same(h[0], b) and h[1] == "back" for h in hints), (sid, i)
+            if str(r.kind) == "link":
+                continue
+            key = str(r.spec.key)
+            kind = str(r.spec.kind)
+            on = r.agpsOn is not False
+            before = st[key]
+            if kind == "check":
+                _press(lua, P.Key("select"))
+                if on:
+                    assert st[key] != before or (before is None), (sid, key)
+                    _press(lua, P.Key("select"))
+                    assert (st[key] is not False) == (before is not False), (sid, key)
+                else:
+                    assert st[key] == before, (sid, key)
+            else:
+                _press(lua, "PADDRIGHT")
+                moved = st[key] != before
+                if on and not moved:  # (a slider at its top: down instead)
+                    _press(lua, "PADDLEFT")
+                    moved = st[key] != before
+                assert moved == on, (sid, key, before, st[key])
+                st[key] = before
+                G.FlyoutChanged(G.menuFlyout)
+            kinds.add(kind)
+            assert G.MenuFlyoutOpen() and P.MenuOpen(), (sid, key)
+        # B: shut, the focus on its button, its column still out
+        _press(lua, P.Key("back"))
+        assert not G.MenuFlyoutOpen() and same(P.focus, b) and P.MenuOpen(), sid
+        if parent is not None:
+            assert same(G.OpenSubSlot(), parent), sid
+    assert {"check", "slider", "choice"} <= kinds, kinds
+    # A on "All settings for this...": Options at its section, the flyout shut
+    sid, grp, parent = "layer_route", G.groupOf["mapLayers"], G.QuickById("layers_route")
+    G.CloseOpenGroup()
+    grp.button.Show(grp.button)
+    G.ToggleGroup(grp)
+    G.ToggleSubGroup(parent)
+    b = G.QuickById(sid).button
+    P.SetFocus(b)
+    _press(lua, P.Key("remove"))
+    assert str(G.menuFlyout.fid) == "layer_route"
+    keys = [str(r.spec.key) for r in G.menuFlyout.lines.values() if r.spec]
+    assert "routeColor" in keys  # (a choice: Route color's list)
+    _press(lua, "PADDUP")  # (round: the link, last)
+    assert str(G.FlyoutSelected().kind) == "link"
+    _press(lua, P.Key("select"))
+    assert not G.MenuFlyoutOpen() and O.IsShown()
+    lua.execute("AzerothGPSOptions:Hide()")
+    return len(owners)
+
+
+def test_the_controller_works_every_settings_flyout(pad):
+    lua, ns = pad
+    assert _pad_works_each_flyout(lua, ns) >= 15
+
+
+def test_the_controller_works_every_settings_flyout_in_world_map_mode(pad):
+    from test_world_map_host import SETUP
+
+    lua, ns = pad
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute(SETUP)
+    st.shown, st.minimized, st.useWorldMap = True, None, True
+    G.ApplySettings()
+    lua.globals().AzerothGPS_ToggleMap()
+    assert G.WorldMapHosted()
+    assert _pad_works_each_flyout(lua, ns) >= 15
 def test_route_color_first_icon_and_for_all_stops_work_with_the_pad(pad):
     # (1.4.9, Kooki3z 2026-12-06: "any dropdowns added are staying compatible with controller mode UI correct?") Options >
     # Map's Route color (4 choices), First stop's raid icon (6, each with its icon) and For all stops, through the same
