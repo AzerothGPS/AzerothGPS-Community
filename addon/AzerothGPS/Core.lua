@@ -337,6 +337,91 @@ do
     ns.db.forbiddenLog = log
   end)
 end
+-- AzerothGPS's own errors, kept across sessions (1.4.10, Track B): ns.db.errors, the saved variables the game writes at
+-- logout, the last ns.ERRORS_MAX kinds, oldest first. One entry a kind (ns.ErrorSig: what failed and the message with its
+-- numbers but the line numbers taken out), counted: { what, err, stack, sig, n, first, time, version }, the newest's
+-- message, stack and version. Only our own paths come here (G.LogError, the start's parts, a map overlay, ns.Timed's
+-- script handlers): never the game's error handler, other addons' errors never seen or swallowed.
+ns.ERRORS_MAX = 20
+function ns.ErrorSig(what, err)
+  local s = tostring(err or "")
+  s = s:gsub("^.-[/\\]AddOns[/\\]", ""):gsub("0x%x+", "#"):gsub("(:?)(%d[%d%.]*)", function(c, num)
+    if c == ":" then return c .. num end -- (a file's line number kept: it's the place)
+    return "#"
+  end)
+  return (tostring(what or "?") .. "|" .. s):sub(1, 200)
+end
+function ns.KeepError(what, err, stack)
+  local db = ns.db
+  if type(db) ~= "table" then return nil end
+  local list = type(db.errors) == "table" and db.errors or {}
+  db.errors = list
+  local sig = ns.ErrorSig(what, err)
+  local now = time and time() or 0
+  local e
+  for i = #list, 1, -1 do
+    local o = list[i]
+    if type(o) ~= "table" then
+      table.remove(list, i)
+    elseif (o.sig or ns.ErrorSig(o.what, o.err)) == sig then
+      e = table.remove(list, i)
+      break
+    end
+  end
+  if e then
+    e.n, e.first = (tonumber(e.n) or 1) + 1, e.first or e.time or now
+  else
+    e = { n = 1, first = now }
+  end
+  e.what, e.err, e.sig, e.time, e.version = what, tostring(err), sig, now, ns.VERSION
+  e.stack = stack or e.stack
+  list[#list + 1] = e
+  while #list > ns.ERRORS_MAX do table.remove(list, 1) end
+  return e
+end
+-- The addon's memory and CPU for a report: "memory 41.2 MB, CPU 0.85 ms a frame (recent)", or "CPU profiling off".
+-- The client's own numbers: C_AddOnProfiler where the client has it, else GetAddOnCPUUsage only with the scriptProfile
+-- CVar on (it's 0 otherwise); memory by GetAddOnMemoryUsage after UpdateAddOnMemoryUsage (KB). Each call wrapped.
+function ns.ResourceLine()
+  local G_ = _G
+  local parts = {}
+  local upd = rawget(G_, "UpdateAddOnMemoryUsage")
+  if upd then pcall(upd) end
+  local CA = rawget(G_, "C_AddOns")
+  local mem = rawget(G_, "GetAddOnMemoryUsage") or (CA and CA.GetAddOnMemoryUsage)
+  local ok, kb = false, nil
+  if mem then ok, kb = pcall(mem, addonName) end
+  parts[#parts + 1] = (ok and type(kb) == "number") and string.format("memory %.1f MB", kb / 1024) or "memory ?"
+  local P = rawget(G_, "C_AddOnProfiler")
+  local E = rawget(G_, "Enum")
+  local metric = E and E.AddOnProfilerMetric
+  local cpu
+  if P and P.GetAddOnMetric and metric and (not P.IsEnabled or select(2, pcall(P.IsEnabled)) ~= false) then
+    local okR, recent = pcall(P.GetAddOnMetric, addonName, metric.RecentAverageTime)
+    local okP, peak = pcall(P.GetAddOnMetric, addonName, metric.PeakTime)
+    if okR and type(recent) == "number" then
+      cpu = string.format("CPU %.2f ms a frame (recent)%s", recent,
+        okP and type(peak) == "number" and string.format(", peak %.1f ms", peak) or "")
+    end
+  end
+  if not cpu then
+    local getCVar = rawget(G_, "GetCVar") or (rawget(G_, "C_CVar") and G_.C_CVar.GetCVar)
+    local okC, prof = false, nil
+    if getCVar then okC, prof = pcall(getCVar, "scriptProfile") end
+    local getCpu = rawget(G_, "GetAddOnCPUUsage") or (CA and CA.GetAddOnCPUUsage)
+    if okC and tostring(prof) == "1" and getCpu then
+      local updC = rawget(G_, "UpdateAddOnCPUUsage")
+      if updC then pcall(updC) end
+      local okU, ms = pcall(getCpu, addonName)
+      if okU and type(ms) == "number" then
+        local span = math.max(0.001, (GetTime and GetTime() or 0) - (ns.perfSince or 0))
+        cpu = string.format("CPU %.0f ms since the UI loaded (%.2f ms/s)", ms, ms / span)
+      end
+    end
+  end
+  parts[#parts + 1] = cpu or "CPU profiling off"
+  return table.concat(parts, ", ")
+end
 -- The show/hide path's state, for a bug report (asked 2026-11-16: the /agps toggle macro doing nothing with the game's
 -- controller UI on, "have it write after reload for you to read"): each toggle's before and after, the last
 -- ns.TOGGLE_LOG_KEEP, in the saved variables (ns.db.toggleLog), read from the WTF file after a /reload.
@@ -460,8 +545,21 @@ function ns.Timed(name, fn)
   end
   return function(...)
     local t0, inner = ns.PerfStart(), ns.perfTopSum
-    fn(...)
+    -- (an error in our own handler: kept across sessions (ns.KeepError), then raised again unchanged, so the game's
+    -- error window still shows it; one already kept by a handler inside this one isn't counted twice)
+    local depth = ns.timedDepth or 0
+    if depth == 0 then ns.lastKeptRaise = nil end -- (an outermost handler: each raise its own)
+    ns.timedDepth = depth + 1
+    local ok, err = pcall(fn, ...)
+    ns.timedDepth = depth
     if t0 then ns.PerfAdd(name, math.max(0, debugprofilestop() - t0 - (ns.perfTopSum - inner))) end
+    if not ok then
+      if ns.lastKeptRaise ~= err then
+        ns.lastKeptRaise = err
+        pcall(ns.KeepError, "script: " .. name, err)
+      end
+      error(err, 0)
+    end
   end
 end
 -- A frame's script as set, timed from now on (ns.Timed).
@@ -2340,6 +2438,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
       local ok, err = pcall(fn)
       if not ok then
         ns.initErrors[#ns.initErrors + 1] = name .. ": " .. tostring(err)
+        pcall(ns.KeepError, "start: " .. name, err)
         Print(string.format(L["|cffff6060%s failed to start:|r %s"], name, tostring(err)))
       end
     end
