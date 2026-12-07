@@ -14,6 +14,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - New option: farming routes skip nodes you reached in the last 10 minutes.
 - Collectors get a reminder to upload their data before it expires.
 - Players not volunteering get a short login reminder that they can opt in any time.
+- Directions arrow: new Arrow tattoo option (Horde or Alliance).
 - Choose which raid icon your first stop gets.
 
 ### Changed

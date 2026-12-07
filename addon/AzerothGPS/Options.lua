@@ -403,12 +403,30 @@ O.NEW_TAGS = {
   -- 1.4.9
   farmNodeCooldown = "1.4.9", -- (Map icons, after Ore: Skip nodes reached in the last 10 minutes; Kooki3z)
   collectorReminder = "1.4.9", -- (General, Data volunteer: Remind me to upload my collected data; VolunteersReminder.lua)
+  arrowTattoo = "1.4.9", -- (Directions: Arrow tattoo, after Arrow style; Kooki3z)
   routeColor = "1.4.9", -- (Map: Route color: Match raid icon (the default), Pink, Black or Rainbow; Blue gone; Kooki3z)
   firstStopMarker = "1.4.9", -- (Map: First stop's raid icon; Kooki3z)
   routeColorAllStops = "1.4.9", -- (Map: For all stops, under Route color; Kooki3z)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
+-- The Arrow tattoo dropdown's tooltip while it's grayed out (Classic picked: the 3D arrow only), on the dropdown and
+-- the controller UI's own (`own`); hovered while disabled too, so the mouse and a controller's focus both say why.
+function O.TattooOffTip(dd, on)
+  for _, w in ipairs({ dd, dd and dd.own or false }) do
+    if w and w.HookScript then
+      if w.SetMotionScriptsWhileDisabled then w:SetMotionScriptsWhileDisabled(true) end
+      w:HookScript("OnEnter", function(self)
+        if on() or not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L["Arrow tattoo"], 1, 1, 1)
+        GameTooltip:AddLine(L["Only for the 3D arrow."], nil, nil, nil, true)
+        GameTooltip:Show()
+      end)
+      w:HookScript("OnLeave", function() if not on() and GameTooltip_Hide then GameTooltip_Hide() end end)
+    end
+  end
+end
 local function VersionNums(v)
   local t = {}
   for d in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(d) end
@@ -3620,6 +3638,19 @@ local function BuildWindow()
     { value = "3d", text = L["3D"],
       tip = L["A faceted 3D arrowhead seen from behind you, in the same colors. It tips its nose up or down where the route ahead climbs or drops. New after an update: log out and back in to see it."] },
   }, function() return GPS().arrowStyle == "3d" and "3d" or "classic" end, function(v) GPS().arrowStyle = v end, ArrowShown)
+  -- (Kooki3z for 1.4.9: "a dropdown for the directions arrow that puts a faction tattoo on it", Horde or Alliance only,
+  -- whatever the character's faction: Arrow.lua's A.Tattoo. The 3D arrow only, Kooki3z: "no need for classic arrow, no
+  -- tattoo option for that": grayed out with Classic picked, its tooltip saying why, the mouse's and the controller's)
+  Key("arrowTattoo")
+  local function TattooOn() return ArrowShown() and ns.Arrow.Style() == "3d" end
+  local tattoo = Dropdown(L["Arrow tattoo"], {
+    { value = "none", text = L["None"], tip = L["The arrow without a tattoo."] },
+    { value = "horde", text = L["Horde"],
+      tip = L["The Horde's emblem in faded ink on the arrow, in every arrow color. New after an update: log out and back in to see it."] },
+    { value = "alliance", text = L["Alliance"],
+      tip = L["The Alliance's emblem in faded ink on the arrow, in every arrow color. New after an update: log out and back in to see it."] },
+  }, function() return ns.Arrow.Tattoo() or "none" end, function(v) GPS().arrowTattoo = v end, TattooOn)
+  O.TattooOffTip(tattoo, TattooOn)
   Key("arrowPx")
   slider(L["Arrow size"], ns.Arrow.ARROW_PX_MIN, ns.Arrow.ARROW_PX_MAX, 2, L["%d px"],
     function() return GPS().arrowPx or ns.Arrow.ARROW_PX end, function(v) GPS().arrowPx = v end, ArrowShown)

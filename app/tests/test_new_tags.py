@@ -147,6 +147,8 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     assert _tab(O, "Directions")  # (1.4.7's Arrow points straight at the next stop, also on Directions)
     _hover(_control(items["arrowToStop"]))
     _hover(_control(items["arrowTilt"]))  # (1.4.7: Tilt the arrow for stairs and floors)
+    assert _tab(O, "Directions")  # (1.4.9's Arrow tattoo, also on Directions)
+    _hover(_control(items["arrowTattoo"]))
     assert not _tab(O, "Directions")
     assert _tab(O, "Routing")
     _hover(_control(items["questAreaShiftClick"]))  # (1.4.5, Map Layers: item 202)
