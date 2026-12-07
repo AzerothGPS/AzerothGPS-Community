@@ -33,7 +33,8 @@ G.MENU_FLYOUTS = {
   quickFind = { title = L["Quick Find"], list = "quickFind", page = "Quick buttons", section = L["Search buttons"] },
   mapLayers = { title = L["Map Layers"], keys = { "layerRoute", "layerStops", "layerQuests", "layerQuestAreas", "poiTaxi",
     "layerDocks", "iconSize", "herbIconOpacity", "oreIconOpacity" }, page = "Layers", section = L["What the map shows"] },
-  gather = { title = L["Herbs, Ore and Farming"], keys = { "layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity" },
+  gather = { title = L["Herbs, Ore and Farming"], keys = { "layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity",
+    "farmNodeCooldown" }, -- (1.4.9: Skip nodes reached in the last 10 minutes, Nav's N.FarmSkipCooling)
     page = "Layers", section = L["What the map shows"] },
   mapView = { title = L["Map View"], keys = { "style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap" },
     page = "Map", section = L["Map style"] },

@@ -44,7 +44,7 @@ showCustomPins showDungeonPaths showParty showRoads showWalls shown size stepsAl
 stutterPause style svFlightOffer targetNpcButton targetNpcMarkGroup targetNpcMarkSolo taxiIconSize terrainZoomOut
 texturedInteriors useClassSpells useFlights useHearthstone usePartyPortals useQuestieData useTeleports
 useWaterWalking useWorldMap volunteerRole waypointUI waypointUIPins windowButtons windowClose windowFrame windowTint
-worldGrid zoom""".split()
+worldGrid zoom""".split() + ["farmNodeCooldown"]  # (1.4.9: Skip nodes reached in the last 10 minutes, new since)
 
 
 @pytest.fixture(scope="module")
@@ -156,7 +156,7 @@ def test_the_flyouts_hold_the_asked_for_settings(g):
     assert keys("search") == ["searchEnemies", "useQuestieData", "searchCommonNpcs"]
     assert keys("pauseRoute") == ["autoPauseRouting", "autoPauseSeconds", "stutterPause"]
     assert keys("import")[:3] == ["acceptWay", "acceptMapPins", "acceptShared"]
-    assert keys("gather") == ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity"]
+    assert keys("gather") == ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown"]
     assert {"iconSize", "herbIconOpacity", "oreIconOpacity", "layerQuests"} <= set(keys("mapLayers"))
     assert keys("mapView") == ["style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap"]
     kinds = {str(r.key): str(r.kind) for r in _vals(G.FlyoutRows("mapLayers"))}

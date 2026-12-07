@@ -401,6 +401,7 @@ O.NEW_TAGS = {
   cityIconSize = "1.4.8", taxiIconSize = "1.4.8", -- (Map icons: City icon size, Flight master icon size)
   herbIconOpacity = "1.4.8", oreIconOpacity = "1.4.8", -- (Map icons: Herb icon opacity, Ore icon opacity; Kooki3z)
   -- 1.4.9
+  farmNodeCooldown = "1.4.9", -- (Map icons, after Ore: Skip nodes reached in the last 10 minutes; Kooki3z)
   collectorReminder = "1.4.9", -- (General, Data volunteer: Remind me to upload my collected data; VolunteersReminder.lua)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
@@ -2814,6 +2815,15 @@ local function BuildWindow()
     function() return ns.GPS.NodeAlphaPct("oreIconOpacity") end, function(v) GPS().oreIconOpacity = v end,
     function() return GPS().layerOre ~= false end,
     L["How solid the ore icons are on the map, in the GPS window and in the game's world map. Lower it to see the map through them."])
+  -- (1.4.9, Kooki3z 2026-12-06: a farming loop passes by the nodes reached in the last 10 minutes; Nav's
+  -- N.FarmSkipCooling. Turned on mid-loop: on from the next node ready at once)
+  Key("farmNodeCooldown")
+  check(L["Skip nodes reached in the last 10 minutes"], L["Farming routes pass by herbs and ore you reached less than 10 minutes ago, while they respawn."],
+    function() return GPS().farmNodeCooldown == true end,
+    function(v)
+      GPS().farmNodeCooldown = v
+      if v then ns.Nav.FarmCooldownTurnedOn() end
+    end)
   -- (asked 2026-11-19: undo an import, GatherMate2's or a list's; asked first, O.AskRemoveUnconfirmed)
   do
     local tip = L["Removes the herbs and ore you imported (from GatherMate2 or a list) and haven't gathered yet. The ones you gathered stay. You're asked first."]

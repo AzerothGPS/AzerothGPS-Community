@@ -2148,7 +2148,97 @@ function N.SetLoop(nodes, px, py)
     N.stops[k] = c
   end
   N.loop, N.keepOrder = #N.stops > 1, false
+  N.farmAllCool = nil
+  N.FarmSkipCooling() -- (Skip nodes reached in the last 10 minutes: on from the next one ready)
   Changed()
+end
+
+-- Skip nodes reached in the last 10 minutes (1.4.9, Kooki3z 2026-12-06: "add a off by default 10 min timer to not route
+-- to a farming node that was reached in the last 10 minutes"; gps.farmNodeCooldown, off by default). A farming loop's
+-- node reached (its own arrival, CheckArrival's) is remembered with the time (`time()`, so a /reload or a relog keeps
+-- it) in ns.db.farmReached ({ [N.NodeKey] = seconds }); for FARM_COOLDOWN_SEC the loop passes it by, on to the next one
+-- not cooling down. Every one cooling down: the one ready soonest is next, said once in chat, and reaching it before
+-- it's ready doesn't count (the route waits there, no spinning round). Only on arrival and a new loop: nothing per
+-- frame but the lookup at the stop reached. Off: nothing remembered, nothing skipped. Timers, not player data: entries
+-- older than FARM_COOLDOWN_SEC are dropped (N.PruneFarmReached), the store never grows.
+N.FARM_COOLDOWN_SEC = 600
+N.farmAllCool = nil -- (every node cooling down was said: not again until one isn't)
+function N.FarmCooldownOn()
+  return ns.settings ~= nil and ns.settings.gps ~= nil and ns.settings.gps.farmNodeCooldown == true
+end
+function N.FarmNow() return time and time() or 0 end -- (`time()`: a fixed clock, a /reload's too)
+-- A node's key: its continent and spot to the yard.
+function N.NodeKey(d)
+  return string.format("%s:%d:%d", tostring(d.cont or 0), math.floor((d.x or 0) + 0.5), math.floor((d.y or 0) + 0.5))
+end
+function N.FarmStore(create) -- (ns.db.farmReached; `create`: made when missing)
+  local db = ns.db
+  if not db then return nil end
+  if create and type(db.farmReached) ~= "table" then db.farmReached = {} end
+  return type(db.farmReached) == "table" and db.farmReached or nil
+end
+-- The reached times older than FARM_COOLDOWN_SEC (or not times, or ahead of the clock) let go; none left, the key too.
+function N.PruneFarmReached(now)
+  local s = N.FarmStore()
+  if not s then
+    if ns.db and ns.db.farmReached ~= nil then ns.db.farmReached = nil end
+    return
+  end
+  now = now or N.FarmNow()
+  for k, t in pairs(s) do
+    if type(t) ~= "number" or now - t >= N.FARM_COOLDOWN_SEC or t > now + 60 then s[k] = nil end
+  end
+  if not next(s) then ns.db.farmReached = nil end
+end
+-- Seconds until stop `d` is ready again; nil when it is (or the option is off).
+function N.FarmCoolLeft(d, now)
+  if not (d and d.x and N.FarmCooldownOn()) then return nil end
+  local s = N.FarmStore()
+  local t = s and s[N.NodeKey(d)]
+  if type(t) ~= "number" then return nil end
+  local left = t + N.FARM_COOLDOWN_SEC - (now or N.FarmNow())
+  return left > 0 and left or nil
+end
+-- A loop's node reached: remembered (the option on).
+function N.FarmReached(d)
+  if not (d and d.x and N.FarmCooldownOn()) then return end
+  local now = N.FarmNow()
+  N.PruneFarmReached(now)
+  N.FarmStore(true)[N.NodeKey(d)] = now
+end
+-- The loop turned on to its next node not cooling down (its order kept: those passed go round to the end). Every one
+-- cooling down: the one ready soonest first, said once. Whether the stops moved (the caller's Changed()).
+function N.FarmSkipCooling()
+  if not (N.loop and #N.stops > 1 and N.FarmCooldownOn()) then
+    N.farmAllCool = nil
+    return false
+  end
+  local now = N.FarmNow()
+  local best, soonest
+  for k = 1, #N.stops do
+    local left = N.FarmCoolLeft(N.stops[k], now)
+    if not left then
+      best, soonest = k, nil
+      break
+    end
+    if not soonest or left < soonest then best, soonest = k, left end
+  end
+  if soonest then
+    if not N.farmAllCool and ns.Print then
+      ns.Print(Format(L["All farming nodes were reached recently. The next one is ready in %d min."],
+        math.max(1, math.ceil(soonest / 60))))
+    end
+    N.farmAllCool = true
+  else
+    N.farmAllCool = nil
+  end
+  if best == 1 then return false end
+  for _ = 1, best - 1 do table.insert(N.stops, table.remove(N.stops, 1)) end
+  return true
+end
+-- The option turned on with a loop going: its next node one not cooling down (reached while it was on before).
+function N.FarmCooldownTurnedOn()
+  if N.FarmSkipCooling() then Changed() end
 end
 
 -- How many stops the route is worked out through (and drawn): a few ahead. A long list
@@ -2357,6 +2447,7 @@ end
 -- Called at login: bring back the saved stops.
 function N.Restore()
   local cdb = ns.CharDB()
+  N.PruneFarmReached() -- (the farming loop's node timers run out: N.FarmReached)
   local list = cdb.stops or (cdb.dest and { cdb.dest }) or {}
   N.stops = {}
   for _, d in ipairs(list) do
@@ -10345,13 +10436,17 @@ local function CheckArrival(px, py, cont)
       if not d.bossDone and N.BossDead(d) then d.bossDone = true end
     end
     if not (d.questDone or d.served or d.bossDone or at) then break end
+    -- (a farming loop's node still cooling down, every one is: not reached until it's ready, N.FarmSkipCooling)
+    if N.loop and #N.stops > 1 and N.FarmCoolLeft(d) then break end
     N.ArrivalWhy(d, px, py, cont, why or (d.questDone and "quest") or (d.served and "served") or (d.bossDone and "boss")
       or "?", off, dz, pending)
     if ns.Feedback and not N.arrivedAt then ns.Feedback.Arrived(d) end
     if not N.arrivedAt then N.TellArrived(d, #N.stops <= 1) end -- (a loop of several never ends)
     if N.loop and #N.stops > 1 then
-      -- a loop: this stop goes to the end, on to the next one
+      -- a loop: this stop goes to the end, on to the next one (not cooling down, N.FarmSkipCooling)
+      N.FarmReached(d)
       table.insert(N.stops, table.remove(N.stops, 1))
+      N.FarmSkipCooling()
       Changed()
       return false
     end
