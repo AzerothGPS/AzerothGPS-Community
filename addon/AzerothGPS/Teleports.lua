@@ -23,6 +23,7 @@ T.HOME_SPELLS = { [HEARTHSTONE_SPELL] = true, [1315212] = true, [ASTRAL_RECALL] 
 -- Where each teleport lands (world yards): { spell, cont, x, y, name, needsRune }. The landing is the server's
 -- spell_target_position for the spell (the CMaNGOS dump; item 109 put Darnassus's and Moonglade's there: Moonglade's had
 -- been 180 yd off). Reagents (Rune of Teleportation, 17031; Moonglade none) from the client's SpellReagents.
+-- The rune isn't needed when the game doesn't ask for it (1.4.10: the Legacy System's Reagent Economy, Reagents.lua).
 T.SPELLS = {
   { 3567, 1, 1469.9, -4221.5, "Orgrimmar", true }, -- Teleport: Orgrimmar
   { 3563, 0, 1773.5, 61.1, "Undercity", true }, -- Teleport: Undercity
@@ -333,9 +334,11 @@ function T.Available(cont, px, py)
         Add(ItemReady(it[1]), name, { cont = it[2], x = it[3], y = it[4], name = it[5] }, it[1])
       end
     end
+    -- (the rune, or none needed: the Legacy System's Reagent Economy, or the game says it's castable without; Reagents.lua)
     local rune = ItemCount(RUNE_OF_TELEPORTATION) > 0
+    local Waived = ns.Reagents and ns.Reagents.Waived
     for _, s in ipairs(teleports and T.SPELLS or {}) do
-      if SpellKnown(s[1]) and (rune or not s[6]) then
+      if SpellKnown(s[1]) and (rune or not s[6] or (Waived ~= nil and Waived(s[1], RUNE_OF_TELEPORTATION))) then
         local name = ns.SpellName(s[1]) or string.format(L["Teleport: %s"], s[5])
         Add(SpellReady(s[1]), name, { cont = s[2], x = s[3], y = s[4], name = s[5] }, nil, s[1])
       end

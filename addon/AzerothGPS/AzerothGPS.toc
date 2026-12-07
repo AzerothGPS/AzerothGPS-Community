@@ -22,6 +22,7 @@ Locales\ruRU.lua
 Locales\zhCN.lua
 Locales\zhTW.lua
 Core.lua
+Reagents.lua
 Geo.lua
 Debug.lua
 Data\Minimap.lua

@@ -224,6 +224,19 @@ local function ItemCount(item)
   local ok, n = pcall(get, item)
   return ok and type(n) == "number" and not Secret(n) and n or 0
 end
+-- Whether row's reagent isn't needed now (1.4.10, Reagents.lua: the Legacy System's skill covers the spell, or the game
+-- says it's castable with none in the bags); `id` the row's known spell. Then casts aren't limited by the reagent.
+local function ReagentWaived(row, id)
+  if FS.demo or not row.reagent then return false end
+  local R = ns.Reagents
+  id = id or FS.KnownId(row)
+  return R ~= nil and id ~= nil and R.Waived(id, row.reagent)
+end
+-- (row's reagent in the bags, or not needed)
+local function HasReagent(row, id)
+  return not row.reagent or ItemCount(row.reagent) >= 1 or ReagentWaived(row, id)
+end
+FS.ReagentWaived = ReagentWaived
 -- Seconds left on a spell's cooldown (the global cooldown's counts as ready; hidden: ready).
 local function CooldownLeft(id)
   if FS.demo then return 0 end
@@ -307,9 +320,13 @@ function FS.RowCooldown(row)
   local id = FS.KnownId(row)
   return id and math.max(CooldownLeft(id), FS.BlockedLeft(row)) or 0
 end
--- The casts row has left (its reagent's count, a used-up item's, an item's charges; math.huge: no limit).
+-- The casts row has left (its reagent's count, a used-up item's, an item's charges; math.huge: no limit, as with a
+-- reagent the game doesn't ask for: ReagentWaived).
 function FS.UsesLeft(row)
-  if row.reagent then return ItemCount(row.reagent) end
+  if row.reagent then
+    if ItemCount(row.reagent) < 1 and ReagentWaived(row) then return math.huge end
+    return ItemCount(row.reagent)
+  end
   if row.consumed then return ItemCount(row.item) end
   if row.charges then
     local get = (C_Item and C_Item.GetItemCount) or GetItemCount
@@ -348,7 +365,7 @@ local function ItemReady(row)
   if FS.RowCooldown(row) > FS.WAIT_MAX then return nil end
   return row.item
 end
--- Whether row's spell can be cast now (known, its reagent in the bags, off its cooldown, not in a form it can't be cast
+-- Whether row's spell can be cast now (known, its reagent in the bags or not needed, off its cooldown, not in a form it can't be cast
 -- in); or its buff is up. The id (an item's row: the item's), and the buff's seconds left when it's up.
 function FS.Ready(row)
   if not FS.RowAllowed(row) then return nil end
@@ -357,7 +374,7 @@ function FS.Ready(row)
   if not id then return nil end
   local up = BuffLeft(row)
   if up then return id, up end
-  if row.reagent and ItemCount(row.reagent) < 1 then return nil end
+  if not HasReagent(row, id) then return nil end
   if CooldownLeft(id) > FS.WAIT_MAX or FS.BlockedLeft(row) > FS.WAIT_MAX then return nil end
   if row.noForm and GetShapeshiftFormID then
     local ok, form = pcall(GetShapeshiftFormID)
@@ -755,7 +772,7 @@ function FS.CastFor(m)
 end
 -- The use button's row for source `c` (nil: none left).
 function FS.CastRow(c)
-  if c.row.reagent and ItemCount(c.row.reagent) < 1 then return nil end -- (the buff up spent the last one)
+  if not HasReagent(c.row, c.id) then return nil end -- (the buff up spent the last one)
   if c.row.item and not c.row.worn and ItemCount(c.row.item) < 1 then return nil end -- (the last one used)
   FS.castRow = FS.castRow or {}
   local t = FS.castRow

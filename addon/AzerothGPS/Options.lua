@@ -3262,7 +3262,7 @@ local function BuildWindow()
       ns.Nav.OptionsChanged()
     end)
   Key("useTeleports")
-  check(L["Use class teleports and teleport items"], L["Routes may start with a mage's teleport (with a Rune of Teleportation), Teleport: Moonglade, or an engineer's Dimensional Ripper - Everlook or Ultrasafe Transporter: Gadgetzan (with the specialization it needs) when it's known or in your bags, off cooldown, and faster. Click the button beside the directions to use it."],
+  check(L["Use class teleports and teleport items"], L["Routes may start with a mage's teleport (with a Rune of Teleportation, or without one when the game doesn't ask for it, as with the Legacy System's Reagent Economy), Teleport: Moonglade, or an engineer's Dimensional Ripper - Everlook or Ultrasafe Transporter: Gadgetzan (with the specialization it needs) when it's known or in your bags, off cooldown, and faster. Click the button beside the directions to use it."],
     function() return GPS().useTeleports ~= false end, function(v)
       GPS().useTeleports = v
       ns.Nav.OptionsChanged()
@@ -3322,7 +3322,7 @@ local function BuildWindow()
     end)
   -- (item 109, SPF parity: water walking was always on; Nav.WaterFast)
   Key("useWaterWalking")
-  check(L["Use water walking"], L["With Water Walking, Levitate, an Elixir of Water Walking or Aquatic Form known or in your bags (and its reagent, where it needs one), routes cross water as fast as land. Off: water is swum."],
+  check(L["Use water walking"], L["With Water Walking, Levitate, an Elixir of Water Walking or Aquatic Form known or in your bags (and its reagent, where the game asks for one), routes cross water as fast as land. Off: water is swum."],
     function() return GPS().useWaterWalking ~= false end, function(v)
       GPS().useWaterWalking = v
       ns.Nav.OptionsChanged()
@@ -3349,7 +3349,7 @@ local function BuildWindow()
   header(L["Jumping"])
   -- (Kooki3z 2026-11-22: FallSpells.lua)
   Key("useClassSpells")
-  check(L["Use class spells"], L["Spell jumping: with a spell or item that slows your fall ready (a mage's or priest's with its reagent in your bags, your race's own, a parachute cloak), routes may jump down drops too high to survive without it, as many as your cooldowns and reagents allow on the trip. The step before says to cast it, and a button beside the directions casts it when you click it."],
+  check(L["Use class spells"], L["Spell jumping: with a spell or item that slows your fall ready (a mage's or priest's with its reagent in your bags, or without one when the game doesn't ask for it, your race's own, a parachute cloak), routes may jump down drops too high to survive without it, as many as your cooldowns and reagents allow on the trip. The step before says to cast it, and a button beside the directions casts it when you click it."],
     function() return GPS().useClassSpells ~= false end, function(v)
       GPS().useClassSpells = v
       if ns.FallSpells then ns.FallSpells.Refresh() end
