@@ -97,10 +97,11 @@ NEW = ["herbIconOpacity", "oreIconOpacity",  # (1.4.8, Kooki3z 2026-12-05: the h
        "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapRotate", "centerMapArt", "centerMapOutlines",
        "centerMapShape", "centerMapShapeAuto", "centerMapFade", "centerMapKeep", "centerMapUnlocked",
        "centerMapArtOutside",  # (Kooki3z: round, faded, kept, moved)
-       "centerMapToggle", "centerMapToggleCombat"]  # (1.4.4, Kooki3z: its key tapped toggles it; hidden as combat starts)
+       "centerMapToggle", "centerMapToggleCombat",  # (1.4.4, Kooki3z: its key tapped toggles it; hidden as combat starts)
+       "collectorReminder"]  # (1.4.9, Kooki3z: a Collector reminded at login to upload, VolunteersReminder.lua)
 # Where each setting's control is: the page a player would look on.
 HOME = {
-    "General": "volunteerRole shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
+    "General": "volunteerRole collectorReminder shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
     # (asked 2026-11-16: "add a new Controller section and make a keybinding list for each map control")
     "Controller": "padControl padLegend",
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)

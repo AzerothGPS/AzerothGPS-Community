@@ -36,6 +36,7 @@ local HELP = {
   L["/agps setup               (the first-time setup: minimap, map, directions, icons)"],
   L["/agps whatsnew            (what's new in this version, its new options)"],
   L["/agps faq                 (answers to common questions)"],
+  L["/agps upload              (a Collector: how much collected data you hold, and where to upload it)"],
   L["/agps pad                (a controller: open and close the map with its Back button)"],
   L["/agps pad select|yes|remove|back|recenter | menu | zoom in|out | pan up|down|left|right  (the controller's controls, for macros)"],
   "/agps debug              (API probe; see `agps probes`)",
@@ -157,6 +158,9 @@ Command = function(msg)
     return
   elseif a == "whatsnew" then -- (What's New again, WhatsNew.lua)
     if ns.WhatsNew then ns.WhatsNew.Open() end
+    return
+  elseif a == "upload" then -- (a Collector's upload reminder now, VolunteersReminder.lua)
+    if ns.CollectorReminder then ns.CollectorReminder.Slash() end
     return
   elseif a == "faq" then -- (the FAQ window, Faq.lua: item 48)
     if ns.Faq then ns.Faq.Open() end

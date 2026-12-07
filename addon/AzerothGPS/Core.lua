@@ -171,6 +171,7 @@ ns.DEFAULTS = {
     questAutoReroute = false, -- the quest route made again by itself on a quest picked up or finished (Nav.MarkQuestRouteStale)
     volunteerRole = "none", -- Data volunteers: "none" (Neither: the default again since 1.4.7.1, opt-in), "scanner", "collector"
     -- (Volunteers.lua, 1.4.6; a pick in the setup or Options sets db.volunteerPicked)
+    collectorReminder = true, -- a Collector reminded at login to upload records before they're swept (VolunteersReminder.lua, 1.4.9)
     guideStepsAhead = 1, -- the leveling guides' steps routed to at a time, 1-3 (1: the step you're on; GuideAhead.lua, item 169)
     questPickRoute = false, -- the route to the quest picked in the quest log or tracker (C_SuperTrack; G.PickedQuestRoute)
     avoidHighZones = true, -- routes keep out of zones too high for the character (red on the map), if there's a way round

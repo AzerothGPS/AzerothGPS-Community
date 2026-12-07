@@ -393,9 +393,15 @@ function V.Trim(recs) return V.TrimTable(recs, V.MAX_RECORDS) end
 --     an addon update having shipped it); (b) it was handed on and a Collector took it (`sent`); (c) it was first seen
 --     KEEP_DAYS ago or more, delivered or not.
 -- A Collector's records are what the desktop Collector app uploads, which the addon can't see: (a) and (c) only, so the
--- app has the week to send them. Run at login and every SWEEP_EVERY seconds, SWEEP_SLICE records a tick (never the
--- whole store in one frame: 1.4.6.1's stutters). The caps (V.TrimTable) stay as a backstop.
-V.KEEP_DAYS = 7
+-- app (or the website) has KEEP_DAYS to send them; VolunteersReminder.lua reminds a Collector at login. Run at login
+-- and every SWEEP_EVERY seconds, SWEEP_SLICE records a tick (never the whole store in one frame: 1.4.6.1's stutters).
+-- The caps (V.TrimTable) stay as a backstop, and bound the store whatever KEEP_DAYS is.
+-- (1.4.9, Kooki3z 2026-12-06: "make it 14 days", a week before. Scanners' undelivered records keep the same 14. The
+-- store at its caps, 14,800 records, is ~93,000 distinct saved values (36% of the saved file's limit, ns.SAVED_LIMIT,
+-- before AzerothGPSDB's own), a sweep tick ~37,000 Lua instructions (~2 ms on the slow client's clock) as before: a
+-- longer keep fills the caps sooner, never past them. Kooki3z's own live store was at 4,736 records, its rares and
+-- bosses at their 3,000 cap, under 4 days old: an active Collector's oldest go by the caps before the 14 days.)
+V.KEEP_DAYS = 14
 V.SWEEP_EVERY = 300 -- (seconds between passes)
 V.SWEEP_TICK = 0.5 -- (seconds between slices of a pass)
 V.SWEEP_SLICE = 40 -- (records looked at a tick, at most)
@@ -412,7 +418,7 @@ function V.SweepDrops(r, name, now, collector)
   if r.sent and not collector then return true end
   local first = tonumber(r.first) or tonumber(r.last)
   if not first then
-    r.first = now -- (no date: from now on, the week counted)
+    r.first = now -- (no date: from now on, KEEP_DAYS counted)
     return false
   end
   return now - first >= V.KEEP_DAYS * 86400

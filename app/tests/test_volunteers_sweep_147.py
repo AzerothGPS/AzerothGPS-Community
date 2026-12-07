@@ -47,18 +47,18 @@ def test_each_drop_rule_for_a_scanner(game):
     lua, ns = game
     V = ns.Volunteers
     _on(ns)
-    assert V.KEEP_DAYS == 7
+    assert V.KEEP_DAYS == 14  # (1.4.9, Kooki3z 2026-12-06: "make it 14 days"; a week before)
     _npc(lua, "known", RABBIT, 100, 100, NOW - DAY)  # (a) known, not shipped
     _npc(lua, "roaming", BEAR[0], BEAR[2] + 5, BEAR[3], NOW - DAY)  # (a) shipped, about its own spot
     _npc(lua, "newspot", BEAR[0], BEAR[2] + 300, BEAR[3], NOW - DAY)  # shipped, a new spot: kept
     _npc(lua, "sent", FOREVER, 300, 300, NOW - DAY, sent=NOW - 100)  # (b) handed on
-    _npc(lua, "old", FOREVER, 400, 400, NOW - 8 * DAY)  # (c) a week old, never delivered
-    _npc(lua, "fresh", FOREVER, 500, 500, NOW - 6 * DAY)  # kept
-    _put(lua, "objects", "o-old", t="o", kind="anvil", cont=0, x=1.0, y=1.0, prec=5, first=NOW - 7 * DAY, last=NOW, n=1)
+    _npc(lua, "old", FOREVER, 400, 400, NOW - 15 * DAY)  # (c) over 14 days old, never delivered
+    _npc(lua, "fresh", FOREVER, 500, 500, NOW - 13 * DAY)  # kept (a week old was dropped before 1.4.9)
+    _put(lua, "objects", "o-old", t="o", kind="anvil", cont=0, x=1.0, y=1.0, prec=5, first=NOW - 14 * DAY, last=NOW, n=1)
     _put(lua, "objects", "o-sent", t="o", kind="anvil", cont=0, x=2.0, y=2.0, prec=5, first=NOW, last=NOW, n=1,
          sent=NOW)
     _put(lua, "objects", "o-fresh", t="o", kind="anvil", cont=0, x=3.0, y=3.0, prec=5, first=NOW - DAY, last=NOW, n=1)
-    _put(lua, "notable", "u-old", t="u", kind="rare", id=61, cont=0, prec=10, first=NOW - 10 * DAY, last=NOW, n=1)
+    _put(lua, "notable", "u-old", t="u", kind="rare", id=61, cont=0, prec=10, first=NOW - 20 * DAY, last=NOW, n=1)
     _put(lua, "links", "l-fresh", t="l", kind="portal", c1=0, c2=1, first=NOW - DAY, last=NOW, n=1)
     _put(lua, "flips", "f-sent", t="f", cont=0, x=5.0, y=5.0, why="r", first=NOW, last=NOW, n=1, sent=NOW)
     _sweep(V)
@@ -67,15 +67,15 @@ def test_each_drop_rule_for_a_scanner(game):
     assert _keys(lua, "notable") == [] and _keys(lua, "links") == ["l-fresh"] and _keys(lua, "flips") == []
 
 
-def test_a_collectors_unsent_merged_records_are_kept_under_a_week(game):
+def test_a_collectors_unsent_merged_records_are_kept_under_keep_days(game):
     lua, ns = game
     V = ns.Volunteers
     _on(ns, "collector")
     lua.execute('AGPS_TAGS = { "ab12cd" }')
-    _npc(lua, "merged", FOREVER, 300, 300, NOW - 6 * DAY)
+    _npc(lua, "merged", FOREVER, 300, 300, NOW - 13 * DAY)
     lua.execute("AzerothGPS_Collected.records.merged.tags = AGPS_TAGS")
     _npc(lua, "merged-sent", FOREVER, 400, 400, NOW - DAY, sent=NOW)  # (the app's to upload: (b) isn't a Collector's)
-    _npc(lua, "merged-old", FOREVER, 500, 500, NOW - 8 * DAY)
+    _npc(lua, "merged-old", FOREVER, 500, 500, NOW - 15 * DAY)
     _npc(lua, "merged-known", RABBIT, 600, 600, NOW - DAY)
     _sweep(V)
     assert _keys(lua, "records") == ["merged", "merged-sent"]
@@ -89,7 +89,7 @@ def test_the_sweep_does_a_slice_a_tick(game):
     lua.execute(f"""AzerothGPS_Collected = {{ v = 1, records = {{}} }}
       for i = 1, {n} do
         AzerothGPS_Collected.records["k" .. i] = {{ t = "n", id = {FOREVER}, cont = 0, x = i * 100, y = 0, prec = 28,
-          first = {NOW - 8 * DAY}, last = {NOW}, n = 1 }}
+          first = {NOW - 15 * DAY}, last = {NOW}, n = 1 }}
       end""")
     V.SweepReset()
     assert V.SweepStep(NOW) == V.SWEEP_SLICE  # (one tick: a slice, never the whole store)
@@ -102,7 +102,7 @@ def test_the_sweep_does_a_slice_a_tick(game):
     # (one the table's rehash moved past the cursor waits for the next pass: at most a few)
     assert "new" in _keys(lua, "records") and len(_keys(lua, "records")) <= 1 + V.SWEEP_SLICE
     # the pass over, the next one isn't due till SWEEP_EVERY later
-    _npc(lua, "older", FOREVER, 88888, 0, NOW - 8 * DAY)
+    _npc(lua, "older", FOREVER, 88888, 0, NOW - 15 * DAY)
     assert V.SweepStep(NOW + 10) == 0 and "older" in _keys(lua, "records")
     for _ in range(10):
         V.SweepStep(NOW + V.SWEEP_EVERY + 10)
@@ -117,7 +117,7 @@ def test_saved_data_outside_the_volunteer_store_is_untouched(game):
       AzerothGPS_Paths = AGPS_OTHER
       AGPS_NS.db = AGPS_NS.db or {{}}
       AGPS_NS.db.agpsSweepProbe = {{ first = 1, sent = 1, id = {RABBIT} }}""")
-    _npc(lua, "old", FOREVER, 400, 400, NOW - 8 * DAY)
+    _npc(lua, "old", FOREVER, 400, 400, NOW - 15 * DAY)
     lua.execute('AzerothGPS_Collected.npcs = { [721] = { title = "x" } }; AzerothGPS_Collected.reports = { { kind = "route" } }')
     _sweep(V)
     assert _keys(lua, "records") == []
