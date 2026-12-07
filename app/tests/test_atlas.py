@@ -118,6 +118,9 @@ def test_no_blizzard_art_outside_the_atlas_folder():
         # screenshots of the center map, faint map art off and on, whatsnewart.py's SHOTS; the fourth, item 34's
         # spell-jump screenshot, went with 1.4.0's content)
         own = own or rel.parent == Path("Media/WhatsNew") and p.name in ("centerMap.tga", "centerMapArt.tga")
+        # (the seventh, 1.4.9, CLAUDE.md: What's New's tattoo pictures, cropped from Kooki3z's own two screenshots, the
+        # pink route and a map button's right-click panel, whatsnewart.py's TATTOO_SHOTS)
+        own = own or rel.parent == Path("Media/WhatsNew") and p.name in ("tattooHorde.tga", "tattooAlliance.tga")
         # (the direction arrow's 3D look, 1.4.3: our own faceted arrowhead drawn from numbers by arrow3d.py;
         # test_arrow_3d.py checks it's what it makes)
         own = own or rel.parent == Path("Media/Arrow3D") and p.name in ("Arrow3D.tga", "Arrow3DSteep.tga")

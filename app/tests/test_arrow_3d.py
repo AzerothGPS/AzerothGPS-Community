@@ -298,68 +298,55 @@ def test_the_atlas_is_what_arrow3d_draws_from_numbers():
     assert v[3, 1] > v[1, 1] and v[3, 1] > v[2, 1]  # (the tail's notch between the wings)
 
 
-def _arrow_holder(lua, ns):
-    """The What's New popup's 3D arrow button (its own action since 1.4.5: Options > Help's list is 1.4.5's), synced."""
-    W = ns.WhatsNew
-    W.Open()
-    holder = next(c for c in W.window.content.controls.values() if str(c.key) == "arrowStyle")
-    W.Refresh()
-    return holder
+def _arrow_action(lua):
+    """A What's new entry's one-click arrow action (Options.lua's O.NewsAction / O.NewsClick: an entry with `set`), as
+    1.4.3 to 1.4.8 had it; the 1.4.9 popup has the tattoo instead, test_whatsnew.py."""
+    lua.execute("""
+      AGPS_ARROW_ACTION = { key = "arrowStyle", value = "3d", back = "classic", useLabel = "Use 3D Arrow",
+        backLabel = "Use Classic Arrow", onText = "3D arrow on.", waitText = "Log out and back in to load the new art.",
+        ready = function() return AGPS_NS.Arrow.Showing3D() end }
+    """)
+    return lua.eval("AGPS_ARROW_ACTION")
 
 
-def _close_popup(ns):
-    W = ns.WhatsNew
-    if W.window and W.window._shown:
-        W.window.Hide(W.window)
-
-
-def test_whats_new_has_the_3d_arrow_with_a_button_that_turns_it_on_and_back(game):
-    # (Kooki3z for 1.4.3: "make a whatsnew item for the new arrow with option to turn it on right then"; 1.4.4: the 3D
-    # arrow everyone's, the button the way back. 1.4.5: Help's list is 1.4.5's, the 1.4.4 popup keeps the button,
-    # its own action, WhatsNew.lua's W.ARROW_ACTION)
+def test_a_what_s_new_arrow_action_turns_it_on_and_back(game):
+    # (Kooki3z for 1.4.3: "make a whatsnew item for the new arrow with option to turn it on right then")
     lua, ns = game
-    O, A, st, W = ns.Options, ns.Arrow, ns.settings.gps, ns.WhatsNew
-    assert W.ArrowAction() is not None and W.ArrowAction().key == "arrowStyle"
+    O, A, st = ns.Options, ns.Arrow, ns.settings.gps
+    a = _arrow_action(lua)
     try:
-        h = _arrow_holder(lua, ns)
-        b = h.button
         assert st.arrowStyle == "classic"
-        assert b._text == "Use 3D Arrow" and str(h.status._text) == ""
-        b._scripts.OnClick(b)  # (turned on at once)
+        on, label, status, _ = O.NewsAction(a)
+        assert not on and label == "Use 3D Arrow" and str(status) == ""
+        O.NewsClick(a)  # (turned on at once)
+        A.Apply()
         assert st.arrowStyle == "3d" and A.styleShown == "3d" and A.arrowTex._tex == A.ARROW3D_FILE
-        assert b._text == "Use Classic Arrow" and str(h.status._text) == "3D arrow on."
-        b._scripts.OnClick(b)  # (and back)
+        on, label, status, _ = O.NewsAction(a)
+        assert on and label == "Use Classic Arrow" and str(status) == "3D arrow on."
+        O.NewsClick(a)  # (and back)
+        A.Apply()
         assert st.arrowStyle == "classic" and A.styleShown == "classic"
-        assert b._text == "Use 3D Arrow" and str(h.status._text) == ""
-        # set elsewhere (Options > Directions): the button follows on the next refresh
-        st.arrowStyle = "3d"
-        W.Refresh()
-        assert b._text == "Use Classic Arrow"
     finally:
-        _close_popup(ns)
         _hide_options(ns)
         _style(ns, "classic")
 
 
-def test_whats_new_says_to_relog_while_the_3d_art_isnt_loaded(game):
+def test_a_what_s_new_arrow_action_says_to_relog_while_the_3d_art_isnt_loaded(game):
     lua, ns = game
     O, A, st = ns.Options, ns.Arrow, ns.settings.gps
+    a = _arrow_action(lua)
     ns.GPS.artKnown[A.ARROW3D_FILE] = False  # (updated, not relogged: the game doesn't know the file yet)
     try:
-        h = _arrow_holder(lua, ns)
-        b = h.button
-        b._scripts.OnClick(b)
+        O.NewsClick(a)
+        A.Apply()
         assert st.arrowStyle == "3d" and A.styleShown == "classic"  # (set, the classic arrow meanwhile)
-        assert str(h.status._text) == "3D arrow on. Log out and back in to load the new art."
-        on, label, _, tip = O.NewsAction(ns.WhatsNew.ArrowAction())
+        on, label, status, tip = O.NewsAction(a)
         assert on and label == "Use Classic Arrow" and tip == "Log out and back in to load the new art."
-        b._scripts.OnEnter(b)  # (its tooltip says so too)
-        b._scripts.OnClick(b)
-        assert st.arrowStyle == "classic" and str(h.status._text) == ""
-        assert O.NewsAction(ns.WhatsNew.ArrowAction())[3] is None
+        assert str(status) == "3D arrow on. Log out and back in to load the new art."
+        O.NewsClick(a)
+        assert st.arrowStyle == "classic" and O.NewsAction(a)[3] is None
     finally:
         ns.GPS.artKnown[A.ARROW3D_FILE] = None
-        _close_popup(ns)
         _hide_options(ns)
         _style(ns, "classic")
 
