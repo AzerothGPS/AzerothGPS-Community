@@ -400,6 +400,8 @@ O.NEW_TAGS = {
   layerCityIcons = "1.4.8", -- (Map icons: Show city icons, the capitals' tower icons; Kooki3z)
   cityIconSize = "1.4.8", taxiIconSize = "1.4.8", -- (Map icons: City icon size, Flight master icon size)
   herbIconOpacity = "1.4.8", oreIconOpacity = "1.4.8", -- (Map icons: Herb icon opacity, Ore icon opacity; Kooki3z)
+  -- 1.4.9
+  collectorReminder = "1.4.9", -- (General, Data volunteer: Remind me to upload my collected data; VolunteersReminder.lua)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -2298,6 +2300,15 @@ local function BuildWindow()
     copy:SetPoint("LEFT", line, "RIGHT", 10, 0)
     O["copyLink_" .. link.id] = copy
   end
+  -- (1.4.9, Kooki3z 2026-12-06: a Collector reminded at login to upload before the sweep drops the records,
+  -- VolunteersReminder.lua; its Don't Show Again turns this off)
+  Key("collectorReminder")
+  check(L["Remind me to upload my collected data"],
+    string.format(L["As a Collector, once your oldest record is %d days old you're reminded at login to upload your data: records are removed %d days after they were first seen, uploaded or not."],
+      math.floor(((ns.Volunteers and ns.Volunteers.KEEP_DAYS) or 14) * ((ns.CollectorReminder and ns.CollectorReminder.REMIND_SHARE) or 0.5)),
+      (ns.Volunteers and ns.Volunteers.KEEP_DAYS) or 14),
+    function() return GPS().collectorReminder ~= false end, function(v) GPS().collectorReminder = v and true or false end,
+    function() return ns.Volunteers and ns.Volunteers.Role() == "collector" or false end, INDENT)
   note(L["Collected: the NPCs you see (rares and bosses too), crafting stations, mailboxes, meeting stones, portals and where they take you, and spots where your route suddenly turned back: what, where and when, and what an NPC's windows show when you open them. Never players, chat, your names, guild, realm, your items or finds."])
   do
     local del = Button(page, L["Delete My Data"], 150, function()
