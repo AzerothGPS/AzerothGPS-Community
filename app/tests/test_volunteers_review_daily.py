@@ -380,3 +380,34 @@ def test_a_volunteers_file_spawn_with_no_height_is_left_out():
     npcs = {}
     assert npcspots.add_volunteer_npcs(npcs, doc) == [300601]
     assert npcs[300601]["spawns"] == [(0, -9100.0, 600.0, 40.0)]
+
+
+def librarian(nid, x, y, z, name):
+    """A librarian's NPC line (an "u" record of kind library: it takes library books)."""
+    return rec("u", "library", b36(nid), "0", c(x), c(y), c(z), b36(5), b36(ELWYNN), b36(30), "normal", "",
+               b36(T0), b36(T0), "1", name, "")
+
+
+def test_two_librarians_in_one_room_are_two_places(world):
+    # (2026-12-07: Stormwind's Royal Library has two librarians 32 yards apart. Grouped as one find, the approved
+    # Milton Sheaf shipped as "Donyal Tovald (library books)" at a spot between them. Each is its own find now)
+    day = world["cache"] / "2026" / "12" / "01"
+    (day / "s6.json").write_text(json.dumps({"meta": {"install": ME}, "data": "AGPSC2\n" + ";".join([
+        librarian(1440, -9345.8, 385.0, 122.0, "Milton Sheaf"),
+        librarian(2504, -9346.5, 416.8, 122.0, "Donyal Tovald"),
+    ])}), encoding="utf-8")
+    res = world["go"]()
+    libs = {d["row"]["name"]: d for d in res["finds"] if d["ident"] == ["obj", "library"]}
+    assert set(libs) == {"Milton Sheaf (library books)", "Donyal Tovald (library books)"}
+    milton, donyal = libs["Milton Sheaf (library books)"], libs["Donyal Tovald (library books)"]
+    assert milton["cat"] == donyal["cat"] == "held" and any("librarian" in w for w in milton["why"])
+    assert milton["key"] != donyal["key"]
+    assert (milton["row"]["x"], milton["row"]["y"]) == (-9345.8, 385.0)
+
+    res = world["go"](approve=[milton["key"]])
+    libs = {d["row"]["name"]: d for d in res["finds"] if d["ident"] == ["obj", "library"]}
+    assert libs["Milton Sheaf (library books)"]["cat"] == "ship_station"
+    assert libs["Donyal Tovald (library books)"]["cat"] == "held"
+    stations = (world["addon"] / "Data" / "CraftStations.lua").read_text(encoding="utf-8")
+    assert "Milton Sheaf (library books)" in stations and "Donyal Tovald" not in stations
+    assert re.search(r"l,\d+,-9345\.8,385\.0,122\.0", stations)

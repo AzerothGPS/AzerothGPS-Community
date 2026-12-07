@@ -8,8 +8,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Right-click any map menu button for its settings (the map menu button itself for the map view), and a new All Options button in the menu.
 - With a controller, the map menu button can be picked in the open menu: X on it opens the map view settings.
-- Data volunteers found 304 more enemies for the search.
-- Search knows 336 more spots of known NPCs and 37 more places found by data volunteers.
+- Data volunteers found 592 more enemies for the search.
+- Search knows 8 more NPCs, 691 more spots of known NPCs and 61 more places found by data volunteers.
 - Right-click Draw a Farming Area to route every herb or ore node in the zone.
 - New option: farming routes skip nodes you reached in the last 10 minutes.
 - Collectors get a reminder to upload their data before it expires.
