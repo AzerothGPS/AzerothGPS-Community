@@ -2244,6 +2244,8 @@ L["Copy Link"] = "Copier le lien"
 L["Nothing is scanned or sent unless you pick Scanner or Collector. Change it any time in Options > General."] = "Rien n'est relevé ni envoyé sauf si vous choisissez Éclaireur ou Collecteur. Modifiable à tout moment dans Options > Général."
 L["Upload on the website"] = "Téléverser sur le site"
 L["The AzerothGPS Collector app"] = "L'application AzerothGPS Collector"
+-- (1.4.9: Neither's login line, VolunteersReminder.lua's NR)
+L["want to help improve the maps/routing? You can opt in any time in %s."] = "envie d'aider à améliorer les cartes/itinéraires ? Vous pouvez participer à tout moment dans %s."
 -- (1.4.9: the Collector's upload reminder, VolunteersReminder.lua)
 L["Upload your collected data"] = "Envoyez vos données collectées"
 L["You're holding 1 collected record."] = "Vous détenez 1 relevé collecté."

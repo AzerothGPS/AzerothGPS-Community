@@ -2244,6 +2244,8 @@ L["Copy Link"] = "링크 복사"
 L["Nothing is scanned or sent unless you pick Scanner or Collector. Change it any time in Options > General."] = "스캐너나 수집가를 고르지 않으면 아무것도 수집하거나 보내지 않습니다. 설정 > 일반에서 언제든 바꿀 수 있습니다."
 L["Upload on the website"] = "웹사이트에 올리기"
 L["The AzerothGPS Collector app"] = "AzerothGPS Collector 앱"
+-- (1.4.9: Neither's login line, VolunteersReminder.lua's NR)
+L["want to help improve the maps/routing? You can opt in any time in %s."] = "지도/경로 개선을 돕고 싶으신가요? 언제든 %s에서 참여할 수 있습니다."
 -- (1.4.9: the Collector's upload reminder, VolunteersReminder.lua)
 L["Upload your collected data"] = "수집한 데이터 올리기"
 L["You're holding 1 collected record."] = "수집한 기록이 1개 있습니다."
