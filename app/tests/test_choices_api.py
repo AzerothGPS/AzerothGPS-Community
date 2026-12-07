@@ -799,6 +799,8 @@ def test_from_a_pad_button_on_the_row_left_goes_back_along_it_and_up_reaches_the
     press("PADDUP")
     assert same(P.focus, cols[0])  # (up: the column, as from our own row buttons)
     press("PADDDOWN")
+    assert same(P.focus, ns.GPS.mapButton)  # (the map menu button itself: the corner, X its Map View settings)
+    press("PADDDOWN")
     assert same(P.focus, cols[-1])
     press("PADDRIGHT")
     assert same(P.focus, rows[0])

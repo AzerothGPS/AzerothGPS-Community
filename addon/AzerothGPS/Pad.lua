@@ -808,7 +808,8 @@ function Pad.HintTargets()
     end
     return out
   end
-  add(g and g.mapButton, "menu")
+  -- (the focus on the map menu button itself in the open menu: A's and X's icons over it instead, below)
+  if not (Pad.MenuOpen() and g and Pad.focus == g.mapButton) then add(g and g.mapButton, "menu") end
   -- (routing paused: Pause/Unpause's button over the glowing Resume Routing buttons, the quick bar's and the minimap
   -- square's while it's kept beside the map; asked 2026-11-18 for 1.3.9, "when map is open and controller in use and
   -- pause is active the button needed to unpause the route fades like the others")
@@ -2325,15 +2326,22 @@ end
 -- right row. Halfway up vertical D pad right would jump to first item on horizontal row and vise versa"): up and down
 -- move along the column (from the row: the column's first), right and left along the row (from the column: the row's
 -- first), each round at its end. A group or Quick Find open: its list, up and right on, down and left back.
+-- The map menu button itself is the corner where the two meet (Kooki3z's rule, 2026-12-06: X on a button opens its
+-- settings, its own the Map View settings): down from the column's first, left from the row's first, and from it up
+-- the column and right along the row. Never the focus as the menu opens (Pad.Move: the drawer's first).
 function Pad.MoveDir(dir)
   local col, row = Pad.MenuParts()
   if not col then return Pad.Move((dir == "up" or dir == "right") and 1 or -1) end
   local vertical = dir == "up" or dir == "down"
-  local list = vertical and col or row
-  if #list == 0 then return false end
+  local list = {}
+  local g = G()
+  local mb = g and g.mapButton
+  if mb and mb:IsShown() then list[1] = mb end
+  for _, b in ipairs(vertical and col or row) do list[#list + 1] = b end
+  if #list == 0 or (#list == 1 and list[1] == mb) then return false end
   local at
   for i, b in ipairs(list) do if b == Pad.focus then at = i end end
-  if not at then Pad.SetFocus(list[1]) return true end
+  if not at then Pad.SetFocus(list[list[1] == mb and 2 or 1]) return true end -- (from the other one: its first)
   local step = (dir == "up" or dir == "right") and 1 or -1
   Pad.SetFocus(list[((at - 1 + step) % #list) + 1])
   return true
