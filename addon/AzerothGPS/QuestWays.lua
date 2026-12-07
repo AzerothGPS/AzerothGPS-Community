@@ -383,7 +383,16 @@ function G.QuestWaysMouseOver()
 end
 function G.CloseQuestWays()
   local m = G.questWays
-  if not (m and m:IsShown()) then return end
+  if not m then return end
+  -- (its catcher and icons too while the frame itself isn't shown: left out by an error as they opened, the catcher
+  -- over the whole screen ate every click, the search's results' too, and this returned early, till a /reload)
+  if not m:IsShown() then
+    if m.catch and m.catch:IsShown() then m.catch:Hide() end
+    for _, b in pairs(m.buttons) do
+      if b:IsShown() then b:Hide() end
+    end
+    return
+  end
   local P = ns.Pad
   local sel = G.QuestWaysSel()
   m:Hide()
@@ -402,7 +411,13 @@ function G.OpenQuestWays(owner)
   G.questWays = G.questWays or Build()
   local m = G.questWays
   m.owner = owner
+  -- (shown first: whatever goes wrong below, G.CloseQuestWays and its clock still shut the icons and the catcher)
+  m.idle = 0
+  m:Show()
   if G.CloseMenuFlyout then G.CloseMenuFlyout() end -- (another button's settings flyout: shut, MenuFlyouts.lua)
+  -- (the search: it opens beside its button, its rows under these icons and their catcher)
+  local sp = G.searchPanel
+  if sp and sp:IsShown() then sp:Hide() end
   if G.quickFindOpen and G.SetQuickFindOpen then G.SetQuickFindOpen(false) end
   if G.CloseOpenGroup then G.CloseOpenGroup() end
   local where
@@ -441,7 +456,6 @@ function G.OpenQuestWays(owner)
   if GameTooltip:GetOwner() == owner then GameTooltip:Hide() end
   if G.mapMenu then G.mapMenu.idle = 0 end
   m.idle = 0
-  m:Show()
   G.PlaceQuestWaysLevels(m, true)
   G.QuestWaysKeys(m)
   -- (with the controller: its focus on the first icon, the one next to the button)

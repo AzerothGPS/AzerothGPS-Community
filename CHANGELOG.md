@@ -30,6 +30,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Orgrimmar's Cleft of Shadow: routes from there appear again in a moment, as a solid line, instead of a faint line out toward the zeppelins that never finished (and slowed the game).
 - Dungeon quests now route to the dungeon entrance.
 - Drawing a farming area now says when Available hides every node in it.
+- Search results can always be clicked again (no /reload needed).
 
 ## 1.4.8
 

@@ -2335,3 +2335,4 @@ L["Right-click for its settings."] = "Clique com o botão direito para ver as co
 L["All settings for this..."] = "Todas as configurações disto..."
 L["Right-click any button for its settings."] = "Clique com o botão direito em qualquer botão para ver as configurações."
 L["Right-click any button in the map menu for its settings, and a link to all of them here."] = "Clique com o botão direito em um botão do menu do mapa para ver as configurações e um link para todas aqui."
+L["%s: no spot known to route to"] = "%s: nenhum local conhecido para traçar a rota"
