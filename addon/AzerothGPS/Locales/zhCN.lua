@@ -2244,6 +2244,8 @@ L["Copy Link"] = "复制链接"
 L["Nothing is scanned or sent unless you pick Scanner or Collector. Change it any time in Options > General."] = "除非选择扫描者或收集者，否则不会扫描或发送任何内容。可随时在 选项 > 常规 中更改。"
 L["Upload on the website"] = "在网站上传"
 L["The AzerothGPS Collector app"] = "AzerothGPS Collector 应用"
+-- (1.4.9: Neither's login line, VolunteersReminder.lua's NR)
+L["want to help improve the maps/routing? You can opt in any time in %s."] = "想帮助改进地图/路线吗？你可以随时在 %s 中加入。"
 -- (1.4.9: the Collector's upload reminder, VolunteersReminder.lua)
 L["Upload your collected data"] = "上传你收集的数据"
 L["You're holding 1 collected record."] = "你保存着 1 条收集记录。"

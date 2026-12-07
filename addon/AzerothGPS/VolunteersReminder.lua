@@ -16,6 +16,7 @@
 -- turns off `collectorReminder` (Options > General, under Data volunteer, turns it back on). It stays off: as the
 -- addon can't tell an upload happened, "new data after an upload" would be every login's new sightings, and the
 -- reminder would come back every time. `/agps upload` opens it any time.
+-- Below it, Neither's login line (NR): one chat line inviting a player who isn't volunteering to opt in.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 
@@ -285,6 +286,80 @@ function R.Slash()
   return R.Open(snap)
 end
 
+---------------------------------------------------------------------------
+-- Neither's login line (1.4.9, Kooki3z 2026-12-06: "For players that picked neither, add a reminder (shows in chat
+-- only even if quiet chat is on) when logging in only, they can opt in at anytime in general > help improve")
+---------------------------------------------------------------------------
+-- One chat line, a real login only (never a /reload or a loading screen), some seconds in and out of combat (it waits
+-- for the fight to end), for a player whose role is Neither ("none": picked, or the default never changed). Never a
+-- popup or a sound; it never changes the role or joins anything. Its path is a link (addon:AzerothGPS:options:
+-- volunteer, as Import.lua's route and pin links) opening Options > General at Help improve AzerothGPS.
+local NR = {}
+ns.NeitherReminder = NR
+NR.DELAY = 10 -- (seconds after the world is entered: after What's New's and the Collector's)
+NR.LINK = "addon:AzerothGPS:options:volunteer"
+
+function NR.Due()
+  return V() ~= nil and V().Role() == "none"
+end
+-- The line: "AzerothGPS: want to help ... in <Options > General > Help improve AzerothGPS>." (the path a link)
+function NR.Path()
+  return L["Options"] .. " > " .. L["General"] .. " > " .. L["Help improve AzerothGPS"]
+end
+function NR.Text()
+  local link = "|cff33ff99|H" .. NR.LINK .. "|h" .. NR.Path() .. "|h|r"
+  return "|cff33ccffAzerothGPS|r: "
+    .. string.format(L["want to help improve the maps/routing? You can opt in any time in %s."], link)
+end
+function NR.Say()
+  if NR.said or not NR.Due() then
+    NR.waiting = nil
+    return false
+  end
+  if InCombat() then
+    NR.waiting = true
+    return false
+  end
+  NR.waiting, NR.said = nil, true
+  -- (an exception to Quiet chat, ns.ChatQuiet: Kooki3z asked for this line to show with it on, so it goes to the chat
+  -- frame itself, not through ns.Print)
+  local cf = DEFAULT_CHAT_FRAME
+  if cf and cf.AddMessage then cf:AddMessage(NR.Text()) end
+  return true
+end
+function NR.OnEnteringWorld(isInitialLogin, isReloadingUi)
+  if NR.asked then return end
+  if not (isInitialLogin or (isInitialLogin == nil and isReloadingUi == nil)) then return end
+  NR.asked = true
+  if not NR.Due() then return end
+  if C_Timer and C_Timer.After then
+    C_Timer.After(NR.DELAY, function() pcall(NR.Say) end)
+  else
+    NR.Say()
+  end
+end
+function NR.OnCombatEnded()
+  if NR.waiting then return NR.Say() end
+  return false
+end
+-- A click on the line's link: Options > General at Help improve AzerothGPS (true when it was ours).
+local lastClick
+function NR.OnLink(link)
+  if link ~= NR.LINK then return false end
+  local now = GetTime and GetTime() or 0
+  if lastClick and now - lastClick < 0.5 then return true end -- (EventRegistry's call and SetItemRef's hook: one)
+  lastClick = now
+  local O = ns.Options
+  if O and O.ShowSettingsAt then O.ShowSettingsAt("General", L["Help improve AzerothGPS"]) end
+  return true
+end
+if EventRegistry and EventRegistry.RegisterCallback then
+  EventRegistry:RegisterCallback("SetItemRef", function(_, link) pcall(NR.OnLink, link) end, NR)
+end
+if hooksecurefunc and SetItemRef then
+  hooksecurefunc("SetItemRef", function(link) pcall(NR.OnLink, link) end)
+end
+
 if CreateFrame then
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -292,10 +367,12 @@ if CreateFrame then
   ev:SetScript("OnEvent", function(_, event, a, b)
     if event == "PLAYER_ENTERING_WORLD" then
       pcall(R.OnEnteringWorld, a, b)
+      pcall(NR.OnEnteringWorld, a, b)
     elseif event == "PLAYER_REGEN_ENABLED" then
       pcall(R.OnCombatEnded)
+      pcall(NR.OnCombatEnded)
     end
   end)
-  if ns.TimeScript then ns.TimeScript(ev, "OnEvent", "events (collector reminder)") end
+  if ns.TimeScript then ns.TimeScript(ev, "OnEvent", "events (volunteer reminders)") end
   R.events = ev
 end

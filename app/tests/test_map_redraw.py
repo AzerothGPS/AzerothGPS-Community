@@ -763,7 +763,12 @@ def test_route_links_in_chat_are_wired_up_at_login(game):
         # your own whisper out: the link is yours (nothing asked when clicked)
         (f,) = lua.eval("AGPS_CHAT_FILTERS")["CHAT_MSG_WHISPER_INFORM"].values()
         assert ":route:a1b2c3:Tester|h" in f(None, "CHAT_MSG_WHISPER_INFORM", "[AzerothGPS Route a1b2c3: 1 stop]", "Ann")[1]
-        (click,) = lua.eval("AGPS_CALLBACKS")["SetItemRef"].values()
+        # (every SetItemRef callback, as the game calls them all: VolunteersReminder.lua's Neither line has its own)
+        callbacks = list(lua.eval("AGPS_CALLBACKS")["SetItemRef"].values())
+
+        def click(owner, link):
+            for cb in callbacks:
+                cb(owner, link)
         click(None, "addon:AzerothGPS:route:a1b2c3:Tester")
         assert not sent
         click(None, "addon:AzerothGPS:route:a1b2c3:Ann-Realm")
