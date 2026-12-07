@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.10 (in progress)
 
+### Changed
+
+- Routes use mage teleports, spell jumps and water walking without the reagent when the game doesn't ask for one (Legacy System).
+
 ### Fixed
 
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.

@@ -975,8 +975,9 @@ end
 -- in the bags, or Aquatic Form (a druid swims about as fast as running in it). What the addon can read: the auras
 -- (N.AuraOn), the spells known (IsPlayerSpell / IsSpellKnown) and the bags (GetItemCount). A spell with a reagent counts
 -- only with the reagent in the bags (asked 2026-11-19; the client's SpellReagents: Water Walking takes a Fish Oil,
--- Levitate a Light Feather, Aquatic Form none). Items: the client's on-use items whose spell walks on water (ItemEffect,
--- aura 104), the Elixir of Water Walking first; `aura`: walking on water while it's on (cast by another, a quest's).
+-- Levitate a Light Feather, Aquatic Form none), or when the game doesn't ask for it (1.4.10, Reagents.lua: the Legacy
+-- System's skill, or the spell usable with none in the bags; its count then not said). Items: the client's on-use items
+-- whose spell walks on water (ItemEffect, aura 104), the Elixir of Water Walking first; `aura`: walking on water while it's on (cast by another, a quest's).
 -- { spell, item, reagent, count, name, icon, active } or nil; the auras checked at most every second, the spells and
 -- bags every 10 s, and at once (at most every WATER_RECHECK s) when the bags or spells change (N.WaterChanged).
 N.WATER_FAST = {
@@ -1045,6 +1046,7 @@ function N.WaterFast()
         if have and w.reagent then
           local n = ItemCountOf(w.reagent)
           have, w.count = n > 0, n
+          if not have and ns.Reagents and ns.Reagents.Waived(w.spell, w.reagent) then have, w.count = true, nil end
         end
       end
       if have then waterHave[#waterHave + 1] = w end

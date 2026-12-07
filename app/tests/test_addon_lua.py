@@ -27,6 +27,8 @@ def load(lua, ns, *names, data=None):
         names = ("MapText.lua",) + names
     if ns.PoiName is None and "Locales/Locales.lua" not in names:  # (the names in the game's language, first in the toc)
         names = ("Locales/Locales.lua",) + names
+    if ns.Reagents is None and "Reagents.lua" not in names:  # (the reagents the game doesn't ask for, early in the toc)
+        names = ("Reagents.lua",) + names
     for name in names:
         src = (ADDON / name).read_text(encoding="utf-8")
         loader(src, name)("AzerothGPS", ns)
