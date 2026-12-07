@@ -280,7 +280,17 @@ def cmd_gen_addon_data(args) -> int:
     cd = _client(args)
     for p in generate(cd, ADDON_DIR):
         print(f"wrote {p} ({p.stat().st_size // 1024} KB)")
+    # (the build the data was made from: the daily Data refresh job's pin, datarefresh.py)
+    from .datarefresh import write_pin
+
+    print(f"wrote {write_pin(cd.casc.version, 'agps gen-addon-data')} ({cd.casc.version})")
     return 0
+
+
+def cmd_data_refresh(args) -> int:
+    from .datarefresh import main as refresh_main
+
+    return refresh_main(args.rest)
 
 
 def cmd_transit(args) -> int:
@@ -1937,6 +1947,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("gen-addon-data", help="write addon/AzerothGPS/Data/*.lua from the client")
     client_args(sp)
     sp.set_defaults(fn=cmd_gen_addon_data)
+
+    sp = sub.add_parser("data-refresh", help="whether the shipped data is behind the game's live build (check [--issue], pin)")
+    sp.add_argument("rest", nargs=argparse.REMAINDER, help="check [--issue] [--json] | pin [--build B]")
+    sp.set_defaults(fn=cmd_data_refresh)
 
     sp = sub.add_parser("transit", help="maps you pass through (the Deeprun Tram): their art (--write: Data/Transit.lua)")
     client_args(sp)
