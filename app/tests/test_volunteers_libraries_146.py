@@ -234,10 +234,15 @@ def test_library_finds_the_nearest_one(search):
 
 
 def test_library_search_has_exactly_the_two_turn_ins(search):
-    # (Kooki3z 2026-12-03: only the library books' two librarians; never the capitals' old libraries, never the books)
+    # (Kooki3z 2026-12-03: only the library books' two librarians; never the capitals' old libraries, never the books.
+    # A volunteer's library ships only once he approves it: 2026-12-07, Ironforge's two and Milton Sheaf)
     lua, ns = search
     G = ns.GPS
     _at(lua, UNDERCITY)
     libs = [e for e in G.SearchPlacesPlain("library", 400).values() if str(e.station or "") == "library"]
-    assert sorted(str(e.sub) for e in libs) == ["Garion Wendell (library books)", "Owen Thadd (library books)"]
+    approved = ["Library", "Milton Sheaf (library books)", "The Library"]
+    assert sorted(str(e.sub) for e in libs) == sorted(
+        ["Garion Wendell (library books)", "Owen Thadd (library books)"] + approved)
     assert sorted(r["name"] for r in CS.SEEDS) == ["Garion Wendell (library books)", "Owen Thadd (library books)"]
+    shipped = [r["name"] for r in CS.shipped_volunteer_rows() if r["kind"] == "library"]
+    assert set(approved) <= set(shipped) and "Donyal Tovald (library books)" not in shipped

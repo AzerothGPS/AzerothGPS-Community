@@ -219,7 +219,12 @@ def station_items(items: list[dict]) -> list[dict]:
         r = it["r"]
         if it["t"] == "u" and r.get("kind") in NOTABLE_STATIONS:
             r2 = dict(r, name=NOTABLE_STATIONS[r["kind"]].format(r.get("name") or ""))
-            out.append(dict(it, kind="object", key=("obj", r["kind"], it["cont"], it["key"][-1]), r=r2))
+            key = ("obj", r["kind"], it["cont"], it["key"][-1])
+            if r["kind"] == "library":
+                # (each librarian its own place: Stormwind's Royal Library has two 32 yards apart, Milton Sheaf and
+                # Donyal Tovald; grouped as one, the find took the other's name and a spot between them, 2026-12-07)
+                key += (r.get("id"),)
+            out.append(dict(it, kind="object", key=key, r=r2))
     return out
 
 
