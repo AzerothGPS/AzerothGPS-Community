@@ -50,7 +50,10 @@ SIDES = (("A", "Alliance"), ("H", "Horde"))
 INPUT_FILES = ("Roads.lua", "Caves.lua", "CityGrid.lua", "Capitals.lua", "WorldGrid0.lua", "WorldGrid1.lua",
                "WorldGrid2991.lua", "Terrain.lua", "TerrainDown.lua", "TerrainHPA.lua", "Bridges.lua", "ModelWalls.lua",
                "Buildings.lua", "FinePatches.lua", "Hostile.lua", "Zones.lua", "Pois.lua", "Transports.lua",
-               "Flights.lua", "VolunteerPlaces.lua", "Indoors.lua")
+               "Flights.lua", "Indoors.lua")
+# (not Data/VolunteerPlaces.lua, the daily volunteer review's: it only adds places, portals, ways in and flight
+# masters. A baked walk is between two places and routed on the data above, so a new one changes none of them: its own
+# walks aren't baked yet, and the planner takes its straight line there until the next refresh bakes them)
 
 BAKE_LUA = r"""
 local ns = AGPS_NS
@@ -688,16 +691,17 @@ def refresh(log=print, dry: bool = False, workers: int = 1, low: bool = False) -
     old = parse(text)
     lua, ns = _start()
     full = set(st["full"])
-    for cont in CONTS:
-        # (a continent with no walk baked, Zephras: its walks, if any now, are new ones and baked anyway)
-        if cont in old and [p["key"] for p in places(lua, ns, cont)] != old[cont]["nodes"]:
-            full.add(cont)
     redo = set(st["walks"])
+    # (the places by their keys: one added or gone, a data volunteer's portal, way in or flight master, moves the
+    # others' indexes but not their walks; only the walks to and from a new place are baked)
+    keys = {cont: [p["key"] for p in places(lua, ns, cont)] for cont in CONTS}
+    was = {cont: {k: i for i, k in enumerate(old[cont]["nodes"])} for cont in old}
     keep, todo = {}, []
     for w in walk_list(lua, ns, CONTS, hd["max_yd"]):
         cont, i, j, side = w
-        line = old.get(cont, {}).get("lines", {}).get((i, j, side))
-        if cont in full or line is None or w in redo:
+        oi, oj = was.get(cont, {}).get(keys[cont][i]), was.get(cont, {}).get(keys[cont][j])
+        line = old[cont]["lines"].get((oi, oj, side)) if oi is not None and oj is not None else None
+        if cont in full or line is None or (cont, oi, oj, side) in redo:
             todo.append(w)
         else:
             keep[f"{cont}:{i}:{j}:{side}"] = line

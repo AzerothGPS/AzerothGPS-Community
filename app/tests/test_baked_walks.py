@@ -75,6 +75,16 @@ def test_a_world_grid_tile_or_terrain_block_changed_is_regional(monkeypatch):
     assert not wb.stale()["full"]
 
 
+def test_a_volunteer_places_change_keeps_the_bake_fresh(monkeypatch):
+    # (the daily volunteer review ships Data/VolunteerPlaces.lua: new portals, ways in and flight masters, places only;
+    # no baked walk is routed on it, so the bake stays fresh, #1234)
+    real = wb._norm
+    more = b"-- one more place\n"
+    monkeypatch.setattr(wb, "_norm", lambda f: real(f) + (more if f.name == "VolunteerPlaces.lua" else b""))
+    assert "VolunteerPlaces.lua" not in wb.OTHER_FILES
+    assert wb.stale_message(wb.stale()) is None
+
+
 def test_other_data_or_a_mismatched_manifest_makes_it_all_stale(monkeypatch):
     real = wb.input_parts()
     monkeypatch.setattr(wb, "input_parts", lambda: dict(real, other="0" * 12))
@@ -176,6 +186,36 @@ def test_refresh_bakes_only_the_stale_walks_and_keeps_the_rest(baker, monkeypatc
     assert res["lines"][f"1:{i}:{j}:{side}"] == "1|0|0|0||"
     k, v = next(iter(walks[0]["lines"].items()))
     assert res["lines"][f"0:{k[0]}:{k[1]}:{k[2]}"] == v  # (the rest as baked)
+
+
+def test_refresh_bakes_a_new_places_walks_and_keeps_the_others(baker, monkeypatch):
+    # (a data volunteer's new way in: the others' indexes move, their walks are kept; only the new place's are baked)
+    lua, ns = baker
+    text = wb.OUT.read_text(encoding="utf-8")
+    walks = wb.parse(text)
+    real = wb.places
+    first = real(lua, ns, 1)[0]
+
+    def with_one_more(lua_, ns_, cont):
+        ps = real(lua_, ns_, cont)
+        if cont == 1:
+            x, y = first["x"] - 300, first["y"]
+            ps = sorted(ps + [dict(first, key=wb.key(x, y), x=x, y=y)], key=lambda p: (p["x"], p["y"]))
+        return ps
+    monkeypatch.setattr(wb, "places", with_one_more)
+    monkeypatch.setattr(wb, "_start", lambda: (lua, ns))
+    monkeypatch.setattr(wb, "stale", lambda text=None: {"full": {}, "walks": [], "changed": {}, "parts": []})
+    asked = []
+    monkeypatch.setattr(wb, "bake", lambda only, log, started: asked.append(only) or {"lines": {
+        f"{c}:{a}:{b}:{s}": "1|0|0|0||" for c, a, b, s in only}})
+    res, n = wb.refresh(log=lambda *a: None)
+    new = wb.key(first["x"] - 300, first["y"])
+    keys = [p["key"] for p in with_one_more(lua, ns, 1)]
+    assert n and all(c == 1 and new in (keys[i], keys[j]) for c, i, j, _ in asked[0])
+    assert len(res["lines"]) == sum(len(w["lines"]) for w in walks.values()) + n
+    old_keys = walks[1]["nodes"]
+    (oi, oj, side), line = next(iter(walks[1]["lines"].items()))
+    assert res["lines"][f"1:{keys.index(old_keys[oi])}:{keys.index(old_keys[oj])}:{side}"] == line
 
 
 # ---------------------------------------------------------------- the planner (no search: N.Plan routes nothing)
