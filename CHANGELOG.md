@@ -13,6 +13,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
 - Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
 - Leaving town with your shopping list short: the directions say so, with a Shop First button.
+- Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
 
 ### Changed
 

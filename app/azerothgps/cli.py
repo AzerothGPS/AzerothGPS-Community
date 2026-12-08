@@ -1632,6 +1632,23 @@ def cmd_vendors(args) -> int:
     return 0
 
 
+def cmd_shop_items(args) -> int:
+    """The food, drink and ammunition the shipped vendors sell, by level (Data/ShopItems.lua; the shopping list's
+    "Highest for my level")."""
+    from .paths import data_dir
+    from .shopitems import FILE, build, lua_text
+
+    items = build(data_dir())
+    kinds = {}
+    for k, _ in items.values():
+        kinds[k] = kinds.get(k, 0) + 1
+    print(f"{len(items)} items: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
+    if args.write:
+        FILE.write_text(lua_text(items), encoding="utf-8", newline="\n")
+        print(f"wrote {FILE} ({FILE.stat().st_size // 1024} KB)")
+    return 0
+
+
 def cmd_terrain_hpa(args) -> int:
     from .hpa import write
 
@@ -2471,6 +2488,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("vendors", help="what each shipped vendor sells, for the search (Data/VendorItems.lua)")
     sp.add_argument("--write", action="store_true")
     sp.set_defaults(fn=cmd_vendors)
+
+    sp = sub.add_parser("shop-items", help="food, drink and ammo the shipped vendors sell, by level (Data/ShopItems.lua)")
+    sp.add_argument("--write", action="store_true")
+    sp.set_defaults(fn=cmd_shop_items)
 
     sp = sub.add_parser("terrain-down", help="one-way ground over the terrain grid from the client (Data/TerrainDown.lua)")
     client_args(sp)
