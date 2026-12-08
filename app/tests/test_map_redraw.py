@@ -8488,7 +8488,13 @@ def test_road_tolerance_keeps_to_the_roads_or_cuts_across(game):
                     if kinds[i] == R.KIND_OFFROAD:
                         off += math.hypot(pts[2 * i + 1] - pts[2 * i - 1], pts[2 * i + 2] - pts[2 * i])
             return off
-        keep, usual, cut = offroad(-10), offroad(0), offroad(10)
+        # (no mob camps: 1.4.10's lean from camps about the player's level, test_mob_camps.py, grows as the tolerance
+        # goes down, and some of Tirisfal's are about the harness's level 14; this is the road preference alone)
+        mobs, ns.MobsPacked = ns.MobsPacked, ""
+        try:
+            keep, usual, cut = offroad(-10), offroad(0), offroad(10)
+        finally:
+            ns.MobsPacked = mobs
         assert keep < usual < cut and cut > 2 * usual, (keep, usual, cut)
     finally:
         st.roadTolerance = 3

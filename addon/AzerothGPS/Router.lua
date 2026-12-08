@@ -2673,6 +2673,12 @@ end
 
 local BuildGraph
 local HostileSide
+-- (the road network's key: built for the player's enemies (HostileSide) and the mob camps weighed now (R.CampKey);
+-- built again when either changes)
+local function GraphKey()
+  local camps = R.CampGraphSetup()
+  return (HostileSide() or "-") .. "|" .. (camps and camps.key or "-")
+end
 local mergedRoads = {} -- [cont] = the roads with the overlays merged in (BuildGraph: kept between rebuilds)
 -- (the background jobs building a road network now: R.Pump's slices of it are the data built once, as the warm-up's,
 -- not routing the player could stop by pausing it; issue #841, R.PumpBuilt)
@@ -2684,10 +2690,10 @@ local function Graph(cont)
   -- of work on the live client, "Working out the route..." for long after; Kooki3z 2026-12-01, a guide's stop in
   -- Hillsbrad's town hall "stuck routing")
   local g0 = graphs[cont]
-  if g0 and g0.side ~= HostileSide() then
+  if g0 and g0.key ~= GraphKey() then
     if R.WARM and not R.SYNC_WALKS and R.RebuildGraph and GetTime and ns.Roads and ns.Roads[cont]
         and not building[coroutine.running() or false] then
-      R.RebuildGraph(cont, HostileSide())
+      R.RebuildGraph(cont, GraphKey())
       return g0
     end
     graphs[cont] = nil
@@ -2710,7 +2716,7 @@ end
 -- Past the warm-up's wait (R.WARM_WAIT), or with nothing to warm up, built as before.
 local function GraphQuery(cont, x, y)
   local g = graphs[cont]
-  if (g == nil or (g and g.side ~= HostileSide())) and R.WARM and not R.SYNC_WALKS and not CanYield()
+  if (g == nil or (g and g.key ~= GraphKey())) and R.WARM and not R.SYNC_WALKS and not CanYield()
       and R.WarmUp(cont, x, y) then
     return nil
   end
@@ -3137,6 +3143,7 @@ function BuildGraph(cont, replace)
   local zoneId, zoneYd, zonesOver = {}, {}, {}
   local hasZones = ns.Zones and ns.Zones[cont] ~= nil
   local side = HostileSide()
+  local camps = R.CampGraphSetup() -- (the mob camps weighed: the ones far above the player's level)
   local pv = R.preview and R.preview.level == cont and R.preview or nil -- (a walk previewed on this level)
   local previewed = {} -- [edge] = true: along it
   for ei, e in ipairs(edges) do
@@ -3158,6 +3165,12 @@ function BuildGraph(cont, replace)
           light = light + R.HostileLightYards(cont, e[i], e[i + 1], e[i + 2], e[i + 3], side) * (R.HOSTILE_LIGHT_FACTOR - 1)
         end
         if light > 0 then cost, edgeLight[ei] = cost + light, light end
+      end
+      -- (the mob camps along it, R.CampExtra: as the light ones, not paid near a walk's ends, RoadRatio)
+      if camps then
+        local c = 0
+        for i = 5, #e - 3, 2 do c = c + R.CampExtra(cont, e[i], e[i + 1], e[i + 2], e[i + 3], nil, camps) end
+        if c > 0 then cost, edgeLight[ei] = cost + c, (edgeLight[ei] or 0) + c end
       end
       if e[4] == R.SOURCE_SWIM then cost = cost * R.SWIM_FACTOR end -- (swum: never by choice)
       -- (along a recorded walk being previewed, R.SetPreview: the way, far cheaper than any other)
@@ -3237,7 +3250,7 @@ function BuildGraph(cont, replace)
   adj = nil
   P1("router: build roads: packing", pt)
   local g = { adjIdx = adjIdx, adjTo = adjTo, adjLen = adjLen, adjE = adjE, adjCost = adjCost,
-    n = nodes, e = edges, count = #nodes / 2, bridges = bridges, drops = drops, oneway = oneway, side = side,
+    n = nodes, e = edges, count = #nodes / 2, bridges = bridges, drops = drops, oneway = oneway, side = side, key = GraphKey(),
     ratio = ratio, towns = edgeTowns, light = edgeLight, cave = caveEdges, caveNode = noBridge, z = zs, nz = next(nodeZ) and nodeZ or nil,
     zoneId = hasZones and zoneId or nil, zoneYd = hasZones and zoneYd or nil,
     zonesOver = next(zonesOver) and zonesOver or nil,
@@ -3838,6 +3851,272 @@ end
 local function HostileExtra(cont, x1, y1, x2, y2, exempt)
   return R.HostileYards(cont, x1, y1, x2, y2, nil, exempt) * (R.HOSTILE_FACTOR - 1)
     + R.HostileLightYards(cont, x1, y1, x2, y2, nil, true) * (R.HOSTILE_LIGHT_FACTOR - 1)
+    + R.CampExtra(cont, x1, y1, x2, y2, true)
+end
+
+-- Mob camps (1.4.10, the ideas page's #6, Kooki3z 2026-12-07): the ordinary (not elite) enemy camps of Data/Mobs.lua
+-- (its lines' camps, each with its own levels; ranks 1 to 3, the elites, are the elite areas' already) weigh on the
+-- walking searches as the light ones do (R.HOSTILE_LIGHT: a route bends round them when that's cheap, never goes far
+-- round one; not asked about, not drawn):
+-- - a camp CAMP_HIGH_OVER or more levels over the player's (its lowest level; red to them) costs CAMP_HIGH_FACTOR a yard
+--   within CAMP_HIGH_REACH_YD (the option "Avoid zones too high", `avoidHighZones`, turns it off with the zones);
+-- - one about the player's level (its top level at least theirs less CAMP_SAME_UNDER) costs a little more a yard
+--   within CAMP_REACH_YD, CAMP_SAME_EXTRA at Road tolerance 0, scaled by the player's shortcut preference (Kooki3z:
+--   "that avoidance weight shrinks as the player's shortcut preferences grow"): twice that at -10 ("Stick to roads"),
+--   none at +10 ("Cut across");
+-- - lower ones, a camp in a zone too high (the zone's own price is paid there; the trip's own start and stop zones too:
+--   a player who goes into one goes among its camps, and nearly every camp there is far above them), and within
+--   LIGHT_END_YD of a walk's ends (a quest's camp is often the stop) cost nothing more; nor on a ghost's corpse run.
+-- Choosing costs only: the yards and times shown are the route's own (Nav's walkYards; R.CampExtra never reaches them).
+-- The camps are read from ns.MobsPacked once, the first time a search asks (R.CampIndex), never at login.
+R.CAMP_HIGH_OVER = 5
+R.CAMP_HIGH_FACTOR = 3
+R.CAMP_HIGH_REACH_YD = 40
+R.CAMP_SAME_UNDER = 3
+R.CAMP_SAME_EXTRA = 0.25
+R.CAMP_REACH_YD = 30
+R.CAMP_STEP = 8 -- (yards between the points looked at along a leg)
+R.CAMP_BUCKET = 200 -- (camp bucket size, yards: under 256, a camp's place in its bucket a byte each way)
+local CB = R.CAMP_BUCKET
+-- [cont] = { [bucket] = "..." }: each camp in the bucket it stands in, five bytes: its x and y in the bucket (whole
+-- yards), its lowest and top levels, its side (1: the Alliance's enemy, 2: the Horde's, 3: both's). About 0.5 MB for
+-- the world's camps: a table of numbers each, in each bucket a camp reached, came to 11.5 MB (Lua memory the game's).
+local campIndex, campIndexFrom
+local CAMP_SIDE = { A = 1, H = 2, B = 3 }
+function R.CampIndex()
+  local packed = ns.MobsPacked
+  if campIndexFrom == packed and campIndex then return campIndex end
+  local out, added = {}, 0
+  if type(packed) == "string" then
+    local find, sub, match, gmatch, tonumber, floor, char = string.find, string.sub, string.match, string.gmatch, tonumber,
+      math.floor, string.char
+    local pieces = {} -- (while reading: [cont][bucket] = { five bytes, ... })
+    local pos, line = 1, 0
+    local function Add(lv, x, y, lo, hi, sd)
+      x, y = floor(x + 0.5), floor(y + 0.5)
+      local bx, by = floor(x / CB), floor(y / CB)
+      local p = pieces[lv]
+      if not p then
+        p = {}
+        pieces[lv] = p
+      end
+      local k = bx * 65536 + by
+      local b = p[k]
+      if not b then
+        b = {}
+        p[k] = b
+      end
+      local s = char(x - bx * CB, y - by * CB, math.max(0, math.min(lo, 255)), math.max(0, math.min(hi, 255)), sd)
+      for i = 1, #b do
+        if b[i] == s then return end -- (the same spot again)
+      end
+      b[#b + 1] = s
+      added = added + 1
+      BreatheIfOver(added, 100)
+    end
+    while true do
+      line = line + 1
+      BreatheIfOver(line, 20)
+      local nl = find(packed, "\n", pos, true)
+      local lo0, hi0, side, rank, at = match(packed, "^%d+|[^|\n]+|(%d+)|(%d+)|(%a)|(%d)|()", pos)
+      rank = tonumber(rank)
+      local sd = side and CAMP_SIDE[side]
+      if sd and rank ~= 1 and rank ~= 2 and rank ~= 3 then
+        local text = sub(packed, at, (nl or 0) - 1)
+        for group in gmatch(text, "[^;]+") do
+          local whole, lo, hi = group, tonumber(lo0), tonumber(hi0)
+          local glo, ghi, rest = match(whole, "^(%d+),(%d+):(.*)$")
+          if glo then whole, lo, hi = rest, tonumber(glo), tonumber(ghi) end
+          local k, lv, x, y = 0, nil, nil, nil
+          for txt in gmatch(whole, "%-?%d+") do
+            local v = tonumber(txt)
+            k = k + 1
+            if k == 1 then
+              lv = v
+            elseif k == 2 then
+              x = v
+            elseif k == 3 then
+              y = v
+            elseif k > 4 then
+              local j = (k - 5) % 3
+              if j == 0 then x = x + v elseif j == 1 then y = y + v end
+            end
+            if k >= 4 and (k - 4) % 3 == 0 then Add(lv, x, y, lo, hi, sd) end
+          end
+        end
+      end
+      if not nl then break end
+      pos = nl + 1
+    end
+    local n = 0
+    for lv, p in pairs(pieces) do
+      local t = {}
+      out[lv] = t
+      for k, b in pairs(p) do
+        t[k] = table.concat(b)
+        n = n + 1
+        BreatheIfOver(n, 200)
+      end
+    end
+  end
+  campIndex, campIndexFrom = out, packed
+  R.campCount = added
+  return out
+end
+-- The camps' weighing for the player now: { key, lvl, f (1 Alliance, 2 Horde), high (bool), same (extra a yard) }, or
+-- nil (no faction or level known, a ghost, no data, nothing weighed). Kept per background job (as HostileSide).
+local campOf = setmetatable({}, { __mode = "k" })
+local campPacked, campGen = nil, 0 -- (the data's string seen last, and how many it has been: in the key, the tests' own)
+-- (outside a background job, as in a frame's own work, where the road network is asked for again and again: kept for
+-- the frame, GetTime's, while the data, the level, the option and the tolerance are the same; R.Reset forgets it)
+local campFrame = {}
+function R.CampFrameForget() campFrame = {} end
+function R.CampSetup()
+  local co = CanYield() and coroutine.running()
+  local seen = co and campOf[co]
+  if seen then return seen[1] or nil end
+  local st = ns.settings and ns.settings.gps
+  local okL, lvl = pcall(UnitLevel or error, "player")
+  local tol = R.RoadTolerance()
+  local avoid = st and st.avoidHighZones
+  local now, ghost = GetTime and GetTime() or 0, R.GhostRun() and true or false
+  local cf = campFrame
+  if not co and cf.at == now and cf.packed == ns.MobsPacked and cf.lvl == lvl and cf.tol == tol and cf.avoid == avoid
+      and cf.ghost == ghost then
+    return cf.out
+  end
+  local out
+  if ns.MobsPacked ~= campPacked then campPacked, campGen = ns.MobsPacked, campGen + 1 end
+  if type(ns.MobsPacked) == "string" and not ghost then
+    local f = ns.Nav and ns.Nav.Faction and ns.Nav.Faction() or nil
+    if f and okL and type(lvl) == "number" and not (ns.IsSecret and ns.IsSecret(lvl)) and lvl > 0 then
+      local high = avoid ~= false
+      local t = tol or (ns.DEFAULTS and ns.DEFAULTS.gps and ns.DEFAULTS.gps.roadTolerance) or 0
+      t = math.max(R.ROAD_TOLERANCE_MIN, math.min(R.ROAD_TOLERANCE_MAX, t))
+      local same = R.CAMP_SAME_EXTRA * (R.ROAD_TOLERANCE_MAX - t) / R.ROAD_TOLERANCE_MAX
+      if high or same > 0 then
+        out = { lvl = lvl, f = f == "A" and 1 or 2, high = high, same = same }
+        out.key = string.format("%s%d%s%.2f:%d", f, lvl, high and "h" or "", same, campGen)
+      end
+    end
+  end
+  if co then
+    campOf[co] = { out or false }
+  else
+    campFrame = { at = now, packed = ns.MobsPacked, lvl = lvl, tol = tol, avoid = avoid, ghost = ghost, out = out }
+  end
+  return out
+end
+-- The camps' key (R.CampSetup's), or nil: part of the world grid's costs' keys.
+function R.CampKey()
+  local s = R.CampSetup()
+  return s and s.key or nil
+end
+-- The camps the road network weighs (BuildGraph): the ones far above the player's level only, a setup like
+-- R.CampSetup's with no lean from the ones about it (that's the Road tolerance's: a road network built again, about
+-- 12 MB and seconds of work, each time the slider moved, issue #1193's CI); nil when none are weighed. The lean is
+-- still paid off the roads (HostileExtra) and in the world grid.
+local campGraphOf = setmetatable({}, { __mode = "k" })
+function R.CampGraphSetup()
+  local s = R.CampSetup()
+  if not (s and s.high) then return nil end
+  local g = campGraphOf[s]
+  if not g then
+    g = { lvl = s.lvl, f = s.f, high = true, same = 0, key = string.format("%d%dh:%d", s.f, s.lvl, campGen) }
+    campGraphOf[s] = g
+  end
+  return g
+end
+-- The camps weighed for setup `s` standing in bucket (bx, by), read from the index once (kept for CAMP_KEEP buckets, a
+-- number a camp: (x + 32768) * 65536 + (y + 32768), negative for one about the player's level, positive for one far
+-- above it; the rest are left out): the searches ask at every cell and every few yards of a leg, and most buckets hold
+-- none they weigh.
+R.CAMP_KEEP = 512
+local NO_CAMPS = {}
+local weighed = { n = 0 }
+local function Weighed(cont, bx, by, s)
+  if weighed.key ~= s.key or weighed.index ~= campIndex then weighed = { key = s.key, index = campIndex, n = 0 } end
+  local k = cont * 4294967296 + bx * 65536 + by
+  local w = weighed[k]
+  if w then return w end
+  local t = R.CampIndex()[cont]
+  local b = t and t[bx * 65536 + by]
+  w = NO_CAMPS
+  if b then
+    local byte = string.byte
+    local lvl, f, over, under = s.lvl, s.f, R.CAMP_HIGH_OVER, s.lvl - R.CAMP_SAME_UNDER
+    local high, same = s.high, s.same > 0
+    for i = 1, #b, 5 do
+      local cx, cy, lo, hi, sd = byte(b, i, i + 4)
+      if sd == 3 or sd == f then
+        local code = 0
+        if lo - lvl >= over then
+          if high then code = 1 end
+        elseif hi >= under and same then
+          code = -1
+        end
+        if code ~= 0 then
+          if w == NO_CAMPS then w = {} end
+          w[#w + 1] = code * ((bx * CB + cx + 32768) * 65536 + (by * CB + cy + 32768))
+        end
+      end
+    end
+  end
+  if weighed.n >= R.CAMP_KEEP then weighed = { key = s.key, index = campIndex, n = 0 } end
+  weighed[k], weighed.n = w, weighed.n + 1
+  return w
+end
+-- The extra a yard costs at (x, y) on `cont` for the camps there (the most of any camp reaching it), with setup `s`
+-- (R.CampSetup's; nil: worked out). Zones too high are left out when `red` (R.RedZones') is given.
+function R.CampExtraAt(cont, x, y, s, red)
+  s = s or R.CampSetup()
+  if not s then return 0 end
+  local highW, sameW = s.high and R.CAMP_HIGH_FACTOR - 1 or 0, s.same
+  local hr, sr = R.CAMP_HIGH_REACH_YD, R.CAMP_REACH_YD
+  local hi2, same2 = hr * hr, sr * sr
+  local reach = math.max(hr, sr)
+  local floor, best = math.floor, 0
+  local top = math.max(highW, sameW)
+  for bx = floor((x - reach) / CB), floor((x + reach) / CB) do
+    for by = floor((y - reach) / CB), floor((y + reach) / CB) do
+      local w = Weighed(cont, bx, by, s)
+      for i = 1, #w do
+        local v = w[i]
+        local hiCamp = v > 0
+        if v < 0 then v = -v end
+        local cx = floor(v / 65536)
+        local d2 = (cx - 32768 - x) ^ 2 + (v - cx * 65536 - 32768 - y) ^ 2
+        if hiCamp then
+          if d2 <= hi2 and highW > best then best = highW end
+        elseif d2 <= same2 and sameW > best then
+          best = sameW
+        end
+        if best >= top then break end
+      end
+      if best >= top then break end
+    end
+    if best >= top then break end
+  end
+  if best > 0 and red and red[R.ZoneAt(cont, x, y)] then return 0 end
+  return best
+end
+-- The extra cost of the leg (x1, y1)-(x2, y2) for the camps along it (R.CampExtraAt every CAMP_STEP yards); `ends`:
+-- not within LIGHT_END_YD of the search's ends (R.SetLightEnds); `s`: R.CampSetup's (nil: worked out).
+function R.CampExtra(cont, x1, y1, x2, y2, ends, s)
+  s = s or R.CampSetup()
+  if not s then return 0 end
+  if not R.CampIndex()[cont] then return 0 end
+  local red = R.RedZones()
+  local d = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+  local n = math.max(1, math.ceil(d / R.CAMP_STEP))
+  local extra = 0
+  for k = 0, n - 1 do
+    local u = (k + 0.5) / n
+    local x, y = x1 + (x2 - x1) * u, y1 + (y2 - y1) * u
+    local e = R.CampExtraAt(cont, x, y, s, red)
+    if e > 0 and not (ends and NearLightEnd(x, y)) then extra = extra + e end
+  end
+  return extra * d / n
 end
 
 -- Zones too high for the player (option avoidHighZones, on by default): their lowest level
@@ -3946,6 +4225,7 @@ end
 
 function R.Reset()
   local dropped = walkJobs
+  R.CampFrameForget()
   graphs, walks, walkCount, failed, walkJobs, walkQueued = {}, {}, 0, {}, {}, {}
   -- (a background job dropped unfinished is told so, R.Background's `dropped`: the grids' searches kept their own count
   -- and list of jobs, and one dropped here stayed in them for good. The world grid then never searched that stop again
@@ -5047,7 +5327,7 @@ function R.RoadLinesNear(cont, x, y, yd)
   local g = graphs[cont]
   if g == nil and R.SYNC_WALKS then g = GraphQuery(cont, x, y) end
   local out = {}
-  if not g or (g.side ~= HostileSide() and not R.SYNC_WALKS) then return out end
+  if not g or (g.key ~= GraphKey() and not R.SYNC_WALKS) then return out end
   local hz = g.z or g.nz -- (a road with floors' heights, a capital's or a building's: not open land's)
   -- (the search itself, not R.NearestEdges' memo: SnapRun asks at spots every SNAP_SAMPLE_YD along each run, hardly
   -- ever the same twice, and each answer kept there held every edge within reach; the memo's 500 of them held about

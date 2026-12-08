@@ -380,6 +380,19 @@ def test_a_slower_trip_past_fewer_of_the_other_factions_guards_is_safer_not_wors
     assert [r["trip"] for r in res["better"]] == ["trip 1"]
 
 
+def test_a_slower_trip_round_mob_camps_is_listed_not_worse():
+    # (1.4.10, Kooki3z: routes go round camps far above the player and lean off those at their level) the camps' cost
+    # (Router.CampExtra) its older route's walks paid, weighed by the newer version, `old_camp`, against its own
+    def compare(old_camp, camp_after, after_secs=722):
+        return rq.compare([{**_row(1, 710)}], [{**_row(1, after_secs), "camp": camp_after, "old_camp": old_camp}])
+
+    res = compare(300, 40)  # (260 shed, 12 s = 84 yd slower)
+    assert [r["trip"] for r in res["camps"]] == ["trip 1"] and not res["worse"]
+    assert (res["camps"][0]["old_camp"], res["camps"][0]["camp_after"]) == (300, 40)
+    for old_camp, camp_after, secs in ((60, 40, 722), (None, 0, 722), (300, 40, 800)):  # (too little shed, or too slow)
+        assert [r["trip"] for r in compare(old_camp, camp_after, secs)["worse"]] == ["trip 1"]
+
+
 def test_the_older_route_is_weighed_by_the_newer_versions_guards_too():
     # (2026-11-16: the enemy areas from the NPCs that flag a player for PvP, Theramore's sentries and Stonard's scouts
     # among them) a route round NPCs only the newer version counts walked none of the older version's guards

@@ -122,11 +122,16 @@ def test_the_ways_load_once_from_their_folder(grid):
 def test_a_long_leg_is_searched_tile_to_tile(grid, a, b, budget):
     lua, ns, c = grid
     WG, HP = ns.WorldGrid, ns.WorldHPA
+    # (no mob camps: the budgets are the tile-to-tile search's own. At the harness's level 14 the southern Barrens'
+    # camps are all far above it, and 1.4.10's camp weight, test_mob_camps.py, costs Taurajo to Un'Goro about 5% more
+    # nodes, 48.1k)
+    mobs, ns.MobsPacked = ns.MobsPacked, None
     starts, goals, x = _ends(lua, ns, c, a, b)
     HP.debug = lua.table()
     try:
         steps = HP.Search(c, starts, goals, b[0], b[1], x)
     finally:
+        ns.MobsPacked = mobs
         log = [HP.debug[i] for i in range(1, len(HP.debug) + 1)]
         HP.debug = None
     assert steps and len(steps) > 50, (steps, log, dict(HP.stats.items()))

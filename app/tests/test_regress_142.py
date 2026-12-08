@@ -163,6 +163,12 @@ def test_the_walk_from_camp_taurajo_to_lariss_pavilion_keeps_1_4_1_s_way(char):
     R = ns.Router
     _be(lua, ns, "Horde", 40)
     R.SYNC_WALKS = True
-    r = R.Route(KALIMDOR, *CAMP_TAURAJO, *LARISS, lua.table())
+    # (no mob camps: this is 1.4.1's way kept. With them a level 40 goes round Feralas' camps of 45 and up by Lariss
+    # Pavilion, 5,717 yd: 1.4.10's camp weight, test_mob_camps.py)
+    mobs, ns.MobsPacked = ns.MobsPacked, None
+    try:
+        r = R.Route(KALIMDOR, *CAMP_TAURAJO, *LARISS, lua.table())
+    finally:
+        ns.MobsPacked = mobs
     assert r and not r.pending
     assert r.length <= 5660, r.length  # (1.4.1: 5,648 yd; the bends by Lariss Pavilion, 5,719)

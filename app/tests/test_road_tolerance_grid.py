@@ -18,13 +18,16 @@ TAURAJO_EAST, BLUEFEN = (-2268.0, -2058.0), (-2800.0, -2780.0)
 def no_spells_60(game):  # noqa: F811
     lua, ns = game
     st, WG = ns.settings.gps, ns.WorldGrid
-    saved = (st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance)
+    saved = (st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance, ns.MobsPacked)
     st.worldGrid, st.safeDropYd, st.useClassSpells = True, 60, False
+    # (no mob camps: at the harness's level 14 the Gold Road's camps past Camp Taurajo are red, and 1.4.10's camp weight
+    # (Router.CampExtra, test_mob_camps.py) sends 0's way off the road round them; this is the road preference alone)
+    ns.MobsPacked = ""
     WG.Set(True)
     lua.execute("AGPS_RT_SPELL = IsPlayerSpell; IsPlayerSpell = function() return false end")
     ns.FallSpells.Refresh()
     yield
-    st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance = saved
+    st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance, ns.MobsPacked = saved
     WG.Set(bool(saved[0]))
     lua.execute("IsPlayerSpell = AGPS_RT_SPELL")
     ns.FallSpells.Refresh()
