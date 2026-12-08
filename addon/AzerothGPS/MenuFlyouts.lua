@@ -117,6 +117,9 @@ G.MENU_FLYOUTS = {
   allOptions = { title = L["All Options"], keys = { "locked", "alpha", "showCoords" }, page = "Window",
     section = L["Position and size"] },
   customSearch = { title = L["Search buttons"], keys = {}, page = "Quick buttons", section = L["Search buttons"] },
+  -- (1.4.10: the Shopping List button's, Shopping.lua)
+  shopList = { title = L["Shopping List"], keys = { "shopButton", "shopBank" }, page = "Shopping",
+    section = L["Shopping list"] },
 }
 -- (buttons sharing another's flyout: the Map Style group is Map View's; the leveling guides' routes, Leveling guides)
 G.FLYOUT_ALIAS = { styles = "mapView", rxpRoute = "guides", zygorRoute = "guides", polestarRoute = "guides",

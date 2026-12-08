@@ -165,6 +165,10 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
         c = next(c.control for c in O.settingControls.values() if str(c.key) == key)
         _hover(c[1] if key == "questLevelOrder" else _control(items[key]))
     assert not _tab(O, "Routing")
+    assert _tab(O, "Shopping")  # (1.4.10's Shopping list page: both its settings new)
+    _hover(_control(items["shopButton"]))
+    _hover(_control(items["shopBank"]))
+    assert not _tab(O, "Shopping")
     assert not any(_shown(it) for it in items.values())
 
 

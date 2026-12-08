@@ -22495,6 +22495,14 @@ function G.Init()
         if G.mapMenu then G.mapMenu:Hide() end
         ns.FlowUp.Toggle()
       end },
+    -- (1.4.10, Kooki3z 2026-12-07: "a button that pops up when players are in town, called Shopping List, that routes to
+    -- vendors"; shown in town only, Shopping.lua's Sh.ButtonShown; its right-click its settings, MenuFlyouts.lua)
+    -- (its icon drawn at every size, Data/IconSizes.lua: the same as Shopping.lua's Sh.ICON)
+    { id = "shopList", icon = "Interface\\Icons\\INV_Misc_Bag_10",
+      label = L["Shopping List"],
+      tip = ns.Shopping and ns.Shopping.ButtonTip() or nil,
+      when = function() return ns.Shopping ~= nil and ns.Shopping.ButtonShown() end,
+      action = function() ns.Shopping.ButtonClick() end },
     -- (a shaman who knows Astral Recall: its name, icon and tip, the setting the same: G.SyncHearthQuick)
     { id = "hearth", key = "useHearthstone", icon = "Interface\\Icons\\INV_Misc_Rune_01", label = L["Use Hearthstone"],
       tip = L["A route may start with your Hearthstone when it's ready and faster."], route = true, defaultOn = true },
@@ -22641,7 +22649,7 @@ function G.Init()
   -- (the questing addons' routes, shown only with their addon loaded: on the bar to the right, always shown; asked
   -- 2026-11-16 for 1.3.5, "if using RestedXP or any of the supported questing addons, these buttons are always shown by
   -- default to the right")
-  G.QUICK_DEFAULT = { search = "menuUp", quickFind = "menuUp", mapLayers = "menuUp", import = "menuRight", questRoute = "menuRight", rxpRoute = "barRight", zygorRoute = "barRight", polestarRoute = "barRight", questifyRoute = "barRight", aprRoute = "barRight", openxpRoute = "barRight", flowupRoute = "barRight", hearth = "menuRight", pauseRoute = "menuRight",
+  G.QUICK_DEFAULT = { search = "menuUp", quickFind = "menuUp", mapLayers = "menuUp", import = "menuRight", questRoute = "menuRight", rxpRoute = "barRight", zygorRoute = "barRight", polestarRoute = "barRight", questifyRoute = "barRight", aprRoute = "barRight", openxpRoute = "barRight", flowupRoute = "barRight", shopList = "barRight", hearth = "menuRight", pauseRoute = "menuRight",
     city = "hidden", styles = "hidden", gather = "menuUp", allOptions = "menuRight" }
   -- Groups: one button in the bar or menu; clicked, its buttons slide out beside it (to the
   -- right from a column going up, upward from a row going right).

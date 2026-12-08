@@ -13,7 +13,7 @@ ADDON = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS"
 
 # The pages, in the list's order: id (what O.ShowPage and API.ShowOptions take) and the name shown in English.
 PAGES = [("General", "General"), ("Map", "Map"), ("Layers", "Map icons"), ("Minimap", "Minimap"), ("Window", "GPS Map"),
-         ("Opacity", "Opacity"), ("Routing", "Routing"),
+         ("Opacity", "Opacity"), ("Routing", "Routing"), ("Shopping", "Shopping list"),
          ("Directions", "Directions"), ("Quick buttons", "Keys and buttons"), ("Controller", "Controller"),
          ("Performance", "Performance"),
          ("Profiles", "Profiles"), ("Tools", "Tools"), ("Help", "Help")]
@@ -34,7 +34,8 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (askToSave, "Remind me to save": removed with the map's Save and Dismiss buttons, asked 2026-11-17)
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["farmNodeCooldown",  # (1.4.9, Kooki3z 2026-12-06: Skip nodes reached in the last 10 minutes)
+NEW = ["shopButton", "shopBank",  # (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua)
+       "farmNodeCooldown",  # (1.4.9, Kooki3z 2026-12-06: Skip nodes reached in the last 10 minutes)
        "herbIconOpacity", "oreIconOpacity",  # (1.4.8, Kooki3z 2026-12-05: the herb and ore icons' opacity)
        "layerCityIcons", "cityIconSize", "taxiIconSize",  # (1.4.8, Kooki3z: city icons shown or not, their and the flight masters' size)
        "noMapInsides",  # (1.4.7: No Change's Show building insides, Kooki3z 2026-12-04)
@@ -126,6 +127,8 @@ HOME = {
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flightMapRing useHearthstone useTeleports usePartyPortals avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
                "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf",
+    # (1.4.10, Kooki3z 2026-12-07: the shopping list's own page, Shopping.lua)
+    "Shopping": "shopButton shopBank",
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
@@ -209,6 +212,9 @@ def test_every_setting_the_options_change_is_named_for_its_control(game):
     src = (ADDON / "Options.lua").read_text(encoding="utf-8")
     pages = src[src.index("Page(L[\"General\"], nil, \"General\")"):src.index("-- Companion addons' pages")]
     set_in_code = set(re.findall(r"GPS\(\)\.(\w+) = ", pages)) | {"minimap.hide", "language"}
+    # (the Shopping list page's, built in Shopping.lua with this window's helpers: its settings set as S().key, 1.4.10)
+    shop = (ADDON / "Shopping.lua").read_text(encoding="utf-8")
+    set_in_code |= set(re.findall(r"S\(\)\.(\w+) = ", shop[shop.index("function Sh.BuildOptions"):]))
     known = {c.key for c in _controls(ns, mirrors=True)}
     # (`quick`: the Quick buttons table, a place per button, not a setting with a control of its own;
     # `seamExploredOnly` and `style` are set through their own functions; `arrow`, the window, either of the arrow's and

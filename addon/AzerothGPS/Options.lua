@@ -407,6 +407,8 @@ O.NEW_TAGS = {
   routeColor = "1.4.9", -- (Map: Route color: Match raid icon (the default), Pink, Black or Rainbow; Blue gone; Kooki3z)
   firstStopMarker = "1.4.9", -- (Map: First stop's raid icon; Kooki3z)
   routeColorAllStops = "1.4.9", -- (Map: For all stops, under Route color; Kooki3z)
+  -- 1.4.10
+  shopButton = "1.4.10", shopBank = "1.4.10", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -1503,7 +1505,7 @@ end
 -- Hearthstone and Import and Share: Routing; the map menu button's Map View: Map), then the rest. Only where each
 -- shows in the list: the pages are made (and numbered, O.pages) in their own order, every setting where it was. The
 -- list shows the page names only, no icons (Kooki3z, 2026-12-06).
-O.PAGE_ORDER = { "General", "Layers", "Routing", "Map", "Minimap", "Window", "Opacity", "Directions", "Quick buttons",
+O.PAGE_ORDER = { "General", "Layers", "Routing", "Map", "Minimap", "Window", "Opacity", "Directions", "Shopping", "Quick buttons",
   "Controller", "Performance", "Profiles", "Tools", "Help" }
 -- The built-in pages' places in the list, top to bottom (their numbers, O.pages' index): O.PAGE_ORDER's, then any not
 -- in it. A controller's up and down go this way too (PadOptions.lua).
@@ -3574,6 +3576,15 @@ local function BuildWindow()
   end
 
   ---------------------------------------------------------------- Directions
+  ---------------------------------------------------------------- Shopping list
+  -- (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua: its settings, the character's list and adding to it,
+  -- built there with this window's own helpers)
+  Page(L["Shopping list"], nil, "Shopping")
+  if ns.Shopping and ns.Shopping.BuildOptions then
+    ns.Shopping.BuildOptions({ page = page, place = place, header = header, note = note, check = check, slider = slider,
+      Key = Key, Button = Button, controls = controls, also = also, indent = INDENT, width = PAGE_W })
+  end
+
   Page(L["Directions"], nil, "Directions")
   -- (the arrow and the directions text on or off each on its own, Kooki3z 2026-11-24; `arrow`, the window, either)
   local function ArrowOn() return GPS().arrow ~= false and GPS().arrowShown ~= false end
