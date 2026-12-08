@@ -167,7 +167,7 @@ def test_listeners_hear_of_replans_settling_and_clearing(route_env):
     N, RA = ns.Nav, ns.RouteApi
     heard, changes = [], []
     keep = lua.eval("function(f) return function(...) f(...) end end")
-    assert A.OnRouteChanged("Test", keep(lambda what: heard.append(what))) is True
+    assert A.OnRouteChanged("Test", keep(lambda what, *status: heard.append(what))) is True  # (API 28: and the status)
     # (one that fails doesn't stop the others)
     A.OnRouteChanged("Broken", lua.eval("function() error('boom') end"))
     stop = A.Subscribe(keep(lambda c: changes.append(sorted(k for k, v in c.items() if v))))

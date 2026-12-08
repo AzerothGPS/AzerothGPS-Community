@@ -6,6 +6,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### New
 
+- Companion addons can show your route's length, clear a route they set (yours only after asking you), and show only their quests on the map.
 - Route to a party member: right-click or double-click their icon on the map (or /agps routeto), and the route follows them as they move.
 
 ### Changed

@@ -110,7 +110,7 @@ def _focus_label(m):
 
 def test_choices_is_api_27_and_refuses_bad_calls_without_an_error(game, parent):
     lua, ns = game
-    assert ns.API.version == 27 and lua.eval("AzerothGPS.Choices ~= nil")
+    assert ns.API.version >= 27 and lua.eval("AzerothGPS.Choices ~= nil")
     for bad_parent in (None, 5, "x", lua.eval("{}")):
         m, why = ns.API.Choices(bad_parent, lua.eval("{ onPick = AGPS_ONPICK }"))
         assert m is None and why == "bad_parent"

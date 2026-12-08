@@ -1,6 +1,6 @@
 # Public API for plugin addons
 
-`Api.lua` publishes a global table `AzerothGPS` (version 27; `AzerothGPS.API` is the same table) so other addons, such as
+`Api.lua` publishes a global table `AzerothGPS` (version 28; `AzerothGPS.API` is the same table) so other addons, such as
 AzerothGPS-StreetView, can read the map's geometry and draw on the map. It stays display
 only, like the rest of AzerothGPS. Declare `## Dependencies: AzerothGPS` in your toc.
 
@@ -156,9 +156,11 @@ addon written for it can read AzerothGPS by changing that one name to `AzerothGP
 - `JourneyState()`: `{ busy, pending, settling, blocked ("combat" or "corpse"), index, legs = { { mode, measured }, ...
   } }`, always a table.
 - `Active()`: whether there's a route (stops set and routing not paused).
-- `OnRouteChanged(owner, fn)`: `fn(what)` when the route changes: `"replanned"` (worked out again, or its stops
-  changed), `"settled"` (worked out in full; it may have changed too) or `"cleared"`. Checked every half second while
-  anyone listens, each call in a `pcall`. `fn = nil` stops.
+- `OnRouteChanged(owner, fn)`: `fn(what, status)` when the route changes: `"replanned"` (worked out again, or its stops
+  changed), `"settled"` (worked out in full; it may have changed too) or `"cleared"`. Since version 28 `status` is
+  `RouteStatus()` (below), and a change of the stops is told the next frame instead of at the next half-second look.
+  At most once a frame, from a timer of AzerothGPS's own (never inside the game's secure code), each call in a `pcall`.
+  `fn = nil` stops.
 - `Subscribe(callback)`: as Shortest Path's: `callback(changes)`, with any of `started`, `changed` (the goal changed),
   `ended`, `stop`, `leg`, `replan` and `active` set to true. Returns a function that stops it.
 
@@ -209,10 +211,17 @@ knows, map coordinates within 0 to 1, `quest` a whole number above 0, `turnin` a
 
 Replaces the route with `stops`, a list of 1 to 100 stops (`Nav.MAX_STOPS`). `opts` is optional: `opts.fastest`
 (true unless false) puts them in the fastest order, as the Quest Route button does; false keeps the order given.
+`opts.owner` (version 28): your addon's name, a non-empty string of at most 64 bytes. The route is then yours:
+`RouteStatus().owner` says so and `ClearRoute(owner)` clears it, and your calls have their own rate limit (below).
 A leveling guide's route the player has on (RestedXP Route and the others) stays on: it waits while this route (or
 `RouteTo`'s) is set, and its step is the stop again once that route is done.
 
-Returns `true` and how many stops the route has, or `false` and a reason code:
+Returns `true` and how many stops the route has, or `false` and a reason code. Since version 28 two more values
+follow `true`: the route's yards (see `RouteStatus()`), and `RouteStatus()` itself. The route is worked out in the
+background, so the yards are usually `nil` here: they come with `OnRouteChanged`'s `"settled"`, or from
+`RouteStatus()` once `pending` is false. The same stops set again (the same places, names and quests, the same owner,
+and with `fastest = false` the same order) are the route already: nothing is worked out again, and the yards are there
+at once.
 
 | Reason | What it means |
 |---|---|
@@ -227,6 +236,8 @@ Returns `true` and how many stops the route has, or `false` and a reason code:
 | `"prompt_pending"` | AzerothGPS is already asking the player something. Nothing changed and nothing is queued: try again once it's answered. |
 | `"asking"` | AzerothGPS is asking the player first, as the Quest Route button does: whether to keep a group or red quest, or whether to route to a zone too high for them. The route is set (or not) when they answer; `OnRouteChanged` tells you. |
 | `"left_out"` | Every stop is for a quest the player left out of quest routes (see below). |
+| `"bad_owner"` | `opts.owner` isn't a non-empty string of at most 64 bytes (version 28). |
+| `"rate_limited"` | Too many calls (version 28): a third value is the seconds to wait. See "Rate limits" below. |
 | `"refused"` | AzerothGPS didn't take the route for another reason. |
 | `"error"` | Something failed inside AzerothGPS. Nothing is raised to your addon. |
 
@@ -244,7 +255,7 @@ The same checks as the Quest Route button:
 ### QuestStopsFor(questIDs)
 
 The stops the Quest Route button would make for those quests: `questIDs` is a list of up to 100 questIDs, or one
-questID. Each quest in the log gets one stop: its objectives' spot, or its turn-in (at the NPC who takes it) once
+questID. `QuestStopsFor(questIDs, owner)` (version 28): `owner` your addon's name, for its own rate limit. Each quest in the log gets one stop: its objectives' spot, or its turn-in (at the NPC who takes it) once
 it's complete. Returns the stops, in the order asked and each quest once, in `RouteToStops`' shape (world
 coordinates: `{ continent, x, y, z, name, quest, turnin }`, `z` only where known), and a table of counts:
 
@@ -257,7 +268,8 @@ the quests you asked for. The quests the player left out are still returned; `Ro
 
 Or `false` and a reason code: `"not_ready"`, `"bad_quests"` (not a list or a questID), `"no_quests"` (an empty list),
 `"too_many_quests"` (more than 100), `"bad_quest"` (a third value is its index: not a whole number above 0),
-`"in_combat"` (the game hides quest locations then) or `"error"`.
+`"in_combat"` (the game hides quest locations then), `"bad_owner"`, `"rate_limited"` (a third value: the seconds to
+wait) or `"error"`.
 
 ```lua
 local A = AzerothGPS
@@ -464,6 +476,114 @@ by a controller like the map's own buttons.
 - `AzerothGPS.PadButton(button, nil)`: let go.
 - A choice menu opened from its click with `opts.anchor = button` and `menu:Focus()` takes the pad at once; when B
   hides it (no `onBack`, or an `onBack` that hides it), the map menu's ring goes back to `button`.
+
+## Route status, clearing your route, and the quest filter (version 28)
+
+Asked for by a quest companion's developer (1.4.10). Check `AzerothGPS.version >= 28` first. Every call here takes
+`owner`, your addon's name: a non-empty string of at most 64 bytes. None of them raises an error into your code: a
+problem answers `nil` and a reason code (`"bad_owner"`, `"not_ready"`, `"error"`...). The quest filter is never
+saved; a route's owner is saved with its stops, so a /reload keeps it.
+
+### RouteStatus()
+
+The route in numbers, a new table every call, always a table (with no route `active` is false and `stops` 0):
+
+| Field | What it is |
+|---|---|
+| `active` | There's a route: stops set and routing not paused. |
+| `paused` | The player paused routing. |
+| `stops` | The stops left. A stop reached is gone from the route. |
+| `stopsSet` | The most stops the route has had since it was set (the count you set, unless the player added more). |
+| `yards` | The route's length from the player through the stops worked out, walking and riding the ground, in whole yards; `nil` while it's being worked out. Flights, boats and the other rides are in `rideSeconds`. |
+| `complete` | `yards` counts every stop. False while it's pending, and with more stops than AzerothGPS works out ahead (Options > Routing, "Stops ahead", 3 by default): then `yards` reaches only that far, and grows as stops are reached. |
+| `rideSeconds` | The rides' seconds (flights, boats, zeppelins, portals), waits included. |
+| `seconds` | The whole trip's time, estimated at the player's speed now. |
+| `pending` | Still being worked out: `yards` and `seconds` can still change. |
+| `owner` | The `opts.owner` given to `RouteToStops`, while every stop is still one it set; `nil` for the player's own route, a leveling guide's, one set without an owner, or once the player added a stop or set another route. |
+| `trip` | A number that changes with every new route: tell routes apart by it. |
+
+```lua
+local st = AzerothGPS.RouteStatus()
+if st.active and st.yards then
+  print(("%d stops left of %d, %d yards"):format(st.stops, st.stopsSet, st.yards))
+end
+```
+
+### Knowing when it changes: OnRouteChanged
+
+`OnRouteChanged(owner, fn)` (version 24) calls `fn(what, status)`, `status` being `RouteStatus()`: no need to poll.
+`what` is `"replanned"` (the stops changed, or it was worked out again), `"settled"` (worked out in full: the yards are
+final) or `"cleared"`. A change is told once, the next frame at most (several changes in one frame: one call), and
+otherwise the route is looked at every half second while anyone listens. Your `fn` is called from AzerothGPS's own timer,
+never inside the game's secure code, and in a `pcall`: an error in it doesn't reach AzerothGPS or the other listeners.
+`OnRouteChanged(owner, nil)` stops.
+
+```lua
+local ok, n, yards = AzerothGPS.RouteToStops(stops, { owner = "MyAddon" })
+-- yards is usually nil here: the route is worked out in the background
+AzerothGPS.OnRouteChanged("MyAddon", function(what, status)
+  if what == "settled" and status.owner == "MyAddon" then
+    MyAddon:ShowDistance(status.yards, status.complete)
+  elseif what == "cleared" then
+    MyAddon:ShowDistance(nil)
+  end
+end)
+```
+
+### ClearRoute(owner, force)
+
+Clears the route when it's yours (`RouteStatus().owner == owner`): `true`. Any other route (the player's own, a
+guide's, another addon's) answers `nil, "not_owner"` and stays. With `force = true` AzerothGPS asks the player first,
+"<owner> wants to clear your route. Clear it?" with Clear Route and Keep: the answer is `nil, "asking"`, and the
+route is cleared only if the player clicks Clear Route (and only if it's still the route it was when asked; a route set
+since is never cleared by an old question). `OnRouteChanged` tells you `"cleared"`. A route is never cleared silently
+unless it's yours.
+
+Other answers: `nil` and `"no_route"`, `"bad_owner"`, `"bad_options"` (`force` not a boolean), `"prompt_pending"`
+(AzerothGPS is already asking the player something: nothing is queued) or `"not_ready"`.
+
+```lua
+local ok, why = AzerothGPS.ClearRoute("MyAddon")
+if not ok and why == "not_owner" then
+  AzerothGPS.ClearRoute("MyAddon", true) -- asks the player
+end
+```
+
+### The quest filter: ShowOnlyQuests(owner, questIDs), ReleaseFilter(owner), QuestFilter()
+
+`ShowOnlyQuests(owner, questIDs)`: the map shows only those quests' icons and objective areas (and the areas' hover
+tooltips), on the GPS map, as the minimap, and in the world map's mode alike. `questIDs` is a list of up to 200
+questIDs or one questID; an empty list shows no quests. Called again, it replaces your list. `true` and how many
+quests; `nil` and `"bad_owner"`, `"bad_quests"`, `"bad_quest"` (a third value: its index), `"too_many_quests"` or
+`"too_many_owners"` (20 owners at once at most).
+
+- **The player's settings win.** Nothing is written to them, and they're applied first: quest icons or quest areas the
+  player turned off stay off, and an area the player hid (Shift-click) stays hidden.
+- **Only the map.** The route, the Quest Route button, the directions and what counts as being in a quest area are
+  as they were.
+- **Several owners:** a quest shows when any owner's list has it (their lists are joined). One owner can't hide what
+  another one shows.
+- `ReleaseFilter(owner)`: your filter gone, the map as the player's settings (and the other owners' filters) say.
+  `true` and whether you had one. A /reload ends every filter too.
+- `QuestFilter()`: the filter on now, `{ quests = { questID, ... }, owners = { owner, ... } }`, or `nil`.
+
+```lua
+AzerothGPS.ShowOnlyQuests("MyAddon", { 783, 7, 33 })
+-- later, when your addon's "only these" is turned off:
+AzerothGPS.ReleaseFilter("MyAddon")
+```
+
+### Rate limits
+
+`RouteToStops` works the whole route out again, so asking every frame (on every `QUEST_LOG_UPDATE`, say) keeps the
+game busy. Each owner has its own allowance (calls without an owner share one):
+
+- `RouteToStops`: 5 at once, then one more every 2 seconds.
+- `QuestStopsFor`: 10 at once, then one more every half second.
+
+Past it, the call answers `false, "rate_limited", seconds` (the seconds until the next is let through), and nothing
+changes. Calls refused for a bad argument, combat or a question already up don't count, nor the same stops asked for
+again while they're still the route (answered at once, nothing worked out again; see `RouteToStops`). Wait for `OnRouteChanged` rather than asking again.
 
 ## Your options page and Save Now (version 13)
 

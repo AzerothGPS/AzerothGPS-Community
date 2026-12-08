@@ -129,7 +129,7 @@ def _shown_lines(lua, m):
 
 def test_new_map_returns_a_map_of_its_own_one_at_a_time(game, m):
     lua, ns = game
-    assert ns.API.version == 27
+    assert ns.API.version >= 27
     A, real = ns.NewMap.Art(), ns.Atlas
     assert A is not None and not lua.eval("rawequal")(A, real)  # (an engine and art of its own)
     assert m.frame.GetParent(m.frame) is not None and m.canvas is not None

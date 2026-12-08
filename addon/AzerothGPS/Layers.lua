@@ -1067,6 +1067,24 @@ function Lay.PruneHiddenAreas()
   end
 end
 
+-- (API 28, 1.4.10) Another addon's "only these quests" on the map (Api.lua's ShowOnlyQuests / ReleaseFilter): per
+-- owner, { [questID] = true }, never saved. Only what the map draws (quest icons, areas and their tooltips): never the
+-- route, nor what the directions count. A quest shows when any owner's list has it; a mark with no questID (the world
+-- map's pins read on old clients) doesn't while a filter is on.
+Lay.questFilters = {}
+function Lay.SetQuestFilter(owner, set)
+  Lay.questFilters[owner] = set
+  Lay.version = Lay.version + 1 -- (drawn again)
+end
+function Lay.QuestShown(questID)
+  if next(Lay.questFilters) == nil then return true end
+  if not questID then return false end
+  for _, set in pairs(Lay.questFilters) do
+    if set[questID] then return true end
+  end
+  return false
+end
+
 -- The quests in the log (not headers): { questID, ... }.
 function Lay.LogQuests()
   local Q, out = C_QuestLog, {}
@@ -1739,7 +1757,7 @@ function Lay.EachArea(cont, cx, cy, reach, mapIDs, fn, fillFn)
           a = areas[key]
           local segs, bb = a and a.segs, a and a.bbox
           -- (drawn: fillFn is the map's drawing only; an area the player hid isn't drawn, item 202)
-          if fillFn and Lay.QuestAreaHidden(q.questID) then segs, bb = nil, nil end
+          if fillFn and (Lay.QuestAreaHidden(q.questID) or not Lay.QuestShown(q.questID)) then segs, bb = nil, nil end
           local fill = fillFn and segs and a and a.fill
           if fill and a.cont then
             for k = 1, #fill - 3, 4 do
@@ -1907,7 +1925,7 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
         for _, m in ipairs(QuestMarks(id, st)) do
           local x, y = Geo.ToContinent(m[3], m[1], m[2], cont)
           local kind = m[4]
-          if x then
+          if x and Lay.QuestShown(m[6]) then -- (an addon's filter, API 28)
             if kind == "objective" and st.layerQuests then
               put(x, y, Lay.ICON.objective, m[5] or L["Quest objective"], L["Quest objective"], 16, nil, nil, nil, m[6])
             elseif kind == "turnin" and st.layerQuests and not questie then

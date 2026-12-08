@@ -80,6 +80,7 @@ def quests(game):
     N.Clear()
     G.groupChoice = lua.eval("{}")
     N.questDropped = lua.eval("{}")
+    ns.RouteApi.buckets = lua.eval("{}")  # (API 28's rate limits: each test from a full allowance)
 
     def set_log(*qs):
         rows = []
@@ -147,7 +148,7 @@ def test_a_list_of_world_stops_is_the_route_and_never_the_callers_tables(game, q
     A, N = lua.globals().AzerothGPS, ns.Nav
     quests()
     given = stops(lua, stop(lua, 60, name="Mill"), stop(lua, 140, 30, name="Farm"))
-    assert multi(lua, A.RouteToStops, given) == (True, 2)
+    assert multi(lua, A.RouteToStops, given)[:2] == (True, 2)
     assert sorted(_names(ns)) == ["Farm", "Mill"]
     first = N.stops[1]
     assert first.cont == 0 and first.questRoute is None and first.quest is None
@@ -167,7 +168,7 @@ def test_zone_map_coordinates_with_a_map_field(game, quests):
     A, N = lua.globals().AzerothGPS, ns.Nav
     quests()
     u, v = _uv(ns, BRILL[0] + 80, BRILL[1] - 20)
-    assert multi(lua, A.RouteToStops, stops(lua, lua.table_from({"map": TIRISFAL, "x": u, "y": v, "name": "Here"}))) \
+    assert multi(lua, A.RouteToStops, stops(lua, lua.table_from({"map": TIRISFAL, "x": u, "y": v, "name": "Here"})))[:2] \
         == (True, 1)
     d = N.stops[1]
     assert d.cont == 0 and math.isclose(d.x, BRILL[0] + 80, abs_tol=0.01) and math.isclose(d.y, BRILL[1] - 20, abs_tol=0.01)
@@ -175,7 +176,7 @@ def test_zone_map_coordinates_with_a_map_field(game, quests):
     x, y, c = multi(lua, A.MapToWorld, TIRISFAL, u, v)
     assert math.isclose(d.x, x) and math.isclose(d.y, y) and c == 0
     ok = multi(lua, A.RouteToStops, stops(lua, lua.table_from({"map": TIRISFAL, "x": u, "y": v, "continent": 0})))
-    assert ok == (True, 1)
+    assert ok[:2] == (True, 1)
     assert multi(lua, A.RouteToStops, stops(lua, lua.table_from({"map": TIRISFAL, "x": u, "y": v, "continent": 1}))) \
         == (False, "bad_stop", 1, "continent")
     assert multi(lua, A.RouteToStops, stops(lua, lua.table_from({"map": TIRISFAL, "x": 1.5, "y": v}))) \
@@ -217,7 +218,7 @@ def test_quest_stops_route_in_the_quest_route_buttons_order(game, quests):
     N.Clear()
     found, info = multi(lua, A.QuestStopsFor, lua.table_from([601, 602, 603, 604]))
     assert info.located == 4 and info.missing == 0
-    assert multi(lua, A.RouteToStops, found) == (True, 4)
+    assert multi(lua, A.RouteToStops, found)[:2] == (True, 4)
     assert _names(ns) == button
     # quest and turnin carried as the button's stops carry them (done by the quest, not by arriving)
     by_quest = {N.stops[i].quest: N.stops[i] for i in range(1, 5)}
@@ -318,7 +319,7 @@ def test_each_failure_reason(game, quests):
     # a quest the player left out: its stop dropped; every one left out: "left_out"
     G.groupChoice[631] = "leave"
     assert route(stops(lua, stop(lua, 60, quest=631))) == (False, "left_out")
-    assert route(stops(lua, stop(lua, 60, quest=631), stop(lua, 200, name="Farm"))) == (True, 1)
+    assert route(stops(lua, stop(lua, 60, quest=631), stop(lua, 200, name="Farm")))[:2] == (True, 1)
     assert _names(ns) == ["Farm"]
     # an error inside is never raised: "error"
     angry = lua.eval("setmetatable({}, { __index = function() error('boom') end })")
@@ -346,7 +347,7 @@ def test_a_group_quest_is_asked_about_as_the_button_asks(game, quests):
     G.askBox.yes._scripts.OnClick(G.askBox.yes)  # (Keep)
     assert sorted(_names(ns)) == ["Ogre Mound", "Wolves"] and G.groupChoice[642] == "keep"
     # decided: not asked again
-    assert multi(lua, A.RouteToStops, found) == (True, 2)
+    assert multi(lua, A.RouteToStops, found)[:2] == (True, 2)
     # Leave Out on a new one: the route without it
     G.groupChoice = lua.eval("{}")
     N.Clear()
@@ -360,13 +361,13 @@ def test_names_are_plain_text(game, quests):
     A, N = lua.globals().AzerothGPS, ns.Nav
     quests()
     name = "|cffff0000Red|r |Hquest:1:2|h[Link]|h |TInterface\\Icons\\X:0|t tail\n2||"
-    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 60, name=name))) == (True, 1)
+    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 60, name=name)))[:2] == (True, 1)
     assert str(N.stops[1].name) == "Red [Link] tail 2"
-    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 60, name="x" * 500))) == (True, 1)
+    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 60, name="x" * 500)))[:2] == (True, 1)
     assert len(str(N.stops[1].name)) == 100
     # (cut at a whole character, never inside one)
     long = ("x" * 99 + "é" * 5).encode("utf-8")
-    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 60, name=long))) == (True, 1)
+    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 60, name=long)))[:2] == (True, 1)
     got = N.stops[1].name
     got = got if isinstance(got, bytes) else str(got).encode("utf-8")
     assert got == b"x" * 99
@@ -377,7 +378,7 @@ def test_a_quest_stop_away_from_its_quest_is_kept_where_given(game, quests):
     lua, ns = game
     A, N = lua.globals().AzerothGPS, ns.Nav
     quests({"id": 651, "title": "Wolves", "dx": 60})
-    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 400, quest=651))) == (True, 1)
+    assert multi(lua, A.RouteToStops, stops(lua, stop(lua, 400, quest=651)))[:2] == (True, 1)
     d = N.stops[1]
     assert math.isclose(d.x, BRILL[0] + 400, abs_tol=0.5) and d.quest == 651 and d.questRoute is True
     assert str(d.name) == "Wolves"  # (no name given: the quest's title)
