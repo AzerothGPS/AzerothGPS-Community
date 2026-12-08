@@ -7913,6 +7913,79 @@ function N.DropRejoinCheck()
   end
   return n
 end
+-- The whole trip checked again on a timer (1.4.10, the ideas page's #11; SPF parity, the idea from Shortest Path Forever,
+-- GPL-3, our own code): while the player follows a settled route (not a stand-in, not a way back on, whose own check is
+-- N.CheckRejoin's; not on a flight, a boat or the tram), every TRIP_RECHECK_SECONDS the whole trip is worked out again
+-- from where they are, in a low background job, only when no other reroute job is queued and the background work is
+-- idle. The new one is taken only for a real saving (N.TripBetter): a tenth of the trip left (TRIP_RECHECK_SHARE) or
+-- TRIP_RECHECK_SECS sooner, whichever is less, by the route's own yards and rides (N.RouteCost: real times, never the
+-- choosing costs). A way back on (N.RejoinBetter) takes a smaller saving, REJOIN_SWAP_SHARE or REJOIN_SWAP_SECS: it
+-- is the trip worked out again after a stray, this one a route already chosen. The same holds as the rejoin check's: from
+-- where the player is (on its walk within REJOIN_SWAP_NEAR_YD), never another way through floors committed to; the
+-- route is swapped in place, the directions never blank. Off in the tests' Router.SYNC_WALKS unless TRIP_RECHECK_SYNC.
+N.TRIP_RECHECK = true
+N.TRIP_RECHECK_SYNC = false
+N.TRIP_RECHECK_SECONDS = 8
+N.TRIP_RECHECK_SHARE, N.TRIP_RECHECK_SECS = 0.1, 30
+N.tripRecheck = {} -- { v (the stops' version), first (the route's first stretch), at (due) }; a field: locals full
+function N.TripBetter(cur, new, walk)
+  local a, b = N.RouteCost(cur, walk), N.RouteCost(new, walk)
+  return a - b > 0 and a - b >= math.min(N.TRIP_RECHECK_SHARE * a, N.TRIP_RECHECK_SECS * walk)
+end
+function N.TripRecheckDue(now, cont, offroad)
+  local R = ns.Router
+  local cur, d, tc = N.route, N.dest, N.tripRecheck
+  if not N.TRIP_RECHECK or (R.SYNC_WALKS and not N.TRIP_RECHECK_SYNC) then return false end
+  -- (and never while off the walk or a way back on is still to be checked: that's the rejoin's own work)
+  if not (cur and d and N.playerX) or cur.pending or cur.rejoined or cur.flying or N.paused or N.rejoinCheckDue
+      or N.Rerouting() then
+    tc.v = nil
+    return false
+  end
+  if tc.v ~= version or tc.first ~= cur.firstStretch then -- (a new route: its first check a while from now)
+    tc.v, tc.first, tc.at = version, cur.firstStretch, now + N.TRIP_RECHECK_SECONDS
+    return false
+  end
+  if now < tc.at then return false end
+  local tail = version .. ":" .. tostring(offroad)
+  if R.Queued and (R.Queued("route:" .. tail) or R.Queued("rejoin:" .. tail) or R.Queued("rejoin:check:" .. tail)
+      or R.Queued("recheck:" .. tail)) then return false end
+  if R.HasWork and R.HasWork() and not R.SYNC_WALKS then return false end -- (only with the background work idle)
+  tc.at = now + N.TRIP_RECHECK_SECONDS
+  local px, py, v, first = N.playerX, N.playerY, version, cur.firstStretch
+  N.stats = N.stats or {}
+  N.stats.tripRechecks = (N.stats.tripRechecks or 0) + 1
+  R.Background("recheck:" .. tail, function()
+    return Compute(px, py, cont, d, offroad, nil, true) or false
+  end, function(res)
+    local now2 = N.route
+    if v ~= version or type(res) ~= "table" or res.pending or not now2 or now2.firstStretch ~= first or now2.rejoined then
+      return
+    end
+    local x, y = N.playerX, N.playerY
+    if not (x and Follow(res, x, y)) or (res.pts[1] - x) ^ 2 + (res.pts[2] - y) ^ 2 > N.REJOIN_SWAP_NEAR_YD ^ 2 then
+      N.stats.tripRechecksMoved = (N.stats.tripRechecksMoved or 0) + 1
+      return
+    end
+    Follow(now2, x, y)
+    local _, walk = N.Speeds()
+    N.lastTripRecheck = string.format("cost %.0f -> %.0f, rides %s / %s", N.RouteCost(now2, walk), N.RouteCost(res, walk),
+      N.RidesOf(now2), N.RidesOf(res))
+    if not N.TripBetter(now2, res, walk) then
+      N.stats.tripRechecksKept = (N.stats.tripRechecksKept or 0) + 1
+      return
+    end
+    local cm = N.FC and N.FC.Live and N.FC.Live()
+    if cm and cm.full == now2.fullFirst and not N.SameWay(cm, res) then
+      N.stats.tripRechecksHeld = (N.stats.tripRechecksHeld or 0) + 1
+      return
+    end
+    N.stats.tripRecheckSwaps = (N.stats.tripRecheckSwaps or 0) + 1
+    Apply(res, nil, x, y, cont, offroad, GetTime())
+    tc.v, tc.first, tc.at = version, res.firstStretch, GetTime() + N.TRIP_RECHECK_SECONDS
+  end, nil, true)
+  return true
+end
 -- A way back on taken: the commit on `old`'s walk carried onto its walk (the same way on, never "another way" N.HoldWay
 -- would hold off), measured along it afresh.
 function N.CarryCommit(old, rj)
@@ -8232,6 +8305,7 @@ function N.Route(px, py, cont)
       return rr
     end
   end
+  N.TripRecheckDue(now, cont, offroad) -- (the whole trip again every few seconds, in the background)
   -- (on one whose departure wasn't seen, Taxi.Riding: the route as it is, not worked out again until off it)
   if ns.Taxi and ns.Taxi.Riding and ns.Taxi.Riding() then return r or kept end
   if r and r.flying then r, kept = nil, nil end -- just landed: work the route out afresh
