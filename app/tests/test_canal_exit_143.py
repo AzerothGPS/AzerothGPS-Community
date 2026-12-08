@@ -11,6 +11,13 @@ import pytest
 from azerothgps.gameharness import start
 
 import test_sw_mage_portal_143 as SW
+from test_frame_budget import VM_HOOK, _VM_CLOCK
+
+# (issue #1225) The trips' slices go by the Lua VM's instructions (test_frame_budget's _VM_CLOCK), not the CPU's clock:
+# by the CPU's, a busy runner gave each frame less route work, the trip was searched again and didn't settle within
+# its 3000 frames (main and every PR red on test_back_on_the_street_no_walk_is_left_out, 2026-12-08). Route work's
+# own rate, as test_cave_sweep's: 120,000 instructions a millisecond.
+VM_PER_MS = 120000
 
 CANAL = (-8878.0, 730.0)  # (Stormwind's canal by the Valley of Heroes, no floor of the city's grid within 6 yd)
 STREET = (-8857.0, 770.0)  # (the street on its bank, in the same 200-yd round as CANAL)
@@ -40,12 +47,21 @@ def game():
     return _game(1, "Northshire Abbey")
 
 
+def _frames(lua, ns, n, until):
+    """SW._frames on the instruction clock (VM_PER_MS): the frame `until` came true at, or None."""
+    undo = lua.eval(_VM_CLOCK)(VM_PER_MS, VM_HOOK)
+    try:
+        return SW._frames(lua, ns, n, until, now=lua.eval("debugprofilestop"))
+    finally:
+        undo()
+
+
 def _trip(lua, ns, x, y, stop=SW.STOP, cont=0, ui_map=1453):
     N = ns.Nav
     N.Clear()
     lua.execute(f"AGPS_MAP = {ui_map}; AGPS_POS = {{ {x}, {y}, {cont} }}")
     N.SetStops(lua.eval(f"{{ {{ x = {stop[0]}, y = {stop[1]}, cont = {cont}, name = '{stop[2]}' }} }}"), False, "red")
-    assert SW._frames(lua, ns, 3000, lambda: SW._settled(ns)) is not None
+    assert _frames(lua, ns, 3000, lambda: SW._settled(ns)) is not None
     return N.route
 
 
@@ -128,8 +144,8 @@ def test_back_on_the_street_no_walk_is_left_out(game):
     lua.execute("AGPS_SWIMMING = false")
     try:
         lua.execute(f"AGPS_POS = {{ {STREET[0]}, {STREET[1]}, 0 }}")
-        assert SW._frames(lua, ns, 1500, lambda: SW._settled(ns) and not ns.Nav.offGridBlocks[1]) is not None
-        SW._frames(lua, ns, 1500, lambda: SW._settled(ns))
+        assert _frames(lua, ns, 1500, lambda: SW._settled(ns) and not ns.Nav.offGridBlocks[1]) is not None
+        _frames(lua, ns, 1500, lambda: SW._settled(ns))
         assert _from_cell(ns, 0, *STREET) == [[], []]
         SW._walk_portal_ride_walk(ns, ns.Nav.route)
     finally:
