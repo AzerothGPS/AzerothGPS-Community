@@ -246,7 +246,9 @@ def test_the_import_keys_places_by_npc_instance_and_map(game, tmp_path):
     def pack(recs):
         return "AGPSC2\n" + str(V.Pack(lua.table_from({i + 1: lua.table_from(r) for i, r in enumerate(recs)})))
 
-    base = {"t": "n", "id": 275164, "cont": 0, "prec": 5, "first": 1, "last": 2, "n": 1, "name": "Arcane Sentry",
+    # (an id no data ships: the daily volunteer data shipped the real Arcane Sentry, 275164, in #1234, and a shipped
+    # NPC's sightings near its spawns are left out as roaming; this test is about the keys, not that NPC)
+    base = {"t": "n", "id": 9990001, "cont": 0, "prec": 5, "first": 1, "last": 2, "n": 1, "name": "Arcane Sentry",
             "react": 2, "level": 62}
     dal = dict(base, x=-10.0, y=70.0, z=640.5, zsrc="floor", io="in", map=125, zone="Dalaran", sub="Krasus Landing")
     ek = dict(base, x=-12.0, y=68.0, map=1424, zone="Hillsbrad Foothills")  # (Eastern Kingdoms' own 0,0)

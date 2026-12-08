@@ -81,8 +81,10 @@ def test_from_darkshore_its_tailors_come_before_stormwinds_trainer(alliance):
     here = _check_nearest_first(ns, res, AUBERDINE)
     assert [str(e.name) for e in here[:2]] in (["Grondal Moonbreeze", "Valdaron"], ["Valdaron", "Grondal Moonbreeze"])
     assert all(e.yd < 100 for e in here[:2])
-    # (Kalimdor's further ones on, Nighthaven's Darnall before Darnassus's: nearer; the Eastern Kingdoms' after)
-    assert names[2:4] == ["Darnall", "Elynna"], names
+    # (Kalimdor's further ones on, Nighthaven's Darnall before Darnassus's: nearer; the Eastern Kingdoms' after. By
+    # order, not by place in the list: the daily volunteer data adds spots, #1234 a second Trianna in Darnassus)
+    assert "Darnall" in names and "Elynna" in names, names
+    assert 2 <= names.index("Darnall") < names.index("Elynna"), names  # (after Auberdine's two)
     sw = [i for i, e in enumerate(res) if str(e.name) == "Tailoring Trainer" and "Stormwind" in str(e.sub)]
     assert not sw or sw[0] >= len(here), names
 

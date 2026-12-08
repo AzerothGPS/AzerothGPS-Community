@@ -168,10 +168,24 @@ def test_the_bake_is_the_same_in_any_order(baker):
                                                    inputs="t")
 
 
+def _only_baked_places(monkeypatch, walks):
+    """wb.places as the shipped bake has them: the data's places whose keys Walks.lua has. The daily volunteer data
+    adds places (a portal, a way in) whose walks wait for the next bake (#1235), so refresh's own logic is tested on
+    the bake's places, not on whatever the data added since (#1234: 41 more walks to bake)."""
+    real = wb.places
+
+    def baked(lua_, ns_, cont):
+        have = set(walks[cont]["nodes"]) if cont in walks else set()
+        return [p for p in real(lua_, ns_, cont) if p["key"] in have]
+    monkeypatch.setattr(wb, "places", baked)
+    return baked
+
+
 def test_refresh_bakes_only_the_stale_walks_and_keeps_the_rest(baker, monkeypatch):
     lua, ns = baker
     text = wb.OUT.read_text(encoding="utf-8")
     walks = wb.parse(text)
+    _only_baked_places(monkeypatch, walks)
     (i, j, side), line = next(((k, v) for k, v in sorted(walks[1]["lines"].items()) if v != "x"))
     monkeypatch.setattr(wb, "_start", lambda: (lua, ns))
     monkeypatch.setattr(wb, "stale", lambda text=None: {"full": {}, "walks": [(1, i, j, side)], "changed": {},
@@ -193,7 +207,7 @@ def test_refresh_bakes_a_new_places_walks_and_keeps_the_others(baker, monkeypatc
     lua, ns = baker
     text = wb.OUT.read_text(encoding="utf-8")
     walks = wb.parse(text)
-    real = wb.places
+    real = _only_baked_places(monkeypatch, walks)
     first = real(lua, ns, 1)[0]
 
     def with_one_more(lua_, ns_, cont):
