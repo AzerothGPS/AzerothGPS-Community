@@ -122,6 +122,9 @@ ns.DEFAULTS = {
     nodeFilter = {}, -- the herbs and veins picked in Find Herbs and Ore, { [name] = true }: only those shown (none: all)
     nodeAvailable = false, -- Find Herbs and Ore's Available: only those the character's skill gathers shown
     farmNodeCooldown = false, -- a farming loop passes by nodes reached in the last 10 minutes (Nav's N.FarmSkipCooling)
+    -- (1.4.10, Kooki3z: the shopping list, Shopping.lua; the list itself is the character's, ns.CharDB().shopList)
+    shopButton = true, -- the Shopping List quick button, shown in town only (Shopping.lua's Sh.ButtonShown)
+    shopBank = false, -- the list's counts take the bank in too (GetItemCount's includeBank)
     layerCity = true, -- city locations guards pointed out (trainers, bank, ...)
     layerInstances = true, -- dungeon and raid entrances (click one for its map, with its bosses)
     showDungeonPaths = true, -- a dungeon's dotted way through on its map (the map menu's Show Routes; GPS.DungeonPathsOn)
@@ -2457,6 +2460,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     Start("feedback", ns.Feedback and ns.Feedback.Init)
     Start("drawn roads", ns.Record and ns.Record.Prune)
     Start("pins", ns.Pins and ns.Pins.Init)
+    Start("shopping list", ns.Shopping and ns.Shopping.Init) -- (1.4.10: the in-town button's looks, Shopping.lua)
     -- (GatherMate2 installed: its data checked once a startup, a few seconds in and in slices, for the map menu's
     -- Import From GatherMate2 glow; Layers' L.GM2OnLogin)
     Start("GatherMate2 check", ns.Layers and ns.Layers.GM2OnLogin)
