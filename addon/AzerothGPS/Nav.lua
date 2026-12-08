@@ -245,6 +245,7 @@ local function Copy(d)
     questie = d.questie, -- (Questie's "Set TomTom Target", Import.QuestieTarget)
     follow = d.follow, followLost = d.followLost, -- (a group member followed, and not seen now: PartyFollow.lua)
     noHeight = d.noHeight, -- (a spot of Questie's data, no height of its own: its height guessed, QuestieData.lua)
+    shop = d.shop, -- (a Shopping List vendor's: the list's items it's for, ShoppingRoute.lua)
     npcId = d.npcId, npcName = d.npcName, -- (an NPC's from the search or its pin: its creature id and name, the Target button's)
     listed = d.listed, -- (a trip in its listed order's, N.keepOrder)
     avoidJumps = d.avoidJumps, -- (its leg's jumps avoided: "spell" or "all", N.AvoidLegJumps)
@@ -10704,6 +10705,9 @@ local function CheckArrival(px, py, cont)
     -- a guide's step: done when its guide checks it off, not by getting there, nor by its place's quest done (QuestCheck's
     -- `questDone`) or a service's window opened by it (N.OnService's `served`) before the guide moves on (item 206: taken
     -- out, the guide turned itself off)
+    -- (a Shopping List vendor's: there, it waits until what it's for is bought, its window shut or the player walks
+    -- off; ShoppingRoute.lua's Sh.HoldStop)
+    if d.shop and ns.Shopping and ns.Shopping.HoldStop then at = ns.Shopping.HoldStop(d, at) end
     if N.IsGuideStop(d) then break end
     if d.boss then -- a boss: done when it dies (wherever you are), not by getting there
       at = false

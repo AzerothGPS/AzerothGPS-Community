@@ -22513,6 +22513,7 @@ function G.Init()
       label = L["Shopping List"],
       tip = ns.Shopping and ns.Shopping.ButtonTip() or nil,
       when = function() return ns.Shopping ~= nil and ns.Shopping.ButtonShown() end,
+      isOn = function() return ns.Shopping ~= nil and ns.Shopping.RouteOn ~= nil and ns.Shopping.RouteOn() end,
       action = function() ns.Shopping.ButtonClick() end },
     -- (a shaman who knows Astral Recall: its name, icon and tip, the setting the same: G.SyncHearthQuick)
     { id = "hearth", key = "useHearthstone", icon = "Interface\\Icons\\INV_Misc_Rune_01", label = L["Use Hearthstone"],

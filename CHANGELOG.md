@@ -9,6 +9,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.
 - Companion addons can show your route's length, clear a route they set (yours only after asking you), and show only their quests on the map.
 - Route to a party member: right-click or double-click their icon on the map (or /agps routeto), and the route follows them as they move.
+- Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
 
 ### Changed
 
