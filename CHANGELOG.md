@@ -6,6 +6,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### New
 
+- Turn boats, zeppelins or the Deeprun Tram off for all routes, and a "Permanent items only" option for teleports (Options > Routing).
 - New option: Fly instead of a long walk lets a flight win when it is a few minutes slower than walking (Options > Routing).
 - Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.
 - Companion addons can show your route's length, clear a route they set (yours only after asking you), and show only their quests on the map.

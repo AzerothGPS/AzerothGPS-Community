@@ -45,7 +45,8 @@ showCustomPins showDungeonPaths showParty showRoads showWalls shown size stepsAl
 stutterPause style svFlightOffer targetNpcButton targetNpcMarkGroup targetNpcMarkSolo taxiIconSize terrainZoomOut
 texturedInteriors useClassSpells useFlights useHearthstone usePartyPortals useQuestieData useTeleports
 useWaterWalking useWorldMap volunteerRole waypointUI waypointUIPins windowButtons windowClose windowFrame windowTint
-worldGrid zoom""".split() + ["farmNodeCooldown"]  # (1.4.9: Skip nodes reached in the last 10 minutes, new since)
+worldGrid zoom""".split() + ["farmNodeCooldown"] + [  # (1.4.9: Skip nodes reached in the last 10 minutes, new since)
+    "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly"]  # (1.4.10, item 12: each kind of ride, permanent items only)
 
 
 @pytest.fixture(scope="module")

@@ -2842,7 +2842,17 @@ N.RIDE_KINDS = { zeppelin = true, boat = true, tram = true }
 function N.RideId(t)
   return string.format("%s:%s|%s", tostring(t[8]), tostring(t[9]), tostring(t[10]))
 end
+-- (1.4.10, item 12: each kind on or off as a whole too, Options > Routing: gps.useBoats, useZeppelins, useTram; on by
+-- default. Off: none of that kind in a route, whatever each ride's own tick says. The teleporters, Undercity's lifts and
+-- the dungeons' ways in have no switch: often the only way to a place, never a choice between ways)
+N.RIDE_KIND_KEYS = { boat = "useBoats", zeppelin = "useZeppelins", tram = "useTram" }
+function N.RideKindOn(kind)
+  local key = N.RIDE_KIND_KEYS[kind]
+  local st = ns.settings and ns.settings.gps
+  return not (key and st and st[key] == false)
+end
 function N.RideAllowed(t)
+  if not N.RideKindOn(t[8]) then return false end
   local off = ns.settings and ns.settings.gps and ns.settings.gps.ridesOff
   return not (off and N.RIDE_KINDS[t[8]] and off[N.RideId(t)])
 end
