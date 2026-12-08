@@ -10,6 +10,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Changed
 
+- While you follow a route, the whole trip is checked again every few seconds and switches only when another way is clearly faster (a tenth of the trip left, or 30 seconds).
+- While a route is still being worked out, the arrow already follows the rough path along the ways you can walk, instead of waiting.
 - Report a Problem now includes AzerothGPS's memory and CPU use, and its errors from earlier sessions.
 - Routes use mage teleports, spell jumps and water walking without the reagent when the game doesn't ask for one (Legacy System).
 

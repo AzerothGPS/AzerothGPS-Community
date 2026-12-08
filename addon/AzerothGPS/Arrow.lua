@@ -614,9 +614,13 @@ local function UpdateText(px, py, cont)
   if r and d and not r.flying and N.StandIn and N.StandIn() then
     -- world routing's stand-in while its searches land (Nav.StandIn; Kooki3z 2026-11-23: a straight line through a
     -- ridge followed for a minute): "Working out the route...", no turns, the arrow gray and up as when paused, the
-    -- stop as the crow flies
-    path, maneuvers = nil, {}
-    A.Turn(0, 0)
+    -- stop as the crow flies. A workable way first (1.4.10, the ideas page's #11; SPF parity, our own code): with the
+    -- stand-in's first walk a rough path along the ways walkable now (the faded sketch since 1.4.3, Router.GridWaiting's
+    -- `sketch`; never its straight line, `unknown`), the arrow follows that sketch meanwhile, still "Working out the
+    -- route...", no turns; the route that lands refines it
+    local rough = A.RoughPath(r)
+    path, maneuvers = rough, {}
+    if not rough then A.Turn(0, 0) end
     arrow:SetVertexColor(0.6, 0.6, 0.6)
     lastSet.rot, lastSet.color = nil, nil
     line1:SetText("|cff9d9d9d" .. N.WorkingText() .. "|r")
@@ -814,6 +818,13 @@ A.JUMP_ORANGE_YD, A.JUMP_ICON_YD = 12, 15
 -- (with a margin, A.COLOR_HOLD: a color holds till the angle is that far past its threshold, so a few yards beside the
 -- route don't flip it frame to frame; item 69)
 A.COLOR_HOLD = math.rad(10)
+-- The stand-in route `r`'s rough way to follow while the route's worked out (its first part a sketch along the ways
+-- walkable now, not its straight line), its points, or nil.
+function A.RoughPath(r)
+  local p = r and r.parts and r.parts[1]
+  if not (p and p.sketch and not p.unknown and p.pts and #p.pts >= 4) then return nil end
+  return p.pts
+end
 function A.ColorFor(m1, rel, last)
   local hopping = m1 and (m1.kind == "drop" or m1.kind == "jump")
   local a = math.abs(rel or 0)

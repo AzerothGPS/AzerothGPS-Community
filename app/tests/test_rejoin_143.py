@@ -61,6 +61,7 @@ class Trip:
         cont, a = sc["cont"], sc["a"]
         lua.execute(f"AGPS_POS = {{ {a[0]}, {a[1]}, {cont} }}; AGPS_T = 900")
         R.WARM, R.SYNC_WALKS = True, False
+        N.TRIP_RECHECK = False  # (the timed whole-trip re-check: its plans aren't the stray's; test_trip_recheck.py)
         real = lua.eval("function() return os.clock() * 1000 end")
         R.WarmUp(cont, a[0], a[1])
         while R.HasWork():
