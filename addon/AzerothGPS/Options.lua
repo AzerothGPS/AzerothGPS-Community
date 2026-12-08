@@ -408,6 +408,7 @@ O.NEW_TAGS = {
   firstStopMarker = "1.4.9", -- (Map: First stop's raid icon; Kooki3z)
   routeColorAllStops = "1.4.9", -- (Map: For all stops, under Route color; Kooki3z)
   -- 1.4.10
+  flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
   shopButton = "1.4.10", shopBank = "1.4.10", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
@@ -3253,6 +3254,16 @@ local function BuildWindow()
       GPS().useFlights = v
       ns.Nav.OptionsChanged()
     end)
+  -- (1.4.10, item 4, Kooki3z approved: a flight may be a few minutes slower than a long walk and still be taken; the
+  -- times shown stay the way's own. Nav.FlyAllowance: never more than a quarter of the walk's time)
+  Key("flyAllowance")
+  slider(L["Fly instead of a long walk"], 0, ns.Nav.FLY_ALLOW_MAX, 1,
+    function(v) return v <= 0 and L["Off"] or ns.Format(L["%d min"], v) end,
+    function() return tonumber(GPS().flyAllowance) or 0 end, function(v)
+      GPS().flyAllowance = v
+      ns.Nav.OptionsChanged()
+    end, function() return GPS().useFlights ~= false end,
+    L["A flight is taken even when it's up to this many minutes slower than walking the whole way, for a long walk (at most a quarter of the walk's time). The times shown stay the real ones."])
   Key("flightMapRing")
   check(L["Ring the flight on the flight map"], L["When the route takes a flight, the flight master it flies to has a ring round it on the flight map, so you can click it straight away."],
     function() return GPS().flightMapRing ~= false end, function(v) GPS().flightMapRing = v end,

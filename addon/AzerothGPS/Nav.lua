@@ -5225,6 +5225,25 @@ end
 -- remembered: a comparison from about here comes out the same, and final once they're done).
 N.RIDE_CHECK_ROUND = 50
 N.RIDE_CHECK_FAR_LOSS = 2
+-- "Fly instead of a long walk" (1.4.10, item 4, Kooki3z approved): a way with a flight may be this much slower than the
+-- walk all the way and still win the ride check (gps.flyAllowance minutes, 0 to FLY_ALLOW_MAX), but never more than
+-- FLY_ALLOW_SHARE of the walk's own time: the allowance is for a long walk (a 20-minute walk lets a flight be up to 5
+-- minutes slower; a 4-minute one, 1). It changes the choice only: the times shown are the way's own.
+N.FLY_ALLOW_MAX, N.FLY_ALLOW_SHARE = 10, 0.25
+function N.FlyAllowanceMinutes()
+  local st = ns.settings and ns.settings.gps
+  local m = tonumber(st and st.flyAllowance) or 0
+  if st and st.useFlights == false then return 0 end
+  return math.max(0, math.min(N.FLY_ALLOW_MAX, m))
+end
+-- The seconds a way (`legs`, the plan's) with a flight may lose by to a walk of `walkSecs`: 0 with no flight on it.
+function N.FlyAllowance(legs, walkSecs)
+  if not (walkSecs and walkSecs < math.huge) then return 0 end
+  local flies = false
+  for _, leg in ipairs(legs or {}) do flies = flies or (leg.ride ~= nil and leg.ride[8] == "flight") end
+  if not flies then return 0 end
+  return math.min(N.FlyAllowanceMinutes() * 60, walkSecs * N.FLY_ALLOW_SHARE)
+end
 -- A walk the plan took that's a long way round, a mountain between (the plan's walks are straight lines): routed, it
 -- weighs NO_WALK_DETOUR times the yards the plan put on it and NO_WALK_DETOUR_YD more (both as planning weighs them,
 -- the zones too high counted extra). The overnight trip sweep, 2026-10-07: at level 5 from Lakeridge Highway to
@@ -5405,7 +5424,7 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
     for _, leg in ipairs(legs) do
       least = least + (leg.ride and (leg.ride[7] or 0) or math.sqrt((leg.x2 - leg.x1) ^ 2 + (leg.y2 - leg.y1) ^ 2) / walk)
     end
-    if least >= walkSecs * (lr.pending and N.RIDE_CHECK_FAR_LOSS or 1) then
+    if least - N.FlyAllowance(legs, walkSecs) >= walkSecs * (lr.pending and N.RIDE_CHECK_FAR_LOSS or 1) then
       N.lastRideCheck = string.format("walk routed %.0fs (%.0f yd, %.0f past guards) vs with rides at least %.0fs: walk%s",
         walkSecs, lr.length, walkGuard, least, lr.pending and " (provisional, not remembered)" or "")
       return { won = false, final = not lr.pending, legs = legs, x = qx, y = qy }
@@ -5498,7 +5517,9 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
     return { won = true, final = true, legs = legs, x = qx, y = qy, replanned = replanned, ahead = true }
   end
   pending = pending or (lr and lr.pending)
-  local won = N.HostileBetter(secs, guard, walkSecs, walkGuard) or (secs == math.huge and walkSecs == math.huge) -- (neither: the plan's ride)
+  -- (a flight on the way: the allowance taken off its time for the choice only, N.FlyAllowance)
+  local allow = N.FlyAllowance(legs, walkSecs)
+  local won = N.HostileBetter(secs - allow, guard, walkSecs, walkGuard) or (secs == math.huge and walkSecs == math.huge) -- (neither: the plan's ride)
   -- (one way HOSTILE_RIDE_YD or more nearer the other faction's guards, and the safe one HOSTILE_SLOWER or more slower:
   -- the player's answer, N.riskOk; none yet, the safe way meanwhile and the question for the popup, `risk`)
   local risk
@@ -5522,8 +5543,9 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
   local walkText = (lr and Unwalkable(lr)) and string.format("walk no way (%.0f yd straight%s)", lr.length or 0,
     lr.noWay and "" or ", roads not joined")
     or string.format("walk routed %.0fs (%.0f yd, %.0f past guards)", walkSecs, lr and lr.length or 0, walkGuard)
-  N.lastRideCheck = string.format("%s vs with rides %.0fs (%.0f past guards)%s: %s%s%s",
-    walkText, secs, guard, replanned and " (planned again past a long way round)" or "",
+  N.lastRideCheck = string.format("%s vs with rides %.0fs (%.0f past guards)%s%s: %s%s%s",
+    walkText, secs, guard, allow > 0 and string.format(" (fly allowance %.0fs)", allow) or "",
+    replanned and " (planned again past a long way round)" or "",
     won and "rides" or "walk", risk and " (the safe way, asking)" or "", pending and " (provisional, not remembered)" or "")
   -- (the answer in yards, for another run speed: item 128a, RideInstead)
   local fixed = 0
@@ -5532,6 +5554,7 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
     speed = walk, fixed = fixed, planYd = secs < math.huge and math.max(0, secs - fixed) * walk or math.huge,
     walkYd = walkSecs < math.huge and walkSecs * walk or math.huge, guard = guard, walkGuard = walkGuard,
     legs = legs, x = qx, y = qy } or nil
+  if rescale then rescale.flies = N.FlyAllowance(legs, 1) > 0 end -- (the allowance again at the new speed, RideInstead)
   return { won = won, final = not pending, legs = legs, x = qx, y = qy, replanned = replanned, risk = risk,
     rescale = rescale, walkKnown = (not noWalk and lr and not lr.pending) or nil }
 end
@@ -5651,7 +5674,8 @@ local function RideInstead(cont, sx, sy, d, walk, tps, opts, sz, planRides)
     if sc and walk and walk > 0 and math.abs(walk - sc.speed) > sc.speed * N.RIDE_RESCALE then
       local s1 = sc.planYd < math.huge and sc.fixed + sc.planYd / walk or math.huge
       local s2 = sc.walkYd < math.huge and sc.walkYd / walk or math.huge
-      local w2 = N.HostileBetter(s1, sc.guard, s2, sc.walkGuard) or (s1 == math.huge and s2 == math.huge)
+      local allow = sc.flies and N.FlyAllowance(sc.legs, s2) or 0
+      local w2 = N.HostileBetter(s1 - allow, sc.guard, s2, sc.walkGuard) or (s1 == math.huge and s2 == math.huge)
       sc.speed = walk
       N.rideRescaled = (N.rideRescaled or 0) + 1
       if w2 ~= won then
