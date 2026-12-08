@@ -102,7 +102,8 @@ G.MENU_FLYOUTS = {
     section = L["What the map shows"] },
   mapView = { title = L["Map View"], keys = { "style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap" },
     page = "Map", section = L["Map style"] },
-  hearth = { title = L["Ways to travel"], keys = { "useHearthstone", "useFlights", "useTeleports", "usePartyPortals" },
+  hearth = { title = L["Ways to travel"], keys = { "useHearthstone", "useFlights", "useTeleports", "teleportsPermanentOnly",
+    "usePartyPortals", "useBoats", "useZeppelins", "useTram" }, -- (1.4.10: the kinds of ride and permanent items only)
     page = "Routing", section = L["Ways to travel"] },
   pauseRoute = { title = L["Pause Routing"], keys = { "autoPauseRouting", "autoPauseSeconds", "stutterPause" },
     page = "Performance", section = L["Working out routes"] },

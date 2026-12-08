@@ -408,6 +408,8 @@ O.NEW_TAGS = {
   firstStopMarker = "1.4.9", -- (Map: First stop's raid icon; Kooki3z)
   routeColorAllStops = "1.4.9", -- (Map: For all stops, under Route color; Kooki3z)
   -- 1.4.10
+  useBoats = "1.4.10", useZeppelins = "1.4.10", useTram = "1.4.10", -- (Routing, Ways to travel: each kind on or off; item 12)
+  teleportsPermanentOnly = "1.4.10", -- (Routing, under Use class teleports and teleport items: Permanent items only)
   flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
   shopButton = "1.4.10", shopBank = "1.4.10", shopAutoBuy = "1.4.10", shopSpendPct = "1.4.10", shopRepair = "1.4.10", shopReminder = "1.4.10", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
@@ -3280,11 +3282,38 @@ local function BuildWindow()
       GPS().useTeleports = v
       ns.Nav.OptionsChanged()
     end)
+  -- (1.4.10, item 12: teleport items that get used up left out; Teleports.ITEMS' `charges`)
+  Key("teleportsPermanentOnly")
+  check(L["Permanent items only"], L["Routes leave out teleport items that get used up (ones with charges). Spells, the Hearthstone and teleport items you keep are still used."],
+    function() return GPS().teleportsPermanentOnly == true end, function(v)
+      GPS().teleportsPermanentOnly = v
+      ns.Nav.OptionsChanged()
+    end, function() return GPS().useTeleports ~= false end, INDENT)
   -- (item 109, SPF parity: a party mage's portals, off: the route then asks another player for something; Teleports.lua)
   Key("usePartyPortals")
   check(L["Use a party mage's portals"], L["Routes may start with a portal from a mage in your group who's standing near you, to your faction's cities their level allows (40, or 50 for Darnassus and Thunder Bluff), when that's faster. The directions say to ask them; they need a Rune of Portals."],
     function() return GPS().usePartyPortals == true end, function(v)
       GPS().usePartyPortals = v
+      ns.Nav.OptionsChanged()
+    end)
+  -- (1.4.10, item 12: boats, zeppelins and the tram each on or off as a whole; Nav.RideKindOn. Each ride's own tick is in
+  -- the list at the end of this page)
+  Key("useBoats")
+  check(L["Use boats"], L["Routes may take boats when that's faster. Unticked: no boat in any route. Single boats can be turned off in the list at the end of this page."],
+    function() return GPS().useBoats ~= false end, function(v)
+      GPS().useBoats = v
+      ns.Nav.OptionsChanged()
+    end)
+  Key("useZeppelins")
+  check(L["Use zeppelins"], L["Routes may take zeppelins when that's faster. Unticked: no zeppelin in any route. Single zeppelins can be turned off in the list at the end of this page."],
+    function() return GPS().useZeppelins ~= false end, function(v)
+      GPS().useZeppelins = v
+      ns.Nav.OptionsChanged()
+    end)
+  Key("useTram")
+  check(L["Use the Deeprun Tram"], L["Routes may take the Deeprun Tram when that's faster. Unticked: never."],
+    function() return GPS().useTram ~= false end, function(v)
+      GPS().useTram = v
       ns.Nav.OptionsChanged()
     end)
   Key("avoidHighZones")
@@ -3581,7 +3610,8 @@ local function BuildWindow()
         local n1, n2 = ns.RideEndName(t, 1), ns.RideEndName(t, 2) -- (in the game's language)
         local label = Town(n1) .. " - " .. Town(n2)
         place(Checkbox(page, label, Format(kind[3], n1 or "?", n2 or "?"),
-          function() return ns.Nav.RideAllowed(t) end, function(v) ns.Nav.SetRideAllowed(t, v) end), 26, 20)
+          function() return ns.Nav.RideAllowed(t) end, function(v) ns.Nav.SetRideAllowed(t, v) end,
+          function() return ns.Nav.RideKindOn(t[8]) end), 26, 20)
       end
     end
   end

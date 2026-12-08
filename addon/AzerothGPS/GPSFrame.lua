@@ -5982,6 +5982,19 @@ end
 function G.AskRideOff(dock)
   local t = dock and ns.Transports and ns.Transports[dock[1]]
   if not (t and ns.Nav.RIDE_KINDS[t[8]]) then return end
+  -- (1.4.10, item 12: the whole kind turned off in Options > Routing: asked to turn the kind on again, Nav.RideKindOn)
+  if not ns.Nav.RideKindOn(t[8]) then
+    local key = ns.Nav.RIDE_KIND_KEYS[t[8]]
+    local text = t[8] == "tram" and L["The Deeprun Tram is turned off in Options -> Routing. Use it in routes again?"]
+      or t[8] == "boat" and L["Boats are turned off in Options -> Routing. Use boats in routes again?"]
+      or L["Zeppelins are turned off in Options -> Routing. Use zeppelins in routes again?"]
+    G.Ask("AzerothGPSRideOff", text, L["Use It"], L["Cancel"], function()
+      ns.settings.gps[key] = true
+      ns.Nav.OptionsChanged()
+      G.Redraw()
+    end, nil, { timeout = 30 })
+    return
+  end
   local on = ns.Nav.RideAllowed(t)
   local a, b = (ns.RideEndName(t, 1) or "?"):match("^[^,]+"), (ns.RideEndName(t, 2) or "?"):match("^[^,]+")
   local text
