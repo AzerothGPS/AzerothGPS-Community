@@ -4,7 +4,8 @@
 -- order). Everything here is safe to call before the map exists; it returns nil then.
 local _, ns = ...
 
-local API = { version = 27 } -- (27, 1.4.4: NewMap, a map of its own in another addon's window, NewMap.lua; 26 the
+local API = { version = 28 } -- (28, 1.4.10: RouteStatus, ClearRoute, ShowOnlyQuests / ReleaseFilter, RouteToStops'
+-- owner, yards and rate limit; 27, 1.4.4: NewMap, a map of its own in another addon's window, NewMap.lua; 26 the
 -- route leash, RouteApi.lua; 25 the stops' RouteToStops)
 _G.AzerothGPS = API
 -- (API 24) The same table as AzerothGPS.API too, as Shortest Path Forever's is ShortestPathForever.API: a companion made
@@ -426,6 +427,45 @@ local function StopsAsking()
   return box and box.IsShown and box:IsShown() and true or false
 end
 
+-- (API 28) Whether the stops `kept` are the route already: the same places (where they were given, before StopSnap moved
+-- them onto walkable ground), names and quests, the same owner, and with `fastest` false the same order too. Set again,
+-- the whole trip would be worked out again for nothing: a companion asking every frame kept AzerothGPS busy.
+local function StopsKey(d)
+  local from = type(d.snapFrom) == "table" and d.snapFrom
+  local x, y = from and from[1] or d.x, from and from[2] or d.y
+  return string.format("%s:%.0f:%.0f:%s:%s:%s", tostring(d.cont), x, y, tostring(d.name), tostring(d.quest),
+    tostring(d.turnin and true or false))
+end
+local function StopsAlready(kept, fastest, owner)
+  local N, RA = ns.Nav, ns.RouteApi
+  if #kept ~= #N.stops or #kept == 0 or N.loop or N.keepOrder ~= (not fastest) then return false end
+  if RA and RA.RouteOwner() ~= owner then return false end
+  if not fastest then
+    for i, d in ipairs(kept) do
+      if StopsKey(d) ~= StopsKey(N.stops[i]) then return false end
+    end
+    return true
+  end
+  local want = {}
+  for _, d in ipairs(kept) do
+    local k = StopsKey(d)
+    want[k] = (want[k] or 0) + 1
+  end
+  for _, d in ipairs(N.stops) do
+    local k = StopsKey(d)
+    if not want[k] or want[k] == 0 then return false end
+    want[k] = want[k] - 1
+  end
+  return true
+end
+-- (API 28) A route set: true, its stops, its yards (nil while being worked out: RouteStatus / OnRouteChanged give them
+-- once known) and RouteStatus().
+local function StopsDone()
+  local RA = ns.RouteApi
+  local st = RA and RA.RouteStatus() or nil
+  return true, #ns.Nav.stops, st and st.yards, st
+end
+
 local function RouteToStops(stops, opts)
   local N, G, Lay = ns.Nav, GPS(), ns.Layers
   if not (N and N.SetStops and G and G.Ask and Lay and Lay.QuestStops) then return false, "not_ready" end
@@ -435,6 +475,8 @@ local function RouteToStops(stops, opts)
     if type(opts.fastest) ~= "boolean" then return false, "bad_options" end
     fastest = opts.fastest
   end
+  local owner = opts and opts.owner -- (API 28: who sets it, for ClearRoute and RouteStatus' owner, and its own allowance)
+  if owner ~= nil and not (ns.RouteApi and ns.RouteApi.ValidOwner(owner)) then return false, "bad_owner" end
   if type(stops) ~= "table" then return false, "bad_stops" end
   local n = #stops
   if n > (N.MAX_STOPS or 100) then return false, "too_many_stops" end
@@ -446,7 +488,7 @@ local function RouteToStops(stops, opts)
   end
   if keys ~= n then return false, "bad_stops" end
   local list, quests = {}, nil
-  local sig = { "stops", tostring(fastest) }
+  local sig = { "stops", tostring(fastest), tostring(owner) } -- (API 28: another owner's call is another ask)
   for i = 1, n do
     local d, field = StopsRead(stops[i])
     if not d then return false, "bad_stop", i, field end
@@ -461,7 +503,7 @@ local function RouteToStops(stops, opts)
   sig = table.concat(sig, "|")
   -- (the same stops as last time, nothing changed since: the answer it got, nothing worked out again; see RouteTo)
   local before = AskedBefore(sig)
-  if before then return unpack(before, 1, before.n) end
+  if before then return StopsDone() end -- (API 28: its yards and status as they are now)
   -- (the Quest Route button's checks, in its order: the dungeon route first (said in chat, as it does), then combat)
   if N.DungeonLocked() then
     if N.SayLocked then N.SayLocked() end
@@ -469,6 +511,10 @@ local function RouteToStops(stops, opts)
   end
   if InCombatLockdown and InCombatLockdown() then return false, "in_combat" end
   if StopsAsking() then return false, "prompt_pending" end
+  -- (API 28: at most RA.RATES' calls a while, per owner; the checks above cost nothing, what's below can)
+  local allowed, wait = true, nil
+  if ns.RouteApi then allowed, wait = ns.RouteApi.Allow("RouteToStops", owner) end
+  if not allowed then return false, "rate_limited", wait end
   if quests then
     -- (a quest's stop where the button finds it: the button's own, with its area's other parts, its NPC's spot and
     -- height, so the order is the button's; elsewhere, the stop as given, still done by its quest)
@@ -500,10 +546,14 @@ local function RouteToStops(stops, opts)
     for _, d in ipairs(list) do
       local left = d.quest and ((not d.turnin and G.groupChoice and G.groupChoice[d.quest] == "leave")
         or (N.QuestDropped and N.QuestDropped(d)))
-      if not left then kept[#kept + 1] = d end
+      if not left then
+        d.apiOwner = owner -- (API 28: its owner's, kept by Nav's stops: RA.RouteOwner)
+        kept[#kept + 1] = d
+      end
     end
     if quests and N.SaveQuestChoices then N.SaveQuestChoices() end
     if #kept == 0 then return false, "left_out" end
+    if StopsAlready(kept, fastest, owner) then return StopsDone() end -- (the route already: not worked out again)
     local ok, asking = N.ByCode(N.SetStops, kept, fastest, nil, (not fastest) or nil) -- (another addon's: item 206)
     if not ok then return false, asking and "asking" or "refused" end
     if quests then
@@ -512,7 +562,7 @@ local function RouteToStops(stops, opts)
     end
     if G.RouteChanged then G.RouteChanged() end
     Asked(sig, true, #N.stops)
-    return true, #N.stops
+    return StopsDone()
   end
   -- (a group or red quest not decided yet: asked first, one after another, as the button asks; the route on the answers)
   local ask = quests and G.GroupQuestsToAsk and G.GroupQuestsToAsk(list) or {}
@@ -528,17 +578,19 @@ local function RouteToStops(stops, opts)
   return false, "asking"
 end
 -- RouteToStops(stops, opts): the route replaced by `stops` (1 to Nav.MAX_STOPS), in the fastest order (opts.fastest,
--- true unless false: false keeps them in the order given). True and how many stops the route has; false, a reason
--- code (and for "bad_stop" the stop's index and the field). In a pcall: never an error.
+-- true unless false: false keeps them in the order given); opts.owner (API 28) the caller's name. True, how many stops
+-- the route has, its yards (nil until worked out) and RouteStatus(); false, a reason code (and for "bad_stop" the stop's
+-- index and the field, for "rate_limited" the seconds to wait). In a pcall: never an error.
 local function StopsAnswer(ok, ...)
   if not ok then return false, "error" end
   return ...
 end
 function API.RouteToStops(stops, opts) return StopsAnswer(pcall(RouteToStops, stops, opts)) end
 
-local function QuestStopsFor(ids)
+local function QuestStopsFor(ids, owner)
   local Lay = ns.Layers
   if not (Lay and Lay.QuestStops and Lay.LogQuests and C_QuestLog) then return false, "not_ready" end
+  if owner ~= nil and not (ns.RouteApi and ns.RouteApi.ValidOwner(owner)) then return false, "bad_owner" end
   if StopsQuestID(ids) then ids = { ids } end
   if type(ids) ~= "table" then return false, "bad_quests" end
   local n = #ids
@@ -560,6 +612,9 @@ local function QuestStopsFor(ids)
     end
   end
   if InCombatLockdown and InCombatLockdown() then return false, "in_combat" end -- (the game hides quest places then)
+  local allowed, wait = true, nil -- (API 28: per owner, RA.RATES)
+  if ns.RouteApi then allowed, wait = ns.RouteApi.Allow("QuestStopsFor", owner) end
+  if not allowed then return false, "rate_limited", wait end
   local found = Lay.QuestStops(false, false, want)
   local byQuest = {}
   for _, d in ipairs(found) do byQuest[d.quest] = byQuest[d.quest] or d end
@@ -587,8 +642,81 @@ end
 -- { located, todo, turnin, missing, notInLog = { questID, ... }, noLocation = { questID, ... } }; false and a reason
 -- code (and for "bad_quest" its index). The button's own filters (this zone only, tracked only, turn-ins only...) and
 -- the quests the player left out aren't applied here: RouteToStops leaves those out.
-function API.QuestStopsFor(ids) return StopsAnswer(pcall(QuestStopsFor, ids)) end
+function API.QuestStopsFor(ids, owner) return StopsAnswer(pcall(QuestStopsFor, ids, owner)) end
 -- ==== (end of API 25's RouteToStops / QuestStopsFor) ====
+
+-- ==== (API 28, 1.4.10) The map's quests filtered by an addon: ShowOnlyQuests, ReleaseFilter, QuestFilter ====
+-- (asked by a quest companion's developer, approved by Kooki3z: their own "only these quests" on the map.) Only what the
+-- map draws: the quest icons, the quest areas and their tooltips (Layers' Lay.QuestShown), on the GPS map, as the
+-- minimap and in the world map's mode alike. Never the player's settings (nothing saved: a /reload ends it), never the
+-- route, the Quest Route button or the quests counted for the directions. The player's own settings still win: quest
+-- icons or areas they turned off stay off. Several owners: a quest shows when any owner's list has it.
+API.QUEST_FILTER_MAX = 200 -- questIDs in one owner's list, at most
+API.QUEST_FILTER_OWNERS_MAX = 20 -- owners with a filter at once, at most
+local function ShowOnlyQuests(owner, ids)
+  local RA, Lay = ns.RouteApi, ns.Layers
+  if not (RA and Lay and Lay.SetQuestFilter) then return nil, "not_ready" end
+  if not RA.ValidOwner(owner) then return nil, "bad_owner" end
+  if StopsQuestID(ids) then ids = { ids } end
+  if type(ids) ~= "table" then return nil, "bad_quests" end
+  local n = #ids
+  if n > API.QUEST_FILTER_MAX then return nil, "too_many_quests" end
+  local keys = 0
+  for k in pairs(ids) do
+    if not (type(k) == "number" and k >= 1 and k <= n and k % 1 == 0) then return nil, "bad_quests" end
+    keys = keys + 1
+  end
+  if keys ~= n then return nil, "bad_quests" end
+  local set, count = {}, 0
+  for i = 1, n do
+    local id = ids[i]
+    if not StopsQuestID(id) then return nil, "bad_quest", i end
+    if not set[id] then
+      set[id] = true
+      count = count + 1
+    end
+  end
+  if not Lay.questFilters[owner] then
+    local owners = 0
+    for _ in pairs(Lay.questFilters) do owners = owners + 1 end
+    if owners >= API.QUEST_FILTER_OWNERS_MAX then return nil, "too_many_owners" end
+  end
+  Lay.SetQuestFilter(owner, set)
+  return true, count
+end
+-- ShowOnlyQuests(owner, questIDs): the map shows only those quests' icons and areas (a list, or one questID; an empty
+-- list: none), while `owner`'s filter is on. True and how many quests; nil and a reason code.
+local function FilterAnswer(ok, ...)
+  if ok then return ... end
+  return nil, "error"
+end
+function API.ShowOnlyQuests(owner, ids) return FilterAnswer(pcall(ShowOnlyQuests, owner, ids)) end
+-- ReleaseFilter(owner): `owner`'s filter gone (the map as the player's settings and the other owners' filters say).
+-- True, and whether it had one; nil and "bad_owner".
+function API.ReleaseFilter(owner)
+  local RA, Lay = ns.RouteApi, ns.Layers
+  if not (RA and Lay and Lay.SetQuestFilter) then return nil, "not_ready" end
+  if not RA.ValidOwner(owner) then return nil, "bad_owner" end
+  local had = Lay.questFilters[owner] ~= nil
+  if had then Lay.SetQuestFilter(owner, nil) end
+  return true, had
+end
+-- QuestFilter(): the filter on now, { quests = { questID, ... } (every owner's, sorted), owners = { owner, ... } }, a new
+-- table; nil when none is.
+function API.QuestFilter()
+  local Lay = ns.Layers
+  if not (Lay and Lay.questFilters and next(Lay.questFilters)) then return nil end
+  local out, all = { quests = {}, owners = {} }, {}
+  for owner, set in pairs(Lay.questFilters) do
+    out.owners[#out.owners + 1] = owner
+    for id in pairs(set) do all[id] = true end
+  end
+  for id in pairs(all) do out.quests[#out.quests + 1] = id end
+  table.sort(out.quests)
+  table.sort(out.owners)
+  return out
+end
+-- ==== (end of API 28's quest filter) ====
 
 -- (API 27, 1.4.4, issue #1026) NewMap(parent, opts): a map of its own in another addon's frame, the seamless style's
 -- stitched art alone with its own view and clicks, never AzerothGPS's own map, the route or the directions (NewMap.lua;

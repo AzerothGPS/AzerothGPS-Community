@@ -250,7 +250,8 @@ local function Copy(d)
     avoidJumps = d.avoidJumps, -- (its leg's jumps avoided: "spell" or "all", N.AvoidLegJumps)
     avoidSwim = d.avoidSwim, -- (its leg's swimming avoided, N.AvoidLegSwim)
     snapped = d.snapped, snapFrom = d.snapFrom, -- (on walkable ground, and where it was made when moved: StopSnap.lua)
-    byCode = d.byCode } -- (set by AzerothGPS or another addon, not the player: N.ByCode; a guide waits behind it)
+    byCode = d.byCode, -- (set by AzerothGPS or another addon, not the player: N.ByCode; a guide waits behind it)
+    apiOwner = d.apiOwner } -- (set by an addon's RouteToStops with an owner: its owner, RouteApi.lua's RA.RouteOwner)
 end
 
 -- The stops are saved per character, so /reload and relogging keep the route.
@@ -308,6 +309,7 @@ local function Changed()
   N.freshAt = GetTime and GetTime() or nil
   N.ResetStutter() -- (another trip: routed in full again; its later stretches are new)
   Save()
+  if ns.RouteApi and ns.RouteApi.StopsChanged then ns.RouteApi.StopsChanged() end -- (API 28: OnRouteChanged's listeners)
 end
 -- A route just asked for (the stops changed FRESH_SECONDS ago or less): its background searches get the warm-up's
 -- bigger slices (GPS.PumpBudget), not the 1 ms a frame of a route being kept up. At 1 ms, from Lakeshire's town hall

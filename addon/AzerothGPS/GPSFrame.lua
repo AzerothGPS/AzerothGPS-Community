@@ -19601,6 +19601,13 @@ function G.AreaTooltip(dt)
     end
     local _, _, pc = Geo.PlayerWorld()
     quests = ns.Layers.QuestsAt(browse and browseCont or pc, x, y) -- (a hidden area's not: no tooltip for it, item 215)
+    if ns.Layers.QuestShown and next(ns.Layers.questFilters or {}) then -- (nor one an addon's filter leaves off, API 28)
+      local shown = {}
+      for _, id in ipairs(quests) do
+        if ns.Layers.QuestShown(id) then shown[#shown + 1] = id end
+      end
+      quests = shown
+    end
   end
   if #quests == 0 then
     if owned and hoverKey then GameTooltip:Hide() end -- (only its own: the zone hover's stays)

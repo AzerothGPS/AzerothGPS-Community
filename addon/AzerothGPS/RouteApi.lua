@@ -10,6 +10,10 @@
 -- that strays on purpose (mobs, herbs, a quest's objectives) a say in how easily that works the route out again, per
 -- owner and never saved: SetOffRouteTolerance, SetRoadTolerance, SetRerouteHold, ReleaseLeash (Nav's N.SetLeashYards,
 -- N.RerouteHeld; Router's R.SetRoadTolerance). A stop set by the player or an addon is always routed at once.
+-- API 28 (1.4.10, asked by a quest companion's developer, approved by Kooki3z): RouteStatus() (the route in numbers: its
+-- stops, its yards, its owner), ClearRoute(owner, force) (only an owner's own route; force asks the player first),
+-- OnRouteChanged's fn(what, status) told within a frame of a change (RA.Poke), and the rate limits on RouteToStops /
+-- QuestStopsFor (RA.Allow, Api.lua). ShowOnlyQuests / ReleaseFilter are Api.lua's (Layers' Lay.SetQuestFilter).
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
 local Format = ns.Format or string.format
@@ -302,7 +306,7 @@ local function Snapshot()
 end
 
 local function Dispatch(what, changes)
-  for _, fn in pairs(owners) do pcall(fn, what) end
+  for _, fn in pairs(owners) do pcall(fn, what, RA.RouteStatus()) end -- (each its own status: theirs to keep or change)
   local now = {}
   for i, s in ipairs(subs) do now[i] = s end
   for _, s in ipairs(now) do
@@ -342,17 +346,64 @@ function RA.Check()
   return what
 end
 
+-- (API 28) At most one look a frame (GetTime is the same all through a frame): the ticker's and a change's (RA.Poke).
+-- Always from a timer of our own, never from inside the game's secure code, and each listener in a pcall.
+local tickAt, poked
+local function Listening() return next(owners) ~= nil or subs[1] ~= nil end
+function RA.Tick()
+  local now = GetTime and GetTime() or 0
+  if now == tickAt then return RA.Poke() end -- (looked this frame already: again next frame)
+  tickAt = now
+  pcall(RA.Check)
+end
+-- The stops just changed (Nav's Changed: set, cleared, one reached or added): listeners told next frame, not at the
+-- next half-second look. Many changes in one frame: one look.
+function RA.Poke()
+  if poked or not Listening() then return end
+  if not (C_Timer and C_Timer.After) then return end
+  poked = true
+  C_Timer.After(0, function()
+    poked = nil
+    RA.Tick()
+  end)
+end
+
+-- (Nav's Changed, every change of the stops): the most stops this trip has had (RouteStatus' stopsSet), and a poke.
+local seen = { trip = nil, most = 0 }
+local function NoteStops()
+  local N = Nav()
+  if not N then return end
+  local n = #(N.stops or {})
+  if seen.trip ~= N.trip then
+    seen.trip, seen.most = N.trip, n
+  elseif n > seen.most then
+    seen.most = n
+  end
+end
+function RA.StopsChanged()
+  NoteStops()
+  RA.Poke()
+end
+
 local function Listen()
   if not last then last = Snapshot() end -- (the first listener's baseline: only later changes are told)
   if not ticker and C_Timer and C_Timer.NewTicker then
-    ticker = C_Timer.NewTicker(RA.POLL, function() pcall(RA.Check) end)
+    ticker = C_Timer.NewTicker(RA.POLL, RA.Tick)
   end
 end
 
--- fn(what) when the route replans, settles or clears (see above); fn = nil stops.
+-- An owner as the API 28 calls take one: a string, not empty, at most OWNER_MAX bytes.
+RA.OWNER_MAX = 64
+function RA.ValidOwner(owner)
+  return type(owner) == "string" and owner ~= "" and #owner <= RA.OWNER_MAX and owner:find("%S") ~= nil
+end
+
+-- fn(what, status) when the route replans, settles or clears (see above; status: RouteStatus(), API 28); fn = nil
+-- stops. (API 24's owner: any key but nil; an empty string is no owner.)
 function RA.OnRouteChanged(owner, fn)
-  if owner == nil then return false end
-  owners[owner] = type(fn) == "function" and fn or nil
+  if owner == nil or owner == "" then return false end
+  if fn ~= nil and type(fn) ~= "function" then return false end
+  owners[owner] = fn
   if owners[owner] then Listen() end
   return owners[owner] ~= nil
 end
@@ -372,9 +423,122 @@ function RA.Subscribe(callback)
   end
 end
 
--- (the tests: listeners and the baseline forgotten)
+-- (the tests: listeners and the baseline forgotten, the rate limits' buckets full again)
 function RA.Reset()
   owners, subs, last = {}, {}, nil
+  tickAt, poked = nil, nil
+  RA.buckets = {}
+end
+
+-- ==== API 28 (1.4.10): the route's owner, its numbers, clearing it, and the rate limits ====
+
+-- Who set the route: the owner RouteToStops was given, while every stop is still one it set (Nav's stops keep it,
+-- `apiOwner`, saved with them: a /reload keeps it). A stop the player added, a route the player or AzerothGPS set
+-- again (the quest route made again by itself, a guide's step): nil, the route isn't that addon's any more.
+function RA.RouteOwner()
+  local N = Nav()
+  local owner
+  for _, d in ipairs(N and N.stops or {}) do
+    local o = d.apiOwner
+    if type(o) ~= "string" or (owner and o ~= owner) then return nil end
+    owner = o
+  end
+  return owner
+end
+
+-- The route in numbers, a new table each call, always a table: { active, paused, stops (left), stopsSet (the most it
+-- had since it was set: stops reached are gone from `stops`), yards (from the player through the stops worked out, by
+-- walking and riding the ground; nil while it's being worked out), complete (yards counts every stop: false with more
+-- stops than are worked out ahead, Options > Routing's "Stops ahead"), rideSeconds (flights, boats and the rest),
+-- seconds (the whole trip, estimated at the player's speed), pending (still being worked out: yards may change),
+-- owner (RA.RouteOwner), trip (a number that changes with every new route) }.
+function RA.RouteStatus()
+  local N = Nav()
+  local out = { active = false, paused = false, stops = 0, stopsSet = 0, pending = false, complete = false }
+  if not N then return out end
+  NoteStops()
+  local n = #(N.stops or {})
+  out.stops, out.trip, out.owner = n, N.trip, RA.RouteOwner()
+  out.stopsSet = seen.trip == N.trip and math.max(seen.most, n) or n
+  if n == 0 then return out end
+  out.paused = N.paused and true or false
+  out.active = Active()
+  local r = N.route
+  local asking = N.RedAsking and N.RedAsking()
+  out.pending = Settling(r)
+  if r and not asking and Num(r.totalYards) then
+    out.yards = math.floor(r.totalYards + 0.5)
+    out.rideSeconds = Whole(Num(r.totalRide) or 0)
+    out.seconds = Whole(N.TripSecs(r.totalYards, r.totalSwim, r.totalRide, Speed()))
+    local planned = N.PlannedStops and N.PlannedStops() or n
+    out.complete = planned >= n and not out.pending
+  end
+  return out
+end
+
+-- ClearRoute(owner, force): the route cleared when it's `owner`'s own (RA.RouteOwner): true. Someone else's, or the
+-- player's own: nil, "not_owner"; with `force` true, the player is asked first ("<owner> wants to clear your route"):
+-- nil, "asking", and cleared only on Clear Route (and only if it's still the same route then). Never cleared without
+-- the player's say. Other answers: nil and "bad_owner", "bad_options" (force not a boolean), "no_route", "not_ready",
+-- "prompt_pending" (AzerothGPS is asking something already).
+RA.OWNER_SHOWN_MAX = 40 -- an owner's name in the question, at most (plain text, cut)
+function RA.ClearRoute(owner, force)
+  if not RA.ValidOwner(owner) then return nil, "bad_owner" end
+  if force ~= nil and type(force) ~= "boolean" then return nil, "bad_options" end
+  local N, G = Nav(), ns.GPS
+  if not (N and N.Clear and N.ByCode) then return nil, "not_ready" end
+  if #(N.stops or {}) == 0 then return nil, "no_route" end
+  local clear = (G and G.ClearRoute) or N.Clear
+  if RA.RouteOwner() == owner then
+    N.ByCode(clear) -- (its own route: AzerothGPS's change, not the player's; a guide waiting behind it comes back)
+    RA.Poke()
+    return true
+  end
+  if not force then return nil, "not_owner" end
+  if not (G and G.Ask) then return nil, "not_ready" end
+  local box = G.askBox
+  if box and box.IsShown and box:IsShown() then return nil, "prompt_pending" end
+  local name = Plain(owner) or ""
+  name = name:gsub("|", "")
+  if #name > RA.OWNER_SHOWN_MAX then name = name:sub(1, RA.OWNER_SHOWN_MAX) .. "..." end
+  local trip = N.trip
+  G.Ask("AzerothGPSApiClear", Format(L["%s wants to clear your route. Clear it?"], name), L["Clear Route"], L["Keep"],
+    function()
+      -- (the player's own answer: their change, as the Clear Route button; never a route set since it was asked)
+      if N.trip == trip and #N.stops > 0 then
+        clear()
+        RA.Poke()
+      end
+    end,
+    function() end)
+  return nil, "asking"
+end
+
+-- Rate limits (1.4.10: a companion asking for a route every frame worked it all out again every frame). Per owner and
+-- call: `burst` calls at once, then one more each `every` seconds. RA.Allow(call, owner): true, or false and the
+-- seconds until the next one is let through. Calls with no owner share one allowance.
+RA.RATES = {
+  RouteToStops = { burst = 5, every = 2 },
+  QuestStopsFor = { burst = 10, every = 0.5 },
+}
+RA.buckets = {}
+function RA.Allow(call, owner)
+  local rate = RA.RATES[call]
+  if not rate then return true end
+  local key = call .. "|" .. (type(owner) == "string" and owner or "")
+  local now = GetTime and GetTime() or 0
+  local b = RA.buckets[key]
+  if not b then
+    b = { tokens = rate.burst, at = now }
+    RA.buckets[key] = b
+  end
+  b.tokens = math.min(rate.burst, b.tokens + math.max(0, now - b.at) / rate.every)
+  b.at = now
+  if b.tokens >= 1 then
+    b.tokens = b.tokens - 1
+    return true
+  end
+  return false, math.max(0.01, (1 - b.tokens) * rate.every)
 end
 
 -- The route leash (API 26, see the file's top).
@@ -443,6 +607,13 @@ if API then
   function API.Active() return Active() end
   function API.Subscribe(callback) return RA.Subscribe(callback) end
   function API.OnRouteChanged(owner, fn) return RA.OnRouteChanged(owner, fn) end
+  -- (API 28: in a pcall, never an error, the answers as they are: nil, "error" when something failed inside)
+  local function Answer(ok, ...)
+    if ok then return ... end
+    return nil, "error"
+  end
+  function API.RouteStatus() return Answer(pcall(RA.RouteStatus)) end
+  function API.ClearRoute(owner, force) return Answer(pcall(RA.ClearRoute, owner, force)) end
   -- (API 26: the route leash)
   function API.OffRoute() return RA.OffRoute() end
   function API.LeashLimits() return RA.LeashLimits() end

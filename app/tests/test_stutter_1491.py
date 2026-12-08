@@ -85,15 +85,15 @@ def test_route_to_stops_again_keeps_the_route_in_its_fastest_order(game):
             lua.table_from({"continent": 0, "x": BRILL[0] + 100, "y": BRILL[1], "name": "Near"}),
         ])
 
-    assert _multi(lua, A.RouteToStops, given()) == (True, 2)
+    assert _multi(lua, A.RouteToStops, given())[:2] == (True, 2)  # (API 28: then the yards and the status)
     # (the fastest order worked out, maybe after: the stops moved, the same ones)
     N.Route(BRILL[0], BRILL[1], 0)
     v, names = N.Version(), [str(N.stops[i].name) for i in (1, 2)]
     for _ in range(10):
-        assert _multi(lua, A.RouteToStops, given()) == (True, 2)
+        assert _multi(lua, A.RouteToStops, given())[:2] == (True, 2)
     assert N.Version() == v and [str(N.stops[i].name) for i in (1, 2)] == names
     # (in the order given this time: another call)
-    assert _multi(lua, A.RouteToStops, given(), lua.table_from({"fastest": False})) == (True, 2)
+    assert _multi(lua, A.RouteToStops, given(), lua.table_from({"fastest": False}))[:2] == (True, 2)
     assert N.Version() != v
 
 
