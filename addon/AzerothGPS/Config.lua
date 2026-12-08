@@ -13,6 +13,7 @@ local HELP = {
   L["/agps style openmap|terrain|nochange (OpenMap / the ground alone / No Change: the world map left as it is, in the world map)"],
   L["/agps language auto|enUS|deDE|esES|esMX|frFR|itIT|koKR|ptBR|ruRU|zhCN|zhTW  (AzerothGPS's text; then /reload)"],
   L["/agps clear              (cancel the route)"],
+  L["/agps routeto <name|party1|raid5>  (route to a group member as they move) | off"],
   L["/agps pause              (pause or resume routing, the stops kept)"],
   L["/agps questroute         (the quest route: your quest log's objectives and turn-ins)"],
   L["/agps questroute <way> [off]  (turn a way on, or off, then route: fastest, low, gray, turnins, objectives, tracked, zone)"],

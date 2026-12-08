@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.10 (in progress)
 
+### New
+
+- Route to a party member: right-click or double-click their icon on the map (or /agps routeto), and the route follows them as they move.
+
 ### Changed
 
 - Report a Problem now includes AzerothGPS's memory and CPU use, and its errors from earlier sessions.

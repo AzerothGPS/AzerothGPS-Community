@@ -150,6 +150,7 @@ PadKeys.lua
 Options.lua
 PadOptions.lua
 Config.lua
+PartyFollow.lua
 Api.lua
 RouteApi.lua
 NewMap.lua
