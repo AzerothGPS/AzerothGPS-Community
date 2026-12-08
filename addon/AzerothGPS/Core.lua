@@ -125,6 +125,9 @@ ns.DEFAULTS = {
     -- (1.4.10, Kooki3z: the shopping list, Shopping.lua; the list itself is the character's, ns.CharDB().shopList)
     shopButton = true, -- the Shopping List quick button, shown in town only (Shopping.lua's Sh.ButtonShown)
     shopBank = false, -- the list's counts take the bank in too (GetItemCount's includeBank)
+    shopAutoBuy = false, -- the list's auto buy: off unless the player turns it on (ShoppingBuy.lua)
+    shopSpendPct = 50, -- ... spending at most this percent of the money on hand at a vendor
+    shopRepair = false, -- ... and a vendor who repairs in the route when the gear is worn
     layerCity = true, -- city locations guards pointed out (trainers, bank, ...)
     layerInstances = true, -- dungeon and raid entrances (click one for its map, with its bosses)
     showDungeonPaths = true, -- a dungeon's dotted way through on its map (the map menu's Show Routes; GPS.DungeonPathsOn)

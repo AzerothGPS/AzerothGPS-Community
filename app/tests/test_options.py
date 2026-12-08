@@ -35,7 +35,7 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
 NEW = ["flyAllowance",  # (1.4.10, item 4: Fly instead of a long walk, Options > Routing)
-       "shopButton", "shopBank",  # (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua)
+       "shopButton", "shopBank", "shopAutoBuy", "shopSpendPct", "shopRepair",  # (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua)
        "farmNodeCooldown",  # (1.4.9, Kooki3z 2026-12-06: Skip nodes reached in the last 10 minutes)
        "herbIconOpacity", "oreIconOpacity",  # (1.4.8, Kooki3z 2026-12-05: the herb and ore icons' opacity)
        "layerCityIcons", "cityIconSize", "taxiIconSize",  # (1.4.8, Kooki3z: city icons shown or not, their and the flight masters' size)
@@ -129,7 +129,7 @@ HOME = {
     "Routing": "useFlights flyAllowance flightMapRing useHearthstone useTeleports usePartyPortals avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
                "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf",
     # (1.4.10, Kooki3z 2026-12-07: the shopping list's own page, Shopping.lua)
-    "Shopping": "shopButton shopBank",
+    "Shopping": "shopButton shopBank shopAutoBuy shopSpendPct shopRepair",
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
@@ -216,6 +216,8 @@ def test_every_setting_the_options_change_is_named_for_its_control(game):
     # (the Shopping list page's, built in Shopping.lua with this window's helpers: its settings set as S().key, 1.4.10)
     shop = (ADDON / "Shopping.lua").read_text(encoding="utf-8")
     set_in_code |= set(re.findall(r"S\(\)\.(\w+) = ", shop[shop.index("function Sh.BuildOptions"):]))
+    buy = (ADDON / "ShoppingBuy.lua").read_text(encoding="utf-8")  # (auto buy's and repair's, Sh.BuildOptionsMore)
+    set_in_code |= set(re.findall(r"S\(\)\.(\w+) = ", buy[buy.index("function Sh.BuildOptionsMore"):]))
     known = {c.key for c in _controls(ns, mirrors=True)}
     # (`quick`: the Quick buttons table, a place per button, not a setting with a control of its own;
     # `seamExploredOnly` and `style` are set through their own functions; `arrow`, the window, either of the arrow's and
