@@ -39,9 +39,11 @@ def game():
     return lua, ns
 
 
-def _frames(lua, ns, n, until=None):
+def _frames(lua, ns, n, until=None, now=None):
+    """`n` game frames (each: a redraw, then route work in a slice); the frame `until` came true at, or None. `now`:
+    the slices' clock in ms (a Lua function; the CPU's by default)."""
     N, G, R = ns.Nav, ns.GPS, ns.Router
-    now = lua.eval("function() return os.clock() * 1000 end")
+    now = now or lua.eval("function() return os.clock() * 1000 end")
     for i in range(n):
         lua.execute("AGPS_T = (AGPS_T or 1000) + 0.05")
         G.Update()
