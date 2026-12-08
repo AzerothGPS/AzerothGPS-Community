@@ -16,6 +16,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Report a Problem now includes AzerothGPS's memory and CPU use, and its errors from earlier sessions.
 - Routes use mage teleports, spell jumps and water walking without the reagent when the game doesn't ask for one (Legacy System).
 - Trips with flights, boats and portals are worked out faster.
+- Trip planning knows the real walking distance between flight masters, docks and portals, so it picks better flights and boats.
 
 ### Fixed
 

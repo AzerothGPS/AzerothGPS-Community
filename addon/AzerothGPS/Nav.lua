@@ -3096,6 +3096,7 @@ function N.LiftRideExtra(t, from, eta)
   if not f then return 0 end
   return math.max(LT.CostSeconds(f.level, f.x, f.y, f.floor, eta), -(t[7] or 0))
 end
+N.BAKED_WALKS = true -- (the planner's walks between fixed places by their baked routes, BakedWalks.lua; false: the tests' live one)
 -- A lower bound on the seconds from each of the plan's places to the stop (1.4.10, the ideas page's #14; SPF parity, the
 -- idea from Shortest Path Forever, GPL-3, our own code): a search backward from the stop over the same places, each walk
 -- its straight line's yards times WALK_FACTOR at `speed` (a plan's walk is never less: N.PlanYards adds to it), each
@@ -3107,7 +3108,7 @@ end
 N.PLAN_BOUND = true
 N.PLAN_BOUND_MAX = 16
 N.planBounds = { n = 0 }
-function N.PlanBound(nodes, speed, fl)
+function N.PlanBound(nodes, speed, fl, bakedOn)
   local skip = {}
   for k in pairs(N.skipRides) do skip[#skip + 1] = k end
   table.sort(skip)
@@ -3117,13 +3118,15 @@ function N.PlanBound(nodes, speed, fl)
     local n = nodes[i]
     sig[#sig + 1] = n.t and (n.t .. "." .. n.side) or n.fm and ("f" .. n.fm) or string.format("%s:%.0f:%.0f", n[1], n[2], n[3])
   end
-  local key = string.format("%s:%.1f:%.1f:%.3f:%s:%s|%s", tostring(g[1]), g[2], g[3], speed, tostring(fl),
-    table.concat(skip, ","), table.concat(sig, ","))
+  local key = string.format("%s:%.1f:%.1f:%.3f:%s:%s:%s|%s", tostring(g[1]), g[2], g[3], speed, tostring(fl),
+    tostring(bakedOn and true or false), table.concat(skip, ","), table.concat(sig, ","))
   local memo = N.planBounds
   if memo[key] then return memo[key] end
   local n = #nodes
   local h, done = { [2] = 0 }, {}
-  local factor = N.WALK_FACTOR / speed
+  -- (with the baked walks on, a walk between fixed places costs its routed yards, never less than the straight line's
+  -- (BW.Yards), not WALK_FACTOR times them: the straight line itself keeps the bound below every walk)
+  local factor = (bakedOn and 1 or N.WALK_FACTOR) / speed
   local breathe = ns.Router and ns.Router.Breathe
   local steps = 0
   while true do
@@ -3213,6 +3216,7 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
   -- there, and from Dolanaar the way with a ride went up the portal and down again, 2026-10-07. Never back to a place
   -- the plan was at, either: its other label by a ride there and back was the same walk in two, and it won)
   local dist, prev, rode, done = { [3] = 0 }, {}, {}, {}
+  local bakedYd = {} -- [label] = the baked walk's weighed yards it was reached by (BakedWalks), for the legs' `baked`
   -- (each place's own-faction towns, N.OwnTowns: worked out once a plan, only for a walk with zones too high on it)
   local towns = {}
   local function TownsOf(i, n)
@@ -3226,9 +3230,14 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
   local breathe = ns.Router and ns.Router.Breathe
   local expanded = 0
   local goal
+  -- (the walks between fixed places baked at build time, BakedWalks.lua (1.4.10, #9): their routed yards reweighted
+  -- for the player, not the straight line's; none baked, or the options not the bake's: the straight line, as before)
+  local BW = ns.BakedWalks
+  local bakedSide = N.BAKED_WALKS and BW and Faction()
+  local baked = bakedSide and BW.NodeIndex(nodes, d) or nil
   -- (the lower bound to the stop, N.PlanBound: the places in order of the seconds so far and it; one it can't reach
   -- the stop from never weighed. A teleport's landing and the start are reached once; theirs from the bound too)
-  local hb = N.PLAN_BOUND and N.PlanBound(nodes, speed, fl) or nil
+  local hb = N.PLAN_BOUND and N.PlanBound(nodes, speed, fl, baked ~= nil) or nil
   while true do
     local k, best, bestF
     for i, c in pairs(dist) do
@@ -3252,7 +3261,7 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
     expanded = expanded + 1
     if breathe then breathe(expanded, 1) end -- (in a background job: a pause after each place: each weighs them all)
     local a = nodes[u]
-    local function relax(v, cost, ride)
+    local function relax(v, cost, ride, byd)
       local kv = v * 2 + ((ride or not direct) and 1 or 0)
       if not done[kv] and (not dist[kv] or dist[k] + cost < dist[kv]) then
         local p = k
@@ -3260,20 +3269,34 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
           if math.floor(p / 2) == v then return end
           p = prev[p]
         end
-        dist[kv], prev[kv], rode[kv] = dist[k] + cost, k, ride
+        dist[kv], prev[kv], rode[kv], bakedYd[kv] = dist[k] + cost, k, ride, byd
       end
     end
     for v, b in ipairs(nodes) do
       if v ~= u then
+        -- (a baked walk, BakedWalks. One the bake found no way on foot for (false: mostly the dungeons' ways in down in
+        -- caves, the grid's own gaps) is planned by its straight line as before: the live search says the same, and the
+        -- route still shows its line, "No way found yet", where leaving it out would leave no route at all)
+        local bw = baked and baked[u] and baked[v] and a[1] == b[1] and BW.Walk(a[1], baked[u], baked[v], bakedSide)
+        if bw == false then
+          N.bakedNoWay = (N.bakedNoWay or 0) + 1
+          bw = nil
+        end
         if a[1] == b[1] and on and RoomOf(a, u) == RoomOf(b, v) and not Barred(a[1], a[2], a[3], b[2], b[3]) then -- (zones too high on the way: as the router weighs them)
-          local yd, plain = N.PlanYards(a[1], a[2], a[3], b[2], b[3], u ~= 1 and v ~= 2, exempt)
+          local yd, plain
+          if bw then
+            yd, plain = BW.Yards(bw, a[1], exempt, a[2], a[3], b[2], b[3])
+          else
+            yd, plain = N.PlanYards(a[1], a[2], a[3], b[2], b[3], u ~= 1 and v ~= 2, exempt)
+          end
           -- (a walk inside one of the player's own towns: not through the zone too high it's in, N.InOwnTown)
           local ta = yd > plain and TownsOf(u, a)
           local tb = ta and TownsOf(v, b)
           if tb and N.InOwnTown(a[1], a[2], a[3], b[2], b[3], ta, tb) then yd = plain end
-          local cost = yd * N.WALK_FACTOR / speed
+          -- (a baked walk's yards are the routed walk's: no WALK_FACTOR on them)
+          local cost = yd * (bw and 1 or N.WALK_FACTOR) / speed
           if u == 1 and v == 2 and direct then cost = math.max(cost, direct) end
-          relax(v, cost, nil)
+          relax(v, cost, nil, bw and yd or nil)
         end
         -- (a one-way row, `oneway`: from its first end only; a data volunteers' portal, Data/VolunteerPlaces.lua)
         if a.t and b.t == a.t and a.side ~= b.side and not (ns.Transports[a.t].oneway and a.side ~= 1)
@@ -3307,9 +3330,10 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
       -- (a dock or flight master only walked past: one walk, the router's own way; routed in
       -- two, each would be free in the zone of the point between, one too high for the player.
       -- Not a walk left out, N.noWalk: routed as one, it was the same walk again)
-      last.x2, last.y2 = b[2], b[3]
+      last.x2, last.y2, last.baked = b[2], b[3], nil
     else
-      legs[#legs + 1] = { walk = true, cont = a[1], x1 = a[2], y1 = a[3], x2 = b[2], y2 = b[3] }
+      -- (`baked`: the baked walk's weighed yards the plan put on it, BakedWalks; N.PlannedWalkYards)
+      legs[#legs + 1] = { walk = true, cont = a[1], x1 = a[2], y1 = a[3], x2 = b[2], y2 = b[3], baked = bakedYd[path[i]] }
     end
   end
   return legs, dist[goal]
@@ -3346,11 +3370,12 @@ function N.DescribePlan()
   local st = ns.settings and ns.settings.gps or {}
   local r = N.route
   return string.format("from (%d, %.0f, %.0f) to (%s, %.0f, %.0f) level=%s walk=%.1f avoidHigh=%s useFlights=%s "
-    .. "flight masters known=%s | too high: %s | plan %.0fs: %s | walk straight there %.0fs | route %s yd, rides %s s | %s",
+    .. "flight masters known=%s | too high: %s | plan %.0fs: %s | walk straight there %.0fs | route %s yd, rides %s s | %s | %s",
     cont, px, py, tostring(d.cont), d.x, d.y, tostring(lvl), walk, tostring(st.avoidHighZones ~= false),
     tostring(st.useFlights ~= false), tostring(known), table.concat(names, ", "), secs or -1, table.concat(steps, " > "),
     direct or -1, r and string.format("%.0f", r.totalYards or 0) or "none", r and string.format("%.0f", r.totalRide or 0) or "-",
-    N.lastRideCheck or "no ride check")
+    N.lastRideCheck or "no ride check",
+    ns.BakedWalks and (ns.BakedWalks.Describe() .. (ns.BakedWalks.Usable(cont, d) and "" or " (not usable now)")) or "")
 end
 
 -- One stretch of the route, from (sx, sy) on `cont` to stop `d`: every walking leg routed
@@ -5205,10 +5230,16 @@ N.RIDE_CHECK_FAR_LOSS = 2
 -- Kurzen's Compound the way with a ride walked to Stonard's flight master, 1.1k yd straight and 10k round, and lost to
 -- the walk; by Rog'mar's flight it took half the walk's time.
 N.NO_WALK_DETOUR, N.NO_WALK_DETOUR_YD = 2, 1000
+-- The yards the plan put on walk `leg`: a baked walk's own (BakedWalks: its routed walk, already the long way round
+-- where there is one, so not a detour to plan past), else its straight line's times WALK_FACTOR.
+function N.PlannedWalkYards(leg, exempt)
+  if leg.baked then return leg.baked end
+  return N.PlanYards(leg.cont, leg.x1, leg.y1, leg.x2, leg.y2, false, exempt) * N.WALK_FACTOR
+end
 function N.WalkDetour(leg, r, exempt)
   if not (r and r.pts and #r.pts >= 4) or r.pending or Unwalkable(r) then return false end
   exempt = N.TownExempt(leg, exempt)
-  local planned = N.PlanYards(leg.cont, leg.x1, leg.y1, leg.x2, leg.y2, false, exempt) * N.WALK_FACTOR
+  local planned = N.PlannedWalkYards(leg, exempt)
   return Weighed(leg.cont, r.pts, 1, exempt, r.blocked) > planned * N.NO_WALK_DETOUR + N.NO_WALK_DETOUR_YD
 end
 -- The yards a walk the plan took came out longer than the plan put on it (as WalkDetour weighs them), 0 while searched.
@@ -5233,7 +5264,7 @@ function N.WalkLonger(leg, r, exempt, offRoad)
   if not (r.length and r.length > 0 and (offRoad or r.worldGrid or (r.road or 0) >= r.length * N.NO_WALK_LONGER_ROAD)) then
     return 0
   end
-  local planned = N.PlanYards(leg.cont, leg.x1, leg.y1, leg.x2, leg.y2, false, exempt) * N.WALK_FACTOR
+  local planned = N.PlannedWalkYards(leg, exempt)
   return math.max(0, Weighed(leg.cont, r.pts, 1, exempt, r.blocked) - planned)
 end
 

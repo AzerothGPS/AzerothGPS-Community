@@ -91,11 +91,13 @@ Data\PlaceNames\zhCN.lua
 Data\PlaceNames\zhTW.lua
 Data\IconSizes.lua
 Data\FinePatches.lua
+Data\Walks.lua
 Passability.lua
 Router.lua
 HeightBand.lua
 DungeonFix.lua
 Nav.lua
+BakedWalks.lua
 Turns.lua
 CityGrid.lua
 WorldGrid.lua
