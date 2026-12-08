@@ -150,6 +150,7 @@ VolunteersReminder.lua
 Searches.lua
 Shopping.lua
 ShoppingRoute.lua
+ShoppingBuy.lua
 Pad.lua
 PadKeys.lua
 Options.lua

@@ -166,6 +166,8 @@ function Sh.ShopStops()
     stops[#stops + 1] = { x = s.x, y = s.y, z = s.z, cont = s.cont, name = s.name, npcId = s.npcId, npcName = s.npcName,
       tex = Sh.ICON, shop = { keys = p.keys } }
   end
+  -- (gear worn: a vendor who repairs too, ShoppingBuy.lua)
+  if Sh.AddRepairStop then stops = Sh.AddRepairStop(stops, px, py, cont) end
   return stops, missing, needs
 end
 -- The names of `needs`, "a, b and c" as a list in chat.
@@ -185,7 +187,8 @@ function Sh.RouteClick()
 end
 function Sh.MakeRoute()
   local N = ns.Nav
-  if #Sh.List() == 0 then
+  local repair = Sh.RepairWanted ~= nil and Sh.RepairWanted()
+  if #Sh.List() == 0 and not repair then
     ns.Print(L["Shopping List: your list is empty. Add items in Options > Shopping list."])
     Sh.OpenList()
     return false
@@ -194,7 +197,7 @@ function Sh.MakeRoute()
   if #missing > 0 then
     ns.Print(Format(L["Shopping List: no vendor on this continent sells %s."], Sh.NeedNames(missing)))
   end
-  if not needs or #needs == 0 then
+  if (not needs or #needs == 0) and #stops == 0 then
     ns.Print(L["Shopping List: you have everything on your list."])
     return false
   end
@@ -207,7 +210,7 @@ function Sh.MakeRoute()
   if ns.GPS and ns.GPS.mapMenu then ns.GPS.mapMenu:Hide() end
   local ok = N.SetStops(all, true)
   if ok then
-    ns.Print(Format(L["Shopping List: route to %d vendors for %d items."], #stops, #needs - #missing))
+    ns.Print(Format(L["Shopping List: route to %d vendors for %d items."], #stops, #(needs or {}) - #missing))
   end
   if ns.GPS and ns.GPS.RefreshQuick then ns.GPS.RefreshQuick() end
   return ok and true or false
@@ -228,6 +231,7 @@ function Sh.StopDone(d)
   local s = d and d.shop
   if not s then return true end
   if s.closed then return true end
+  if s.repair and Sh.NeedsRepair and Sh.NeedsRepair() then return false end
   for _, k in ipairs(s.keys or {}) do
     local e = Sh.Find(k)
     if e and Sh.Need(e) > 0 then return false end

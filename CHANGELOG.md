@@ -11,6 +11,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Companion addons can show your route's length, clear a route they set (yours only after asking you), and show only their quests on the map.
 - Route to a party member: right-click or double-click their icon on the map (or /agps routeto), and the route follows them as they move.
 - Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
+- Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
 
 ### Changed
 
