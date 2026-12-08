@@ -3094,6 +3094,71 @@ function N.LiftRideExtra(t, from, eta)
   if not f then return 0 end
   return math.max(LT.CostSeconds(f.level, f.x, f.y, f.floor, eta), -(t[7] or 0))
 end
+-- A lower bound on the seconds from each of the plan's places to the stop (1.4.10, the ideas page's #14; SPF parity, the
+-- idea from Shortest Path Forever, GPL-3, our own code): a search backward from the stop over the same places, each walk
+-- its straight line's yards times WALK_FACTOR at `speed` (a plan's walk is never less: N.PlanYards adds to it), each
+-- ride its own seconds (a lift's none: its wait may be less, N.LiftRideExtra), each flight its trip's, and none of the
+-- plan's own rules (rooms, walks left out, walking on from a place walked to), which only take ways away. N.Plan's
+-- search goes by it (A*: the seconds so far and this bound), so places that can't help, rides off the wrong way, are
+-- never weighed; the plan found is the same. Kept per stop, speed and places (PLAN_BOUND_MAX of them), since the plans of
+-- one trip (the ride checks, the stretches, the trip checked again) all go to the same stops.
+N.PLAN_BOUND = true
+N.PLAN_BOUND_MAX = 16
+N.planBounds = { n = 0 }
+function N.PlanBound(nodes, speed, fl)
+  local skip = {}
+  for k in pairs(N.skipRides) do skip[#skip + 1] = k end
+  table.sort(skip)
+  local g = nodes[2]
+  local sig = {}
+  for i = 3, #nodes do
+    local n = nodes[i]
+    sig[#sig + 1] = n.t and (n.t .. "." .. n.side) or n.fm and ("f" .. n.fm) or string.format("%s:%.0f:%.0f", n[1], n[2], n[3])
+  end
+  local key = string.format("%s:%.1f:%.1f:%.3f:%s:%s|%s", tostring(g[1]), g[2], g[3], speed, tostring(fl),
+    table.concat(skip, ","), table.concat(sig, ","))
+  local memo = N.planBounds
+  if memo[key] then return memo[key] end
+  local n = #nodes
+  local h, done = { [2] = 0 }, {}
+  local factor = N.WALK_FACTOR / speed
+  local breathe = ns.Router and ns.Router.Breathe
+  local steps = 0
+  while true do
+    local v, best
+    for i, c in pairs(h) do
+      if not done[i] and (not best or c < best) then v, best = i, c end
+    end
+    if not v then break end
+    done[v] = true
+    steps = steps + 1
+    if breathe then breathe(steps, 4) end
+    local b = nodes[v]
+    local function relax(u, cost)
+      if not done[u] and (not h[u] or best + cost < h[u]) then h[u] = best + cost end
+    end
+    for u = 1, n do
+      if u ~= v and u ~= 2 then
+        local a = nodes[u]
+        if a[1] == b[1] then relax(u, math.sqrt((a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2) * factor) end
+        if a.t and b.t == a.t and a.side ~= b.side and not (ns.Transports[a.t].oneway and a.side ~= 1) then
+          local t = ns.Transports[a.t]
+          relax(u, t[8] == "lift" and 0 or (t[7] or 0))
+        end
+        if a.fm and b.fm and fl and fl.trips[a.fm] then
+          local row = fl.trips[a.fm][b.fm]
+          if row then relax(u, row[7] or 0) end
+        end
+      end
+    end
+  end
+  if memo.n >= N.PLAN_BOUND_MAX then
+    memo = { n = 0 }
+    N.planBounds = memo
+  end
+  memo[key], memo.n = h, memo.n + 1
+  return h
+end
 function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
   d = d or N.dest
   -- (`avoid`: walks left out for this plan only, as N.noWalk's: the ride check's long ways round, CompareRide)
@@ -3159,12 +3224,23 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
   local breathe = ns.Router and ns.Router.Breathe
   local expanded = 0
   local goal
+  -- (the lower bound to the stop, N.PlanBound: the places in order of the seconds so far and it; one it can't reach
+  -- the stop from never weighed. A teleport's landing and the start are reached once; theirs from the bound too)
+  local hb = N.PLAN_BOUND and N.PlanBound(nodes, speed, fl) or nil
   while true do
-    local k, best
-    for i in pairs(dist) do
-      if not done[i] and (not best or dist[i] < best) then k, best = i, dist[i] end
+    local k, best, bestF
+    for i, c in pairs(dist) do
+      if not done[i] then
+        local f = c
+        if hb then
+          local u0 = math.floor(i / 2)
+          local hv = u0 == 1 and 0 or hb[u0] -- (the start: left first anyway, its teleports not in the bound)
+          f = hv and c + hv or math.huge
+        end
+        if not bestF or f < bestF or (f == bestF and c < best) then k, best, bestF = i, c, f end
+      end
     end
-    if not k then break end
+    if not k or bestF == math.huge then break end
     local u, on = math.floor(k / 2), k % 2 == 1
     if u == 2 then
       goal = k
@@ -3211,6 +3287,7 @@ function N.Plan(cont, px, py, speed, d, teleports, direct, avoid)
       end
     end
   end
+  N.lastPlanExpanded = expanded -- (places weighed: the bound's work, for the tests)
   if not goal then return nil end
   local path, cur = {}, goal
   while cur do
