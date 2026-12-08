@@ -330,7 +330,8 @@ Sh.inTown = false
 function Sh.InTown() return Sh.inTown end
 -- The button's `when`: in town, with the option on.
 function Sh.ButtonShown()
-  return S().shopButton ~= false and Sh.inTown == true
+  -- (and while its vendors' stops are in the route, to take them off again: ShoppingRoute.lua)
+  return S().shopButton ~= false and (Sh.inTown == true or (Sh.RouteOn ~= nil and Sh.RouteOn()))
 end
 -- Looked at every TOWN_EVERY s (not in combat, not on a flight): the button shown or hidden as it changes.
 function Sh.Tick()
