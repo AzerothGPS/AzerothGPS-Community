@@ -26,7 +26,7 @@ centerMapZoom charm charmSwing cityGrid cityIconSize cityKeepOrder clickThroughC
 combatAlpha
 combatHideArrow combatHideMap companionsInMenu copyPins copyRoads copyRoutes copyWalls dirLocked dirShown
 dirStopsOnly dirTextScale dirTextStyle distanceUnits dungeonPathColor dungeonRoute eliteOffset escClosesMap
-expertJumper extraWindow fadeMoving fastestOrder firstStopMarker flightMapRing floorPicker followOnMove freeSize gentleBackground
+expertJumper extraWindow fadeMoving fastestOrder firstStopMarker flightMapRing floorPicker flyAllowance followOnMove freeSize gentleBackground
 guideStepsAhead heightProfile herbIconOpacity hz iconSize iconYdCaves iconYdCity iconYdHerbs iconYdInstances
 iconYdOre iconYdPins iconYdPoi iconYdQuests iconYdTaxi importKeepOrder interiorHoldSec interiorZoomYd interiors
 jumpBlessingOfProtection jumpDivineProtection jumpDivineShield jumpIceBlock keyBlockedInCombat layerCaves layerCity
@@ -877,7 +877,7 @@ OWN_FLYOUTS = {
     "layer_heightProfile": ("layer_heightProfile", ["heightProfile"]),
     "layer_floorPicker": ("layer_floorPicker", ["floorPicker"]),
     "layer_avoided": ("layer_avoided", ["showAvoided", "avoidHostile"]),
-    "layer_taxi": ("layer_taxi", ["poiTaxi", "taxiIconSize", "iconYdTaxi", "useFlights", "flightMapRing"]),
+    "layer_taxi": ("layer_taxi", ["poiTaxi", "taxiIconSize", "iconYdTaxi", "useFlights", "flyAllowance", "flightMapRing"]),
     "layer_docks": ("layer_docks", ["layerDocks"]),
     "layer_instances": ("layer_instances", ["layerInstances", "iconYdInstances"]),
     "layer_dungeonPaths": ("layer_dungeonPaths", ["showDungeonPaths"]),

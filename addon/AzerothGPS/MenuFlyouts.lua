@@ -59,7 +59,7 @@ G.MENU_FLYOUTS = {
   layer_avoided = { title = L["Enemy areas"], keys = { "showAvoided", "avoidHostile" }, page = "Routing",
     section = L["Ways to travel"] },
   layer_taxi = { title = L["Flight masters"], keys = { "poiTaxi", "taxiIconSize", "iconYdTaxi", "useFlights",
-    "flightMapRing" }, page = "Layers", section = L["What the map shows"] },
+    "flyAllowance", "flightMapRing" }, page = "Layers", section = L["What the map shows"] },
   layer_docks = { title = L["Boats, zeppelins and the tram"], keys = { "layerDocks" },
     page = "Layers", section = L["What the map shows"] },
   layer_instances = { title = L["Dungeons and raids"], keys = { "layerInstances", "iconYdInstances" },

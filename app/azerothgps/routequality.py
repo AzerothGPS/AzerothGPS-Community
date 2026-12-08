@@ -528,6 +528,9 @@ def weigh_trips(count: int, seed: int, replace: dict | None = None, log=print,
     # left out of the comparison)
     if os.environ.get("AGPS_RQ_ROAD_TOL"):
         ns.settings.gps.roadTolerance = float(os.environ["AGPS_RQ_ROAD_TOL"])
+    # (1.4.10's Fly instead of a long walk, gps.flyAllowance: a flight taken a little slower on purpose, the player's
+    # choice; off for both versions, the yardstick being the fastest way. A version without it ignores the key)
+    ns.settings.gps.flyAllowance = 0
     out = []
     for k in range(count):
         cont = rnd.choice((0, 1))

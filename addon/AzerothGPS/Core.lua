@@ -185,6 +185,7 @@ ns.DEFAULTS = {
     usePartyPortals = false, -- ... or a portal a mage in the group near you can open (Teleports.lua; asks another player)
     useWaterWalking = true, -- water walking, Levitate and the like make water as fast as land (Nav.WaterFast)
     useFlights = true, -- take flights between the flight masters this character knows
+    flyAllowance = 2, -- minutes a flight may be slower than a long walk and still be taken, 0-10 (Nav.FlyAllowance; 1.4.10)
     flightMapRing = true, -- a ring round the route's next flight on the flight map (Taxi.MarkTaxiMap)
     fastestOrder = true, -- routes with several stops: visit them in the fastest order
     autoPauseRouting = false, -- routing paused when you're not following it (Nav.WatchFollowing; the low-end settings turn it on)
