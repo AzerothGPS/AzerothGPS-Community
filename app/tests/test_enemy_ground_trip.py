@@ -55,8 +55,13 @@ def test_a_horde_60_in_dun_morogh_walks_not_hearths(game):  # noqa: F811
             # (as the game's frames go on: a search landing in the settling frame's own slice takes the route out
             # until the next frame works it out again, and the question waits for that frame; with the leg's best
             # way searched in a corridor, test_route_speed_140, searches land there far more often)
+            # (#1136: the game's clock moves on between tries, as it does between frames. Held still, a route that
+            # settled with work seen at this very moment stayed "still settling" (N.Checking: no work for CHECK_QUIET
+            # of game time) on every try, so CheckHostileRoute never asked; which tick it settled on is up to how much
+            # of the search the CPU got done per tick, so it failed on busy CI runners)
             asked = None
             for _ in range(20):
+                lua.execute(f"AGPS_T = AGPS_T + {N.CHECK_QUIET}")
                 N.Route(START[0], START[1], 0)
                 N.CheckHostileRoute()
                 while R.HasWork():
