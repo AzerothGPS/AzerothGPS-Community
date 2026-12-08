@@ -2423,3 +2423,8 @@ L["Shopping List: %s is sold %d at a time, more than the %d you still need: buy 
 L["Shopping List: %s is over your spending limit (%d%% of your money): not bought."] = "Список покупок: %s выходит за лимит трат (%d%% ваших денег): не куплено."
 L["Shopping List: bought %d %s for %s."] = "Список покупок: куплено %d %s за %s."
 L["Buy what's missing at vendors (auto buy)"] = "Покупать недостающее у торговцев (автопокупка)"
+L["|cffffd100Leaving town:|r %d missing from your shopping list."] = "|cffffd100Вы покидаете город:|r в списке покупок не хватает: %d."
+L["Shop First"] = "Сначала Покупки"
+L["Adds stops at the vendors for what's missing from your shopping list, before you leave town."] = "Добавляет остановки у торговцев за недостающим из списка покупок, прежде чем вы покинете город."
+L["Remind me when a route leaves town"] = "Напоминать, когда маршрут покидает город"
+L["When your route leaves town and your shopping list is missing something, the directions say so, with Shop First to visit the vendors on the way out."] = "Когда маршрут покидает город, а в списке покупок чего-то не хватает, указания пути сообщают об этом, с кнопкой Сначала Покупки, чтобы зайти к торговцам по пути."

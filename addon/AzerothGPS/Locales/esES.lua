@@ -2423,3 +2423,8 @@ L["Shopping List: %s is sold %d at a time, more than the %d you still need: buy 
 L["Shopping List: %s is over your spending limit (%d%% of your money): not bought."] = "Lista de la compra: %s supera tu límite de gasto (%d%% de tu dinero): no comprado."
 L["Shopping List: bought %d %s for %s."] = "Lista de la compra: comprados %d %s por %s."
 L["Buy what's missing at vendors (auto buy)"] = "Comprar lo que falta a los vendedores (compra automática)"
+L["|cffffd100Leaving town:|r %d missing from your shopping list."] = "|cffffd100Sales del pueblo:|r faltan %d de tu lista de la compra."
+L["Shop First"] = "Comprar Antes"
+L["Adds stops at the vendors for what's missing from your shopping list, before you leave town."] = "Añade paradas en los vendedores de lo que falta en tu lista de la compra, antes de salir del pueblo."
+L["Remind me when a route leaves town"] = "Recordármelo cuando una ruta sale del pueblo"
+L["When your route leaves town and your shopping list is missing something, the directions say so, with Shop First to visit the vendors on the way out."] = "Cuando tu ruta sale del pueblo y a tu lista de la compra le falta algo, las indicaciones lo dicen, con Comprar Antes para pasar por los vendedores al salir."

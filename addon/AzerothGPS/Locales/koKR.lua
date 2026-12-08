@@ -2423,3 +2423,8 @@ L["Shopping List: %s is sold %d at a time, more than the %d you still need: buy 
 L["Shopping List: %s is over your spending limit (%d%% of your money): not bought."] = "쇼핑 목록: %s 지출 한도(보유 금액의 %d%%)를 넘어 사지 않았습니다."
 L["Shopping List: bought %d %s for %s."] = "쇼핑 목록: %d개 %s 구매 (%s)."
 L["Buy what's missing at vendors (auto buy)"] = "상인에게서 모자란 것 사기 (자동 구매)"
+L["|cffffd100Leaving town:|r %d missing from your shopping list."] = "|cffffd100마을을 떠납니다:|r 쇼핑 목록에서 %d개가 모자랍니다."
+L["Shop First"] = "먼저 쇼핑"
+L["Adds stops at the vendors for what's missing from your shopping list, before you leave town."] = "마을을 떠나기 전에 쇼핑 목록에서 모자란 것을 파는 상인에게 경유지를 넣습니다."
+L["Remind me when a route leaves town"] = "경로가 마을을 떠날 때 알림"
+L["When your route leaves town and your shopping list is missing something, the directions say so, with Shop First to visit the vendors on the way out."] = "경로가 마을을 떠나는데 쇼핑 목록에 모자란 것이 있으면 길 안내에 알려 주고, 먼저 쇼핑으로 나가는 길에 상인을 들릅니다."

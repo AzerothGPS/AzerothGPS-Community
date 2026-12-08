@@ -2423,3 +2423,8 @@ L["Shopping List: %s is sold %d at a time, more than the %d you still need: buy 
 L["Shopping List: %s is over your spending limit (%d%% of your money): not bought."] = "购物清单：%s 超过你的花费上限（金钱的 %d%%）：未购买。"
 L["Shopping List: bought %d %s for %s."] = "购物清单：购买了 %d 个 %s，花费 %s。"
 L["Buy what's missing at vendors (auto buy)"] = "在商人处购买缺少的物品（自动购买）"
+L["|cffffd100Leaving town:|r %d missing from your shopping list."] = "|cffffd100即将离开城镇：|r购物清单还缺 %d 项。"
+L["Shop First"] = "先去购物"
+L["Adds stops at the vendors for what's missing from your shopping list, before you leave town."] = "在你离开城镇前，为购物清单所缺的物品添加商人站点。"
+L["Remind me when a route leaves town"] = "路线离开城镇时提醒我"
+L["When your route leaves town and your shopping list is missing something, the directions say so, with Shop First to visit the vendors on the way out."] = "当你的路线离开城镇而购物清单还缺东西时，路线指引会提示，并可用“先去购物”在离开途中拜访商人。"
