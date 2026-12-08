@@ -626,7 +626,7 @@ function O.NewsClick(a)
   st[a.key] = st[a.key] == a.value and a.back or a.value
 end
 -- A page's old id, still asked for by other code and addons (API.ShowOptions): the page it's on now.
-O.PAGE_ALIASES = { ["Help improve"] = "Help" }
+O.PAGE_ALIASES = { ["Help improve"] = "Help", Shopping = "Routing" }
 O.CREDIT_TEXT = L["Thanks to |cffffd100jigrobbulus|r, creator of OpenMap, for making it open source, so its stitched world map could be built into AzerothGPS as the OpenMap map style. Click the address to select it, then Ctrl+C to copy it:"]
 O.SHARE_INFO = {
   L["|cffffd100What is kept|r"],
@@ -1506,7 +1506,7 @@ end
 -- Hearthstone and Import and Share: Routing; the map menu button's Map View: Map), then the rest. Only where each
 -- shows in the list: the pages are made (and numbered, O.pages) in their own order, every setting where it was. The
 -- list shows the page names only, no icons (Kooki3z, 2026-12-06).
-O.PAGE_ORDER = { "General", "Layers", "Routing", "Map", "Minimap", "Window", "Opacity", "Directions", "Shopping", "Quick buttons",
+O.PAGE_ORDER = { "General", "Layers", "Routing", "Map", "Minimap", "Window", "Opacity", "Directions", "Quick buttons",
   "Controller", "Performance", "Profiles", "Tools", "Help" }
 -- The built-in pages' places in the list, top to bottom (their numbers, O.pages' index): O.PAGE_ORDER's, then any not
 -- in it. A controller's up and down go this way too (PadOptions.lua).
@@ -3587,10 +3587,9 @@ local function BuildWindow()
   end
 
   ---------------------------------------------------------------- Directions
-  ---------------------------------------------------------------- Shopping list
-  -- (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua: its settings, the character's list and adding to it,
-  -- built there with this window's own helpers)
-  Page(L["Shopping list"], nil, "Shopping")
+  ---------------------------------------------------------------- Routing: Shopping list
+  -- (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua: its settings and Edit List, built there with this
+  -- window's own helpers; the last section of Routing since 2026-12-08, its own page before: O.PAGE_ALIASES)
   if ns.Shopping and ns.Shopping.BuildOptions then
     ns.Shopping.BuildOptions({ page = page, place = place, header = header, note = note, check = check, slider = slider,
       Key = Key, Button = Button, controls = controls, also = also, indent = INDENT, width = PAGE_W })

@@ -13,7 +13,7 @@ ADDON = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS"
 
 # The pages, in the list's order: id (what O.ShowPage and API.ShowOptions take) and the name shown in English.
 PAGES = [("General", "General"), ("Map", "Map"), ("Layers", "Map icons"), ("Minimap", "Minimap"), ("Window", "GPS Map"),
-         ("Opacity", "Opacity"), ("Routing", "Routing"), ("Shopping", "Shopping list"),
+         ("Opacity", "Opacity"), ("Routing", "Routing"),
          ("Directions", "Directions"), ("Quick buttons", "Keys and buttons"), ("Controller", "Controller"),
          ("Performance", "Performance"),
          ("Profiles", "Profiles"), ("Tools", "Tools"), ("Help", "Help")]
@@ -127,9 +127,7 @@ HOME = {
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flyAllowance flightMapRing useHearthstone useTeleports usePartyPortals avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
-               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf",
-    # (1.4.10, Kooki3z 2026-12-07: the shopping list's own page, Shopping.lua)
-    "Shopping": "shopButton shopBank shopAutoBuy shopSpendPct shopRepair shopReminder",
+               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf shopButton shopBank shopAutoBuy shopSpendPct shopRepair shopReminder",
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)

@@ -189,7 +189,7 @@ function Sh.MakeRoute()
   local N = ns.Nav
   local repair = Sh.RepairWanted ~= nil and Sh.RepairWanted()
   if #Sh.List() == 0 and not repair then
-    ns.Print(L["Shopping List: your list is empty. Add items in Options > Shopping list."])
+    ns.Print(L["Shopping List: your list is empty. Add items in Options > Routing > Shopping list > Edit List."])
     Sh.OpenList()
     return false
   end
@@ -289,7 +289,7 @@ function Sh.OnEvent(ev, ...)
 end
 
 ---------------------------------------------------------------------------------------------------------- the page
--- Route to Vendors, by Clear List on the Shopping list page.
+-- Route to Vendors, by Clear List in the Shopping List window.
 function Sh.BuildRouteButton(bar, P)
   local b = Sh.GoldButton(bar, L["Route to Vendors"], function() Sh.MakeRoute() end, true)
   b:SetPoint("LEFT", P.clear, "RIGHT", 8, 0)

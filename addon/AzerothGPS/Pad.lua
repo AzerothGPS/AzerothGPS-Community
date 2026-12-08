@@ -2444,6 +2444,13 @@ function Pad.MenuRun(has, down)
     end
     return Pad.CloseMenu()
   end
+  -- (Select alone on the Shopping List button: its Shift-click, the list's window; Kooki3z 2026-12-08)
+  local alt = has.click and not (has.select or has.yes) and Pad.focus and g.MENU_ALT_CLICK
+    and g.MENU_ALT_CLICK[Pad.focus.agpsMenuId or ""]
+  if alt then
+    alt()
+    return true
+  end
   if has.select or has.yes or has.click then -- (Select too: it presses what's under it)
     local b = Pad.focus
     if not b then return Pad.Move(0) end
