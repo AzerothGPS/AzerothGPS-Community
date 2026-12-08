@@ -4,6 +4,11 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.10 (in progress)
 
+### Added
+
+- Data volunteers found 172 more enemies for the search and 2 portals.
+- Search knows 25 more NPCs, 244 more spots of known NPCs and 14 more places found by data volunteers.
+
 ### New
 
 - Turn boats, zeppelins or the Deeprun Tram off for all routes, and a "Permanent items only" option for teleports (Options > Routing).

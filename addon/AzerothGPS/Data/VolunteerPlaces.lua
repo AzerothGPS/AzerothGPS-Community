@@ -4,6 +4,8 @@
 -- data lacks. Added at load to ns.Transports, ns.Instances[level].entrances and ns.Pois.
 local _, ns = ...
 ns.VolunteerPortals = {
+  { 2991, 2983.0, 54.2, 2991, 2131.4, 839.7, 10, "teleporter", "Zephras Isle", "Zephras Isle", "teleporter", oneway = true, volunteer = "Portal to Valanaar" },
+  { 2991, 3088.9, 590.2, 2991, 3078.0, 428.1, 10, "teleporter", "Zephras Isle", "Zephras Isle", "teleporter", z1 = 774.5, z2 = 774.5, oneway = true, volunteer = "Portal To Rohashi Spires" },
 }
 ns.VolunteerEntrances = {
   [22959] = { { 0, 339.5, 425.0 } },
