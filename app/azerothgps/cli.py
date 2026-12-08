@@ -212,6 +212,21 @@ def cmd_route_sweep(args) -> int:
     return 0
 
 
+def cmd_ab_speed(args) -> int:
+    from .abspeed import report, run
+
+    res = run(args.against, trips=args.trips, rounds=args.rounds, seed=args.seed)
+    text = report(res, base=args.against, head="the working tree")
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(res, indent=1), encoding="utf-8")
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as f:
+            f.write(text)
+    print(text)
+    return 0
+
+
 def cmd_route_quality(args) -> int:
     from .routequality import run
 
@@ -1929,6 +1944,16 @@ def main(argv: list[str] | None = None) -> int:
                                                      "for the same trips, else weighed and written there (CI's cache)")
     sp.add_argument("--keep-rows", type=Path, help="write the working tree's own rows here (CI keeps main's)")
     sp.set_defaults(fn=cmd_route_quality)
+
+    sp = sub.add_parser("ab-speed", help="the same route trips timed on an older version (a git ref) and the working tree, "
+                                         "in turns: Lua instructions and CPU time (a report, never a gate)")
+    sp.add_argument("--against", default="HEAD", help="the git ref to compare with (CI: the PR's base)")
+    sp.add_argument("--trips", type=int, default=8)
+    sp.add_argument("--rounds", type=int, default=3)
+    sp.add_argument("--seed", type=int, default=7)
+    sp.add_argument("--json", type=Path, help="write the numbers here too")
+    sp.add_argument("--summary", help="append the Markdown report to this file (CI's GITHUB_STEP_SUMMARY)")
+    sp.set_defaults(fn=cmd_ab_speed)
 
     sp = sub.add_parser("trip-sweep", help="random trips planned and followed as in game: flights, levels, detours, frame budget")
     sp.add_argument("--trips", type=int, default=20)
