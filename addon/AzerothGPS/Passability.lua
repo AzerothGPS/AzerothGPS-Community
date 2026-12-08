@@ -631,7 +631,7 @@ local function BuildWalls()
   local gen = wallInputs
   local co, isMain = coroutine.running()
   local pause
-  if co ~= nil and not isMain then
+  if co ~= nil and not isMain and not (ns.noYield and ns.noYield[co]) then
     pause = function() if SliceOver() then coroutine.yield() end end
   end
   local newCells, newSegs, newOpen, newDirty = {}, {}, {}, {}
@@ -1143,7 +1143,7 @@ function P.CliffAlong(cont, x1, y1, x2, y2)
     local drop = DropMax()
     local near = OverlayNear(cont, x1, y1, x2, y2)
     local co, isMain = coroutine.running()
-    local canYield = co ~= nil and not isMain
+    local canYield = co ~= nil and not isMain and not (ns.noYield and ns.noYield[co])
     local up, down, prev, from = 0, 0, nil, 0
     local bans = P.jumpBans ~= nil
     local topX, topY
@@ -1246,7 +1246,7 @@ function P.FallAlong(cont, x1, y1, x2, y2)
       local near = OverlayNear(cont, x1, y1, x2, y2)
       local down, start, prev = 0, nil, nil
       local co, isMain = coroutine.running()
-      local canYield = co ~= nil and not isMain
+      local canYield = co ~= nil and not isMain and not (ns.noYield and ns.noYield[co])
       for i = 0, n do
         if canYield then -- (in the background: paused as CliffAlong's)
           local k = P.cliffSamples + 1
@@ -1427,7 +1427,7 @@ local function SegmentCostRaw(cont, x1, y1, x2, y2, endSlack)
   local n = math.max(1, math.ceil(len / step))
   local water = 0
   local co, isMain = coroutine.running()
-  local canYield = co ~= nil and not isMain
+  local canYield = co ~= nil and not isMain and not (ns.noYield and ns.noYield[co])
   local yards = endSlack or P.END_SLACK
   if g.slack then yards = endSlack and math.min(endSlack, math.max(g.slack, P.CITY_INSIDE_SLACK)) or g.slack end
   local slack = len > 0 and yards / len or 1
@@ -2541,7 +2541,7 @@ local function Search(cont, x1, y1, x2, y2, road1, road2, priceRed, townEnds)
   -- Run as a background job (a coroutine, see Router.Pump): hand control back every so
   -- often so no single frame pays for the whole search.
   local co, isMain = coroutine.running()
-  local canYield = co ~= nil and not isMain
+  local canYield = co ~= nil and not isMain and not (ns.noYield and ns.noYield[co])
   local count = 0
   local pause = canYield and function()
     count = count + 1
@@ -2764,7 +2764,7 @@ function P.WarmRows(cont, x, y, yd)
     cache[g] = rc
   end
   local co, main = coroutine.running()
-  local canYield = co ~= nil and not main
+  local canYield = co ~= nil and not main and not (ns.noYield and ns.noYield[co])
   local n = 0
   for row = math.max(1, math.min(r1, r2)), math.min(g.h, math.max(r1, r2)) do
     if not rc[row] and Rows(g)[row] then

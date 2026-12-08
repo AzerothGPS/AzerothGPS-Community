@@ -528,19 +528,7 @@ function WG.Tile(c, key)
   c.bytes = c.bytes + t.bytes
   WG.stats.tiles = WG.stats.tiles + 1
   -- (the least recently used, of every continent's, dropped past TILE_CACHE_MB; never the one just decoded)
-  while WG.TileBytesKept() > WG.TILE_CACHE_MB * 1048576 do
-    local oc, old, ou
-    for _, c2 in pairs(WG.conts) do
-      for k2, t2 in pairs(c2.tiles) do
-        if t2 ~= t and (not ou or t2.used < ou) then oc, old, ou = c2, k2, t2.used end
-      end
-    end
-    if not old then break end
-    oc.bytes = oc.bytes - oc.tiles[old].bytes
-    oc.tiles[old] = nil
-    WG.stats.evicted = (WG.stats.evicted or 0) + 1
-  end
-  WG.stats.tileBytes = WG.TileBytesKept()
+  WG.TrimTiles(WG.TILE_CACHE_MB * 1048576, t)
   if Rt.SliceOver and Rt.SliceOver() then coroutine.yield() end
   WG.GcStep()
   return t
@@ -600,6 +588,25 @@ function WG.TileBytesKept()
   for _, c in pairs(WG.conts) do n = n + (c.bytes or 0) end
   return n
 end
+-- The decoded tiles trimmed to at most `target` bytes, the least recently used dropped first, never `keep`. (A search
+-- holding a tile dropped reads on from its own reference; the next one decodes it again.)
+function WG.TrimTiles(target, keep)
+  while WG.TileBytesKept() > target do
+    local oc, old, ou
+    for _, c2 in pairs(WG.conts) do
+      for k2, t2 in pairs(c2.tiles) do
+        if t2 ~= keep and (not ou or t2.used < ou) then oc, old, ou = c2, k2, t2.used end
+      end
+    end
+    if not old then break end
+    oc.bytes = oc.bytes - oc.tiles[old].bytes
+    oc.tiles[old] = nil
+    WG.stats.evicted = (WG.stats.evicted or 0) + 1
+  end
+  WG.stats.tileBytes = WG.TileBytesKept()
+end
+-- (under the scheduler's memory rules, Scheduler.lua: given back LINGER_S after the last search, and within its cap)
+if ns.Sched and ns.Sched.Cache then ns.Sched.Cache("world grid tiles", WG.TileBytesKept, WG.TrimTiles) end
 
 -- (a surface's flags, 0-63, to whether it's road ground or water: the search's loop, without Bit's call)
 local IS_ROAD, IS_SWIM = {}, {}

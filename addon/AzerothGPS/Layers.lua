@@ -1545,7 +1545,9 @@ local function OnUpdate()
   if not UsePOIMap(jobs[1].map) then return end -- wait until the world map closes
   local now = debugprofilestop
   local t0 = now()
-  local deadline = t0 + Lay.AREA_BUDGET_MS
+  -- (its share of the frame's total for every background job, Scheduler.lua)
+  local Sched = ns.Sched
+  local deadline = t0 + (Sched and Sched.Grant("areas", Lay.AREA_BUDGET_MS) or Lay.AREA_BUDGET_MS)
   while jobs[1] and now() < deadline do
     local map = jobs[1].map
     if TraceStep(deadline, now) == "hidden" then
@@ -1554,6 +1556,7 @@ local function OnUpdate()
     end
     if jobs[1] and jobs[1].map ~= map and not UsePOIMap(jobs[1].map) then break end
   end
+  if Sched then Sched.Spent("areas", now() - t0, jobs[1] ~= nil) end
   if ns.PerfEnd then ns.PerfEnd("quest area tracing", t0) end
 end
 
@@ -4289,9 +4292,13 @@ function Lay.GM2Pump(deadline, now)
   local job = g.job
   if not g.phase or not job then return false end
   now = now or debugprofilestop
-  deadline = deadline or (now() + Lay.GM2_SLICE_MS)
+  -- (its share of the frame's total for every background job, Scheduler.lua; a deadline given: the caller's own)
+  local Sched = not deadline and ns.Sched
+  local t0 = now()
+  deadline = deadline or (t0 + (Sched and Sched.Grant("gm2", Lay.GM2_SLICE_MS) or Lay.GM2_SLICE_MS))
   if g.phase == "import" then job.flush = GM2Flush end
   local done = GM2Walk(job, deadline, now)
+  if Sched then Sched.Spent("gm2", now() - t0, not done) end
   if g.phase == "import" then
     GM2Flush(job)
     g.progress = job.total > 0 and math.min(1, job.seen / job.total) or 1

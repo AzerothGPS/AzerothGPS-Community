@@ -699,19 +699,25 @@ function G.PumpEdges()
   if not edgeJob then return end
   local clock = debugprofilestop
   local t0 = clock and clock()
+  -- (its share of the frame's total for every background job, Scheduler.lua)
+  local Sched = clock and ns.Sched
+  local ms = Sched and Sched.Grant("edges", G.EDGE_MS) or G.EDGE_MS
   repeat
     local ok, res = coroutine.resume(edgeJob.co, (unpack or table.unpack)(edgeJob.args))
     if not ok then
       edgeJob = nil
+      if Sched then Sched.Spent("edges", clock() - t0, false) end
       return
     end
     if coroutine.status(edgeJob.co) == "dead" then
       edgeCache.key, edgeCache.segs, edgeCache.cont = edgeJob.key, res, edgeJob.cont
       edgeJob = nil
+      if Sched then Sched.Spent("edges", clock() - t0, false) end
       if G.Redraw then G.Redraw() end
       return
     end
-  until clock and clock() - t0 >= G.EDGE_MS
+  until clock and clock() - t0 >= ms
+  if Sched then Sched.Spent("edges", clock() - t0, true) end
 end
 
 -- Walls near the view (Passability.WallLines, and with `edges` the terrain's impassable
@@ -21150,6 +21156,8 @@ function G.PumpBudget(frameMs, warming)
   return math.max(base, math.min(cap, frameMs * share)) -- (ms of this frame)
 end
 function G.PumpSearches()
+  local Sched = ns.Sched
+  if Sched then Sched.Tick() end -- (the decoded map data's linger and cap, Scheduler.lua; searches or not)
   if not ns.Router.HasWork() then
     lastPump = nil
     return false
@@ -21168,10 +21176,13 @@ function G.PumpSearches()
   -- rest given to them, walking by Brill's buildings off the route searched about a third more a second, issue #322)
   local rerouting = not bigger and ns.Nav.Rerouting and ns.Nav.Rerouting()
   local budget = G.PumpBudget(frameMs, bigger or rerouting)
+  -- (its share of the frame's total for every background job: first in line, Scheduler.lua)
+  if Sched then budget = Sched.Grant("routes", budget) end
   local warm = ns.Router.Warming and ns.Router.Warming()
   local p0 = debugprofilestop()
   local done, fixed = ns.Router.Pump(p0 + budget, debugprofilestop, rerouting and ns.Nav.Rerouting or nil,
-    rerouting and p0 + G.PumpBudget(frameMs, false) or nil)
+    rerouting and p0 + math.min(budget, G.PumpBudget(frameMs, false)) or nil)
+  if Sched then Sched.Spent("routes", debugprofilestop() - p0, ns.Router.HasWork()) end
   -- (the slice for the stutter watch, Nav.RouteWork: route work in this frame; not the road data built after login, nor
   -- a road network a route's job built, Router.PumpBuilt: issue #841)
   local built = ns.Router.PumpBuilt and ns.Router.PumpBuilt()
