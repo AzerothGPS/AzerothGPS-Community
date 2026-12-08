@@ -1069,6 +1069,10 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
     x.block = WG.GuardsRefused() or nil
     if Rt.SetLightEnds then Rt.SetLightEnds(sx, sy, tx, ty) end
   end
+  -- (the mob camps, Router.CampSetup: as the light ones, not within LIGHT_END_YD of the ends; 1.4.10)
+  x.camps = Rt.CampSetup and Rt.CampSetup() or nil
+  x.campRed = x.camps and Rt.RedZones and Rt.RedZones() or nil -- (none in a zone too high, the trip's own ends' too)
+  if x.camps and not x.side and Rt.SetLightEnds then Rt.SetLightEnds(sx, sy, tx, ty) end
   -- (the zones too high, weighed dearly so the way goes round them; not once the player said yes to them for this trip,
   -- Nav's AskRed (N.redOk.all): item 38, the Barrens to Un'Goro at level 25, Tanaris weighed at the level factor after
   -- his yes, the search flooded the Barrens and Thousand Needles first, hundreds of thousands of nodes)
@@ -1130,7 +1134,7 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
   -- ground only the grid walks, under the platform)
   local FPm = ns.FinePatch
   x.fence = FPm and FPm.FenceFor and c.per and FPm.FenceFor(cont, sx, sy, tx, ty) or nil
-  x.any = x.side ~= nil or x.red ~= nil
+  x.any = x.side ~= nil or x.red ~= nil or x.camps ~= nil
   -- (the player's own roads, erasers and remove strokes not yet in the data: by cell)
   local tracks = ns.db and ns.db.tracks
   if tracks and tracks[1] then
@@ -1380,6 +1384,9 @@ function CostKey(opts)
   local bans = N and N.jumpBans and N.jumpBans[1] and N.jumpBanStamp or 0
   -- (a ghost's corpse run, Router.GhostRun: costs of its own, never a living walk's)
   local ghost = (Rt.GhostRun and Rt.GhostRun()) and "|g" or ""
+  -- (the mob camps weighed, Router.CampKey: the level and the shortcut preference's weight)
+  local camps = Rt.CampKey and Rt.CampKey()
+  if camps then ghost = ghost .. "|c" .. camps end
   return string.format("%s|%s|%.2f|%d|%d|%s%s|%s|%d|%d%s", side, lvl, swim, drop == huge and 9999 or floor(drop),
     tracks and #tracks or 0, ((opts and opts.swimming) and "s" or "") .. ((Rt.ExpertJumper and Rt.ExpertJumper()) and "x" or "")
       .. (WG.SwimEnterYd() > WG.SWIM_ENTER_YD and "m" or ""), -- (mounted: each swim's remount)
@@ -1411,6 +1418,10 @@ local function Extra(x, id, px, py)
         x.fr[id] = less
       end
     end
+  end
+  -- (a mob camp's, Router.CampExtraAt: not in a zone too high, whose own price is paid, nor near the ends)
+  if x.camps and not (Rt.NearLightEnd and Rt.NearLightEnd(px, py)) then
+    v = v + Rt.CampExtraAt(x.cont, px, py, x.camps, x.campRed)
   end
   x.f[id] = v
   return v

@@ -95,6 +95,8 @@ ALONG_STRETCH = 1.35  # ... or more slower, its changed stretch at most this man
 # WALK_FACTOR: the yards a walk is expected to take by the roads for each straight one) and the trip no more times slower
 # than that stretch got longer
 GUARD_YD = 100  # yards fewer within reach of the other faction's guards that make a slower trip `safer`
+CAMP_YD = 40  # the mob camps' extra cost (Router.CampExtra) this much less on a slower trip: `camps`, when the yards
+WALK_SPEED = 7  # ... it got slower by (at this many a second) are no more than the camps' cost it shed
 LIGHT_YD = 100  # ... or of their other NPCs that would flag a player (Data/Hostile.lua's a/h, 2026-11-16)
 UNGUARDED_YD = 25  # yards nearer the older version's guards that make it `unguarded` (a few HOSTILE_STEP samples)
 HOP_YD = 100  # yards fewer straight over blocked ground (the router's `blocked`) on the older route's walks: `unhopped`
@@ -459,6 +461,19 @@ def light_yards(ns, walks: list) -> float:
     return yards
 
 
+def camp_yards(ns, walks: list) -> float:
+    """The mob camps' extra cost along the walks (walk_parts): Router.CampExtra, the yards a route pays for the camps it
+    passes (1.4.10; 0 in an older version without them)."""
+    R = ns.Router
+    if not R.CampExtra:
+        return 0.0
+    extra = 0.0
+    for cont, pts in walks or ():
+        for k in range(0, len(pts) - 3, 2):
+            extra += R.CampExtra(cont, pts[k], pts[k + 1], pts[k + 2], pts[k + 3])
+    return extra
+
+
 def walk_parts(ns, r) -> list:
     """Route `r`'s walks (its parts with no ride): [[cont, [x, y, ...]], ...], for guard_yards."""
     N = ns.Nav
@@ -576,6 +591,7 @@ def weigh_trips(count: int, seed: int, replace: dict | None = None, log=print,
                               if lg.walk] if r and r.legs else [])
             row["guard"] = round(guard_yards(ns, row["guard_walks"]))
             row["light"] = round(light_yards(ns, row["guard_walks"]))
+            row["camp"] = round(camp_yards(ns, row["guard_walks"]))
             # (the ride check took the safe way round the other faction's guards and asks the player "risk it?",
             # N.riskQuestion: this trip's own, N.Clear forgot the last one's; none in an older version without it)
             row["asking"] = bool(N.riskQuestion)
@@ -593,6 +609,7 @@ def weigh_trips(count: int, seed: int, replace: dict | None = None, log=print,
             # 2026-11-16 the PvP-flagged NPCs, so both routes are weighed by the same ones)
             row["old_guard"] = round(guard_yards(ns, old.get("guard_walks")))
             row["old_light"] = round(light_yards(ns, old.get("guard_walks")))
+            row["old_camp"] = round(camp_yards(ns, old.get("guard_walks")))
             row["old_walks_blocked"] = round(sum(ns.Router.Route(c, x1, y1, x2, y2, lua.table()).blocked or 0
                                                  for c, x1, y1, x2, y2 in old.get("walks") or ()))
         except Exception as e:
@@ -614,7 +631,7 @@ def compare(before: list[dict], after: list[dict], changed: dict | None = None, 
     `roads` (the older version's, old_roads) and whose new one takes a changed road onto the roads, at most
     ROAD_DIRECT_PENALTY times as long and slower by no greater share, is `onto_roads`; none of them is worse."""
     res = {"same": 0, "better": [], "worse": [], "redrawn": [], "walled": [], "safer": [], "unguarded": [], "unhopped": [],
-           "asking": [], "deep": [], "onto_roads": [], "found": [], "lost": [], "errors": []}
+           "asking": [], "deep": [], "onto_roads": [], "camps": [], "found": [], "lost": [], "errors": []}
     for x, y in zip(before, after):
         if x.get("error") or y.get("error"):
             res["errors"].append({"trip": x["trip"], "before": x.get("error"), "after": y.get("error")})
@@ -625,6 +642,7 @@ def compare(before: list[dict], after: list[dict], changed: dict | None = None, 
                "blocked_before": x.get("blocked", 0), "blocked_after": y.get("blocked", 0),
                "old_walks_blocked": y.get("old_walks_blocked"), "new_old_guard": y.get("new_old_guard"),
                "light_after": y.get("light"), "old_light": y.get("old_light"),
+               "camp_after": y.get("camp"), "old_camp": y.get("old_camp"),
                "from": x["from"], "to": x["to"], "cont": x["cont"]}
         if sx is None and sy is None:
             res["same"] += 1
@@ -666,9 +684,14 @@ def compare(before: list[dict], after: list[dict], changed: dict | None = None, 
             row["deep_after"] = round(walk_deep_yards(y.get("guard_walks"), deep or {}))
             swum = row["deep_before"] >= DEEP_YD and row["deep_after"] <= row["deep_before"]
             row["stretch_before"], row["stretch_after"] = round(old_yd), round(new_yd)
+            # (1.4.10, Kooki3z: routes go round mob camps far above the player and lean off those at their level: a
+            # slower trip that sheds CAMP_YD or more of the camps' cost (its older route's walks weighed by this
+            # version, `old_camp`), slower by no more yards than it shed, chose that; listed, not worse)
+            shed = (y.get("old_camp") or 0) - (y.get("camp") or 0)
+            camps = shed >= CAMP_YD and (sy - sx) * WALK_SPEED <= shed + NOISE_S * WALK_SPEED
             res["redrawn" if redrawn else "walled" if walled else "safer" if safer else "unguarded" if unguarded
                 else "unhopped" if unhopped else "asking" if asking else "deep" if swum else "onto_roads" if onto
-                else "worse"].append(row)
+                else "camps" if camps else "worse"].append(row)
         else:
             res["same"] += 1
     res["better"].sort(key=lambda r: r["after"] - r["before"])
@@ -681,6 +704,7 @@ def compare(before: list[dict], after: list[dict], changed: dict | None = None, 
     res["asking"].sort(key=lambda r: r["before"] - r["after"])
     res["deep"].sort(key=lambda r: r["before"] - r["after"])
     res["onto_roads"].sort(key=lambda r: r["before"] - r["after"])
+    res["camps"].sort(key=lambda r: r["before"] - r["after"])
     return res
 
 

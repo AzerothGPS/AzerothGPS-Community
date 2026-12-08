@@ -14,6 +14,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Changed
 
+- Routes go round enemy camps far above your level, and lean a little away from camps at your level (less the more you favor shortcuts).
 - While you follow a route, the whole trip is checked again every few seconds and switches only when another way is clearly faster (a tenth of the trip left, or 30 seconds).
 - While a route is still being worked out, the arrow already follows the rough path along the ways you can walk, instead of waiting.
 - Report a Problem now includes AzerothGPS's memory and CPU use, and its errors from earlier sessions.

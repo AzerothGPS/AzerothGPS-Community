@@ -88,7 +88,11 @@ def test_the_road_through_deadwind_pass_is_taken_within_20_levels_and_avoided_pa
     # at 35 with roads priced as the open ground (the old way) the way round wins too.
     lua, ns = alliance
     R = ns.Router
-    was = (R.LEVEL_FACTOR, R.LEVEL_ROAD_FACTOR)
+    was = (R.LEVEL_FACTOR, R.LEVEL_ROAD_FACTOR, ns.MobsPacked)
+    # (no mob camps: the way round passes the Swamp of Sorrows' camps, 39-45, red to a level 34 (1.4.10's camp weight,
+    # test_mob_camps.py), which at this test's raised LEVEL_FACTOR tips it to the pass; at the real factors the pass is
+    # taken at 34 with or without them. This is the zone's road price alone)
+    ns.MobsPacked = None
 
     def route(level):
         lua.execute(f"AGPS_LEVEL = {level}")
@@ -105,7 +109,7 @@ def test_the_road_through_deadwind_pass_is_taken_within_20_levels_and_avoided_pa
         old = route(35)
         assert old.length > 5000, old.length
     finally:
-        R.LEVEL_FACTOR, R.LEVEL_ROAD_FACTOR = was
+        R.LEVEL_FACTOR, R.LEVEL_ROAD_FACTOR, ns.MobsPacked = was
         R.Reset()
 
 
