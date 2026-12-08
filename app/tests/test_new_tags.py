@@ -166,8 +166,7 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
         _hover(c[1] if key == "questLevelOrder" else _control(items[key]))
     assert _tab(O, "Routing")  # (1.4.10's Fly instead of a long walk, also on Routing)
     _hover(_control(items["flyAllowance"]))
-    assert not _tab(O, "Routing")
-    assert _tab(O, "Shopping")  # (1.4.10's Shopping list page: both its settings new)
+    assert _tab(O, "Routing")  # (1.4.10's Shopping list section, last on Routing since 2026-12-08)
     _hover(_control(items["shopButton"]))
     _hover(_control(items["shopBank"]))
     _hover(_control(items["shopAutoBuy"]))
@@ -175,7 +174,7 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     _hover(_control(items["shopReminder"]))
     spend = next(c.control for c in O.settingControls.values() if str(c.key) == "shopSpendPct")
     _hover(spend)
-    assert not _tab(O, "Shopping")
+    assert not _tab(O, "Routing")
     assert not any(_shown(it) for it in items.values())
 
 

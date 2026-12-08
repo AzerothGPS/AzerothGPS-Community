@@ -14,6 +14,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
 - Leaving town with your shopping list short: the directions say so, with a Shop First button.
 - Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
+- Shopping list: edit your list in its own window (Edit List in Options > Routing, Shift-click the Shopping List button, or /agps shop), with a search of what vendors sell.
 
 ### Changed
 

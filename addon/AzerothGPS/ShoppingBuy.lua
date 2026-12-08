@@ -224,7 +224,7 @@ function Sh.OnMerchant(ev)
 end
 
 ---------------------------------------------------------------------------------------------------------- options
--- The Shopping list page's auto buy and repair settings (Shopping.lua's BuildOptions, under its own two).
+-- The Shopping list section's (Options > Routing) auto buy and repair settings (Shopping.lua's BuildOptions, under its own two).
 function Sh.BuildOptionsMore(ui)
   local check, slider = ui.check, ui.slider
   ui.Key("shopAutoBuy")

@@ -17,9 +17,9 @@
 -- the building grid knows), and only with "Show the Shopping List button in town" on (gps.shopButton); its place in the
 -- map menu is set like any quick button's. Its right-click: its settings (MenuFlyouts.lua).
 --
--- The list and its settings are a page of Options ("Shopping list", id "Shopping"): a row an item with its count, - and
--- + to change the amount and X to remove it; then the suggestions and the search, a click adds. Controller: the page's
--- rows are Options' own rows (padY), so the D-pad and A work there as on every page (PadOptions.lua).
+-- Its settings are the last section of Options > Routing ("Shopping list"), with Edit List: the list itself is edited in
+-- its own window (Sh.ShowWindow), a row an item with its count, - and + to change the amount and X to remove it; then
+-- the suggestions and the search, a click adds.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 local Format = ns.Format or string.format
@@ -355,14 +355,16 @@ end
 -- The button clicked: the list's page in Options (the route made from it: ShoppingRoute.lua's Sh.ButtonClick).
 function Sh.OpenList()
   if ns.GPS and ns.GPS.mapMenu then ns.GPS.mapMenu:Hide() end
-  if ns.Options and ns.Options.ShowPage then ns.Options.ShowPage("Shopping") end
+  Sh.ShowWindow()
 end
+-- (Shift-click: the list's window, Kooki3z 2026-12-08; the controller's Select on it the same, Pad.MenuRun)
 function Sh.ButtonClick()
+  if IsShiftKeyDown and IsShiftKeyDown() then return Sh.ShowWindow() end
   if Sh.RouteClick then return Sh.RouteClick() end
   Sh.OpenList()
 end
 function Sh.ButtonTip()
-  return L["Routes to the vendors for what's missing from your shopping list: food, water, ammo, reagents and anything else you keep stocked. The list and its settings: Options > Shopping list. Shown in town."]
+  return L["Routes to the vendors for what's missing from your shopping list: food, water, ammo, reagents and anything else you keep stocked. The list and its settings: Options > Routing > Shopping list. Shown in town."] .. "\n" .. L["Shift-click: edit your list."]
 end
 
 ---------------------------------------------------------------------------------------------------------- the page
@@ -441,16 +443,95 @@ function Sh.BuildOptions(ui)
     end)
   if Sh.BuildOptionsMore then Sh.BuildOptionsMore(ui, P) end -- (the route's, auto buy's and the reminder's settings)
 
-  -- the list
-  header(L["Your list"], L["For this character. The amount is how many you want in your bags: - and + change it (Shift for more), X takes it off."])
-  local host = CreateFrame("Frame", nil, page)
-  host:SetSize(W, Sh.MAX * Sh.ROW_H + 4)
+  -- the list: how many on it, and Edit List for the window that edits it (Kooki3z 2026-12-08, of the list made on
+  -- this page: "nowhere to actually manage items"; its 20 rows' room left the search two screens down)
+  -- (in the section, after its settings: Options > Routing > Shopping list)
+  local bar = CreateFrame("Frame", nil, page)
+  bar:SetSize(W, 26)
+  local edit = Sh.GoldButton(bar, L["Edit List"], function() Sh.ShowWindow() end, true)
+  edit:SetPoint("LEFT", 0, 0)
+  Tip(edit, L["Edit List"], L["Opens your shopping list: add, remove and set how many of each. Also: Shift-click the Shopping List button, or /agps shop."])
+  bar.label = edit -- (what Options' search reads: its `place`)
+  local count = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  count:SetPoint("LEFT", edit, "RIGHT", 10, 0)
+  place(bar, 30, 4)
+  Sh.optEdit, Sh.optCount = edit, count
+  ui.controls[#ui.controls + 1] = function() Sh.RefreshOptCount() end
+end
+function Sh.RefreshOptCount()
+  local c = Sh.optCount
+  if not c then return end
+  local n = #Sh.List()
+  c:SetText(n == 0 and L["Your list is empty."] or Format(L["Items on your list: %d"], n))
+end
+
+---------------------------------------------------------------------------------------------------------- the window
+-- The Shopping List window (Kooki3z 2026-12-08: "a popup like the herb list", Layers.lua's Find Herbs and Ore): ns.Window
+-- with the corner logo; the list's rows (Sh.WIN_ROWS at a time, the mouse wheel for more), Clear List and Route to
+-- Vendors, the suggestions, then the search over what vendors sell. Opened by Options' Edit List, the Shopping List
+-- button's Shift-click (the controller's Select, Pad.MenuRun) and its right-click flyout, and /agps shop. The
+-- controller's D-pad and keyboard as the finder's (PadKeys.lua): up and down the results, left and right the buttons.
+Sh.WIN_W, Sh.WIN_ROWS, Sh.WIN_RESULTS = 440, 8, 6
+function Sh.ToggleWindow()
+  local f = Sh.window
+  if f and f:IsShown() then f:Hide() return f end
+  return Sh.ShowWindow()
+end
+function Sh.ShowWindow()
+  if ns.GPS and ns.GPS.CloseMenuFlyout then ns.GPS.CloseMenuFlyout() end
+  local f = Sh.window or Sh.BuildWindow()
+  if not f:IsShown() then
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", Sh.WindowAnchor(), "CENTER", 0, 0) -- (clamped to the screen: ns.Window)
+  end
+  f:Show()
+  Sh.RefreshPage()
+  return f
+end
+-- Centered on the map it's opened from (Kooki3z 2026-12-08): the GPS map, the game's world map in world-map mode, else
+-- the screen (from Options, or /agps shop with no map up).
+function Sh.WindowAnchor()
+  local function Up(w) return w and w.IsShown and w:IsShown() and w or nil end
+  return Up(_G.AzerothGPSFrame) or Up(_G.WorldMapFrame) or UIParent
+end
+function Sh.BuildWindow()
+  local W = Sh.WIN_W
+  local f = ns.Window("AzerothGPSShoppingList", W, 10, L["Shopping List"], "FULLSCREEN_DIALOG")
+  Sh.window = f
+  local y = f.top - 6
+  local function place(w, h, indent)
+    w:SetPoint("TOPLEFT", 14 + (indent or 0), y)
+    y = y - h
+  end
+  local function header(text)
+    y = y - 4
+    local fs = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    fs:SetText(text)
+    place(fs, 18)
+  end
+  Sh.BuildEditor(f, W - 28, place, header)
+  f:SetHeight(-y + 14)
+  f.PadClose = function() f.box:ClearFocus() f:Hide() end
+  f:SetScript("OnShow", function()
+    ns.LiftPopup(f)
+    Sh.RefreshPage()
+  end)
+  f:SetScript("OnHide", function() if f.box then f.box:ClearFocus() end end)
+  return f
+end
+
+-- The editor in frame `f` (the window), `W` wide: `place(w, h, indent)` sets each part under the one before.
+function Sh.BuildEditor(f, W, place, header)
+  local P = { offset = 0 }
+  Sh.ui = P
+  header(L["Your list"])
+  local host = CreateFrame("Frame", nil, f)
+  host:SetSize(W, Sh.WIN_ROWS * Sh.ROW_H + 4)
   P.rows = {}
-  for i = 1, Sh.MAX do
+  for i = 1, Sh.WIN_ROWS do
     local row = CreateFrame("Frame", nil, host)
     row:SetSize(W, Sh.ROW_H)
     row:SetPoint("TOPLEFT", 0, -(i - 1) * Sh.ROW_H)
-    row.padY, row.padH = -(i - 1) * Sh.ROW_H, Sh.ROW_H -- (the controller's rows: PadOptions.lua's YOf adds the host's)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(18, 18)
     row.icon:SetPoint("LEFT", 4, 0)
@@ -503,59 +584,58 @@ function Sh.BuildOptions(ui)
     row:Hide()
     P.rows[i] = row
   end
+  -- (more than Sh.WIN_ROWS: the mouse wheel moves through them)
+  host:EnableMouseWheel(true)
+  host:SetScript("OnMouseWheel", function(_, d)
+    P.offset = P.offset - (d or 0)
+    Sh.RefreshPage()
+  end)
   P.empty = host:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   P.empty:SetPoint("TOPLEFT", 4, -4)
   P.empty:SetText(L["Your list is empty: add items below."])
-  place(host, Sh.MAX * Sh.ROW_H + 4, 4)
+  P.more = host:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  P.more:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -4, -8)
+  place(host, Sh.WIN_ROWS * Sh.ROW_H + 10)
   P.host = host
-  -- (Make Route, from ShoppingRoute.lua, and Clear List on a row under it)
-  local bar = CreateFrame("Frame", nil, page)
+  -- (Clear List and Route to Vendors, ShoppingRoute.lua's)
+  local bar = CreateFrame("Frame", nil, f)
   bar:SetSize(W, 26)
   P.clear = Sh.GoldButton(bar, L["Clear List"], function() Sh.Clear() end)
   P.clear:SetPoint("LEFT", 0, 0)
   Tip(P.clear, L["Clear List"], L["Takes every item off your shopping list."])
   if Sh.BuildRouteButton then Sh.BuildRouteButton(bar, P) end
-  place(bar, 30, 4)
+  place(bar, 30)
 
   -- adding
-  header(L["Add items"], L["Suggested for your class and level, or search what vendors sell. Click one to add it."])
-  local sug = CreateFrame("Frame", nil, page)
+  header(L["Add items"])
+  local sug = CreateFrame("Frame", nil, f)
   sug:SetSize(W, 52)
   P.sug, P.sugButtons = sug, {}
   P.sugLine = { CreateFrame("Frame", nil, sug), CreateFrame("Frame", nil, sug) }
-  for i, ln in ipairs(P.sugLine) do -- (two rows of buttons: the controller's rows)
+  for i, ln in ipairs(P.sugLine) do
     ln:SetSize(W, 24)
     ln:SetPoint("TOPLEFT", 0, -(i - 1) * 26)
-    ln.padY, ln.padH = -(i - 1) * 26, 26
   end
   P.sugNone = sug:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   P.sugNone:SetPoint("TOPLEFT", 4, -4)
   P.sugNone:SetText(L["Nothing to suggest: search below."])
-  place(sug, 56, 4)
-  local label = page:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  place(sug, 56)
+  local label = f:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
   label:SetText(L["Search items vendors sell"])
-  place(label, 16, 4)
-  local box = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+  place(label, 16)
+  local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
   box:SetSize(math.min(260, W - 20), 20)
   box:SetAutoFocus(false)
   box:SetMaxLetters(40)
-  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  box:SetScript("OnEnterPressed", function(self)
-    local r = P.results[1]
-    if r and r:IsShown() and r.id then r:Click() end
-    self:ClearFocus()
-  end)
-  box:SetScript("OnTextChanged", function() Sh.RefreshResults() end)
-  place(box, 26, 10)
-  P.box = box
-  local res = CreateFrame("Frame", nil, page)
-  res:SetSize(W, Sh.SEARCH_MAX * Sh.RESULT_H + 4)
+  place(box, 26, 6)
+  P.box, f.box = box, box
+  local res = CreateFrame("Frame", nil, f)
+  res:SetSize(W, Sh.WIN_RESULTS * Sh.RESULT_H + 4)
   P.results = {}
-  for i = 1, Sh.SEARCH_MAX do
+  for i = 1, Sh.WIN_RESULTS do
     local b = CreateFrame("Button", nil, res)
     b:SetSize(W - 8, Sh.RESULT_H - 2)
     b:SetPoint("TOPLEFT", 0, -(i - 1) * Sh.RESULT_H)
-    b.padY, b.padH = -(i - 1) * Sh.RESULT_H, Sh.RESULT_H
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(16, 16)
     b.icon:SetPoint("LEFT", 4, 0)
@@ -570,6 +650,10 @@ function Sh.BuildOptions(ui)
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 0.82, 0, 0.12)
+    b.sel = b:CreateTexture(nil, "BACKGROUND")
+    b.sel:SetAllPoints()
+    b.sel:SetColorTexture(1, 0.82, 0, 0.18)
+    b.sel:Hide()
     b:SetScript("OnClick", function(self)
       if not self.id then return end
       local ok, why = Sh.Add(self.id)
@@ -589,8 +673,64 @@ function Sh.BuildOptions(ui)
   P.noMatch:SetPoint("TOPLEFT", 4, -4)
   P.noMatch:SetText(L["No items match."])
   P.noMatch:Hide()
-  place(res, Sh.SEARCH_MAX * Sh.RESULT_H + 4, 4)
-  ui.controls[#ui.controls + 1] = function() Sh.RefreshPage() end
+  place(res, Sh.WIN_RESULTS * Sh.RESULT_H + 4)
+
+  -- the keyboard and the controller (PadKeys.lua's target): up and down the results, Enter the highlighted one
+  local function Shown()
+    local n = 0
+    for _, b in ipairs(P.results) do if b:IsShown() and b.id then n = n + 1 end end
+    return n
+  end
+  function f.PadCount() return Shown() end
+  function f.PadHighlight(i)
+    if i and (i < 1 or i > Shown()) then i = nil end
+    f.sel = i
+    for k, b in ipairs(P.results) do b.sel:SetShown(f.sel == k) end
+  end
+  function f.PadArrow(key)
+    local n = Shown()
+    if n == 0 or (key ~= "UP" and key ~= "DOWN") then return false end
+    local i = f.sel
+    if key == "DOWN" then i = i and math.min(n, i + 1) or 1
+    elseif i then i = math.max(1, i - 1) end
+    f.PadHighlight(i)
+    return true
+  end
+  function f.PadEnterList() if Shown() > 0 then f.PadHighlight(Shown()) end end
+  function f.PadPick()
+    local b = P.results[f.sel or 1]
+    if b and b:IsShown() and b.id then b:GetScript("OnClick")(b, "LeftButton") end
+  end
+  function f.PadSetText(text)
+    box:SetText(text)
+    Sh.RefreshResults()
+    if box.SetCursorPosition then box:SetCursorPosition(#text) end
+  end
+  -- (left and right: the suggestions, Clear List, Route to Vendors, then each row's -, + and X)
+  function f.PadButtons()
+    local out = {}
+    for _, b in ipairs(P.sugButtons) do out[#out + 1] = b end
+    out[#out + 1] = P.clear
+    if P.route then out[#out + 1] = P.route end
+    for _, r in ipairs(P.rows) do
+      out[#out + 1] = r.minus
+      out[#out + 1] = r.plus
+      out[#out + 1] = r.remove
+    end
+    return out
+  end
+  if box.SetAltArrowKeyMode then box:SetAltArrowKeyMode(false) end
+  box:SetScript("OnArrowPressed", function(_, key) f.PadArrow(key) end)
+  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  box:SetScript("OnEnterPressed", function(self)
+    f.PadPick()
+    self:ClearFocus()
+  end)
+  box:SetScript("OnTextChanged", function()
+    f.sel = nil
+    Sh.RefreshResults()
+  end)
+  return P
 end
 
 -- The search's results for the box's text.
@@ -612,17 +752,20 @@ function Sh.RefreshResults()
     else
       b:Hide()
     end
+    if b.sel then b.sel:SetShown(Sh.window ~= nil and Sh.window.sel == i and b.id ~= nil) end
   end
   P.noMatch:SetShown(#list == 0 and #(text:gsub("^ +", "")) >= Sh.SEARCH_MIN)
 end
 
 -- The page's rows as the list and the bags have them now.
 function Sh.RefreshPage()
+  Sh.RefreshOptCount()
   local P = Sh.ui
   if not (P and P.rows) then return end
   local list = Sh.List()
+  P.offset = math.max(0, math.min(P.offset or 0, #list - #P.rows))
   for i, row in ipairs(P.rows) do
-    local e = list[i]
+    local e = list[P.offset + i]
     row.key = e and Sh.Key(e) or nil
     if e then
       local id = Sh.ItemsOf(e)[1]
@@ -642,6 +785,8 @@ function Sh.RefreshPage()
     end
   end
   P.empty:SetShown(#list == 0)
+  local below = #list - P.offset - #P.rows
+  P.more:SetText(below > 0 and Format(L["%d more: scroll the list"], below) or "")
   P.clear:SetEnabled(#list > 0)
   if P.RefreshRoute then P.RefreshRoute() end
   -- the suggestions: gold buttons, as many as fit on two lines

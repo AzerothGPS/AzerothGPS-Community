@@ -118,7 +118,8 @@ G.MENU_FLYOUTS = {
     section = L["Position and size"] },
   customSearch = { title = L["Search buttons"], keys = {}, page = "Quick buttons", section = L["Search buttons"] },
   -- (1.4.10: the Shopping List button's, Shopping.lua)
-  shopList = { title = L["Shopping List"], keys = { "shopButton", "shopBank", "shopAutoBuy", "shopRepair", "shopReminder" }, page = "Shopping",
+  shopList = { title = L["Shopping List"], action = { label = L["Edit List"],
+    run = function() if ns.Shopping then ns.Shopping.ShowWindow() end end }, keys = { "shopButton", "shopBank", "shopAutoBuy", "shopRepair", "shopReminder" }, page = "Routing",
     section = L["Shopping list"] },
 }
 -- (buttons sharing another's flyout: the Map Style group is Map View's; the leveling guides' routes, Leveling guides)
@@ -394,7 +395,7 @@ local function LinkLine(f)
   local hl = r:CreateTexture(nil, "HIGHLIGHT")
   hl:SetAllPoints()
   hl:SetColorTexture(1, 1, 1, 0.08)
-  r:SetScript("OnClick", function() G.FlyoutOpenOptions() end)
+  r:SetScript("OnClick", function(self) G.FlyoutLink(self) end)
   r.Refresh = function() end
   r.h = 22
   return r
@@ -444,6 +445,15 @@ function G.FlyoutStep(r, d)
   if f then f.idle = 0 end
   Changed(f)
   return true
+end
+-- A link line taken: its own action (the flyout shut first), else "All settings for this...".
+function G.FlyoutLink(r)
+  if r and r.run then
+    G.CloseMenuFlyout()
+    r.run()
+    return true
+  end
+  return G.FlyoutOpenOptions()
 end
 -- "All settings for this...": the flyout shut, Options at its page's section.
 function G.FlyoutOpenOptions()
@@ -657,6 +667,8 @@ function G.OpenMenuFlyout(id, owner)
   local used = {}
   local y = -32
   local rows = G.FlyoutRows(fid)
+  -- (a flyout's own action first, the Shopping List's Edit List: a line as the link's, its text its own)
+  if def.action then rows[#rows + 1] = { kind = "link", text = def.action.label, run = def.action.run } end
   rows[#rows + 1] = { kind = "link" }
   for _, spec in ipairs(rows) do
     local kind = spec.kind
@@ -671,6 +683,10 @@ function G.OpenMenuFlyout(id, owner)
       end
       r.spec = kind ~= "link" and spec or nil
       r.kind = kind
+      if kind == "link" then
+        r.run = spec.run
+        r.text:SetText(spec.text or L["All settings for this..."])
+      end
       r:ClearAllPoints()
       r:SetPoint("TOPLEFT", 8, y)
       r.y = y
@@ -750,7 +766,7 @@ function G.MenuFlyoutPad(has)
   end
   if has.select or has.yes or has.click then
     if not r then return G.FlyoutSelect(1) end
-    if r.kind == "link" then G.FlyoutOpenOptions() return true end
+    if r.kind == "link" then G.FlyoutLink(r) return true end
     G.FlyoutActivate(r)
     return true
   end

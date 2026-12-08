@@ -9723,6 +9723,8 @@ function G.TakeRightClick(b, id)
   b.agpsMenuId = id
   if G.FlyoutFor and G.FlyoutFor(id) then b.agpsRightClick = true end
 end
+-- A map menu button's Shift-click done by the controller's Select (Pad.MenuRun): the Shopping List's window.
+G.MENU_ALT_CLICK = { shopList = function() if ns.Shopping then ns.Shopping.ShowWindow() end end }
 function G.MenuRightClick(id, b)
   if G.ToggleMenuFlyout and G.FlyoutFor and G.FlyoutFor(id) then G.ToggleMenuFlyout(id, b) end
 end

@@ -143,12 +143,11 @@ def test_the_button_shows_in_town_only_and_can_be_hidden(sh):
         Sh.inTown = was
 
 
-def test_the_options_page_lists_the_items(sh):
+def test_the_list_window_lists_the_items(sh):
     lua, ns, Sh = sh
     Sh.Add(WATER, 5)
     _have(lua, WATER, 3)
-    ns.Options.ShowPage("Shopping")
-    ns.Options.Refresh()
+    Sh.ShowWindow()
     row = Sh.ui.rows[1]
     assert row._shown is True and "3 / 5" in str(row.count._text)
     assert Sh.ui.rows[2]._shown is False
@@ -157,4 +156,4 @@ def test_the_options_page_lists_the_items(sh):
     assert _list(Sh) == [(WATER, 10)]
     row.remove._scripts.OnClick(row.remove, "LeftButton")
     assert _list(Sh) == []
-    lua.execute("AzerothGPSOptions:Hide()")
+    Sh.window.Hide(Sh.window)

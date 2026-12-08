@@ -84,7 +84,7 @@ function Sh.BagsChanged()
   Sh.UpdateReminder()
 end
 
--- The option, on the Shopping list page after auto buy's and repair's.
+-- The option, in the Shopping list section (Options > Routing) after auto buy's and repair's.
 local more = Sh.BuildOptionsMore
 function Sh.BuildOptionsMore(ui, P)
   if more then more(ui, P) end

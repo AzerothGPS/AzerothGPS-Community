@@ -227,6 +227,8 @@ function K.Candidates()
   if vt then out[#out + 1] = vt end
   local lay = ns.Layers
   if lay and lay.finder and lay.finder.PadCount then out[#out + 1] = lay.finder end -- (a window over the map: first)
+  local sh = ns.Shopping and ns.Shopping.window -- (the Shopping List window, Shopping.lua)
+  if sh and sh.PadCount then out[#out + 1] = sh end
   local g = G()
   if g and g.searchPanel and g.searchPanel.PadCount then out[#out + 1] = g.searchPanel end
   return out

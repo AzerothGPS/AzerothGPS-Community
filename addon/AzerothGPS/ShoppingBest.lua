@@ -8,7 +8,7 @@
 -- buy from sells (Sh.BestTier, worked out each time: a level gained moves it up). It's bought as any item of that tier
 -- (Sh.BestItems: the route goes to their vendors, auto buy takes exactly those ids), and what's in the bags counts if
 -- it's that tier or better and usable (Sh.BestHave: the tier's level up to the player's).
--- Suggested on the Shopping list page: water and food for everyone, arrows or bullets for a hunter by the ranged weapon
+-- Suggested in the Shopping List window: water and food for everyone, arrows or bullets for a hunter by the ranged weapon
 -- (both when it can't tell).
 local _, ns = ...
 local L = ns.L
