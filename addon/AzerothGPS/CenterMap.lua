@@ -965,7 +965,12 @@ function CM.Frame(G)
     CM.Draw(G)
     return
   end
-  if CM.Pump(G) then S.growing = true end
+  -- (its share of the frame's total for every background job, Scheduler.lua)
+  local Sched = S.job and ns.Sched
+  local a = Sched and Clock()
+  local budget = Sched and Sched.Grant("center", CM.SLICE_MS) or nil
+  if CM.Pump(G, budget) then S.growing = true end
+  if Sched then Sched.Spent("center", Clock() - a, S.job ~= nil) end
   if S.growing and CM.Grow(G) then
     S.growing = nil
     S.drawNext = true

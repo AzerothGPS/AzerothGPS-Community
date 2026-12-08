@@ -757,7 +757,7 @@ function R.JoinOnto(nodes, edges, nRoads, base, joins)
     -- (and past the end of R.Pump's slice, R.SliceOver: a road's many points against crowded buckets)
     if ei % 200 == 0 or (ei % 8 == 0 and R.SliceOver and R.SliceOver()) then
       local co, main = coroutine.running()
-      if co and not main then coroutine.yield() end
+      if co and not main and not (ns.noYield and ns.noYield[co]) then coroutine.yield() end
     end
     local e = edges[ei]
     for i = 5, e[4] == 3 and 0 or #e - 3, 2 do -- (not onto a drop off a ledge: source 3)
@@ -779,7 +779,7 @@ function R.JoinOnto(nodes, edges, nRoads, base, joins)
   local function pause(i, every)
     if i % every == 0 then
       local co, main = coroutine.running()
-      if co and not main then coroutine.yield() end
+      if co and not main and not (ns.noYield and ns.noYield[co]) then coroutine.yield() end
     elseif every <= 50 and R.SliceOver and R.SliceOver() then -- (each join splits a road: by the clock too)
       coroutine.yield()
     end
@@ -1815,9 +1815,13 @@ end
 -- The extracted road network comes in pieces (roads the extraction lost, gates, towns).
 -- Inside a background job (a coroutine run by R.Pump): hand control back every `every`
 -- steps, so building the road data for a continent doesn't stall a frame.
+-- (and not inside a pcall in the job, Scheduler.lua's Sched.PCall: Lua 5.1 can't pause there, "attempt to yield across
+-- metamethod/C-call boundary"; the work goes on in the frame instead)
+local noYield = ns.noYield or setmetatable({}, { __mode = "k" })
+ns.noYield = noYield
 local function CanYield()
   local co, main = coroutine.running()
-  return co ~= nil and not main
+  return co ~= nil and not main and not noYield[co]
 end
 -- (and by the clock, issue #841: R.Pump's slice's end, `slice`; a loop's steps can cost far more than its `every`
 -- guessed (Bridges' 40 nodes in a city's crowded buckets were 13 ms here, 88 ms live, and the stutter watch paused
@@ -6751,7 +6755,9 @@ function R.Route(cont, sx, sy, tx, ty, opts)
     end
   end
   if legProvider and not R.preview then -- (a walk previewed, R.SetPreview: the Router's own roads, which have it)
-    local ok, got = pcall(legProvider, cont, sx, sy, tx, ty, opts or {})
+    -- (Sched.PCall: the provider may route itself, and a pause in there was "attempt to yield across" in Lua 5.1, the
+    -- leg dropped to the Router's own without a word)
+    local ok, got = (ns.Sched and ns.Sched.PCall or pcall)(legProvider, cont, sx, sy, tx, ty, opts or {})
     if ok and type(got) == "table" and type(got.pts) == "table" and #got.pts >= 4 and type(got.kinds) == "table" then
       return got
     end
