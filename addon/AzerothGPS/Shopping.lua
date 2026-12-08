@@ -82,7 +82,10 @@ function Sh.List()
   c.shopList = c.shopList or {}
   return c.shopList
 end
-function Sh.Key(e) return e and e.id and ("i:" .. e.id) or nil end
+function Sh.Key(e)
+  if e and e.best then return "b:" .. e.best end -- (Highest for my level's: its kind, ShoppingBest.lua)
+  return e and e.id and ("i:" .. e.id) or nil
+end
 function Sh.Find(key)
   for i, e in ipairs(Sh.List()) do
     if Sh.Key(e) == key then return e, i end
@@ -107,6 +110,7 @@ function Sh.DefaultWant(id)
 end
 -- The steps - and + take (Shift: ten of them).
 function Sh.Step(e)
+  if Sh.BestStep and e and e.best then return Sh.BestStep(e) end
   if e and e.id and Sh.CLASS_REAGENTS[e.id] then return 1 end
   return 5
 end

@@ -71,6 +71,7 @@ Data\NpcRoam.lua
 Data\NpcKnown.lua
 Data\Elites.lua
 Data\VendorItems.lua
+Data\ShopItems.lua
 Data\QuestNpcs.lua
 Data\DungeonQuests.lua
 Data\NpcNames\deDE.lua
@@ -152,6 +153,7 @@ Shopping.lua
 ShoppingRoute.lua
 ShoppingBuy.lua
 ShoppingRemind.lua
+ShoppingBest.lua
 Pad.lua
 PadKeys.lua
 Options.lua
