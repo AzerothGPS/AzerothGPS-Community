@@ -159,6 +159,9 @@ def cmd_watch_roads(args) -> int:
                         (ADDON_DIR / "Data" / "Capitals.lua").write_text(capitals_lua(cd, log=lambda *a: None, built=built),
                                                                          encoding="utf-8", newline="\n")
                         BFILE.write_text(buildings_lua(cd, log=lambda *a: None)[0], encoding="utf-8", newline="\n")
+                    # (the terrain's blocks, then the trip planner's baked walks the import reaches: a road import's PR
+                    # carries its own fresh Data/Walks.lua, test_baked_walks.py)
+                    _walks_after_import(args)
                     if args.no_install:  # (a release build being tested in game: left as it is)
                         print(f"{time.strftime('%H:%M:%S')} in the road data (not installed: --no-install)")
                     else:
@@ -169,6 +172,23 @@ def cmd_watch_roads(args) -> int:
         if args.once:
             return 0
         time.sleep(args.interval)
+
+
+def _walks_after_import(args) -> None:
+    """After a road import: Data/TerrainHPA.lua (hpa.refresh: the walls shipped in Roads.lua are in its blocks), then the
+    baked walks near the changed roads, walls and blocks (walkbake.refresh: only those, in --walk-workers processes, 2
+    by default, at below-normal priority: the road watcher's pickup imports on the PC Kooki3z plays on, where heavy runs
+    don't go; a few hundred walks take about half an hour that way), Data/Walks.lua and
+    app/azerothgps/data/walk_inputs.json written. Not with --no-walks."""
+    if getattr(args, "no_walks", False):
+        return
+    from . import walkbake
+    from .hpa import refresh as hpa_refresh
+
+    hpa_refresh()
+    res, n = walkbake.refresh(workers=max(1, getattr(args, "walk_workers", None) or 1), low=True)
+    walkbake.write(res)
+    print(f"{time.strftime('%H:%M:%S')} {n} baked walk(s) near the import baked again (Data/Walks.lua)")
 
 
 def _import_saved_entrances(wtf: Path) -> int:
@@ -210,6 +230,12 @@ def cmd_route_sweep(args) -> int:
     out = write_report(result, DATA / "debug" / "route-sweep")
     print(f"{len(result['flagged'])} flagged of {result['trips']} trips (seed {result['seed']}); details: {out}")
     return 0
+
+
+def cmd_walk_bake(args) -> int:
+    from .walkbake import run_cli
+
+    return run_cli(args)
 
 
 def cmd_ab_speed(args) -> int:
@@ -974,10 +1000,30 @@ def cmd_world_grid(args) -> int:
         regions = [tuple(int(v) for v in r.split(":")) for r in args.regions.split(",")]
         for c in conts:
             worldbake.bake_regions(c, regions, args.per, write=args.write)
-        return 0
+        return _walks_after(args, "the world grid's regions baked again")
     rows = [worldbake.bake(c, args.per, write=args.write) for c in conts]
     (DATA / "debug" / "worldgrid").mkdir(parents=True, exist_ok=True)
     (DATA / "debug" / "worldgrid" / f"bake_{args.per}.json").write_text(_json.dumps(rows, indent=1), encoding="utf-8")
+    return _walks_after(args, "the world grid baked again")
+
+
+def _walks_after(args, what: str) -> int:
+    """The baked walks (Data/Walks.lua) made fresh after the world grid's data was written: the walks near its changed
+    tiles, or all of a continent's for a new grid (walkbake.refresh, in --workers processes). Not with --no-walks, nor
+    for a bake written elsewhere (AGPS_WG_ADDONS_DIR)."""
+    import os as _os
+
+    if not getattr(args, "write", False) or getattr(args, "no_walks", False):
+        return 0
+    if _os.environ.get("AGPS_WG_ADDONS_DIR"):
+        print("walks: not refreshed (the grid was written outside this checkout): `agps walk-bake --refresh --write`")
+        return 0
+    from . import walkbake
+
+    print(f"walks: {what}, the baked walks it reaches again (`agps walk-bake --refresh --write`)")
+    res, n = walkbake.refresh(workers=max(1, getattr(args, "workers", 1) or 1))
+    out = walkbake.write(res)
+    print(f"walks: {n} baked again, wrote {out}")
     return 0
 
 
@@ -1945,6 +1991,20 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--keep-rows", type=Path, help="write the working tree's own rows here (CI keeps main's)")
     sp.set_defaults(fn=cmd_route_quality)
 
+    sp = sub.add_parser("walk-bake", help="the trip planner's walks between fixed places, routed now: Data/Walks.lua")
+    sp.add_argument("--write", action="store_true", help="write addon/AzerothGPS/Data/Walks.lua")
+    sp.add_argument("--shard", help="i/n: only the walks k with k %% n == i (a parallel bake)")
+    sp.add_argument("--out", help="the shard's walks to this JSON file")
+    sp.add_argument("--merge", nargs="+", help="the shards' JSON files: merged (with --write, written)")
+    sp.add_argument("--refresh", action="store_true", help="only the walks the data changed since the bake (with --write, "
+                                                           "baked and written; without, counted)")
+    sp.add_argument("--conts", help="continents, comma-separated (default 0,1,2991)")
+    sp.add_argument("--max-yd", type=float, default=5000, help="walks at most this far apart as the crow flies")
+    sp.add_argument("--limit", type=int, help="the first this many walks of the shard (a trial)")
+    sp.add_argument("--only", help="a JSON list of walks [cont, i, j, side] to bake (refresh's processes)")
+    sp.add_argument("--workers", type=int, default=1, help="--refresh: bake in this many processes")
+    sp.set_defaults(fn=cmd_walk_bake)
+
     sp = sub.add_parser("ab-speed", help="the same route trips timed on an older version (a git ref) and the working tree, "
                                          "in turns: Lua instructions and CPU time (a report, never a gate)")
     sp.add_argument("--against", default="HEAD", help="the git ref to compare with (CI: the PR's base)")
@@ -2177,7 +2237,9 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--trips", type=int, default=10000, help="check: trips")
     sp.add_argument("--landmarks", type=int, default=12, help="alt: landmarks per continent")
     sp.add_argument("--far", action="store_true", help="alt: also the far set (every fall; measured no gain, off)")
-    sp.add_argument("--write", action="store_true", help="write Data/WorldGrid<cont>.lua")
+    sp.add_argument("--write", action="store_true", help="write Data/WorldGrid<cont>.lua (bake: then the baked walks it "
+                    "reaches, Data/Walks.lua: `agps walk-bake --refresh --write` in --workers processes)")
+    sp.add_argument("--no-walks", action="store_true", help="bake --write: leave Data/Walks.lua stale (the test says so)")
     sp.add_argument("--walls", help="splice-walls: the walls' json (model-walls' data/debug/worldgrid/model_walls.json; "
                     "default the shipped Data/ModelWalls.lua)")
     sp.add_argument("--regions", help="bake: only these regions' folders, rx:ry by commas (with --cont; "
@@ -2298,6 +2360,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="also watch this WTF/Account folder, all of its road and wall edits counting (a client the "
                          "user plays on themselves); never its dungeons' ways in")
     sp.add_argument("--wtf", metavar="ACCOUNT_DIR", help="read this WTF/Account folder instead of the game's (a snapshot)")
+    sp.add_argument("--walk-workers", type=int, default=2,
+                    help="processes baking the walks an import reaches again (Data/Walks.lua), at below-normal "
+                         "priority (default 2: the import runs on a PC someone plays on)")
+    sp.add_argument("--no-walks", action="store_true",
+                    help="leave Data/Walks.lua stale after an import (test_baked_walks.py then names the command)")
     sp.set_defaults(fn=cmd_watch_roads)
 
     sp = sub.add_parser("city-places", help="heights of the capitals' service locations (Data/CityPlaces.lua) from NPC spawns")
