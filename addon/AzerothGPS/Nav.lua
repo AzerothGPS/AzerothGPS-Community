@@ -243,6 +243,7 @@ local function Copy(d)
     guideMoved = d.guideMoved, -- (the quests whose area its place moved in, its guide's step the same: N.GuideStepMoved)
     areaFallback = d.areaFallback, -- (its own place, moved to its quest's area's edge: N.CheckQuestAreaFallback)
     questie = d.questie, -- (Questie's "Set TomTom Target", Import.QuestieTarget)
+    follow = d.follow, followLost = d.followLost, -- (a group member followed, and not seen now: PartyFollow.lua)
     noHeight = d.noHeight, -- (a spot of Questie's data, no height of its own: its height guessed, QuestieData.lua)
     npcId = d.npcId, npcName = d.npcName, -- (an NPC's from the search or its pin: its creature id and name, the Target button's)
     listed = d.listed, -- (a trip in its listed order's, N.keepOrder)
@@ -10589,6 +10590,7 @@ end
 function N.StaysOnArrival(d)
   if not d or d.corpse then return false end
   if N.IsGuideStop(d) then return true end
+  if d.follow then return true end -- (a group member followed: the stop moves on with them, PartyFollow.lua)
   if d.boss and not d.bossDone then return true end
   if QuestingOn() and not d.questDone and (d.quest or (d.quests and StopQuests(d)[1])) then return true end
   return false

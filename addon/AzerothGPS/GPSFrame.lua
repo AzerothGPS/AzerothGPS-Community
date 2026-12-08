@@ -6748,6 +6748,7 @@ function G.party.io.members()
   return out
 end
 local partyPins = {}
+G.partyPins = partyPins -- (the controller's Select over one: Pad.ClickAt)
 -- A class's icon on `tex`: the game's own (the atlas classicon-<class>), else the class sheet cut to
 -- it (CLASS_ICON_TCOORDS); false when neither is there (old art missing here: a dot instead).
 G.CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
@@ -7248,13 +7249,18 @@ function G.DrawParty(cx, cy, rot, s, viewCont)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(self.name or "?", 1, 1, 1)
             GameTooltip:AddLine(self.raid and L["Raid member"] or L["Party member"], 0.7, 0.7, 0.7)
-            GameTooltip:AddLine(L["Right-click: ask for their route"], 0.8, 0.8, 0.8)
+            GameTooltip:AddLine(L["Double-click: route to them (the route follows them)"], 0.8, 0.8, 0.8)
+            GameTooltip:AddLine(L["Right-click: route to them, or ask for their route"], 0.8, 0.8, 0.8)
             GameTooltip:Show()
           end)
           -- (asked 2026-10-06: request a route in a party) right-click: ask them for theirs, after a yes here
-          b:RegisterForClicks("RightButtonUp")
+          b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+          -- (item 15, 1.4.10: a double-click, or the controller's A over it, routes to them as they move)
+          b:SetScript("OnDoubleClick", function(self)
+            if self.name and ns.PartyFollow then ns.PartyFollow.Start(self.name) end
+          end)
           b:SetScript("OnClick", function(self, button)
-            if button == "RightButton" and self.name then G.AskMemberForRoute(self.name) end
+            if button == "RightButton" and self.name then G.MemberChoice(self.name) end
           end)
           b:SetScript("OnLeave", GameTooltip_Hide)
           partyPins[n] = b
@@ -7264,6 +7270,7 @@ function G.DrawParty(cx, cy, rot, s, viewCont)
         local icon = G.ClassIcon(b.dot, m.class)
         if not icon then b.dot:SetColorTexture(r, g, bl, 1) end
         b.name, b.raid = m.name, m.raid
+        b.wx, b.wy = x, y -- (on the view's continent: the controller's Select over it, Pad.ClickAt)
         b:ClearAllPoints()
         -- (the class icon at G.ICON_PX and the ring round it, on whole pixels; times the map icons' size, Icon size,
         -- as the other icons: asked 2026-11-14, "party and raid icon scaling still looks off")
@@ -12097,6 +12104,22 @@ function G.InitMinimapReplace()
   G.mmBack = back
 end
 
+-- A right-click on a group member's icon (item 15, 1.4.10): route to them (the route follows them as they move:
+-- PartyFollow.lua), or ask them for their route. One question, its two answers the two ways; closed: neither.
+-- A controller's A and B answer it as any question (Pad.lua, ns.lastAsk).
+function G.MemberChoice(name)
+  local who = Ambiguate and Ambiguate(name, "none") or name
+  if not ns.Ask then return false end
+  G.confirmBox = G.Ask("AzerothGPSMemberChoice", Format(L["|cffffd100%s|r: route to them (the route follows them as they move), or ask them for their route?"], who),
+    L["Route to Them"], L["Ask for Their Route"], function()
+      if ns.PartyFollow then ns.PartyFollow.Start(name) end
+    end, function(clicked)
+      if not clicked then return end -- (closed, Escape: neither)
+      local ok, why = ns.Import.AskForRoute(name) -- (asked already: the answer was this)
+      if not ok and why then ns.Print(why) end
+    end)
+  return true
+end
 -- Ask a group member for their route (a right-click on their icon): "Ask <name> for their route?" first.
 function G.AskMemberForRoute(name)
   local who = Ambiguate and Ambiguate(name, "none") or name

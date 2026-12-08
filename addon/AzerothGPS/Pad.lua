@@ -1072,10 +1072,13 @@ function Pad.IconAt()
   -- (other addons' icons copied onto the map, OtherPins.lua: routed to as their double-click does; asked 2026-11-16,
   -- "if crosshairs are over an icon and route is selected, consider that the same as double click to route to it")
   local OP = ns.OtherPins
-  return OP and Near(OP.copies, function(b)
+  local other = OP and Near(OP.copies, function(b)
     if not b.wx or (b.cont and b.cont ~= (select(3, g.PadView()))) then return nil end
     return b.wx, b.wy
   end) or nil
+  if other then return other end
+  -- (a group member's icon: A routes to them as they move, as its double-click; item 15, 1.4.10)
+  return Near(g.partyPins, function(b) return b.wx, b.wy end)
 end
 -- Select at the crosshair: a route's Confirm Route first, while it shows (asked 2026-11-16: "After a route is set, allow
 -- the Select button to be used to Confirm Route"); else the icon under it clicked as the mouse would (a dungeon's entrance: its map), else the
