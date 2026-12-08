@@ -20702,7 +20702,7 @@ function G.LayoutGroupRows(panel, below, show)
       shown = shown + 1
       local row = G.groupRows[shown] or G.MakeGroupRow(panel)
       G.groupRows[shown] = row
-      row.qid = q.id
+      row.qid, row.action = q.id, nil
       row.text:SetText(Format(left and L["|cff9d9d9dLeft out:|r %s"]
         or (q.group and L["|cffb0b0b0Group quest:|r %s"] or L["|cffff4040Red quest:|r %s"]), q.title or "?"))
       row.button.label:SetText(left and L["Put Back"] or L["Leave Out"])
@@ -20713,6 +20713,23 @@ function G.LayoutGroupRows(panel, below, show)
       row:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
       row:Show()
     end
+  end
+  -- (and the Shopping List's leaving-town reminder, with Shop First: ShoppingRemind.lua)
+  local Sh = ns.Shopping
+  local remind = show and Sh and Sh.ReminderRow and Sh.ReminderRow()
+  if remind then
+    shown = shown + 1
+    local row = G.groupRows[shown] or G.MakeGroupRow(panel)
+    G.groupRows[shown] = row
+    row.qid, row.action, row.tipTitle, row.tip = nil, remind.action, remind.button, remind.tip
+    row.text:SetText(remind.text)
+    row.button.label:SetText(remind.button)
+    row.button:SetWidth(row.button.label:GetStringWidth() + 12)
+    row.button:SetShown(not G.NavBare())
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4 - (shown - 1) * G.GROUP_ROW_H)
+    row:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
+    row:Show()
   end
   for i = shown + 1, #G.groupRows do G.groupRows[i]:Hide() end
   return shown > 0 and shown * G.GROUP_ROW_H + 4 or 0
@@ -20736,9 +20753,18 @@ function G.MakeGroupRow(panel)
   hover:SetColorTexture(1, 1, 1, 0.15)
   b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   b.label:SetPoint("CENTER", 0, 0)
-  b:SetScript("OnClick", function() if row.qid then G.ToggleGroupQuest(row.qid) end end)
+  b:SetScript("OnClick", function()
+    if row.action then return row.action() end -- (a row of another kind: the Shopping List's reminder)
+    if row.qid then G.ToggleGroupQuest(row.qid) end
+  end)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    if row.action then
+      GameTooltip:SetText(row.tipTitle or "", 1, 1, 1)
+      if row.tip then GameTooltip:AddLine(row.tip, nil, nil, nil, true) end
+      GameTooltip:Show()
+      return
+    end
     local left = ns.Nav.QuestLeftOut(row.qid)
     GameTooltip:SetText(left and L["Put Back"] or L["Leave Out"], 1, 1, 1)
     GameTooltip:AddLine(left and L["Puts this quest back in your Quest Route."] or

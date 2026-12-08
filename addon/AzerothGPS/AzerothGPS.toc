@@ -151,6 +151,7 @@ Searches.lua
 Shopping.lua
 ShoppingRoute.lua
 ShoppingBuy.lua
+ShoppingRemind.lua
 Pad.lua
 PadKeys.lua
 Options.lua

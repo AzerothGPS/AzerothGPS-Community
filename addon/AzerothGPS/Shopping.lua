@@ -312,9 +312,9 @@ end
 ---------------------------------------------------------------------------------------------------------- in town
 -- Whether (x, y) on level `cont` is in a town: a capital (its city grid, or an underground city's level), a town of the
 -- player's own faction (its guards: Nav.OwnTowns), or a town the building grid has; or the game says the player rests
--- (an inn, a city).
-function Sh.InTownAt(cont, x, y)
-  if Safe(IsResting) then return true end
+-- (an inn, a city; not with `noRest`: a stop's spot, not the player's).
+function Sh.InTownAt(cont, x, y, noRest)
+  if not noRest and Safe(IsResting) then return true end
   if not (cont and x and y) then return false end
   local l = ns.CityLevels and ns.CityLevels[cont]
   if l and not l.instance then return true end

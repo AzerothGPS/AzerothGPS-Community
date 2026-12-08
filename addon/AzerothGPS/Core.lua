@@ -128,6 +128,7 @@ ns.DEFAULTS = {
     shopAutoBuy = false, -- the list's auto buy: off unless the player turns it on (ShoppingBuy.lua)
     shopSpendPct = 50, -- ... spending at most this percent of the money on hand at a vendor
     shopRepair = false, -- ... and a vendor who repairs in the route when the gear is worn
+    shopReminder = true, -- ... and the directions' reminder when a route leaves town with the list short (ShoppingRemind.lua)
     layerCity = true, -- city locations guards pointed out (trainers, bank, ...)
     layerInstances = true, -- dungeon and raid entrances (click one for its map, with its bosses)
     showDungeonPaths = true, -- a dungeon's dotted way through on its map (the map menu's Show Routes; GPS.DungeonPathsOn)

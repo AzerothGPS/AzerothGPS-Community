@@ -172,6 +172,7 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     _hover(_control(items["shopBank"]))
     _hover(_control(items["shopAutoBuy"]))
     _hover(_control(items["shopRepair"]))
+    _hover(_control(items["shopReminder"]))
     spend = next(c.control for c in O.settingControls.values() if str(c.key) == "shopSpendPct")
     _hover(spend)
     assert not _tab(O, "Shopping")

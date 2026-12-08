@@ -409,7 +409,7 @@ O.NEW_TAGS = {
   routeColorAllStops = "1.4.9", -- (Map: For all stops, under Route color; Kooki3z)
   -- 1.4.10
   flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
-  shopButton = "1.4.10", shopBank = "1.4.10", shopAutoBuy = "1.4.10", shopSpendPct = "1.4.10", shopRepair = "1.4.10", -- (Shopping list: the button in town, the bank counted; Kooki3z)
+  shopButton = "1.4.10", shopBank = "1.4.10", shopAutoBuy = "1.4.10", shopSpendPct = "1.4.10", shopRepair = "1.4.10", shopReminder = "1.4.10", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)

@@ -12,6 +12,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Route to a party member: right-click or double-click their icon on the map (or /agps routeto), and the route follows them as they move.
 - Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
 - Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
+- Leaving town with your shopping list short: the directions say so, with a Shop First button.
 
 ### Changed
 
