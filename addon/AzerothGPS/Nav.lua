@@ -5316,6 +5316,21 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
     end
     return secs, pending, guard
   end
+  -- (its seconds as the route shows them, N.TripSecs': the rides' times and the walks' own yards, none of the choosing
+  -- costs Time weighs them by (zones too high, blocked ground, guards, camps). 1.4.10, SPF parity: the choosing cost
+  -- picks the way, the time said is the real one; "saves 2 min" was the weighed difference)
+  local function RealSecs(plan, routes)
+    local secs = 0
+    for li, leg in ipairs(plan) do
+      if leg.ride then
+        secs = secs + (leg.ride[7] or 0)
+      elseif routes[li] then
+        if Unwalkable(routes[li]) then return math.huge end
+        secs = secs + (routes[li].length or 0) / walk
+      end
+    end
+    return secs
+  end
   local routes = WalkRoutes(legs, qx, qy, d, fixed, sz)
   local secs, pending, guard = Time(legs, routes)
   -- (a walk on it a long way round, N.WalkDetour, or past the other faction's guards (HOSTILE_RIDE_YD: the plan's walks
@@ -5384,7 +5399,10 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
       won = ridesSafe
       local risky = ridesSafe and { parts = { { cont = cont, pts = lr.pts, kinds = lr.kinds } } } or PlanParts(legs, routes)
       local safe = ridesSafe and PlanParts(legs, routes) or { parts = { { cont = cont, pts = lr.pts, kinds = lr.kinds } } }
-      risk = { key = N.RiskKey(d), towns = N.HostileOnRoute(risky), saved = math.abs(secs - walkSecs), ridesSafe = ridesSafe,
+      local walkReal = (noWalk or Unwalkable(lr)) and math.huge or (lr.length or 0) / walk
+      local saved = math.abs(RealSecs(legs, routes) - walkReal)
+      if saved == math.huge or saved ~= saved then saved = math.abs(secs - walkSecs) end
+      risk = { key = N.RiskKey(d), towns = N.HostileOnRoute(risky), saved = saved, ridesSafe = ridesSafe,
         safeRed = N.RedOnRoute(safe, sx, sy, cont), riskyRed = N.RedOnRoute(risky, sx, sy, cont) }
     else
       won = (ans and walkSafe) or (not ans and ridesSafe) or false
