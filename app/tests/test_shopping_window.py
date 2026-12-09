@@ -128,7 +128,7 @@ def test_shift_click_on_the_button_opens_the_window_and_a_plain_click_doesnt(sh)
     lua.execute("AGPS_SHOP_RC = AGPS_NS.Shopping.RouteClick; AGPS_NS.Shopping.RouteClick = function() AGPS_SHOP_CALLS[1] = AGPS_SHOP_CALLS[1] + 1 end")
     try:
         Sh.ButtonClick()
-        assert calls[1] == 1 and not Sh.window._shown
+        assert calls[1] == 1 and not (Sh.window and Sh.window._shown)  # (not made yet: run on its own)
         lua.execute("IsShiftKeyDown = function() return true end")
         Sh.ButtonClick()
         assert calls[1] == 1 and Sh.window._shown is True
@@ -202,11 +202,20 @@ def test_the_window_centers_on_the_map_its_opened_from_else_the_screen(sh):
         f = Sh.ShowWindow()
         assert on(f, "UIParent")
         f.Hide(f)
+        # (the game's world map with the GPS map in it: world-map mode; up without it, not a map of ours, item 243)
         lua.execute("if not WorldMapFrame then WorldMapFrame = CreateFrame('Frame') end; WorldMapFrame:Show()")
         f = Sh.ShowWindow()
-        assert on(f, "WorldMapFrame")
+        assert on(f, "UIParent")
         f.Hide(f)
-        lua.execute("AzerothGPSFrame:Show()")
+        was = ns.settings.gps.useWorldMap
+        ns.settings.gps.useWorldMap = True
+        try:
+            f = Sh.ShowWindow()
+            assert on(f, "WorldMapFrame")
+            f.Hide(f)
+        finally:
+            ns.settings.gps.useWorldMap = was
+        lua.execute("WorldMapFrame:Hide(); AzerothGPSFrame:Show()")
         f = Sh.ShowWindow()
         assert on(f, "AzerothGPSFrame")
     finally:

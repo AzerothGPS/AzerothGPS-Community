@@ -489,10 +489,10 @@ function Sh.ShowWindow()
   return f
 end
 -- Centered on the map it's opened from (Kooki3z 2026-12-08): the GPS map, the game's world map in world-map mode, else
--- the screen (from Options, or /agps shop with no map up).
+-- the screen (from Options, or /agps shop with no map up). Not the minimap square (item 243: it went to the screen's
+-- corner, cut off, as the map closed): ns.MapHost. Opened from the map, it closes with it (ns.MAP_POPUPS).
 function Sh.WindowAnchor()
-  local function Up(w) return w and w.IsShown and w:IsShown() and w or nil end
-  return Up(_G.AzerothGPSFrame) or Up(_G.WorldMapFrame) or UIParent
+  return ns.MapHost() or UIParent
 end
 function Sh.BuildWindow()
   local W = Sh.WIN_W

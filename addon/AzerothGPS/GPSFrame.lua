@@ -9530,6 +9530,16 @@ function G.WorldMapHosted()
   local wm = WorldMapFrame
   return wm.IsShown and wm:IsShown() and true or false
 end
+-- The map up as a map (item 243): the game's world map with the GPS map in it, else the AzerothGPS map's window while
+-- it shows as one. Not the minimap square (shown, but a minimap: the opened-out map closing puts the window back on
+-- it, in the screen's corner), nor the center map; nil with no map up. What a popup opened from the map is centered
+-- on (ns.CenterOnMap) and closes with (ns.Window's map popups, ns.MAP_POPUPS).
+function G.MapHost()
+  if G.clone then return nil end
+  if G.WorldMapHosted() then return rawget(_G, "WorldMapFrame") end
+  if frame and frame:IsShown() and not G.MinimapMode() and not G.center then return frame end
+  return nil
+end
 -- The box's size in the map window's own units (the world map has a scale of its own).
 function G.WorldMapSize()
   local box = G.WorldMapBox()
