@@ -3574,7 +3574,7 @@ local function BuildWindow()
   end
   header(L["Waypoints and sharing"])
   Key("acceptWay")
-  check(L["Accept TomTom /way commands"], L["/way lines typed or pasted in chat add stops to the route (several pasted lines at once become several stops). With TomTom installed, its waypoint is set too. Questie's \"Set TomTom Target\" adds a stop the same way."],
+  check(L["Accept TomTom /way commands"], L["/way lines typed or pasted in chat add stops to the route (several pasted lines at once become several stops). With TomTom installed, its waypoint is set too. Questie's \"Set TomTom Target\" adds a stop the same way. Without TomTom, addons and guides that set TomTom waypoints add stops too."],
     function() return GPS().acceptWay ~= false end, function(v) GPS().acceptWay = v end)
   Key("acceptMapPins")
   check(L["Map pin links add stops"], L["Clicking a map pin someone posted in chat (\"[Map Pin Location]\") adds a stop there. To share a spot yourself, Ctrl + left-click it on the map for the map pin (a diamond, the game's own waypoint), then Shift + left-click the pin; Ctrl + left-click it again removes it."],

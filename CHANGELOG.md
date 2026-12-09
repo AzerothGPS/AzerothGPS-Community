@@ -11,6 +11,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### New
 
+- Without TomTom installed, guides and addons that set TomTom waypoints add stops to your route.
 - Saved Routes: save your route under a name, then load, rename or delete it from a list (map menu, or /agps routes).
 - Guidelime Route and Dugi Route: follow each step of your Guidelime or Dugi guide, as with the other leveling guides.
 - Kaliel's Tracker: right-click a quest for Route Here.
