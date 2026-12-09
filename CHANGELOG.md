@@ -11,6 +11,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### New
 
+- Report a Problem: Mark the Map drops up to 20 marks (road missing, wall here, and more) that go with your report.
 - Turn boats, zeppelins or the Deeprun Tram off for all routes, and a "Permanent items only" option for teleports (Options > Routing).
 - New option: Fly instead of a long walk lets a flight win when it is a few minutes slower than walking (Options > Routing).
 - Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.
