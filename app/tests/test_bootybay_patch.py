@@ -114,3 +114,42 @@ def test_ian_strom_up_his_building_is_walked_to_on_his_floor(game):
         r, pts, fz = _route(lua, ns, start, IAN[:2], sz, IAN[2])
         assert math.dist(pts[-1], IAN[:2]) < 3, start
         assert fz and fz[-1] == pytest.approx(IAN[2], abs=2.5), (start, fz[-3:])
+
+
+# 1.4.10 (Kooki3z): routes to Gringer ended about 4 yd under his platform, in the tower's room under it, and to Krazek
+# the route never climbed. The patch's cell under each has two floors within CityGrid's FLOOR_Z (4 yd) of the NPC's
+# height, the platform and the room 4 yd under it, and both were the walk's ends: the room's, nearer from below, won.
+# CityGrid's FloorsNear keeps the floor nearest the height (OTHER_FLOOR_Z).
+KRAZEK = (-14453.3, 501.5, 26.4)
+IAN_STROM = (-14450.8, 509.7, 21.9)
+
+
+def test_gringer_is_reached_on_his_platform_not_the_room_under_it(game):
+    lua, ns = game
+    for start, sz in ((INN[:2], INN[2]), (IAN_STROM[:2], IAN_STROM[2]), ((-14426.2, 527.3), 5.2)):
+        r, pts, fz = _route(lua, ns, start, GRINGER[:2], sz, GRINGER[2])
+        assert math.dist(pts[-1], GRINGER[:2]) < 3, start
+        assert fz[-1] == pytest.approx(26.75, abs=1), (start, fz[-3:])  # (22.75 before: the room under him)
+    # (and from him, the route starts on his platform)
+    r, _pts, fz = _route(lua, ns, GRINGER[:2], INN[:2], GRINGER[2], INN[2])
+    assert fz[0] == pytest.approx(26.75, abs=1), fz[:3]
+
+
+def test_krazek_is_climbed_to(game):
+    lua, ns = game
+    for start, sz in ((IAN_STROM[:2], IAN_STROM[2]), (INN[:2], INN[2])):
+        r, pts, fz = _route(lua, ns, start, KRAZEK[:2], sz, KRAZEK[2])
+        assert math.dist(pts[-1], KRAZEK[:2]) < 3, start
+        assert fz[-1] == pytest.approx(26.5, abs=1), (start, fz[-3:])  # (23 before: the floor under him)
+        assert max(fz) - min(fz[:2]) > 3  # (it climbs)
+
+
+def test_floors_near_keeps_the_floor_at_the_height_not_the_one_under_it(game):
+    lua, ns = game
+    FPL, CG, BG = ns.FinePatch, ns.CityGrid, ns.BuildingGrid
+    reg = FPL.Region(0, *GRINGER[:2])
+    p = next(q for q in reg.places.values() if q.v == 1002)
+    c = FPL.Grid(p)
+    lx, ly = BG.ToFrame(p, *GRINGER[:2])
+    zs = sorted(f.z + p.z for f in CG.FloorsNear(c, lx, ly, GRINGER[2] - p.z).values())
+    assert zs and min(zs) > 25, zs

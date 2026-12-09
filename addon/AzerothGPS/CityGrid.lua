@@ -372,13 +372,29 @@ function CG.SurfacesAt(c, x, y, z)
 end
 
 -- The floors within FLOOR_Z of height z at (x, y): its cell's, else those of the cells END_NEAR_CELLS round it, nearest
--- (x, y) first (as SurfacesAt's, { s, ci, z, x, y }); none: {}.
+-- (x, y) first (as SurfacesAt's, { s, ci, z, x, y }); none: {}. In a cell with two floors within FLOOR_Z of z (a
+-- story over another, 4 yd up), only those within OTHER_FLOOR_Z of the nearest: the other is another floor. 1.4.10,
+-- Booty Bay's tower: Gringer's platform 26.75 yd and the room under it 22.75 yd were both "his" floor (26.4) and every
+-- route ended in the room under him; Krazek's, the floor under his, the route never climbed
+CG.OTHER_FLOOR_Z = 2
+local function NearestFloors(out, z)
+  local best = {}
+  for _, f in ipairs(out) do
+    local d = abs(f.z - z)
+    if not best[f.ci] or d < best[f.ci] then best[f.ci] = d end
+  end
+  local kept = {}
+  for _, f in ipairs(out) do
+    if abs(f.z - z) <= best[f.ci] + CG.OTHER_FLOOR_Z then kept[#kept + 1] = f end
+  end
+  return kept
+end
 function CG.FloorsNear(c, x, y, z)
   local out = {}
   for _, f in ipairs(CG.SurfacesAt(c, x, y, z)) do
     if abs(f.z - z) <= CG.FLOOR_Z then out[#out + 1] = f end
   end
-  if out[1] then return out end
+  if out[1] then return NearestFloors(out, z) end
   local i, j = floor((x - c.x0) / c.cell), floor((y - c.y0) / c.cell)
   for di = -CG.END_NEAR_CELLS, CG.END_NEAR_CELLS do
     for dj = -CG.END_NEAR_CELLS, CG.END_NEAR_CELLS do
@@ -396,6 +412,7 @@ function CG.FloorsNear(c, x, y, z)
       end
     end
   end
+  out = NearestFloors(out, z)
   table.sort(out, function(a, b)
     local da, db = Dist(x, y, a.x, a.y), Dist(x, y, b.x, b.y)
     return da < db or (da == db and a.s < b.s)

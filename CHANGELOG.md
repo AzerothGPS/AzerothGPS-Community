@@ -43,6 +43,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - "Risk enemy territory?" says the real time the shortcut saves, not the route planner's weighted estimate.
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.
+- Booty Bay: routes to Gringer and Krazek climb to their platform instead of ending on the floor under them.
 - Russian, Brazilian Portuguese, Traditional Chinese, Mexican Spanish and Korean text now uses the game's own words for banker, stable master, auctioneer and innkeeper.
 
 ## 1.4.9.3
