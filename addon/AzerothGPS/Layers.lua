@@ -2174,9 +2174,11 @@ function Lay.KnownPlaces(all)
     for ui in pairs(ns.CityPlaces or {}) do cities[ui] = true end
     for ui in pairs(ns.TownPlaces or {}) do cities[ui] = true end
   end
+  local breathe = ns.GPS and ns.GPS.SearchBreathe -- (in the search job: pauses when the frame's slice is used, item 239)
   for ui in pairs(cities) do
     local c = ns.CityPlaces and ns.CityPlaces[ui]
-    for _, p in ipairs(c or {}) do
+    for i, p in ipairs(c or {}) do
+      if breathe then breathe(i) end
       local x, y, pc = Lay.MapToWorld(ui, p[1] / 100, p[2] / 100)
       if x then add(p[3], c.city, x, y, Lay.CityLevelAt(pc, x, y) or pc, p[4], nil, ui) end
     end

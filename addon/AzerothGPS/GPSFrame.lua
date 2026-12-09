@@ -18151,7 +18151,8 @@ function G.ShippedNpcEntries(class)
   local profs = {}
   for _, p in ipairs(G.PROFESSIONS) do profs[p] = true end
   local out = {}
-  for _, n in ipairs(list) do
+  for i, n in ipairs(list) do
+    G.SearchBreathe(i) -- (made once, 40 ms: in the search job, in slices)
     if n.side == "B" or not fac or n.side == fac then
       local kinds = {}
       local function add(k) if k then kinds[#kinds + 1] = k end end
@@ -18506,6 +18507,17 @@ end
 -- rest's results to those there, by their place's or zone's name (a shipped NPC at its spawn there); those first,
 -- then what the whole text finds. The place names: the map's town and place labels, its zones and cities.
 G.SEARCH_PLACE_MIN = 3 -- letters: a place word typed shorter than this isn't taken as one
+G.SEARCH_DEBOUNCE = 0.2 -- seconds: keys typed faster than this run one search, this long after the last (item 239)
+G.SEARCH_BREATHE = 64 -- entries looked at between looks at the clock, in the search panel's background job
+-- (a pause of the search when the frame's slice of background work is used up: only inside a Router background
+-- job, as the search panel's "search"; called in the frame, as Quick Find's, it never pauses. Item 239)
+local function SearchBreathe(i)
+  if i % G.SEARCH_BREATHE == 0 then
+    local R = ns.Router
+    if R and R.SliceOver and R.SliceOver() then coroutine.yield() end
+  end
+end
+G.SearchBreathe = SearchBreathe -- (Layers' KnownPlaces too)
 function G.SearchPlaceNames()
   local set = G.searchPlaceSet
   if set then return set end
@@ -18708,6 +18720,7 @@ function G.SearchPlacesPlain(text, max)
     local Lay = ns.Layers
     local known, ids = Lay.KnownNpcsWithIds(generic)
     for k, n in ipairs(known) do
+      SearchBreathe(k)
       local s = Lay.ShippedFor and Lay.ShippedFor(ids[k], n)
       if s then
         learnedFor[s.id] = (ns.db.npcs and ids[k] and ns.db.npcs[ids[k]]) or n
@@ -18752,7 +18765,8 @@ function G.SearchPlacesPlain(text, max)
   local sold = not generic and G.VendorItemsTyped(q, words) or nil
   local npcWord, enemyWord = L["NPC"], L["Enemy"] -- (looked up once: thousands of entries)
   local EntryKindTyped = G.EntryKindTyped
-  for _, e in ipairs(all) do
+  for ai, e in ipairs(all) do
+    SearchBreathe(ai)
     local i = e.lower:find(q, 1, true)
     if not i and e.en then i = e.en:find(q, 1, true) end
     if e.shipped then e.sub = e.title or npcWord end -- (its place, once shown: below)
@@ -22367,10 +22381,35 @@ function G.Init()
   local Refresh
   -- (`again`: the same text put in order again, its first rows' travel times worked out (NearTravel, 1.4.10 item 7):
   -- the row highlighted stays on the same result)
+  local Show
+  -- (the search itself a background job, item 239: a pass over every place and NPC in the frame was 25-150 ms a
+  -- key with a route running. One job at a time; it searches the text the box has when it starts, and what it
+  -- finds is shown only if the box still says that, else it searches again. Tests (SYNC_WALKS): at once)
   Refresh = function(again)
-    local selected = again and panel.sel and results[panel.sel] or nil
+    local R = ns.Router
+    if R and R.Background and not R.SYNC_WALKS then
+      R.Background("search", function()
+        local t = box:GetText()
+        return { t, G.SearchPlaces(t, 8) }
+      end, function(res)
+        if not (res and panel:IsShown()) then return end
+        if box:GetText() ~= res[1] then -- (typed on since: searched again, unless a search after the last key is due)
+          if not panel.pending then Refresh() end
+          return
+        end
+        Show(again, res[1], res[2])
+      end, true, nil, function()
+        -- (dropped unfinished, a new trip's R.Reset or the like: searched again at the panel's next frame)
+        panel.pending, panel.keyAt = true, 0
+      end)
+      return
+    end
     local text = box:GetText()
-    results = G.SearchPlaces(text, 8)
+    Show(again, text, G.SearchPlaces(text, 8))
+  end
+  Show = function(again, text, found)
+    local selected = again and panel.sel and results[panel.sel] or nil
+    results = found
     panel.sel = nil -- (the text changed: no row highlighted till an arrow key or the mouse picks one)
     local NT = ns.NearTravel
     if NT then
@@ -22516,11 +22555,34 @@ function G.Init()
   panel.none:SetPoint("TOPLEFT", 16, -34)
   panel.none:SetText(L["No places by that name"]) -- (NPCs: the search button's tooltip says when they're found)
   panel.none:Hide()
-  box:SetScript("OnTextChanged", function()
+  -- (typing fast runs one search, SEARCH_DEBOUNCE after the last key, not one a key: each is a pass over every
+  -- place and NPC, and with a route running the garbage it makes cost frames. "searching results while on a
+  -- route running causes lag", Kooki3z 2026-12-09, item 239. The first key after a pause, and a box of one
+  -- letter or none, and text set rather than typed (userInput false) search at once; Enter, the arrows and the
+  -- controller's keyboard search what's typed first: G.SearchFlush)
+  box:SetScript("OnTextChanged", function(_, userInput)
     panel.idle = 0 -- typing keeps it open
     panel.changes = (panel.changes or 0) + 1
+    local now, last = GetTime(), userInput and panel.keyAt
+    panel.keyAt = userInput and now or nil
+    if last and now - last < G.SEARCH_DEBOUNCE and #(box:GetText() or "") > 1 then
+      panel.pending = true
+      if G.SetSearchHighlight then G.SetSearchHighlight(nil) end -- (the text changed: no row highlighted, as before)
+      return
+    end
+    panel.pending = nil
+    panel.searches = (panel.searches or 0) + 1
     Refresh()
   end)
+  function G.SearchFlush()
+    if not panel.pending then return false end
+    panel.pending = nil
+    panel.searches = (panel.searches or 0) + 1
+    Refresh()
+    return true
+  end
+  function G.SearchPending() return panel.pending == true end
+  function G.SearchesRun() return panel.searches or 0 end
   -- (the controller's on-screen keyboard, PadKeys.lua: its keys typed as the box's own, the results following; the
   -- game's SetText runs OnTextChanged itself, a stand-in may not. Kooki3z 2026-11-20: "can we add a qwerty keyboard to
   -- search for controller users?")
@@ -22531,6 +22593,7 @@ function G.Init()
       local f = box:GetScript("OnTextChanged")
       if f then f(box, true) end
     end
+    G.SearchFlush() -- (a key of the on-screen keyboard is one press each: searched at once, no wait, item 239)
     if box.SetCursorPosition then box:SetCursorPosition(#text) end
   end
   function G.SearchCount() return #results end
@@ -22543,6 +22606,7 @@ function G.Init()
     G.HealSearchPanel()
   end)
   panel:SetScript("OnUpdate", function(self, dt)
+    if self.pending and GetTime() - (self.keyAt or 0) >= G.SEARCH_DEBOUNCE then G.SearchFlush() end
     if self:IsMouseOver() or search:IsMouseOver() then
       self.idle = 0
     else
@@ -22562,6 +22626,7 @@ function G.Init()
     for k, r in ipairs(rows) do r.hl:SetShown(k == i and r:IsShown()) end
   end
   function G.SearchArrow(key)
+    G.SearchFlush()
     local n = #results
     if n == 0 or (key ~= "UP" and key ~= "DOWN") then return false end
     local i = panel.sel
@@ -22582,6 +22647,7 @@ function G.Init()
   end)
   -- Enter: the highlighted row, as a click on it (a Shift-click too); none highlighted, the first, as before
   function G.SearchPick()
+    if G.SearchFlush() then panel.sel = nil end -- (the text's own first row, not a stale one's)
     local r = panel.sel and rows[panel.sel]
     if r and r:IsShown() and r.entry then
       local click = r:GetScript("OnClick")
