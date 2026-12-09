@@ -5074,7 +5074,7 @@ G.eliteStrips, G.eliteStripN = {}, 0
 G.avRowL, G.avRowR = {}, {} -- (by row: the left ends, the right ends; reused)
 -- `clipR` (the round center map's radius): only what's inside that circle (nothing past it is seen), circles and
 -- spans wholly outside it left out.
-function G.AvoidedRows(circles, row, lim, out, clipR)
+function G.AvoidedRows(circles, row, lim, out, clipR, phase)
   local spare = out
   out = out or {}
   local nOut = 0
@@ -5096,7 +5096,12 @@ function G.AvoidedRows(circles, row, lim, out, clipR)
   for _, c in ipairs(circles) do
     y0, y1 = math.min(y0, c[2] - c[3]), math.max(y1, c[2] + c[3])
   end
-  y0, y1 = math.max(y0, -lim), math.min(y1, lim)
+  -- (the rows on a grid fixed to the world, `phase`: a row's top where the continent's origin falls, mod `row`; and
+  -- clipped at the view's edge by whole rows. From the lowest circle's bottom, or -lim, they moved with the view and the
+  -- circles in it, each layout cutting the circles into other rows and the outline wobbling; item 240)
+  if phase then y0 = phase + math.floor((y0 - phase) / row) * row end
+  if y0 < -lim then y0 = y0 + math.floor((-lim - y0) / row) * row end
+  y1 = math.min(y1, lim)
   if y1 <= y0 then return Done() end
   local n = math.ceil((y1 - y0) / row - 0.5)
   local byL, byR, cnt = G.avRowL, G.avRowR, {} -- (cnt[k]: row k's spans this call)
@@ -5327,8 +5332,15 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
   for i = framed + 1, G.avoidedUsed do G.avoidedPool[i]:Hide() end
   G.avoidedUsed = framed
   -- (each union's fill: one strip a span; the guards' red, the elites' gold)
-  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, rowLim, 1, anchor)
-  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, rowLim, 2, anchor)
+  -- (where the continent's origin falls on the screen, from the anchor: the rows' grid, G.AvoidedRows' `phase`)
+  local phase
+  if s and s > 0 then
+    local wx, wy = Geo.ScreenOffset(ax, ay, 0, 0)
+    local _, sy = Geo.Rotate(wx * s, wy * s, rot or 0)
+    phase = sy % G.AVOIDED_ROW_PX
+  end
+  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, rowLim, 1, anchor, phase)
+  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, rowLim, 2, anchor, phase)
   if anchor then
     anchor:SetPoint("CENTER", G.markLayer, "CENTER", 0, 0)
     G.avLay = { ax = ax, ay = ay, s = s, rot = rot, half = half, cont = cont, used = used, zones = G.AvoidedZoneList(zones) }
@@ -5371,13 +5383,13 @@ end
 -- The union of `circles` (screen pixels) filled in `color` at AVOIDED_ALPHA on the strips of `pool` (`shown` of them up
 -- before), `sub` their sublevel; returns how many are up now.
 G.avRowsOut, G.avPieces = {}, {} -- (the rows and a row's pieces: reused each redraw)
-function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub, anchor)
+function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub, anchor, phase)
   local n = 0
   if circles[1] and lineLayer and G.markLayer then
     local ml = anchor or G.markLayer -- (G.LayAvoided's anchor, else round the view)
     local cf = G.center and G.cf
     local clipR = cf and cf.round and cf.R > 0 and cf.R or nil -- (the round center map: only inside its circle)
-    for _, rw in ipairs(G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim, G.avRowsOut, clipR)) do
+    for _, rw in ipairs(G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim, G.avRowsOut, clipR, phase)) do
       -- (the center map: a row reaching its soft edge cut into pieces, each at its middle's fade; Kooki3z, in BRD:
       -- "the elite/enemy-area circles don't respect the circle (and corner) edge fade". One piece, whole, elsewhere)
       local pieces = G.center and G.CenterRowPieces(rw[2], rw[3], rw[1], G.avPieces) or nil

@@ -3526,6 +3526,10 @@ function R.HostileChanged()
   R.DropEliteLists() -- (the elite areas' lists, made from the guards')
   if R.Reset then R.Reset() end
 end
+-- The towns as R.HostileTowns has them, or nil if not worked out yet (the map's drawing: never worked out there)
+function R.HostileTownsReady(cont, side)
+  return hostileTowns[cont .. side]
+end
 function R.HostileTowns(cont, side)
   local key = cont .. side
   local town = hostileTowns[key]
