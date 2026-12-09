@@ -15,7 +15,7 @@ ns.AzerothPilot = A
 
 A.TICK = 0.5 -- s between looks at APR's arrow
 A.lastKey = nil -- the step place the route was last given (nil: none yet since turned on)
-A.OTHERS = { "RestedXP", "Zygor", "Polestar", "Questify", "OpenXP", "FlowUp" } -- (the other guide routes: one guide at a time)
+A.OTHERS = { "RestedXP", "Zygor", "Polestar", "Questify", "OpenXP", "FlowUp", "Guidelime", "Dugi" } -- (the other guide routes: one guide at a time)
 
 local function APR()
   local a = rawget(_G, "APR")

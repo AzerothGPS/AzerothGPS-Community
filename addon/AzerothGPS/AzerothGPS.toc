@@ -119,6 +119,9 @@ Questify.lua
 AzerothPilot.lua
 OpenXP.lua
 FlowUp.lua
+Guidelime.lua
+Dugi.lua
+KalielsTracker.lua
 WaypointUI.lua
 UIFont.lua
 Layers.lua

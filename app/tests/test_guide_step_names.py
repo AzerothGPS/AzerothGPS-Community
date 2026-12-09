@@ -28,7 +28,7 @@ def _start():
     lua.execute("AGPS_PRINTS = {} AGPS_NS.Print = function(m) AGPS_PRINTS[#AGPS_PRINTS + 1] = m end")
     cdb = ns.CharDB()
     for k in ("rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow",
-              "flowupFollow"):
+              "flowupFollow", "guidelimeFollow", "dugiFollow"):
         cdb[k] = False
     return lua, ns
 
@@ -74,6 +74,17 @@ GUIDES = {
         AGPS_FU_STEP({ s = { id = "s-089" }, m = 1429, x = 48, y = 40, wx = -8900.0, wy = 40.0 })
       """, "AGPS_FU_STEP({ s = { id = 's-089', plain = %s }, m = 1429, x = 48, y = 40, wx = -8900.0, wy = 40.0 })",
         "FlowUp: Step", "FlowUp"),
+    "guidelime": ("Guidelime", "guidelime", """
+        AGPS_GL = { mapID = 1411, x = 52, y = 44 }
+        GuidelimeArrow = { element = AGPS_GL }
+      """, "AGPS_GL.title = %s",
+        "Guidelime: Step", "Guidelime"),
+    "dugi": ("Dugi", "dugi", """
+        AGPS_DGW = { map = 1411, x = 52, y = 44, guideIndex = 89 }
+        CurrentTitle = "Durotar"
+        DugisGuideViewer = { GuideOn = function() return true end, DugisArrow = { waypoints = { AGPS_DGW } } }
+      """, "AGPS_DGW.desc = %s",
+        "Dugi: Step", "Dugi"),
 }
 
 
@@ -226,7 +237,7 @@ def test_the_directions_and_the_arrow_say_the_steps_text_and_a_rename_keeps_the_
     _settle(lua, ns)
     lua.execute("AGPS_ROUTE = AGPS_NS.Nav.route")
     lua.execute(GUIDES[name][3] % _lua_str("Turn in Wind Rider"))
-    if name == "questify":  # (Questify's place is keyed by its title: a new stop, so a new route)
+    if name in ("questify", "guidelime"):  # (their place is keyed by its title: a new stop, so a new route)
         g.Tick()
         assert str(_stop(ns, name).name) == "Turn in Wind Rider"
         return

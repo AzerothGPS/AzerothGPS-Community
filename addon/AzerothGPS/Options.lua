@@ -3490,7 +3490,7 @@ local function BuildWindow()
     { value = 2, text = "2" },
     { value = 3, text = "3" },
   }, function() return ns.GuideAhead and ns.GuideAhead.Count() or 1 end, function(v) GPS().guideStepsAhead = v end)
-  note(L["RestedXP and Zygor: the guide's next steps with a place become stops after the one you're on, in the guide's order. OpenXP: the next step only. Polestar, Questify, FlowUp and Azeroth Pilot share only the step you're on."])
+  note(L["RestedXP and Zygor: the guide's next steps with a place become stops after the one you're on, in the guide's order. OpenXP: the next step only. Polestar, Questify, FlowUp, Azeroth Pilot, Guidelime and Dugi share only the step you're on."])
   -- (2026-11-18: the Quest Route button's own options under its name, apart from the stops' order)
   header(L["Quest Route"])
   Key("questZoneOnly")

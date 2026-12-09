@@ -21,7 +21,7 @@ pytest.importorskip("lupa.lua51")
 import test_zygor as TZ  # noqa: E402
 
 RXP = "RXPG_ARROW = { element = { wx = 330.0, wy = 2270.0, instance = 0, step = { index = 3, active = true } } }"
-GUIDES = ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp")
+GUIDES = ("RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp", "Guidelime", "Dugi")
 
 
 def _game(rxp=False):

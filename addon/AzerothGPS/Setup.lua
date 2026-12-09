@@ -54,9 +54,11 @@ S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "
   "centerMapUnlocked", "questTrackedOnly", "questTurninsOnly", "questObjectivesOnly", "questLevelOrder",
   "questAutoReroute", "centerMapRotate", "volunteerRole" }
 -- (and the character's: the leveling guides' follow switches, CharDB)
-S.CHAR_KEYS = { "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow" }
+S.CHAR_KEYS = { "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow",
+  "dugiFollow" }
 S.GUIDES = { RestedXP = "rxpFollow", Zygor = "zygorFollow", Polestar = "polestarFollow", Questify = "questifyFollow",
-  AzerothPilot = "aprFollow", OpenXP = "openxpFollow", FlowUp = "flowupFollow" }
+  AzerothPilot = "aprFollow", OpenXP = "openxpFollow", FlowUp = "flowupFollow",
+  Guidelime = "guidelimeFollow", Dugi = "dugiFollow" }
 S.LOW_HZ = 10 -- (the performance page's low-end PC: redraws a second)
 S.SIZES = { { "small", L["Small"] }, { "medium", L["Medium"] }, { "large", L["Large"] } }
 
@@ -104,7 +106,7 @@ function S.GuideFollow()
 end
 -- On: the first loaded guide in S.GUIDE_ORDER followed, picked here by the player (a guide is never on by itself since
 -- 1.4.5), the others off (one guide at a time); off: all off.
-S.GUIDE_ORDER = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp" }
+S.GUIDE_ORDER = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp", "Guidelime", "Dugi" }
 function S.SetGuideFollow(v)
   local c = CDB()
   if not c then return end

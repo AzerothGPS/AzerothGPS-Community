@@ -18,7 +18,8 @@ def _start():
     ns.Nav.FUN = False
     lua.execute("AGPS_PRINTS = {} AGPS_NS.Print = function(m) AGPS_PRINTS[#AGPS_PRINTS + 1] = m end")
     cdb = ns.CharDB()
-    for k in ("rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow"):
+    for k in ("rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow",
+              "guidelimeFollow", "dugiFollow"):
         cdb[k] = False
     return lua, ns
 
@@ -176,7 +177,7 @@ def test_openxp_one_step_ahead_at_most():
 
 def test_the_guides_that_share_only_the_step_you_re_on_have_no_steps_ahead():
     lua, ns = _start()
-    for mod in ("Polestar", "Questify", "FlowUp", "AzerothPilot"):
+    for mod in ("Polestar", "Questify", "FlowUp", "AzerothPilot", "Guidelime", "Dugi"):
         assert ns[mod].Ahead is None, mod
     for mod in ("RestedXP", "Zygor", "OpenXP"):
         assert ns[mod].Ahead is not None, mod

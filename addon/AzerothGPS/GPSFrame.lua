@@ -22605,6 +22605,23 @@ function G.Init()
         if G.mapMenu then G.mapMenu:Hide() end
         ns.FlowUp.Toggle()
       end },
+    -- (1.4.10, item 13: Guidelime's and Dugi Guides' steps, read from their arrows; Guidelime.lua, Dugi.lua)
+    { id = "guidelimeRoute", icon = "Interface\\Icons\\INV_Misc_Book_09", label = L["Guidelime Route"],
+      tip = L["Routes to each step of your Guidelime guide in turn: the place Guidelime's arrow points at is your next stop, done when Guidelime checks it off (not by getting there), then on to the next. Click again to stop. Replaces the current route. (Shown with Guidelime installed)"],
+      when = function() return ns.Guidelime and ns.Guidelime.Available() end,
+      isOn = function() return ns.Guidelime and ns.Guidelime.On() end,
+      action = function()
+        if G.mapMenu then G.mapMenu:Hide() end
+        ns.Guidelime.Toggle()
+      end },
+    { id = "dugiRoute", icon = "Interface\\Icons\\INV_Misc_Book_11", label = L["Dugi Route"],
+      tip = L["Routes to each step of your Dugi guide in turn: the place Dugi's arrow points at is your next stop, done when Dugi checks it off (not by getting there), then on to the next. Click again to stop. Replaces the current route. (Shown with Dugi Guides installed)"],
+      when = function() return ns.Dugi and ns.Dugi.Available() end,
+      isOn = function() return ns.Dugi and ns.Dugi.On() end,
+      action = function()
+        if G.mapMenu then G.mapMenu:Hide() end
+        ns.Dugi.Toggle()
+      end },
     -- (1.4.10, Kooki3z 2026-12-07: "a button that pops up when players are in town, called Shopping List, that routes to
     -- vendors"; shown in town only, Shopping.lua's Sh.ButtonShown; its right-click its settings, MenuFlyouts.lua)
     -- (its icon drawn at every size, Data/IconSizes.lua: the same as Shopping.lua's Sh.ICON)
@@ -22760,7 +22777,7 @@ function G.Init()
   -- (the questing addons' routes, shown only with their addon loaded: on the bar to the right, always shown; asked
   -- 2026-11-16 for 1.3.5, "if using RestedXP or any of the supported questing addons, these buttons are always shown by
   -- default to the right")
-  G.QUICK_DEFAULT = { search = "menuUp", quickFind = "menuUp", mapLayers = "menuUp", import = "menuRight", questRoute = "menuRight", rxpRoute = "barRight", zygorRoute = "barRight", polestarRoute = "barRight", questifyRoute = "barRight", aprRoute = "barRight", openxpRoute = "barRight", flowupRoute = "barRight", shopList = "barRight", hearth = "menuRight", pauseRoute = "menuRight",
+  G.QUICK_DEFAULT = { search = "menuUp", quickFind = "menuUp", mapLayers = "menuUp", import = "menuRight", questRoute = "menuRight", rxpRoute = "barRight", zygorRoute = "barRight", polestarRoute = "barRight", questifyRoute = "barRight", aprRoute = "barRight", openxpRoute = "barRight", flowupRoute = "barRight", shopList = "barRight", guidelimeRoute = "barRight", dugiRoute = "barRight", hearth = "menuRight", pauseRoute = "menuRight",
     city = "hidden", styles = "hidden", gather = "menuUp", allOptions = "menuRight" }
   -- Groups: one button in the bar or menu; clicked, its buttons slide out beside it (to the
   -- right from a column going up, upward from a row going right).

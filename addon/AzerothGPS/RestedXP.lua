@@ -304,7 +304,7 @@ function X.Toggle()
     ns.Print(L["RestedXP Route: off."])
     return
   end
-  for _, k in ipairs({ "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp" }) do -- (one guide at a time)
+  for _, k in ipairs({ "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp", "Guidelime", "Dugi" }) do -- (one guide at a time)
     local g = ns[k]
     if g and g.On and g.On() then g.Toggle() end
   end

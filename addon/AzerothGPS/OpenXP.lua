@@ -19,7 +19,7 @@ ns.OpenXP = O
 
 O.TICK = 0.5 -- s between looks at OpenXP's step pin
 O.lastKey = nil -- the step place the route was last given (nil: none yet since turned on)
-O.OTHERS = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "FlowUp" } -- (the other guide routes: one guide at a time)
+O.OTHERS = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "FlowUp", "Guidelime", "Dugi" } -- (the other guide routes: one guide at a time)
 O.ICON_PREFIX = "interface\\addons\\openxp\\" -- (OpenXP's own media folder, lower case: how its pins' table is known)
 
 -- OpenXP 2.0 is loaded: its arrow frame (named "OpenXPArrow"; 1.x had none, it made RestedXP's).

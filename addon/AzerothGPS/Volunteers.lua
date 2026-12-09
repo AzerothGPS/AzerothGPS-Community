@@ -880,7 +880,8 @@ end
 V.CAPTURE_STOPS, V.CAPTURE_LEGS, V.CAPTURE_PARTS, V.CAPTURE_FLOORS, V.CAPTURE_ERRORS = 10, 12, 8, 10, 5
 V.CAPTURE_STACK_LINES, V.CAPTURE_PERF, V.CAPTURE_KEPT = 4, 5, 8
 V.GUIDES = { { "rxp", "RestedXP" }, { "zygor", "Zygor" }, { "openxp", "OpenXP" }, { "polestar", "Polestar" },
-  { "questify", "Questify" }, { "flowup", "FlowUp" }, { "apr", "AzerothPilot" } }
+  { "questify", "Questify" }, { "flowup", "FlowUp" }, { "apr", "AzerothPilot" },
+  { "guidelime", "Guidelime" }, { "dugi", "Dugi" } }
 local function Num(v)
   if type(v) ~= "number" then return v == nil and "-" or tostring(v) end
   if v == math.floor(v) then return string.format("%d", v) end
