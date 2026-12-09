@@ -265,8 +265,12 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
         reacts = [i["r"]["react"] for i in g if i["r"].get("react") is not None]
         if reacts and max(reacts) <= 3:
             # (WoW Forever's own enemies into Data/Mobs.lua, 1.4.8: volunteer_homes)
+            # (the regular game's, hostile to their reporters: their spot for the enemy ground, Data/Hostile.lua's
+            # circles at where WoW Forever has them; item 237)
+            fg = (getattr(shipped, "npc_info", {}).get(row["id"]) or {}).get("fg")
             return VH.decide_mob(d, row, g, trust, cont, mapid, prec, maps, shipped, approved, name_problem,
-                                 place_problem) or dict(d, cat="listed", why=["enemy NPC (Data/Mobs.lua is the dump's)"])
+                                 place_problem) or VH.decide_enemy_spot(d, row, trust, cont, mapid, prec, maps, shipped,
+                                                                        approved, place_problem, fg)                 or dict(d, cat="listed", why=["enemy NPC (Data/Mobs.lua is the dump's)"])
         level = level_of(cont, mapid)
         if level is None:
             return dict(d, cat="listed", why=["not on a map the NPC data has"])
@@ -788,7 +792,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
 
     # ship
     shipped_now = {"npcs": 0, "spots": 0, "places": 0}
-    homes_now = {"mobs": 0, "portals": 0, "entrances": 0, "flights": 0}  # (volunteer_homes)
+    homes_now = {"mobs": 0, "portals": 0, "entrances": 0, "flights": 0, "enemy_spots": 0}  # (volunteer_homes)
     for d in finds:
         if d["cat"] in ("ship_npc", "ship_station") and add_to_doc(doc, d):
             d["new_in_data"] = True
