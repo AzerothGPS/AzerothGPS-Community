@@ -1483,15 +1483,54 @@ end
 -- and those route `r` passes within ENEMY_NEAR_ROUTE_YD of (N.EnemyZonesNearRoute: the ones it bends round or walks by).
 N.ENEMY_NEAR_PLAYER_YD = 300
 N.ENEMY_NEAR_ROUTE_YD = 200
+-- Whole groups, held (item 240, Kooki3z 2026-12-09, a video by Razorfen Kraul: "the elite/enemy circles shift on the
+-- minimap as I move"): a circle near was picked one by one, so walking 300 yd changed the set 31 times, the union's
+-- outline growing and shrinking with it. Now a group (an elite area, or a town's guards once Router.HostileTowns has
+-- worked them out) shows whole when any of its circles is near, and stays till none is within ENEMY_NEAR_HOLD_YD more.
+N.ENEMY_NEAR_HOLD_YD = 100
+N.zoneNear = nil -- { key = continent and enemy side, groups = { [group] = true } }: the groups near the player
+function N.EnemyZoneGroup(list, towns, i) -- (a field: Nav's main chunk is at Lua's 200 locals)
+  local a = list.area and list.area[i]
+  if a then return "a" .. tostring(a) end
+  return towns and towns[i] or i
+end
 function N.EnemyZonesShown(cont, x0, y0, x1, y1, px, py, r)
   local all = N.EnemyZonesIn(cont, x0, y0, x1, y1)
   if not all[1] then return all end
   local near = N.EnemyZonesNearSteady(r, cont)
-  local P = N.ENEMY_NEAR_PLAYER_YD
+  local P, H = N.ENEMY_NEAR_PLAYER_YD, N.ENEMY_NEAR_HOLD_YD
+  local side = N.EnemySide and N.EnemySide()
+  local list = side and ns.Hostile and ns.Hostile[cont] and ns.Hostile[cont][side] or {}
+  local R = ns.Router
+  local towns = R and R.HostileTownsReady and R.HostileTownsReady(cont, side) or nil -- (never worked out in the frame)
+  local key = tostring(cont) .. "|" .. tostring(side)
+  local hold = px and N.zoneNear -- (the player on another continent: the hold left as it is)
+  if px and (not hold or hold.key ~= key) then
+    hold = { key = key, groups = {} }
+    N.zoneNear = hold
+  end
+  local was, show, seen = hold and hold.groups or {}, {}, {}
+  for _, z in ipairs(all) do
+    local g = N.EnemyZoneGroup(list, towns, z[4])
+    if px then
+      local d = math.sqrt((z[1] - px) ^ 2 + (z[2] - py) ^ 2) - z[3]
+      seen[g] = true
+      if d <= P or (was[g] and d <= P + H) then show[g] = true end
+    end
+  end
+  if px then
+    -- (the groups near the player from now on: those near now, and those held not in this box at all, another map's)
+    local now = {}
+    for g in pairs(show) do now[g] = true end
+    for g in pairs(was) do
+      if not seen[g] then now[g] = true end
+    end
+    hold.groups = now
+  end
   local out = {}
   for _, z in ipairs(all) do
-    local d = px and math.sqrt((z[1] - px) ^ 2 + (z[2] - py) ^ 2) - z[3]
-    if (d and d <= P) or (near and near[z[4]]) then out[#out + 1] = z end
+    -- (near the route, each circle as before: the route doesn't move as the player walks, so they stay put)
+    if show[N.EnemyZoneGroup(list, towns, z[4])] or (near and near[z[4]]) then out[#out + 1] = z end
   end
   return out
 end

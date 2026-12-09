@@ -91,14 +91,20 @@ def test_only_the_zones_near_the_player_or_the_route_show(game):  # noqa: F811
             assert abs(lst[i + 1] - wy) - lst[i + 2] <= 200 + 1e-6
         far = [z[4] for z in allin.values() if abs(z[2] - wy) - z[3] > 200]
         assert far and not any(i in shown for i in far)  # (the town's far side not drawn)
-        # (standing in the town, no route: those within 300 yd of the player)
+        # (standing in the town, no route: those within 300 yd of the player, each with its whole group (item 240:
+        # the town's guards, worked out by the routing, or an elite area), so the outline stays put as they walk)
         N.route = None
+        N.zoneNear = None
         _at(lua, x, y)
         n = G.LayAvoided(x, y, 1, 0, 1.0, 600)
         assert n > 0
+        side = N.EnemySide()
+        towns = ns.Router.HostileTownsReady(1, side)
+        group = lambda j: N.EnemyZoneGroup(lst, towns, j)  # noqa: E731
+        near_groups = {group(j) for j in range(1, len(lst) - 1, 3)
+                       if ((lst[j] - x) ** 2 + (lst[j + 1] - y) ** 2) ** 0.5 - lst[j + 2] <= 300 + 1e-6}
         for i in range(1, n + 1):
-            j = G.avoidedPool[i].agpsI
-            assert ((lst[j] - x) ** 2 + (lst[j + 1] - y) ** 2) ** 0.5 - lst[j + 2] <= 300 + 1e-6
+            assert group(G.avoidedPool[i].agpsI) in near_groups
     finally:
         N.route = None
         st.showAvoided = True
