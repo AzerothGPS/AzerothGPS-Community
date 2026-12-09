@@ -1623,6 +1623,31 @@ def cmd_place_names(args) -> int:
     return 0
 
 
+def cmd_locale_glossary(args) -> int:
+    """The translation glossary: the game's own words for its terms in each language (data/locale_glossary.json), and
+    the locale files' translations that miss one."""
+    from .localeglossary import GLOSSARY, LOCALES, build, load, misses, read_tables, write
+    from .paths import data_dir
+
+    if args.write or not GLOSSARY.exists():
+        tables, sources = read_tables(data_dir(), Path(args.wow_path), args.product, fetch=args.fetch)
+        glossary = build(tables, sources)
+        for loc, how in glossary["sources"].items():
+            print(f"  {loc}: {how}")
+        if args.write:
+            write(glossary)
+            print(f"wrote {GLOSSARY} ({len(glossary['terms'])} terms)")
+    else:
+        glossary = load()
+    n = 0
+    for loc in LOCALES:
+        for term, word, en, tr in misses(glossary, loc):
+            n += 1
+            print(f"{loc} {term} -> {word}: {en!r} = {tr!r}")
+    print(f"{n} translations miss the game's word")
+    return 0
+
+
 def cmd_vendors(args) -> int:
     """What each shipped vendor sells, for the search (Data/VendorItems.lua)."""
     from .paths import data_dir
@@ -2461,6 +2486,15 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("npc-names", help="the shipped NPCs' names in each client language (Data/NpcNames/, AzerothCore)")
     sp.add_argument("--write", action="store_true")
     sp.set_defaults(fn=cmd_npc_names)
+
+    sp = sub.add_parser("locale-glossary", help="the game's own words for its terms in each language "
+                        "(app/azerothgps/data/locale_glossary.json, the client's GlobalStrings and item names), and the "
+                        "translations that miss one")
+    sp.add_argument("--write", action="store_true")
+    sp.add_argument("--fetch", action="store_true", help="get the languages the client lacks from wago.tools")
+    sp.add_argument("--wow-path", default=str(DEFAULT_WOW))
+    sp.add_argument("--product", default=PRODUCT)
+    sp.set_defaults(fn=cmd_locale_glossary)
 
     sp = sub.add_parser("place-names", help="the shipped places' names in each client language (Data/PlaceNames/, "
                         "WMOAreaTable and AreaTable)")

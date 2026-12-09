@@ -1,0 +1,204 @@
+{
+ "build": "1.60.1.71309",
+ "sources": {
+  "deDE": "wago.tools 1.60.1.71309",
+  "enUS": "the local client's CASC + wago.tools 1.60.1.71309",
+  "esES": "wago.tools 1.60.1.71309",
+  "esMX": "the local client's CASC + wago.tools 1.60.1.71309",
+  "frFR": "wago.tools 1.60.1.71309",
+  "koKR": "wago.tools 1.60.1.71309",
+  "ptBR": "the local client's CASC + wago.tools 1.60.1.71309",
+  "ruRU": "wago.tools 1.60.1.71309",
+  "zhCN": "wago.tools 1.60.1.71309",
+  "zhTW": "wago.tools 1.60.1.71309"
+ },
+ "terms": [
+  {
+   "term": "Hearthstone",
+   "table": "ItemSparse",
+   "key": 6948,
+   "text": {
+    "enUS": "Hearthstone",
+    "deDE": "Ruhestein",
+    "esES": "Piedra de hogar",
+    "esMX": "Piedra de hogar",
+    "frFR": "Pierre de foyer",
+    "koKR": "귀환석",
+    "ptBR": "Pedra de Regresso",
+    "ruRU": "Камень возвращения",
+    "zhCN": "炉石",
+    "zhTW": "爐石"
+   }
+  },
+  {
+   "term": "Flight Master",
+   "table": "GlobalStrings",
+   "key": "MINIMAP_TRACKING_FLIGHTMASTER",
+   "text": {
+    "enUS": "Flight Master",
+    "deDE": "Flugmeister",
+    "esES": "Maestro de vuelo",
+    "esMX": "Maestro de vuelo",
+    "frFR": "Maître de vol",
+    "koKR": "비행 조련사",
+    "ptBR": "Mestre de voo",
+    "ruRU": "Распорядитель полетов",
+    "zhCN": "飞行管理员",
+    "zhTW": "飛行管理員"
+   }
+  },
+  {
+   "term": "Innkeeper",
+   "table": "GlobalStrings",
+   "key": "MINIMAP_TRACKING_INNKEEPER",
+   "text": {
+    "enUS": "Innkeeper",
+    "deDE": "Gastwirt",
+    "esES": "Tabernero",
+    "esMX": "Tabernero",
+    "frFR": "Aubergiste",
+    "koKR": "여관주인",
+    "ptBR": "Estalajadeiro",
+    "ruRU": "Хозяин таверны",
+    "zhCN": "旅店老板",
+    "zhTW": "旅店老闆"
+   }
+  },
+  {
+   "term": "Stable Master",
+   "table": "GlobalStrings",
+   "key": "MINIMAP_TRACKING_STABLEMASTER",
+   "text": {
+    "enUS": "Stable Master",
+    "deDE": "Stallmeister",
+    "esES": "Maestro de establos",
+    "esMX": "Maestro de establos",
+    "frFR": "Maître des écuries",
+    "koKR": "야수 관리인",
+    "ptBR": "Mestre de estábulo",
+    "ruRU": "Хозяин стойл",
+    "zhCN": "兽栏管理员",
+    "zhTW": "獸欄管理員"
+   }
+  },
+  {
+   "term": "Auctioneer",
+   "table": "GlobalStrings",
+   "key": "MINIMAP_TRACKING_AUCTIONEER",
+   "text": {
+    "enUS": "Auctioneer",
+    "deDE": "Auktionator",
+    "esES": "Subastador",
+    "esMX": "Subastador",
+    "frFR": "Commissaire-priseur",
+    "koKR": "경매인",
+    "ptBR": "Leiloeiro",
+    "ruRU": "Аукционер",
+    "zhCN": "拍卖师",
+    "zhTW": "拍賣師"
+   }
+  },
+  {
+   "term": "Banker",
+   "table": "GlobalStrings",
+   "key": "MINIMAP_TRACKING_BANKER",
+   "text": {
+    "enUS": "Banker",
+    "deDE": "Bankier",
+    "esES": "Banquero",
+    "esMX": "Banquero",
+    "frFR": "Banquier",
+    "koKR": "은행원",
+    "ptBR": "Banqueiro",
+    "ruRU": "Банкир",
+    "zhCN": "银行职员",
+    "zhTW": "銀行職員"
+   }
+  },
+  {
+   "term": "Mailbox",
+   "table": "GlobalStrings",
+   "key": "MINIMAP_TRACKING_MAILBOX",
+   "text": {
+    "enUS": "Mailbox",
+    "deDE": "Briefkasten",
+    "esES": "Buzón",
+    "esMX": "Buzón",
+    "frFR": "Boîte aux lettres",
+    "koKR": "우체통",
+    "ptBR": "Caixa de correio",
+    "ruRU": "Почтовый ящик",
+    "zhCN": "邮箱",
+    "zhTW": "郵箱"
+   }
+  },
+  {
+   "term": "Herbalism",
+   "table": "GlobalStrings",
+   "key": "HERBALISM",
+   "text": {
+    "enUS": "Herbalism",
+    "deDE": "Kräuterkunde",
+    "esES": "Herboristería",
+    "esMX": "Herboristería",
+    "frFR": "Herboristerie",
+    "koKR": "약초채집",
+    "ptBR": "Herborismo",
+    "ruRU": "Травничество",
+    "zhCN": "草药学",
+    "zhTW": "草藥學"
+   }
+  },
+  {
+   "term": "Mining",
+   "table": "GlobalStrings",
+   "key": "MINING",
+   "text": {
+    "enUS": "Mining",
+    "deDE": "Bergbau",
+    "esES": "Minería",
+    "esMX": "Minería",
+    "frFR": "Minage",
+    "koKR": "채광",
+    "ptBR": "Mineração",
+    "ruRU": "Горное дело",
+    "zhCN": "采矿",
+    "zhTW": "採礦"
+   }
+  },
+  {
+   "term": "Skinning",
+   "table": "GlobalStrings",
+   "key": "SKINNING",
+   "text": {
+    "enUS": "Skinning",
+    "deDE": "Kürschnerei",
+    "esES": "Desuello",
+    "esMX": "Desuello",
+    "frFR": "Dépeçage",
+    "koKR": "무두질",
+    "ptBR": "Esfolamento",
+    "ruRU": "Снятие шкур",
+    "zhCN": "剥皮",
+    "zhTW": "剝皮"
+   }
+  },
+  {
+   "term": "Fishing",
+   "table": "GlobalStrings",
+   "key": "FISHING",
+   "text": {
+    "enUS": "Fishing",
+    "deDE": "Angeln",
+    "esES": "Pesca",
+    "esMX": "Pesca",
+    "frFR": "Pêche",
+    "koKR": "낚시",
+    "ptBR": "Pesca",
+    "ruRU": "Рыбная ловля",
+    "zhCN": "钓鱼",
+    "zhTW": "釣魚"
+   }
+  }
+ ]
+}
