@@ -1121,7 +1121,9 @@ function Pad.ClickAt()
       end
     end
   end
-  return g.CaveClick and g.CaveClick(0, 0) or false
+  if g.CaveClick and g.CaveClick(0, 0) then return true end
+  -- (a quest's area at the crosshair: its info panel, as the mouse's right-click; item 226)
+  return ns.QuestPanel and ns.QuestPanel.ClickArea(true) or false
 end
 -- View Controls: the controller drawn with its controls (Options' diagram, O.MakePadDiagram) over the map's middle on
 -- the box's dark tint, SHOW_SECONDS then faded out over FADE_SECONDS; again: from the start.

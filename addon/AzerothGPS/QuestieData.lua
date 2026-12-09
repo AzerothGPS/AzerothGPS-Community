@@ -122,6 +122,28 @@ function QZ.Npc(id)
   return v
 end
 
+-- Quest `id`'s text in Questie's data (the quest info panel's, QuestPanel.lua, for a quest the game's log has no text
+-- for): { name, level, text = its objectives text's lines }, or nil. Not kept: read only when the panel opens.
+function QZ.QuestText(id)
+  if not QZ.Enabled() then return nil end
+  id = tonumber(id)
+  local db = id and QZ.DB()
+  if not db then return nil end
+  local name = Query(db, "Quest", id, "name")
+  if type(name) ~= "string" or name == "" then return nil end
+  local level = Query(db, "Quest", id, "questLevel")
+  local text = {}
+  local raw = Query(db, "Quest", id, "objectivesText")
+  if type(raw) == "table" then
+    for _, s in ipairs(raw) do
+      if type(s) == "string" and s ~= "" then text[#text + 1] = s end
+    end
+  elseif type(raw) == "string" and raw ~= "" then
+    text[1] = raw
+  end
+  return { name = name, level = type(level) == "number" and level > 0 and level or nil, text = text }
+end
+
 -- Object `id` (a mailbox, a chest a quest is turned in at): { id, name, spots }, or nil. Kept.
 function QZ.Object(id)
   if not QZ.Enabled() then return nil end
