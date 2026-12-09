@@ -185,20 +185,29 @@ function Sh.RouteClick()
   end
   return Sh.MakeRoute()
 end
+-- Said in chat once: the same line again within SAY_AGAIN s isn't (item 248: "your list is empty" came twice).
+Sh.SAY_AGAIN = 2
+function Sh.Say(text)
+  local now = GetTime and GetTime() or 0
+  if Sh.said == text and now - (Sh.saidAt or -1e9) < Sh.SAY_AGAIN then return false end
+  Sh.said, Sh.saidAt = text, now
+  ns.Print(text)
+  return true
+end
 function Sh.MakeRoute()
   local N = ns.Nav
   local repair = Sh.RepairWanted ~= nil and Sh.RepairWanted()
   if #Sh.List() == 0 and not repair then
-    ns.Print(L["Shopping List: your list is empty. Add items in Options > Routing > Shopping list > Edit List."])
+    Sh.Say(L["Shopping List: your list is empty. Add items in the Shopping List window."])
     Sh.OpenList()
     return false
   end
   local stops, missing, needs = Sh.ShopStops()
   if #missing > 0 then
-    ns.Print(Format(L["Shopping List: no vendor on this continent sells %s."], Sh.NeedNames(missing)))
+    Sh.Say(Format(L["Shopping List: no vendor on this continent sells %s."], Sh.NeedNames(missing)))
   end
   if (not needs or #needs == 0) and #stops == 0 then
-    ns.Print(L["Shopping List: you have everything on your list."])
+    Sh.Say(L["Shopping List: you have everything on your list."])
     return false
   end
   if #stops == 0 then return false end
@@ -210,7 +219,9 @@ function Sh.MakeRoute()
   if ns.GPS and ns.GPS.mapMenu then ns.GPS.mapMenu:Hide() end
   local ok = N.SetStops(all, true)
   if ok then
-    ns.Print(Format(L["Shopping List: route to %d vendors for %d items."], #stops, #(needs or {}) - #missing))
+    local items = #(needs or {}) - #missing
+    Sh.Say(#stops == 1 and Format(L["Shopping List: route to 1 vendor for %d items."], items)
+      or Format(L["Shopping List: route to %d vendors for %d items."], #stops, items))
   end
   if ns.GPS and ns.GPS.RefreshQuick then ns.GPS.RefreshQuick() end
   return ok and true or false
