@@ -245,21 +245,50 @@ function S.Top(text)
   end
   return nil
 end
--- Clicked: its top result the destination (as picking it in the search); said in chat when there's none.
+-- S.Top, then `cb(found, elsewhere)`: a common kind typed, the quickest of it to get to (its few nearest worked out
+-- first: G.QuickFindNearestThen, NearTravel, 1.4.10 item 7); else at once.
+function S.TopThen(text, cb)
+  local G = ns.GPS
+  if not (G and G.SearchPlacesPlain) then return cb(nil) end
+  local words = {}
+  for w in G.SearchLower(text):gmatch("%S+") do words[#words + 1] = w end
+  for _, k in ipairs(G.GENERIC_KINDS or {}) do
+    if G.KindTyped(words, k) then
+      if G.QuickFindNearestThen then
+        return G.QuickFindNearestThen(text, function(found, elsewhere)
+          if found then return cb(found) end
+          if elsewhere then return cb(nil, true) end
+          for _, e in ipairs(G.SearchPlacesPlain(text, 50)) do
+            if e.x and e.cont then return cb(e) end
+          end
+          cb(nil)
+        end)
+      end
+      break
+    end
+  end
+  cb(S.Top(text))
+end
+-- Clicked: its top result the destination (as picking it in the search); said in chat when there's none. Returns the
+-- result picked when it was picked at once (the quickest of a kind may be worked out first: S.TopThen).
 function S.Run(r)
   local G = ns.GPS
   if not G or G.Held() then return nil end
-  local found, elsewhere = S.Top(S.Text(r))
-  if not found then
-    if elsewhere and G.QuickFindNoneHere then
-      G.QuickFindNoneHere(S.Name(r))
-    else
-      ns.Print(Format(L["Quick Find: nothing found for %s."], S.Name(r)))
+  local picked
+  S.TopThen(S.Text(r), function(found, elsewhere)
+    if not found then
+      if elsewhere and G.QuickFindNoneHere then
+        G.QuickFindNoneHere(S.Name(r))
+      else
+        ns.Print(Format(L["Quick Find: nothing found for %s."], S.Name(r)))
+      end
+      return
     end
-    return nil
-  end
-  if G.PickSearchEntry then G.PickSearchEntry(found) end
-  return found
+    picked = found
+    if G.PickSearchEntry then G.PickSearchEntry(found) end
+    if ns.NearTravel and G.QuickFindCandidates then ns.NearTravel.SayBetter(found, G.QuickFindCandidates(S.Text(r))) end
+  end)
+  return picked
 end
 
 -- The places a search can go, in the order its dropdowns list them, and their names (the long ones in the lists, the

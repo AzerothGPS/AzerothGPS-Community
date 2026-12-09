@@ -176,7 +176,7 @@ def test_sharp_arrow_from_the_valley_of_strength_finds_trakgen_first(horde):
         res = _search(ns, text)
         assert res and str(res[0].name) == "Trak'gen", (text, [str(e.name) for e in res])
         assert str(res[0].sub) == "Sells Sharp Arrow, Orgrimmar", str(res[0].sub)
-        yds = [e.yd for e in res if e.npc and e.yd is not None]
+        yds = [ns.NearTravel.OrderYards(e, e.yd) for e in res if e.npc and e.yd is not None]
         assert yds == sorted(yds), text  # (nearest first)
     milk = _search(ns, "ice cold milk")
     assert milk and all("Sells Ice Cold Milk" in str(e.sub) for e in milk if e.npc)

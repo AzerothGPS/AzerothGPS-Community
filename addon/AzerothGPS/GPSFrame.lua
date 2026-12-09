@@ -18383,9 +18383,12 @@ end
 -- A search row's text: its icon, a mob's levels (G.MobLevelLabel), its name, the yards and the grey text. (The yards
 -- before the grey text since 1.4.2: after it, a long place's "Tailor, Shen'dar Village..." cut them off the row, and
 -- only the short rows showed how far they were; Kooki3z 2026-11-27.)
+-- (1.4.10, item 7: the time there once worked out, NearTravel, after the yards: "320 yd (1m 05s)")
 function G.SearchRowText(e)
+  local away = e.yd and ("  " .. ns.Nav.FormatDistance(e.yd)) or ""
+  if e.yd and e.secs then away = away .. " (" .. ns.Nav.FormatTime(e.secs) .. ")" end
   return string.format("%s%s%s%s  |cff9d9d9d%s|r", e.tex and ("|T" .. e.tex .. ":14:14|t ") or "",
-    G.MobLevelLabel(e), e.name, e.yd and ("  " .. ns.Nav.FormatDistance(e.yd)) or "", e.sub or "")
+    G.MobLevelLabel(e), e.name, away, e.sub or "")
 end
 -- The search list's Pin button (asked 2026-11-14): search entry `e` (an NPC or a city place) pinned for good
 -- (Pins.AddFromSearch), on its floor: where floors there are told by under or over a cave's ground (G.PinFloors'
@@ -18824,9 +18827,13 @@ function G.SearchPlacesPlain(text, max)
   local pu, pv
   if px and pc then pu, pv = Geo.WorldFraction(pc, px, py) end
   local key, est, land = {}, {}, {}
+  -- (on the player's land by travel time once worked out, NearTravel's NT.OrderYards (as yards walked); else by yards,
+  -- 1.4.10 item 7. `secs`: that time, shown in the row)
+  local NT = ns.NearTravel
   for _, e in ipairs(found) do
+    e.secs = e.yd and NT and NT.Secs(e) or nil
     if e.yd then
-      key[e], est[e] = e.yd, 0
+      key[e], est[e] = NT and NT.OrderYards(e, e.yd) or e.yd, 0
     else
       local u, v
       if pu and e.cont and e.x then u, v = Geo.WorldFraction(e.cont, e.x, e.y) end
@@ -22142,15 +22149,28 @@ function G.Init()
       return
     end
     Pick(self.entry)
+    if self.entry and self.entry.better then ns.Print(self.entry.better) end -- (NearTravel: a better one close by)
   end
   local function PinClick(self)
     panel.idle = 0
     G.PinSearchEntry(self:GetParent().entry)
   end
   local Refresh
-  Refresh = function()
-    results = G.SearchPlaces(box:GetText(), 8)
+  -- (`again`: the same text put in order again, its first rows' travel times worked out (NearTravel, 1.4.10 item 7):
+  -- the row highlighted stays on the same result)
+  Refresh = function(again)
+    local selected = again and panel.sel and results[panel.sel] or nil
+    local text = box:GetText()
+    results = G.SearchPlaces(text, 8)
     panel.sel = nil -- (the text changed: no row highlighted till an arrow key or the mouse picks one)
+    local NT = ns.NearTravel
+    if NT then
+      -- (a better one close by among the rows: in the row's tooltip; and said when it's picked)
+      for _, e in ipairs(results) do e.better = NT.HintText(NT.Better(e, results)) end
+      NT.Want(results, text, function()
+        if panel:IsShown() and box:GetText() == text then Refresh(true) end
+      end)
+    end
     local eff = panel.GetEffectiveScale and panel:GetEffectiveScale() or 1
     for i, e in ipairs(results) do
       local r = rows[i]
@@ -22175,10 +22195,13 @@ function G.Init()
           panel.idle = 0
           G.SetSearchHighlight(self.index)
           local shift = G.SearchHint(self.entry)
-          if not shift then return end -- (no tooltip, as before, unless another addon says what a Shift-click does)
+          local better = self.entry and self.entry.better -- (NearTravel: a better one close by, 1.4.10 item 7)
+          -- (no tooltip, as before, unless another addon says what a Shift-click does, or a better one is close by)
+          if not (shift or better) then return end
           GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
           GameTooltip:SetText(self.entry.name, 1, 1, 1)
-          GameTooltip:AddLine(Format(L["Shift-click: %s"], shift), 0.4, 0.8, 1)
+          if better then GameTooltip:AddLine(better, 1, 0.82, 0, true) end
+          if shift then GameTooltip:AddLine(Format(L["Shift-click: %s"], shift), 0.4, 0.8, 1) end
           GameTooltip:Show()
         end)
         r:SetScript("OnLeave", GameTooltip_Hide)
@@ -22223,6 +22246,11 @@ function G.Init()
     panel:SetHeight(36 + #results * 18 + extra)
     panel.none:SetShown(extra > 0)
     G.PlaceSearchLevels() -- (rows made just now: over the panel too)
+    if selected then
+      for i, e in ipairs(results) do
+        if e == selected then G.SetSearchHighlight(i) break end
+      end
+    end
   end
   -- The box, the rows and their Pin buttons over the panel itself, by level: each set to the panel's own + 1 (+ 2 for a
   -- Pin), not left to follow it. (A player on 1.4.8: "I can't click on the search result ... the only thing that
@@ -22352,6 +22380,7 @@ function G.Init()
       return
     end
     Pick(results[1])
+    if results[1] and results[1].better then ns.Print(results[1].better) end
   end
   box:SetScript("OnEnterPressed", function() G.SearchPick() end)
   box:SetScript("OnEscapePressed", function() panel:Hide() end)
@@ -24592,15 +24621,18 @@ end
 -- Isle, an island of its own, "nearest" innkeeper, vendor or class trainer was a mainland one and routed off the
 -- isle): nil and the first of those, never the stop; the player is told (G.QuickFindNoneHere). Where the player's
 -- spot isn't known, the first found.
+-- (1.4.10, item 7: the nearest by travel time once worked out, NearTravel.lua's NT.OrderYards; else by its yards)
 function G.QuickFindNearest(kind)
   local words = {}
   for w in kind:gmatch("%S+") do words[#words + 1] = w end
-  local best, elsewhere, memo = nil, nil, {}
+  local best, bestKey, elsewhere, memo = nil, nil, nil, {}
   local px, _, pc = Geo.PlayerWorld()
+  local NT = ns.NearTravel
   for _, e in ipairs(G.SearchPlacesPlain(kind, G.QUICK_FIND_MAX)) do
     if e.x and e.cont and G.EntryKindTyped(words, e, memo) then
       if e.yd then
-        if not best or not best.yd or e.yd < best.yd then best = e end
+        local k = NT and NT.OrderYards(e, e.yd) or e.yd
+        if not best or not bestKey or k < bestKey then best, bestKey = e, k end
       elseif not (px and pc) then
         best = best or e
       else
@@ -24610,6 +24642,29 @@ function G.QuickFindNearest(kind)
   end
   if best then return best end
   return nil, elsewhere
+end
+-- Quick Find's candidates of `kind` on the player's continent or island, nearest first by their order key (travel
+-- time once worked out, else yards): the first few are worked out before one is picked (NearTravel's NT.QuickNearest).
+function G.QuickFindCandidates(kind)
+  local words = {}
+  for w in kind:gmatch("%S+") do words[#words + 1] = w end
+  local out, key, memo = {}, {}, {}
+  local NT = ns.NearTravel
+  for _, e in ipairs(G.SearchPlacesPlain(kind, G.QUICK_FIND_MAX)) do
+    if e.x and e.cont and e.yd and G.EntryKindTyped(words, e, memo) then
+      out[#out + 1] = e
+      key[e] = NT and NT.OrderYards(e, e.yd) or e.yd
+    end
+  end
+  table.sort(out, function(a, b) return key[a] < key[b] end)
+  return out
+end
+-- Quick Find's nearest of `kind` by travel time, then `cb(found, elsewhere)`: at once when worked out already, else
+-- once its few nearest are (NearTravel, at most NT.WAIT_SECS); without NearTravel, at once by yards.
+function G.QuickFindNearestThen(kind, cb)
+  local NT = ns.NearTravel
+  if NT and NT.QuickNearest then return NT.QuickNearest(kind, cb) end
+  cb(G.QuickFindNearest(kind))
 end
 -- The name of the land level `level` is on: its continent's ("Kalimdor"), else the one zone of an island with no
 -- continent map ("Zephras Isle"), in the game's language; nil when there's no map of it.
@@ -24656,14 +24711,20 @@ function G.QuickFindClick(e)
     G.SetQuickFindOpen(false)
     return ns.Searches.Run(e.row)
   end
-  local found, elsewhere = G.QuickFindNearest(e.kind)
   G.SetQuickFindOpen(false)
-  if not found then
-    if elsewhere then G.QuickFindNoneHere(e.label) else ns.Print(Format(L["Quick Find: nothing found for %s."], e.label)) end
-    return nil
-  end
-  if G.PickSearchEntry then G.PickSearchEntry(found) end
-  return found
+  local picked
+  -- (the quickest to get to, its few nearest worked out first: NearTravel, 1.4.10 item 7; and a better one close by
+  -- said in chat)
+  G.QuickFindNearestThen(e.kind, function(found, elsewhere)
+    if not found then
+      if elsewhere then G.QuickFindNoneHere(e.label) else ns.Print(Format(L["Quick Find: nothing found for %s."], e.label)) end
+      return
+    end
+    picked = found
+    if G.PickSearchEntry then G.PickSearchEntry(found) end
+    if ns.NearTravel then ns.NearTravel.SayBetter(found, G.QuickFindCandidates(e.kind)) end
+  end)
+  return picked
 end
 -- An entry right-clicked: the search open with its word typed (in the addon's language), all of them nearest first.
 function G.QuickFindSearch(e)

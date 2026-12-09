@@ -52,7 +52,8 @@ def _check_nearest_first(ns, res, spot):
     here = [e for e in res if _here(ns, e, spot)]
     assert res[:len(here)] == here, [str(e.name) for e in res]
     yds = [e.yd for e in here]
-    assert all(y is not None for y in yds) and yds == sorted(yds), yds
+    keys = [ns.NearTravel.OrderYards(e, e.yd) for e in here]  # (by travel time where worked out: 1.4.10)
+    assert all(y is not None for y in yds) and keys == sorted(keys), yds
     for e in here:
         row = str(ns.GPS.SearchRowText(e))
         shown = str(ns.Nav.FormatDistance(e.yd))

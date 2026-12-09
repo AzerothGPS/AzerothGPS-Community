@@ -126,6 +126,7 @@ QuestieData.lua
 MapExtras.lua
 CenterMap.lua
 GPSFrame.lua
+NearTravel.lua
 QuestWays.lua
 MenuFlyouts.lua
 OtherPins.lua

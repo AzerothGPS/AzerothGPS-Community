@@ -208,7 +208,7 @@ def test_ammo_vendors_are_told_by_their_titles(qf):
         assert npcs, word
         for e in npcs:
             assert want in [str(k) for k in e.kinds.values()], (word, str(e.name), str(e.title))
-        yds = [e.yd for e in npcs if e.yd is not None]
+        yds = [ns.NearTravel.OrderYards(e, e.yd) for e in npcs if e.yd is not None]
         assert yds == sorted(yds), word
 
 
@@ -218,16 +218,18 @@ def test_a_click_adds_the_nearest_of_its_kind_as_a_stop(qf):
     _class(lua, "Mage", "MAGE")  # (Brill's mage trainer; the buttons are made for every class, shown by it)
     for kind in COMMON + ["arrows", "bullets"]:
         ns.Nav.Clear()
-        res = G.SearchPlaces(kind, 30)
-        words = kind.split()
-        of_kind = [res[i] for i in range(1, len(res) + 1)
-                   if G.EntryKindTyped(lua.table(*words), res[i]) and res[i].yd is not None]
-        nearest = min(of_kind, key=lambda e: e.yd)
-        want = (str(nearest.name), nearest.x, nearest.y)
         G.SetQuickFindOpen(True, None)
         b = G.quickFindButtons[kind]
         b._scripts.OnClick(b, "LeftButton")
         G.ConfirmRoute()
+        # (the quickest to get to since 1.4.10, item 7: by travel time once worked out, the click's own work; else by
+        # yards. NearTravel.lua, test_nearest_by_travel_1410.py)
+        res = G.SearchPlaces(kind, 30)
+        words = kind.split()
+        of_kind = [res[i] for i in range(1, len(res) + 1)
+                   if G.EntryKindTyped(lua.table(*words), res[i]) and res[i].yd is not None]
+        nearest = min(of_kind, key=lambda e: ns.NearTravel.OrderYards(e, e.yd))
+        want = (str(nearest.name), nearest.x, nearest.y)
         assert G.quickFindOpen is False, kind  # (shut)
         assert len(ns.Nav.stops) == 1, kind
         s = ns.Nav.stops[1]
@@ -285,8 +287,10 @@ def test_right_click_fills_the_search_box(qf):
         rows = [w for w in lua.eval("AGPS_WIDGETS").values()
                 if same(w._parent, panel) and w.entry is not None and w._shown]
         assert len(rows) >= 2, kind
-        yds = [r.entry.yd for r in rows if r.entry.npc and r.entry.yd is not None]
-        assert yds == sorted(yds), kind  # (nearest first)
+        # (nearest first: by travel time where worked out, its first rows, since 1.4.10; else by yards. NearTravel.lua)
+        yds = [ns.NearTravel.OrderYards(r.entry, r.entry.yd) for r in sorted(rows, key=lambda r: r.index)
+               if r.entry.npc and r.entry.yd is not None]
+        assert yds == sorted(yds), kind
         panel.Hide(panel)
     # the Search Places button hidden: said so
     gps = ns.settings.gps
