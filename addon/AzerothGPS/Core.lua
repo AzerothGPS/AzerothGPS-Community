@@ -201,6 +201,7 @@ ns.DEFAULTS = {
     stutterPause = true, -- routing cut back, then paused, when it makes the game stutter (Nav.RouteWork)
     stopsAhead = 3, -- stops routed and drawn on the map at a time (1 to Nav.PLAN_AHEAD); the next come in as they're reached
     avoidHostile = true, -- routes keep away from the other faction's guards (their towns)
+    avoidNoGo = true, -- routes keep out of the player's own no-go areas (NoGo.lua, drawn from the map menu; 1.4.10)
     avoidElites = true, -- routes keep away from elite enemy areas (Data/Elites.lua; item 91, Router.EliteMin)
     eliteOffset = -10, -- ... those whose elites' top level is at least the player's plus this (Router.ELITE_OFFSET_MIN to MAX)
     showAvoided = true, -- the guard zones a route goes around, drawn red on the map (item 63c); the elite areas gold

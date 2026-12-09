@@ -19,7 +19,7 @@ from test_options import HOME  # noqa: E402
 # (firstStopMarker, routeColorAllStops: 1.4.9's First stop's raid icon and For all stops, Options > Map)
 GPS_KEYS = """acceptMapPins acceptShared acceptWay allowSwim alpha approachZoom arrivalEffect arrow arrowBg arrowCombatAlpha
 arrowEase arrowHz arrowLocked arrowPoint arrowPx arrowShown arrowSide arrowSize arrowSnap arrowStyle arrowTattoo arrowTilt
-arrowToStop autoPauseRouting autoPauseSeconds avoidElites avoidHighZones avoidHostile buildingGrid centerMapAlpha
+arrowToStop autoPauseRouting autoPauseSeconds avoidElites avoidHighZones avoidHostile avoidNoGo buildingGrid centerMapAlpha
 centerMapArt centerMapArtOutside centerMapFade centerMapKeep centerMapOutlines centerMapRotate centerMapShape
 centerMapShapeAuto centerMapSize centerMapToggle centerMapToggleCombat centerMapUnlocked centerMapX centerMapY
 centerMapZoom charm charmSwing cityGrid cityIconSize cityKeepOrder clickThroughCombat clickThroughMoving collectorReminder

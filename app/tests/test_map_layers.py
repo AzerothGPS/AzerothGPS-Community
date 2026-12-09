@@ -316,7 +316,9 @@ def test_its_groups_and_their_toggles_are_quick_buttons_out_of_it(gps):
     for g in G.LAYER_GROUPS.values():
         t = _open_group(lua, G, str(g.id))
         ids = [str(i) for i in t.subMembers.values()]
-        assert ids == ["layer_" + str(i) for i in g.layers.values()]
+        # (Route's flyout ends with Draw a No-Go Area after its layers: item I, Kooki3z 2026-12-08)
+        extra = ["nogo"] if str(g.id) == "route" else []
+        assert ids == ["layer_" + str(i) for i in g.layers.values()] + extra
         for j, sid in enumerate(ids):
             b = _quick(G, sid).button
             # (its own flyout the other way: a column up from its button, as Quick Find's Ammo)
@@ -326,7 +328,7 @@ def test_its_groups_and_their_toggles_are_quick_buttons_out_of_it(gps):
         for o in G.LAYER_GROUPS.values():
             if o.id != g.id:
                 assert not _quick(G, "layer_" + str(o.layers[1])).button._shown
-        grouped += [i[len("layer_"):] for i in ids]
+        grouped += [i[len("layer_"):] for i in ids if i not in extra]
     assert sorted(grouped) == sorted(LAYERS) == sorted(str(e.id) for e in G.MAP_LAYERS.values())
     # each layer a setting of the player's, saved with the others (in the defaults, on)
     for e in G.MAP_LAYERS.values():

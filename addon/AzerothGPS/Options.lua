@@ -408,6 +408,7 @@ O.NEW_TAGS = {
   firstStopMarker = "1.4.9", -- (Map: First stop's raid icon; Kooki3z)
   routeColorAllStops = "1.4.9", -- (Map: For all stops, under Route color; Kooki3z)
   -- 1.4.10
+  avoidNoGo = "1.4.10", -- (Routing, after Avoid elite enemy areas: Avoid my no-go areas; NoGo.lua, Track C item 17)
   useBoats = "1.4.10", useZeppelins = "1.4.10", useTram = "1.4.10", -- (Routing, Ways to travel: each kind on or off; item 12)
   teleportsPermanentOnly = "1.4.10", -- (Routing, under Use class teleports and teleport items: Permanent items only)
   flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
@@ -3343,6 +3344,28 @@ local function BuildWindow()
     L["An area is avoided when its elites are at least your level plus this many: at -10, a level 45 character avoids elites of level 35 and up."])
   eliteSlider:SetWidth(330) -- (its long name and the value beside it)
   O.eliteSlider = eliteSlider
+  -- (1.4.10, Track C item 17: the player's own no-go areas, drawn from the map menu's Draw a No-Go Area; NoGo.lua.
+  -- Off: kept, drawn faint, not avoided. The button: every one removed, asked first)
+  Key("avoidNoGo")
+  check(L["Avoid my no-go areas"], L["Routes keep out of the areas you drew with Draw a No-Go Area in the map menu (on every character), going around them. A route still goes in when you or a stop are inside one. Right-click an area's edge on the map to remove it."],
+    function() return GPS().avoidNoGo ~= false end, function(v)
+      GPS().avoidNoGo = v
+      if ns.NoGo then ns.NoGo.Changed() end
+    end)
+  do
+    local rmTip = L["Removes every no-go area you drew. You're asked first."]
+    local rm = Button(page, L["Remove All No-Go Areas"], 200, function() if ns.NoGo then ns.NoGo.AskClear() end end)
+    rm:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetText(L["Remove All No-Go Areas"], 1, 1, 1)
+      GameTooltip:AddLine(rmTip, nil, nil, nil, true)
+      GameTooltip:Show()
+    end)
+    rm:SetScript("OnLeave", GameTooltip_Hide)
+    place(rm, 30, 4)
+    O.removeNoGoButton = rm -- (the tests)
+    controls[#controls + 1] = function() rm:SetEnabled(ns.db.noGo ~= nil and ns.db.noGo[1] ~= nil) end
+  end
   -- (item 63c, Kooki3z 2026-11-24: the guard zones the route goes around, drawn; on by default. Item 98, 2026-11-25: every
   -- enemy zone in view, with or without a route, so not under "avoid" any more; the saved key kept. Item 91: the elite
   -- areas avoided too, gold)
