@@ -20,6 +20,7 @@ local HELP = {
   L["/agps arrow on|off       (turn-by-turn direction arrow window)"],
   L["/agps import             (paste TomTom /way lines as stops; copy or send your route)"],
   L["/way [zone] x y [text]   (add a stop; several pasted lines = several stops; with TomTom too)"],
+  L["/agps routes | saveroute [name] | loadroute <name>  (your saved routes: the list, save the route, load one)"],
   L["/agps seamless [on|off|check|spots|explored on|off]  (on: the OpenMap map style, off: Terrain; check: the art's offsets and blend; spots: well-known places on its art; explored: only the explored areas)"],
   L["/agps poi taxi|poi|labels on|off (points of interest on the map)"],
   L["/agps quests on|off      (your quests' objectives and turn-ins)"],
@@ -189,6 +190,9 @@ Command = function(msg)
     return
   elseif a == "import" then
     ns.Import.Toggle()
+    return
+  elseif a == "routes" or a == "saveroute" or a == "loadroute" then -- (Saved Routes, SavedRoutes.lua)
+    ns.SavedRoutes.Command(a, msg)
     return
   elseif a == "seamless" or a == "openmap" or a == "atlas" then -- (the seamless map's setting, as Options > Map's; check: its alignment.
     -- "atlas": the Atlas window's old command, issue #60: the seamless map is the one view now)

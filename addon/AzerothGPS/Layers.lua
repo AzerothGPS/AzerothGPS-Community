@@ -4004,13 +4004,10 @@ function Lay.ShowNodeFinder()
       Quick()
     end)
     f:SetScript("OnHide", Quick)
-    -- (over the map's middle while it shows, the first time)
-    local map = _G.AzerothGPSFrame
-    if map and map.IsShown and map:IsShown() then
-      f:ClearAllPoints()
-      f:SetPoint("CENTER", map, "CENTER", 0, 0)
-    end
   end
+  -- (over the map it was opened from, each time it opens: the world map in world-map mode, the screen with no map;
+  -- ns.CenterOnMap, Kooki3z 2026-12-08)
+  if not f:IsShown() then ns.CenterOnMap(f) end
   f:Show()
   f.Refresh()
   f.box:SetFocus()
