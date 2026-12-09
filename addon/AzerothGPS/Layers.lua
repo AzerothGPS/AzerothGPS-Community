@@ -3888,7 +3888,13 @@ function Lay.ShowNodeFinder()
     avail:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:SetText(L["Available"], 1, 1, 1)
-      GameTooltip:AddLine(L["On: only the herbs and veins your Herbalism and Mining skill can gather show on the map, and a farming area uses only those. It follows your skill as it goes up. Off: every one shows, those your skill is too low for say so when you point at them."], nil, nil, nil, true)
+      -- (what the button does in the state it's in, one line for on and one for off: a German player via Kooki3z,
+      -- 2026-12-09, item 238)
+      if Lay.AvailableOnly() then
+        GameTooltip:AddLine(L["Only the herbs and ore your current skill can gather show on the map, and a farming area uses only those. It follows your skill as it goes up."], nil, nil, nil, true)
+      else
+        GameTooltip:AddLine(L["Every herb and ore shows, even those your skill is still too low for: their tooltip says the skill they need."], nil, nil, nil, true)
+      end
       local r = Lay.SkillRanks()
       GameTooltip:AddLine(Format(L["Your skill: Herbalism %d, Mining %d"], r.herb or 0, r.ore or 0), 0.8, 0.8, 0.8)
       GameTooltip:Show()
@@ -3914,7 +3920,7 @@ function Lay.ShowNodeFinder()
           elseif e.count == 1 then
             r.text:SetText(string.format(ore and L["%s  |cff9d9d9dore, 1 known|r"] or L["%s  |cff9d9d9dherb, 1 known|r"], name))
           else
-            r.text:SetText(Format(ore and L["%s  |cff9d9d9dore, %d known|r"] or L["%s  |cff9d9d9dherb, %d known|r"], name, e.count))
+            r.text:SetText(Format(ore and L["%s  |cff9d9d9dore, %s known|r"] or L["%s  |cff9d9d9dherb, %s known|r"], name, Lay.Thousands(e.count)))
           end
           r:Show()
         else
@@ -4262,18 +4268,28 @@ local function GM2Flush(job)
   end
 end
 
--- A count as the game writes them (BreakUpLargeNumbers: 1,234 in English, 1.234 in German), else with commas.
-function Lay.GM2Thousands(n)
+-- The group separator of each language's numbers when the game has no BreakUpLargeNumbers (its own follows the
+-- client's language): German, Spanish, Italian and Portuguese "1.234", French and Russian "1 234", the rest "1,234".
+Lay.THOUSANDS_SEP = { deDE = ".", esES = ".", esMX = ",", itIT = ".", ptBR = ".", frFR = " ", ruRU = " " }
+
+-- A count as the game writes them (BreakUpLargeNumbers: 1,234 in English, 1.234 in German), else grouped by the
+-- language's own separator (Lay.THOUSANDS_SEP). Every count a player reads goes through this (item 238).
+function Lay.Thousands(n)
   n = math.floor(n or 0)
   local fn = rawget(_G, "BreakUpLargeNumbers")
   if fn then
     local ok, s = pcall(fn, n)
     if ok and type(s) == "string" then return s end
   end
-  local out, b = tostring(n), 1
-  while b > 0 do out, b = out:gsub("^(%d+)(%d%d%d)", "%1,%2") end
-  return out
+  local loc = rawget(_G, "GetLocale") and GetLocale() or "enUS"
+  local sep = Lay.THOUSANDS_SEP[loc] or ","
+  local sign, out = "", tostring(n)
+  if out:sub(1, 1) == "-" then sign, out = "-", out:sub(2) end
+  local b = 1
+  while b > 0 do out, b = out:gsub("^(%d+)(%d%d%d)", "%1" .. sep:gsub("%%", "%%%%") .. "%2") end
+  return sign .. out
 end
+Lay.GM2Thousands = Lay.Thousands -- (its first name, from the GatherMate2 import)
 
 -- The import's line: "Imported 1,234 herbs and 567 mines, 89 already known."
 function Lay.GM2ResultText(job)

@@ -116,7 +116,9 @@ def test_the_available_button_explains_itself(game):
     lines = []
     lua.globals().GameTooltip.AddLine = lambda self, text, *a: lines.append(str(text))
     b._scripts.OnEnter(b)
-    assert any("On: only the herbs and veins" in s for s in lines)
+    # (the line for the state it's in, item 238: off here, by the fixture)
+    assert any(s.startswith("Every herb and ore shows") for s in lines)
+    assert not any(s.startswith("Only the herbs and ore") for s in lines)
     assert "Your skill: Herbalism 100, Mining 0" in lines
 
 
