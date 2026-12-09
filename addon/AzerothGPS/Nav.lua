@@ -247,6 +247,7 @@ local function Copy(d)
     areaFallback = d.areaFallback, -- (its own place, moved to its quest's area's edge: N.CheckQuestAreaFallback)
     questie = d.questie, -- (Questie's "Set TomTom Target", Import.QuestieTarget)
     tomtom = d.tomtom, -- (a waypoint set through the TomTom stand-in: its key, TomTomStandIn.lua)
+    tomtomGuide = d.tomtomGuide, -- (and the guide's own addon that set it: never waited behind by that guide, item 241)
     follow = d.follow, followLost = d.followLost, -- (a group member followed, and not seen now: PartyFollow.lua)
     noHeight = d.noHeight, -- (a spot of Questie's data, no height of its own: its height guessed, QuestieData.lua)
     shop = d.shop, -- (a Shopping List vendor's: the list's items it's for, ShoppingRoute.lua)
@@ -10902,7 +10903,9 @@ function N.GuideNoStop(g, key, label)
   N.guideWaiting = label
   if not key then return "wait" end
   for _, d in ipairs(N.stops) do
-    if d.byCode or d.boss then return "wait" end
+    -- (a TomTom waypoint the guide's own addon set, TomTomStandIn.lua: its own step again, never waited behind; item 241)
+    local own = d.tomtomGuide and ns[d.tomtomGuide] == g
+    if (d.byCode and not own) or d.boss then return "wait" end
   end
   N.guideWaiting = nil
   return "put"

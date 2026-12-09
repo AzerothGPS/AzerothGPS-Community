@@ -62,10 +62,40 @@ local function KeyOfUid(uid)
   return KeyOf(uid[1], uid[2], uid[3], uid.title)
 end
 
+-- The leveling guides' own addons (their folders, as the call stack names them) by the guide module that follows them.
+-- A guide followed (its button on) already has its step as a stop; its TomTom waypoints for that step were a second stop,
+-- set by code, that the guide's follow then waited behind (Nav's N.GuideNoStop), and one RestedXP left in place kept the
+-- route on an old step till the button was turned off and on (item 241, Kooki3z 2026-12-09: "sometimes I have to stop
+-- and restart the restedXP button to be on the correct step").
+T.GUIDE_ADDONS = { RestedXP = "RXPGuides", Zygor = "ZygorGuidesViewer", Guidelime = "Guidelime",
+  Dugi = "DugisGuideViewer" }
+-- The guide module (ns key) whose addon made this call, or nil (debugstack's file paths; none to be had: nil).
+function T.GuideCaller()
+  local ds = rawget(_G, "debugstack")
+  if type(ds) ~= "function" then return nil end
+  local ok, stack = pcall(ds, 3)
+  if not ok or type(stack) ~= "string" then return nil end
+  for k, folder in pairs(T.GUIDE_ADDONS) do
+    if stack:find("AddOns[/\\]" .. folder) then return k end
+  end
+  return nil
+end
+local own = {} -- [key] = uid: the followed guide's own waypoints, answered with no stop
+
 -- A waypoint (uiMapID, x and y 0-1) made a stop: the uid TomTom would give, or nil (not active, a map with no data,
 -- a corpse's: AzerothGPS has its own, the route full or held).
 local function Add(map, x, y, opts)
   if not T.active or not (ns.Import and ns.Import.Enabled()) then return nil end
+  local guide = T.GuideCaller()
+  local g = guide and ns[guide]
+  if g and g.On and g.On() then -- (the guide followed: its step is a stop already; the waypoint answered, no stop)
+    map, x, y = tonumber(map), tonumber(x), tonumber(y)
+    if not (Num(map) and Num(x) and Num(y)) then return nil end
+    local title = type(opts) == "table" and type(opts.title) == "string" and opts.title ~= "" and opts.title or nil
+    local uid = { map, x, y, title = title }
+    own[KeyOf(map, x, y, title)] = uid
+    return uid
+  end
   map, x, y = tonumber(map), tonumber(x), tonumber(y)
   if not (Num(map) and Num(x) and Num(y)) or x < 0 or x > 1 or y < 0 or y > 1 then return nil end
   if opts ~= nil and type(opts) ~= "table" then opts = nil end
@@ -100,6 +130,7 @@ local function Add(map, x, y, opts)
   local owner = RA and RA.RouteOwner and RA.RouteOwner()
   if owner and owner ~= T.OWNER then return nil end
   stop.tomtom = key
+  stop.tomtomGuide = guide -- (a guide's own, not followed now: its follow never waits behind it, N.GuideNoStop)
   stop.apiOwner = T.OWNER
   stop.byCode = true -- (another addon's stop, not the player's: N.ByCode)
   local added = N.ByCode(N.AddStop, stop, ns.settings and ns.settings.gps.fastestOrder)
@@ -136,6 +167,10 @@ end
 
 function shim:RemoveWaypoint(uid)
   local key = KeyOfUid(uid)
+  if key and own[key] then
+    own[key] = nil
+    return true
+  end
   if not key or not uids[key] then return false end
   local i = StopFor(key)
   Forget(key)
@@ -148,6 +183,7 @@ end
 shim.ClearWaypoint = shim.RemoveWaypoint
 
 function shim:ClearAllWaypoints()
+  for k in pairs(own) do own[k] = nil end
   local list = {}
   for _, uid in pairs(uids) do list[#list + 1] = uid end
   for _, uid in ipairs(list) do self:RemoveWaypoint(uid) end
@@ -155,7 +191,7 @@ end
 
 function shim:IsValidWaypoint(uid)
   local key = KeyOfUid(uid)
-  return key ~= nil and uids[key] ~= nil and StopFor(key) ~= nil
+  return key ~= nil and (own[key] ~= nil or (uids[key] ~= nil and StopFor(key) ~= nil))
 end
 
 function shim:WaypointExists(map, x, y, desc)
@@ -253,6 +289,7 @@ function T.StandDown()
   if not T.active then return end
   T.active = false
   for k in pairs(uids) do uids[k] = nil end
+  for k in pairs(own) do own[k] = nil end
   for k in pairs(shim.waypoints) do shim.waypoints[k] = nil end
   if rawget(_G, "TomTom") == shim then
     _G.TomTom = nil
