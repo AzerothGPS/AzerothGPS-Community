@@ -14,7 +14,9 @@ from test_map_redraw import game  # noqa: F401
 NODE_BUDGET = 150000  # world grid + city grid nodes
 # (trips with a budget of their own: his stop by Astranaar's guards, item 80, the way round their edge searched too:
 # 153k on 2026-11-25)
-BUDGETS = {"org-astranaar-nw": 180000}
+# (and from Orgrimmar's flight master to Splintertree, item 229: the west gate's way round tried, WG.CITY_GATES, 222k on
+# 2026-12-09 against 27k without it, for a route of 2,380 yd instead of 3,076 out of the main gate)
+BUDGETS = {"org-astranaar-nw": 180000, "org-fm-splintertree": 240000}
 MAX_TICKS = 2000  # frames worked (8 ms of searching each) before it counts as never settling
 
 ORG = (1550.8, -4411.4)  # Orgrimmar, the Valley of Strength south of the bank (Kooki3z's start, item 56)
