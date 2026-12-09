@@ -23017,7 +23017,8 @@ function G.Init()
           G.SetLayer(lid, not G.LayerSet(lid))
         end }
     end
-    if lg.id == "route" then sub[#sub + 1] = "nogo" end -- (Draw a No-Go Area, last in the Route flyout: 1.4.10)
+    -- (Draw a No-Go Area and Saved Routes, last in the Route flyout: 1.4.10; Saved Routes there since item 257)
+    if lg.id == "route" then sub[#sub + 1] = "nogo"; sub[#sub + 1] = "savedRoutes" end
     local t = { id = "layers_" .. lg.id, icon = lg.icon, label = lg.label, subMembers = sub, layerGroup = lg.id,
       isOn = function() return G.LayerGroupState(lg.id) ~= false end }
     t.action = function() G.ToggleSubGroup(t) end
@@ -23034,9 +23035,9 @@ function G.Init()
       break
     end
   end
-  -- (1.4.10, item 8: the route saved under a name and loaded again from a list, SavedRoutes.lua; next to Import and
-  -- Share, whose Copy Route as /way was the only way before)
-  QUICK[#QUICK + 1] = { id = "savedRoutes", icon = "Interface\\Icons\\INV_Misc_Map05", label = L["Saved Routes"],
+  -- (1.4.10, item 8: the route saved under a name and loaded again from a list, SavedRoutes.lua. In Map Layers' Route
+  -- flyout beside Draw a No-Go Area, Kooki3z 2026-12-09 (item 257; was the menu's own row): `nested`, nobody's slot)
+  QUICK[#QUICK + 1] = { id = "savedRoutes", nested = true, icon = "Interface\\Icons\\INV_Misc_Map05", label = L["Saved Routes"],
     tip = L["Save your route under a name, and load, rename or delete the routes you saved. Also /agps routes."],
     action = function()
       if G.mapMenu then G.mapMenu:Hide() end
@@ -23060,7 +23061,7 @@ function G.Init()
   -- (the questing addons' routes, shown only with their addon loaded: on the bar to the right, always shown; asked
   -- 2026-11-16 for 1.3.5, "if using RestedXP or any of the supported questing addons, these buttons are always shown by
   -- default to the right")
-  G.QUICK_DEFAULT = { search = "menuUp", quickFind = "menuUp", mapLayers = "menuUp", import = "menuRight", savedRoutes = "menuUp", questRoute = "menuRight", rxpRoute = "barRight", zygorRoute = "barRight", polestarRoute = "barRight", questifyRoute = "barRight", aprRoute = "barRight", openxpRoute = "barRight", flowupRoute = "barRight", shopList = "barRight", guidelimeRoute = "barRight", dugiRoute = "barRight", hearth = "menuRight", pauseRoute = "menuRight",
+  G.QUICK_DEFAULT = { search = "menuUp", quickFind = "menuUp", mapLayers = "menuUp", import = "menuRight", questRoute = "menuRight", rxpRoute = "barRight", zygorRoute = "barRight", polestarRoute = "barRight", questifyRoute = "barRight", aprRoute = "barRight", openxpRoute = "barRight", flowupRoute = "barRight", shopList = "barRight", guidelimeRoute = "barRight", dugiRoute = "barRight", hearth = "menuRight", pauseRoute = "menuRight",
     city = "hidden", styles = "hidden", gather = "menuUp", allOptions = "menuRight" }
   -- Groups: one button in the bar or menu; clicked, its buttons slide out beside it (to the
   -- right from a column going up, upward from a row going right).

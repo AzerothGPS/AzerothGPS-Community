@@ -146,11 +146,16 @@ def test_the_window_saves_loads_and_asks_before_deleting():
     assert f.empty.IsShown(f.empty)
 
 
-def test_the_map_menu_button_and_the_slash_commands():
+def test_the_map_menu_entry_and_the_slash_commands():
     lua, ns = _game()
     G = ns.GPS
+    # (in Map Layers > Route since item 257, Kooki3z 2026-12-09: not a slot of the menu's own any more)
     ids = [str(t.id) for t in G.QuickSlots().values()]
-    assert "savedRoutes" in ids
+    assert "savedRoutes" not in ids
+    t = G.QuickById("savedRoutes")
+    assert t.nested
+    route = G.QuickById("layers_route")
+    assert "savedRoutes" in [str(i) for i in route.subMembers.values()]
     assert G.FlyoutFor("savedRoutes") == "import"
     _route(lua, ns, 2)
     lua.execute("SlashCmdList.AZEROTHGPS('saveroute Evening run')")
