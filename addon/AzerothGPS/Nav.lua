@@ -2703,12 +2703,26 @@ local flightCache -- { key, masters = { [node] = { cont, x, y, name } }, trips =
 -- searched from the ground below, found no way up within the side walk's cap and weighed as never arriving, and the
 -- plan lost to a walk all the way (Kooki3z 2026-11-30: from Thousand Needles to Thunder Bluff "the fastest now is no
 -- flight path", or a flight to Camp Taurajo and the run up through Mulgore).
+-- (the shipped NPC's height kept per spot, false for none, N.masterNpcZ: the shipped NPCs don't change in a session.
+-- Each look went through every shipped NPC; the flights' table made again (Flights) looked once per flight master,
+-- about 100 ms in the frame a flight was boarded, and the flight's own route looked again every redraw. Hotfix 1.4.9.2,
+-- Kooki3z 2026-12-08: stutters on a flight out of Orgrimmar. A field: Nav.lua's main chunk is at Lua's 200 locals.
+-- Forgotten when Layers.ShippedNpcs reads the NPCs again (a new list: the tests' own NPCs), keyed by that list)
+N.masterNpcZ = {}
 function N.FlightMasterZ(m)
+  if not m then return nil end
   local Lay = ns.Layers
-  local n = m and Lay and Lay.FlightMasterNear and (Lay.FlightMasterNear(m[1], m[2], m[3])
-    or Lay.FlightMasterNear(m[1], m[2], m[3], true))
-  if n and n.z then return n.z end
-  return m and N.GroundAt and N.GroundAt(m[1], m[2], m[3]) or nil
+  local npcs = Lay and Lay.ShippedNpcs and (Lay.ShippedNpcs()) or false
+  if N.masterNpcZFrom ~= npcs then N.masterNpcZ, N.masterNpcZFrom = {}, npcs end
+  local k = tostring(m[1]) .. ":" .. tostring(m[2]) .. ":" .. tostring(m[3])
+  local z = N.masterNpcZ[k]
+  if z == nil and Lay and Lay.FlightMasterNear then
+    local n = Lay.FlightMasterNear(m[1], m[2], m[3]) or Lay.FlightMasterNear(m[1], m[2], m[3], true)
+    z = n and n.z or false
+    N.masterNpcZ[k] = z
+  end
+  if z then return z end
+  return N.GroundAt and N.GroundAt(m[1], m[2], m[3]) or nil
 end
 
 -- Flight masters (Data/Pois.lua kind 1): { [nodeID] = { cont, x, y, name, faction, en = the data's English name } };
@@ -6982,22 +6996,46 @@ end
 local function RideOn(px, py, cont, walk, offroad, L, key, path, secs, row, info, landZ)
   local d = N.dest
   local now = GetTime()
-  if not flyingRest or flyingRest.key ~= key
-      or ((not flyingRest.st or flyingRest.st.pending) and now - flyingRest.at >= N.FLYING_REST_EVERY) then
+  local fresh = not flyingRest or flyingRest.key ~= key
+  if fresh or (not flyingRest.busy and (not flyingRest.st or flyingRest.st.pending)
+      and now - flyingRest.at >= N.FLYING_REST_EVERY) then
     local fixed = { offroad = offroad }
     -- (the landing's roads not built yet, Undercity's down in the city: built in the background meanwhile, the flight
     -- alone shown; worked out in the frame they took 0.8 s on boarding a flight there, 2026-11-15)
     local R = ns.Router
     local warming = R and R.WarmUp and R.GraphReady and ((not R.GraphReady(L[1]) and R.WarmUp(L[1], L[2], L[3]))
       or (d and d.cont and not R.GraphReady(d.cont) and R.WarmUp(d.cont, d.x, d.y)))
-    local rest = not warming and Stretch(L[1], L[2], L[3], d, walk, { offroad = offroad, fixed = fixed }, landZ) or nil
-    -- the stops after this one, as usual
-    local laterSt = {}
-    for i = 2, warming and 1 or N.PlannedStops() do
-      local a = N.stops[i - 1]
-      laterSt[i] = Stretch(a.cont, a.x, a.y, N.stops[i], walk, { offroad = offroad, fixed = fixed }, N.StopZ(a)) or false
+    if fresh then flyingRest = { key = key, later = {}, at = now } else flyingRest.at = now end
+    -- (the way on from the landing and the stops after it, worked out in the background, the flight alone shown
+    -- meanwhile: worked out in the frame, a flight off the route's way was a 130 ms, 19 MB frame some seconds after
+    -- boarding, its garbage collected over the frames after. Hotfix 1.4.9.2, Kooki3z 2026-12-08: stutters on a flight
+    -- out of Orgrimmar to a place not on the route. With no background (the tests: Router.SYNC_WALKS, or no warm-up),
+    -- at once as before)
+    if not warming then
+      local mine = flyingRest
+      local function work()
+        local rest = Stretch(L[1], L[2], L[3], d, walk, { offroad = offroad, fixed = fixed }, landZ) or nil
+        -- the stops after this one, as usual
+        local laterSt = {}
+        for i = 2, N.PlannedStops() do
+          local a = N.stops[i - 1]
+          laterSt[i] = Stretch(a.cont, a.x, a.y, N.stops[i], walk, { offroad = offroad, fixed = fixed }, N.StopZ(a))
+            or false
+        end
+        return { rest, laterSt }
+      end
+      local function done(res)
+        mine.busy = nil
+        mine.at = GetTime()
+        if type(res) == "table" then mine.st, mine.later = res[1], res[2] end
+      end
+      if R and R.Background and R.WARM and not R.SYNC_WALKS then
+        mine.busy = true
+        R.Background("flyingRest:" .. key, work, done, true, nil, function() mine.busy = nil end)
+      else
+        done(work())
+      end
     end
-    flyingRest = { key = key, st = rest, later = laterSt, at = now }
   end
   -- (no way on from the landing worked out yet: the flight alone meanwhile, never the route as it was before boarding,
   -- its arrow pointing back along it)
