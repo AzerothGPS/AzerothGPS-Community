@@ -1995,19 +1995,58 @@ function ns.PopupOverShown()
   end
   return false
 end
--- A popup over the map it was opened from (Kooki3z 2026-12-08, Saved Routes: "centered on the map"): its center on
--- the world map's in world-map mode (G.WorldMapHosted), else on the AzerothGPS map window's while it shows, else the
--- screen's (opened by a slash command, no map up). Kept on screen. Called each time it opens; the frame it went on,
--- or nil for the screen.
-function ns.CenterOnMap(f)
-  local G = ns.GPS
-  local host
-  if G and G.WorldMapHosted and G.WorldMapHosted() then
-    host = rawget(_G, "WorldMapFrame")
-  else
-    local mf = G and G.Frame and G.Frame()
-    if mf and mf:IsShown() then host = mf end
+-- The popups opened from the map that close with it (item 243, Kooki3z 2026-12-09: the Shopping List stayed up as the
+-- map closed, gone to the screen's corner). Shown while the map is up (ns.MapHost), they're the map's: as it closes
+-- (the opened-out map back to the minimap square or put away, the world map closed), they're hidden, and opening the
+-- map again doesn't bring them back. Shown with no map up (Options, a slash command), a popup like any other. Not
+-- here: the first-run setup, What's New, the collector reminder, Options' own windows, the debug log, Report a
+-- Problem's marking bar (a mode of the report: its Done brings the report back, VolunteersMarks.lua). The quest info panel is on the map's canvas
+-- (QuestPanel.lua) and the no-go tool draws on the map: both go with it already.
+ns.MAP_POPUPS = {
+  AzerothGPSShoppingList = true, AzerothGPSSavedRoutes = true, AzerothGPSImport = true, AzerothGPSCopyLine = true,
+  AzerothGPSPinDialog = true, AzerothGPSSearchEdit = true, AzerothGPSIconPicker = true, AzerothGPSFaq = true,
+  AzerothGPSReportPanel = true, AzerothGPSReportSent = true, AzerothGPSNodeFinder = true,
+}
+function ns.FollowMap(f)
+  f.agpsFollowMap = true
+  f:HookScript("OnShow", function(self) self.agpsMapOwned, self.agpsSeen = ns.MapHost() ~= nil, true end)
+  if ns.mapPopupWatch or not CreateFrame then return end
+  -- (one watcher for them all: the map's ways of closing are many, GPSFrame's; a few popups looked at each frame)
+  local w = CreateFrame("Frame")
+  ns.mapPopupWatch = w
+  w:SetScript("OnUpdate", function() ns.MapPopupsCheck() end)
+end
+-- Each frame: a map popup newly up is the map's if the map is (OnShow says so at once, but a window is made shown, and
+-- its first Show is no OnShow); the map closed since the last frame, the map's are hidden.
+function ns.MapPopupsCheck()
+  local up = ns.MapHost() ~= nil
+  local closing = ns.mapPopupsUp and not up
+  ns.mapPopupsUp = up
+  for f in pairs(ns.popups) do
+    if f.agpsFollowMap then
+      if f:IsShown() then
+        if not f.agpsSeen then f.agpsSeen, f.agpsMapOwned = true, up end
+        if closing and f.agpsMapOwned then
+          f:Hide()
+          f.agpsSeen = nil
+        end
+      else
+        f.agpsSeen = nil
+      end
+    end
   end
+end
+-- The map up as a map, or nil (G.MapHost: never the minimap square).
+function ns.MapHost()
+  local G = ns.GPS
+  return G and G.MapHost and G.MapHost() or nil
+end
+-- A popup over the map it was opened from (Kooki3z 2026-12-08, Saved Routes: "centered on the map"): its center on
+-- the world map's in world-map mode (G.WorldMapHosted), else on the AzerothGPS map window's while it shows as a map
+-- (not the minimap square: item 243), else the screen's (opened by a slash command, no map up). Kept on screen.
+-- Called each time it opens; the frame it went on, or nil for the screen.
+function ns.CenterOnMap(f)
+  local host = ns.MapHost()
   f:ClearAllPoints()
   f:SetPoint("CENTER", host or UIParent, "CENTER")
   f:SetClampedToScreen(true)
@@ -2020,6 +2059,7 @@ function ns.Window(name, w, h, title, strata, opts)
   f:SetPoint("CENTER")
   f:SetFrameStrata(strata or "DIALOG")
   ns.RegisterPopup(f, strata or "DIALOG")
+  if name and ns.MAP_POPUPS[name] then ns.FollowMap(f) end
   f:SetToplevel(true)
   f:SetClampedToScreen(true)
   f:EnableMouse(true)
