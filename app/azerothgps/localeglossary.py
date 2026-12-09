@@ -204,6 +204,17 @@ NOT_THE_TERM: dict[str, list[str]] = {
     "Innkeeper": ["Innkeeper Farley"],
 }
 
+# Terms the game's tables have no one string for, kept by hand, by locale: the English words (a regex) whose
+# translation must use one of `words` and match none of the regexes in `never`. From players who play in that language (item 238:
+# "Adern" for ore veins reads wrong to a German player; the game's German nodes are "...vorkommen").
+HAND_TERMS: dict[str, list[dict]] = {
+    "deDE": [
+        {"term": "ore vein", "match": r"\bveins?\b|\bore nodes?\b", "words": ["Erzvorkommen", "Vorkommen"],
+         "never": [r"(?<![a-zäöüß])adern?\b|(erz|kupfer|zinn|silber|gold|eisen|mithril|thorium)adern?\b"]},  # (Ader, Adern, Kupferader; not "gerader")
+        {"term": "herb node", "match": r"\bherb nodes?\b", "words": ["Kräutervorkommen", "Kraut", "Kräuter"]},
+    ],
+}
+
 _LINE = re.compile(r'^L\["((?:[^"\\]|\\.)*)"\]\s*=\s*"((?:[^"\\]|\\.)*)"\s*$')
 
 
@@ -238,4 +249,12 @@ def misses(glossary: dict, locale: str, locales_dir: Path = LOCALES_DIR) -> list
             low = tr.casefold()
             if not any(f in low for f in ok_forms):
                 out.append((t["term"], word, en, tr))
+    for h in HAND_TERMS.get(locale, []):
+        for en, tr in pairs:
+            if tr == en or not re.search(h["match"], en, re.I):
+                continue
+            low = tr.casefold()
+            bad = [w for w in h.get("never", []) if re.search(w, tr, re.I)]
+            if bad or not any(w.casefold() in low for w in h["words"]):
+                out.append((h["term"], h["words"][0], en, tr))
     return out
