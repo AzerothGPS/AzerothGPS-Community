@@ -485,6 +485,10 @@ function P.WallLines(cont)
       end
     end
   end
+  -- (the player's no-go areas avoided now, their outlines closed walls: NoGo.lua; no erase takes them out)
+  if ns.NoGo and ns.NoGo.Lines then
+    for _, w in ipairs(ns.NoGo.Lines(cont)) do out[#out + 1] = w end
+  end
   return out
 end
 
@@ -510,6 +514,7 @@ local function WallConts()
   for _, t in ipairs(ns.db and ns.db.tracks or {}) do
     if t.op == "wall" or t.op == "unwall" then set[t.continent] = true end
   end
+  for c in pairs(ns.NoGo and ns.NoGo.Conts and ns.NoGo.Conts() or {}) do set[c] = true end -- (no-go areas)
   return set
 end
 
@@ -544,7 +549,8 @@ local function WallGrid(g, lines, opens, pause)
           end
         end
       end
-      local seg = { ax, ay, bx, by, fl = w.fl, down = how == "down" and { nx, ny } or nil, dz = dz }
+      local seg = { ax, ay, bx, by, fl = w.fl, down = how == "down" and { nx, ny } or nil, dz = dz,
+        nogo = w.nogo } -- (`nogo`: a no-go area's outline, NoGo.lua: it cuts the roads too, Router's BuildGraph)
       for kx = math.floor(math.min(ax, bx) / B), math.floor(math.max(ax, bx) / B) do
         for ky = math.floor(math.min(ay, by) / B), math.floor(math.max(ay, by) / B) do
           local key = kx * 65536 + ky
@@ -596,7 +602,7 @@ local function Drawn(cont)
   for _, t in ipairs(ns.db and ns.db.tracks or {}) do
     if t.continent == cont and (t.op == "wall" or t.op == "unwall") and not shipped[t.time or -1] then return true end
   end
-  return false
+  return ns.NoGo and ns.NoGo.AnyOn and ns.NoGo.AnyOn(cont) or false -- (a no-go area's outline: a wall of the player's)
 end
 
 P.DrawnWalls = Drawn -- (the world grid: its shipped walls are cut at its bake, the player's own checked as it searches)

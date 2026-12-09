@@ -1434,6 +1434,12 @@ function Pad.Run(acts, down)
     -- (a jump or swim on the route under the crosshair: the mouse's right-click question there; item 121)
     local h = Pad.RouteAt()
     if h then return Pad.AskRouteAvoid(h) end
+    -- (the crosshair in a no-go area, or on its edge: "Remove this no-go area?", NoGo.lua)
+    if g.NoGoAt and g.CrosshairSpot then
+      local cx, cy = g.CrosshairSpot()
+      local a = g.NoGoAt(cx, cy, true)
+      if a and ns.NoGo then return ns.NoGo.AskRemove(a) end
+    end
     return false
   end
   if has.clear then

@@ -314,6 +314,7 @@ local function Changed()
   N.freshAt = GetTime and GetTime() or nil
   N.ResetStutter() -- (another trip: routed in full again; its later stretches are new)
   Save()
+  if ns.NoGo and ns.db and ns.db.noGo and ns.db.noGo[1] then ns.NoGo.Sync() end -- (a stop in a no-go area: lifted)
   if ns.RouteApi and ns.RouteApi.StopsChanged then ns.RouteApi.StopsChanged() end -- (API 28: OnRouteChanged's listeners)
 end
 -- A route just asked for (the stops changed FRESH_SECONDS ago or less): its background searches get the warm-up's
@@ -2590,9 +2591,12 @@ N.PLAN_YARDS_MAX = 20000 -- remembered pairs, then started over
 local planYards = { red = nil, n = 0 } -- [key] = { [zone] = yards }, for the zones too high now (`red`)
 function N.PlanYards(cont, x1, y1, x2, y2, keep, exempt)
   local d = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+  -- (the way round the player's no-go areas the line crosses, NoGo.Detour: 1.4.10, #1201, the plan weighed a walk
+  -- through one by its line and took the nearest flight master, then walked 4k yd round)
+  local round = ns.NoGo and ns.NoGo.Detour and ns.NoGo.AnyOn(cont) and ns.NoGo.Detour(cont, x1, y1, x2, y2) or 0
   local R = ns.Router
   local red = R and R.RedZones and R.RedZones()
-  if not red or not (ns.Zones and ns.Zones[Geo.Base(cont)]) then return d, d end
+  if not red or not (ns.Zones and ns.Zones[Geo.Base(cont)]) then return d + round, d + round end
   if planYards.red ~= red then planYards = { red = red, n = 0 } end
   local key = cont .. ":" .. x1 .. ":" .. y1 .. ":" .. x2 .. ":" .. y2
   local zy = planYards[key]
@@ -2612,7 +2616,7 @@ function N.PlanYards(cont, x1, y1, x2, y2, keep, exempt)
   for z, yd in pairs(zy) do
     if not (exempt and exempt[z]) then extra = extra + yd end
   end
-  return d + extra * (R.LEVEL_FACTOR - 1), d -- (and the yards with no zone counted extra: N.Plan's walks in a town)
+  return d + round + extra * (R.LEVEL_FACTOR - 1), d + round -- (and the yards with no zone counted extra: N.Plan's walks in a town)
 end
 
 -- A walk inside a town of the player's own faction (both its ends within Router.TOWN_NEAR of the town's guards,
@@ -5501,8 +5505,16 @@ local function CompareRide(cont, sx, sy, d, walk, tps, opts, sz, full)
   for _ = 1, N.NO_WALK_TRIES + N.HOSTILE_TRIES do
     local bad
     for li, leg in ipairs(try) do
-      if not leg.ride and (N.WalkDetour(leg, tryRoutes[li], exempt) or (tryRoutes[li] and not Unwalkable(tryRoutes[li])
-          and N.HostileWalkYards(leg.cont, tryRoutes[li].pts) >= N.HOSTILE_RIDE_YD)) then
+      -- (or one that found no way at all, the search done: 1.4.10, #1201, Kooki3z 2026-12-08. A no-go area across the
+      -- way from Brackenwall's flight master to a stop west of it left that walk no way, the plan with it no time
+      -- (math.huge), and none past it was planned: the walk from Orgrimmar, 7.6k yd, won, or in the game the flight
+      -- there and 4k yd round, where Camp Taurajo's flight was a short walk off. Only with an area on that continent:
+      -- elsewhere a walk with no way is the ground's own, and planning past each one kept the background searching,
+      -- test_route_speed_140's Thelsamar to Kharanos past the guards)
+      local r = tryRoutes[li]
+      local nogo = ns.NoGo and ns.NoGo.AnyOn(leg.cont)
+      if not leg.ride and (N.WalkDetour(leg, r, exempt) or (nogo and r and not r.pending and Unwalkable(r))
+          or (r and not Unwalkable(r) and N.HostileWalkYards(leg.cont, r.pts) >= N.HOSTILE_RIDE_YD)) then
         bad = leg
         break
       end
@@ -11794,6 +11806,7 @@ end
 -- went at once).
 N.ARRIVED_SHOWN = 5
 function N.Tick()
+  if ns.NoGo then ns.NoGo.Tick() end -- (the no-go areas a stop or the player is in: lifted, NoGo.lua)
   if N.arrivedAt and GetTime() - N.arrivedAt > N.ARRIVED_SHOWN then N.arrivedAt = nil end
   N.CheckQuestAreaFallback()
   -- (the zones too high and the risk question, once a ride check that held them back is done)

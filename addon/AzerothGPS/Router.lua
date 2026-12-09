@@ -2983,7 +2983,10 @@ function BuildGraph(cont, replace)
   -- Tarren Mill to Kharanos). The road eraser takes a road out. R.WALLS_CUT_ROADS: the old rule, walls cutting the
   -- roads they cross (a gate a gap in them).
   local P = ns.Passability
-  if R.WALLS_CUT_ROADS and P and P.HasWalls and P.HasWalls(cont) then
+  -- (a no-go area's outline, NoGo.lua, cuts the roads it crosses whatever WALLS_CUT_ROADS says: routes keep out of the
+  -- area, its roads too; `nogoOnly`: only those)
+  local nogoOnly = not R.WALLS_CUT_ROADS and ns.NoGo and ns.NoGo.AnyOn(cont)
+  if (R.WALLS_CUT_ROADS or nogoOnly) and P and P.HasWalls and P.HasWalls(cont) then
     if nodes == roads.n then
       local copy = {}
       for i = 1, #nodes do copy[i] = nodes[i] end
@@ -3004,6 +3007,7 @@ function BuildGraph(cont, replace)
       end
       return R.CaveFloorOK(cont, x, y, caveOf[cur], wf.z, wf.indoors, wf.down)
     end
+    local function cutsRoad(s, x, y) return s.nogo and onWallFloor(s, x, y) or false end
     local kept = {}
     local wchecks = 0 -- (walls are checked along every segment, and one road can be hundreds of points:
     -- the pause goes by checks, not roads — one road's own checks were a 20 ms stretch, 2026-10-07)
@@ -3014,7 +3018,10 @@ function BuildGraph(cont, replace)
       for i = 5, indoorOf[ed] and 0 or #ed - 3, 2 do -- (a building's inside: never cut, indoorOf)
         wchecks = wchecks + 1
         Breathe(wchecks, 150)
-        if P.CrossesWall(cont, ed[i], ed[i + 1], ed[i + 2], ed[i + 3], onWallFloor, true) then crossed = true break end
+        if P.CrossesWall(cont, ed[i], ed[i + 1], ed[i + 2], ed[i + 3], nogoOnly and cutsRoad or onWallFloor, true) then
+          crossed = true
+          break
+        end
       end
       if not crossed then
         kept[#kept + 1] = ed
@@ -3050,7 +3057,7 @@ function BuildGraph(cont, replace)
           while skip == 0 do
             wchecks = wchecks + 1
             Breathe(wchecks, 150)
-            local t = P.WallHit(cont, x1, y1, x2, y2, onWallFloor)
+            local t = P.WallHit(cont, x1, y1, x2, y2, nogoOnly and cutsRoad or onWallFloor)
             guard = guard + 1
             if not t or guard > 20 then break end
             local L = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)

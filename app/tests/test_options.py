@@ -34,7 +34,8 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (askToSave, "Remind me to save": removed with the map's Save and Dismiss buttons, asked 2026-11-17)
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly",  # (1.4.10, item 12: each kind of ride, permanent items only)
+NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
+       "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly",  # (1.4.10, item 12: each kind of ride, permanent items only)
        "flyAllowance",  # (1.4.10, item 4: Fly instead of a long walk, Options > Routing)
        "shopButton", "shopBank", "shopAutoBuy", "shopSpendPct", "shopRepair", "shopReminder",  # (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua)
        "farmNodeCooldown",  # (1.4.9, Kooki3z 2026-12-06: Skip nodes reached in the last 10 minutes)
@@ -127,7 +128,7 @@ HOME = {
               "iconYdCaves iconYdHerbs iconYdOre iconYdPins",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",
-    "Routing": "useFlights flyAllowance flightMapRing useHearthstone useTeleports teleportsPermanentOnly usePartyPortals useBoats useZeppelins useTram avoidHighZones avoidHostile avoidElites eliteOffset showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
+    "Routing": "useFlights flyAllowance flightMapRing useHearthstone useTeleports teleportsPermanentOnly usePartyPortals useBoats useZeppelins useTram avoidHighZones avoidHostile avoidElites eliteOffset avoidNoGo showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
                "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf shopButton shopBank shopAutoBuy shopSpendPct shopRepair shopReminder",
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",

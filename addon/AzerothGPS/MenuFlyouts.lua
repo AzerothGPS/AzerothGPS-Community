@@ -105,6 +105,7 @@ G.MENU_FLYOUTS = {
   hearth = { title = L["Ways to travel"], keys = { "useHearthstone", "useFlights", "useTeleports", "teleportsPermanentOnly",
     "usePartyPortals", "useBoats", "useZeppelins", "useTram" }, -- (1.4.10: the kinds of ride and permanent items only)
     page = "Routing", section = L["Ways to travel"] },
+  nogo = { title = L["No-go areas"], keys = { "avoidNoGo" }, page = "Routing", section = L["Ways to travel"] },
   pauseRoute = { title = L["Pause Routing"], keys = { "autoPauseRouting", "autoPauseSeconds", "stutterPause" },
     page = "Performance", section = L["Working out routes"] },
   import = { title = L["Import and Share"], keys = { "acceptWay", "acceptMapPins", "acceptShared", "shareRouteSpf" },

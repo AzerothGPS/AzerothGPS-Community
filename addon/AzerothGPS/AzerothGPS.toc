@@ -143,6 +143,7 @@ Lifts.lua
 Teleports.lua
 FallSpells.lua
 Record.lua
+NoGo.lua
 Ground.lua
 Pins.lua
 Feedback.lua

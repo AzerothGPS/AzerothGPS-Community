@@ -733,6 +733,7 @@ function G.LayoutWalls(px, py, cont, rot, zoom, half, edges, focus)
   local tf = G.ToolFloor(cont)
   local tools = G.roadMode or G.wallMode
   for _, w in ipairs(P.WallLines(cont)) do
+    if w.nogo then break end -- (a no-go area's outline: drawn as its area, G.DrawNoGo; they come last)
     local lx, ly
     local faint = tf and w.fl and P.SameWallFloor and not P.SameWallFloor(cont, w[1], w[2], w.fl, tf) or nil
     for i = 1, #w - 1, 2 do
@@ -13936,13 +13937,14 @@ function G.Update()
     -- (the controller's corners: on to the crosshair, the map's middle, and a dotted line back to the first)
     if lasso.pad and lx then
       AddSeg(lx, ly, 0, 0, LASSO_COLOR, 2, 0.8, true, true)
-      if #pts >= 4 and (G.drawKind or "farm") == "farm" then
+      if #pts >= 4 and G.DrawsArea() then
         local dx, dy = Geo.ScreenOffset(cx, cy, pts[1], pts[2])
         local fx, fy = Geo.Rotate(dx * s, dy * s, rot)
         AddSeg(0, 0, fx, fy, LASSO_COLOR, 2, 0.5, true, true)
       end
     end
   end
+  G.DrawNoGo(cx, cy, rot, s, viewCont, half) -- (the player's no-go areas: NoGo.lua)
   -- (the map editor's own lines, when the dev addon has put it on the map: its eraser, a walk being recorded, the road
   -- or wall picked)
   if G.EditorDraw then G.EditorDraw(cx, cy, rot, s, viewCont, half) end
@@ -18993,17 +18995,27 @@ end
 -- pad is in use (Pad.used), the mouse's otherwise.
 G.PAD_CLOSE_UI = 14 -- the crosshair this near the first corner (UI units): A there closes the area
 -- the corners an area needs: a farming loop 3, a road 2
-function G.PadDrawMin() return (G.drawKind or "farm") == "farm" and 3 or 2 end
+function G.PadDrawMin() return G.DrawsArea() and 3 or 2 end
+-- Whether what's being drawn is an area (a loop, closed on its first corner): a farming area's or a no-go area's.
+function G.DrawsArea()
+  local k = G.drawKind or "farm"
+  return k == "farm" or k == "nogo"
+end
 function G.DrawHintText()
   local P = ns.Pad
   if P and P.used and P.ActionLabel then
     local K = P.ActionLabel
+    if G.drawKind == "nogo" then
+      return Format(L["Mark corners around the place routes should avoid: %s adds one at the crosshair  ·  %s: undo  ·  %s: finish  |cff9d9d9d(%s cancels)|r"],
+        K("select"), K("remove"), K("menu"), K("back"))
+    end
     return Format((G.drawKind or "farm") == "farm"
       and L["Mark corners around the nodes to farm: %s adds one at the crosshair  ·  %s: undo  ·  %s: finish  |cff9d9d9d(%s cancels)|r"]
       or L["Mark points at the crosshair with %s  ·  %s: undo  ·  %s: finish  |cff9d9d9d(%s cancels)|r"],
       K("select"), K("remove"), K("menu"), K("back"))
   end
-  return G.drawKind == "road" and L["Drag along the road  |cff9d9d9d(right-click cancels)|r"]
+  return G.drawKind == "nogo" and L["Drag a loop around the place routes should avoid  |cff9d9d9d(right-click cancels)|r"]
+    or G.drawKind == "road" and L["Drag along the road  |cff9d9d9d(right-click cancels)|r"]
     or G.drawKind == "erase" and L["Drag over the road to take out  |cff9d9d9d(right-click cancels)|r"]
     or L["Drag around the nodes to farm  |cff9d9d9d(right-click cancels, Shift+right-click: every node in the zone)|r"]
 end
@@ -19033,7 +19045,7 @@ function G.PadDrawCorner()
   end
   local x, y, pts = view.x, view.y, l.pts
   local n = #pts / 2
-  if n >= G.PadDrawMin() and (G.drawKind or "farm") == "farm"
+  if n >= G.PadDrawMin() and G.DrawsArea()
       and math.sqrt((x - pts[1]) ^ 2 + (y - pts[2]) ^ 2) * (view.s or 0) <= G.PAD_CLOSE_UI then
     return G.PadDrawFinish()
   end
@@ -19113,6 +19125,96 @@ end
 G.ERASER_FILL_ALPHA = 0.3
 G.ERASER_BAND_MAX_PX = 4000
 
+-- No-go areas (1.4.10, NoGo.lua): each drawn with a red outline and faint red hatching across it, fainter and dotted
+-- while lifted (the player or a stop in it). Their outlines on the screen kept a redraw (G.noGoShown: { area, pts }) for
+-- the right-click on an edge (G.NoGoClick) and a controller's X in one (G.NoGoAt).
+G.NOGO_COLOR = { 1, 0.22, 0.18 }
+G.NOGO_HATCH_PX = 9 -- (the hatching's lines this far apart on the screen)
+G.NOGO_HATCH_MAX = 400 -- (hatching lines a redraw at most, all areas)
+G.NOGO_EDGE_PX = 8 -- a right-click this near an area's edge is on it
+G.noGoShown = {}
+function G.DrawNoGo(cx, cy, rot, s, viewCont, half)
+  local NG = ns.NoGo
+  local shown = G.noGoShown
+  for i = #shown, 1, -1 do shown[i] = nil end
+  local areas = NG and ns.db and ns.db.noGo
+  if not (areas and areas[1] and viewCont and s) then return end
+  local col = G.NOGO_COLOR
+  local hatchLeft = G.NOGO_HATCH_MAX
+  local reach = (half or 400) * 1.5
+  local R2 = math.sqrt(0.5)
+  for _, a in ipairs(areas) do
+    if a.cont == viewCont and type(a.pts) == "table" and #a.pts >= 6 then
+      local on = NG.Active(a)
+      local p, n = {}, #a.pts
+      local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
+      for i = 1, n - 1, 2 do
+        local dx, dy = Geo.ScreenOffset(cx, cy, a.pts[i], a.pts[i + 1])
+        local ax, ay = Geo.Rotate(dx * s, dy * s, rot)
+        p[i], p[i + 1] = ax, ay
+        x1, x2, y1, y2 = math.min(x1, ax), math.max(x2, ax), math.min(y1, ay), math.max(y2, ay)
+      end
+      if x2 >= -reach and x1 <= reach and y2 >= -reach and y1 <= reach then
+        shown[#shown + 1] = { area = a, pts = p }
+        local lx, ly = p[n - 1], p[n]
+        for i = 1, n - 1, 2 do
+          AddSeg(lx, ly, p[i], p[i + 1], col, on and 2 or 1.5, on and 0.85 or 0.4, true, not on or nil)
+          lx, ly = p[i], p[i + 1]
+        end
+        -- (hatching at 45 degrees: the outline turned, cut by level lines, each run inside turned back)
+        local u, v = {}, {}
+        local vmin, vmax = math.huge, -math.huge
+        for i = 1, n - 1, 2 do
+          local k = (i + 1) / 2
+          u[k], v[k] = (p[i] + p[i + 1]) * R2, (p[i + 1] - p[i]) * R2
+          vmin, vmax = math.min(vmin, v[k]), math.max(vmax, v[k])
+        end
+        vmin, vmax = math.max(vmin, -reach * 1.5), math.min(vmax, reach * 1.5)
+        local m = #u
+        local step = G.NOGO_HATCH_PX
+        local line = (math.floor(vmin / step) + 1) * step
+        while line < vmax and hatchLeft > 0 do
+          local cuts = {}
+          for k = 1, m do
+            local j = k == 1 and m or k - 1
+            local va, vb = v[j], v[k]
+            if (va > line) ~= (vb > line) then
+              cuts[#cuts + 1] = u[j] + (u[k] - u[j]) * (line - va) / (vb - va)
+            end
+          end
+          table.sort(cuts)
+          for c = 1, #cuts - 1, 2 do
+            local ua, ub = math.max(cuts[c], -reach * 1.5), math.min(cuts[c + 1], reach * 1.5)
+            if ub > ua and hatchLeft > 0 then
+              hatchLeft = hatchLeft - 1
+              AddSeg((ua - line) * R2, (ua + line) * R2, (ub - line) * R2, (ub + line) * R2, col, 1, on and 0.3 or 0.12, true)
+            end
+          end
+          line = line + step
+        end
+      end
+    end
+  end
+end
+-- The no-go area at (x, y) round G.markLayer's middle (the last redraw's): its edge within NOGO_EDGE_PX, or with
+-- `inside` anywhere in it too (a controller's crosshair). The area, or nil.
+function G.NoGoAt(x, y, inside)
+  if G.square or not x then return nil end
+  local NG = ns.NoGo
+  if not NG then return nil end
+  for i = #G.noGoShown, 1, -1 do
+    local e = G.noGoShown[i]
+    if NG.EdgeDistance(e.pts, x, y) <= G.NOGO_EDGE_PX or (inside and NG.Inside(e.pts, x, y)) then return e.area end
+  end
+  return nil
+end
+-- A right-click on a no-go area's edge: "Remove this no-go area?". Whether it was on one.
+function G.NoGoClick()
+  local a = G.NoGoAt(G.CursorSpot())
+  if not a then return false end
+  return ns.NoGo.AskRemove(a)
+end
+
 -- The area is drawn: a loop through the known nodes inside it (of this character's
 -- gathering professions; all kinds if it has none).
 function G.FinishDrawing()
@@ -19120,6 +19222,10 @@ function G.FinishDrawing()
   local kind = G.drawKind
   G.StopDrawing()
   if kind == "road" or kind == "erase" then return G.FinishRoad and G.FinishRoad(lasso, kind == "erase") end
+  if kind == "nogo" then -- (a no-go area: NoGo.lua)
+    if lasso and ns.NoGo then return ns.NoGo.Add(lasso.cont, lasso.pts) end
+    return
+  end
   if not lasso or #lasso.pts < 6 then return end
   -- the kinds shown on the map (map menu: Herbs, Ore): one, the other, or both
   local kinds = ns.Layers.VisibleKinds()
@@ -21653,6 +21759,7 @@ function G.Init()
     if button == "RightButton" then
       if G.SwimClick() then return end -- (a swim on the route: "Remove?", asked for 1.3.10)
       if G.JumpClick() then return end -- (a jump on the route: its menu, Kooki3z 2026-11-23)
+      if G.NoGoClick() then return end -- (a no-go area's edge: "Remove this no-go area?", NoGo.lua)
       if ns.QuestPanel and ns.QuestPanel.ClickArea() then return end -- (a quest's area: its info panel, item 226)
       if G.NoMapBackOut() then return end -- (No Change on the game's map: the map above, as that map's right-click)
       if G.NoMapWheel(-1) then return end -- (No map: a step out on the map under it)
@@ -22730,6 +22837,24 @@ function G.Init()
     -- caves/dungeons/raids, lets remove that button as its also under map layers button": Map Layers' Travel has them, the
     -- same settings. The dungeon route toggle ("dungeonRoute": G.SetDungeonRoute) was never on the map menu: this client
     -- hides the player's position in dungeons, so the route it starts never can; a boss route is still /agps bosses)
+    -- (1.4.10, Track C item 17: a no-go area drawn as a farming area is, NoGo.lua; its right-click the map menu's
+    -- settings flyout, Avoid my no-go areas, MenuFlyouts.lua; an area's own edge right-clicked removes it. In Map
+    -- Layers' Route flyout, Kooki3z 2026-12-08 (was Herbs, Ore and Farming's): `nested`, nobody's slot, as the layers)
+    { id = "nogo", nested = true, icon = "Interface\\Icons\\INV_Shield_06", label = L["Draw a No-Go Area"],
+      tip = L["Drag a loop around a place on the map: routes keep out of it, on every character, until you remove it (right-click its edge). A route still goes in when you or a stop are inside it."],
+      padTip = function()
+        local K = ns.Pad.ActionLabel
+        return Format(L["Move the map and press %s to mark each corner of a loop around a place, %s to undo one, and %s (or %s on the first corner) to finish: routes keep out of it until you remove it (%s with the crosshair in it). %s cancels."],
+          K("select"), K("remove"), K("menu"), K("select"), K("remove"), K("back"))
+      end,
+      warn = function()
+        local n = ns.db.noGo and #ns.db.noGo or 0
+        return n > 0 and Format(L["No-go areas: %d. Routes keep out of them."], n) or nil
+      end,
+      action = function()
+        G.mapMenu:Hide()
+        G.StartDrawing("nogo")
+      end },
     -- (asked 2026-11-16: routing paused, by hand: Nav.SetPaused. Shown with a route; in the menu's row going right,
     -- last, by default; while paused also on the bar at the map's bottom, without opening the menu)
     { id = "pauseRoute", steady = true, icon = "Interface\\Icons\\Spell_Nature_TimeStop", label = L["Pause Routing"],
@@ -22804,6 +22929,7 @@ function G.Init()
           G.SetLayer(lid, not G.LayerSet(lid))
         end }
     end
+    if lg.id == "route" then sub[#sub + 1] = "nogo" end -- (Draw a No-Go Area, last in the Route flyout: 1.4.10)
     local t = { id = "layers_" .. lg.id, icon = lg.icon, label = lg.label, subMembers = sub, layerGroup = lg.id,
       isOn = function() return G.LayerGroupState(lg.id) ~= false end }
     t.action = function() G.ToggleSubGroup(t) end
