@@ -124,7 +124,7 @@ G.MENU_FLYOUTS = {
     section = L["Shopping list"] },
 }
 -- (buttons sharing another's flyout: the Map Style group is Map View's; the leveling guides' routes, Leveling guides)
-G.FLYOUT_ALIAS = { styles = "mapView", rxpRoute = "guides", zygorRoute = "guides", polestarRoute = "guides",
+G.FLYOUT_ALIAS = { styles = "mapView", savedRoutes = "import", rxpRoute = "guides", zygorRoute = "guides", polestarRoute = "guides",
   questifyRoute = "guides", aprRoute = "guides", openxpRoute = "guides", flowupRoute = "guides",
   guidelimeRoute = "guides", dugiRoute = "guides" }
 -- Map Layers' buttons: each group's own flyout, and each layer's (G.MAP_LAYERS' ids) its kind's. None falls back on

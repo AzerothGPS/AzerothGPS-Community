@@ -1994,6 +1994,24 @@ function ns.PopupOverShown()
   end
   return false
 end
+-- A popup over the map it was opened from (Kooki3z 2026-12-08, Saved Routes: "centered on the map"): its center on
+-- the world map's in world-map mode (G.WorldMapHosted), else on the AzerothGPS map window's while it shows, else the
+-- screen's (opened by a slash command, no map up). Kept on screen. Called each time it opens; the frame it went on,
+-- or nil for the screen.
+function ns.CenterOnMap(f)
+  local G = ns.GPS
+  local host
+  if G and G.WorldMapHosted and G.WorldMapHosted() then
+    host = rawget(_G, "WorldMapFrame")
+  else
+    local mf = G and G.Frame and G.Frame()
+    if mf and mf:IsShown() then host = mf end
+  end
+  f:ClearAllPoints()
+  f:SetPoint("CENTER", host or UIParent, "CENTER")
+  f:SetClampedToScreen(true)
+  return host
+end
 function ns.Window(name, w, h, title, strata, opts)
   opts = opts or {}
   local f = CreateFrame("Frame", name, opts.parent or UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)

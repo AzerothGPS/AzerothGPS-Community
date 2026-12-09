@@ -1331,6 +1331,11 @@ function Pad.Run(acts, down)
     local r = g0.MenuFlyoutPad(has)
     if r ~= nil then return r end
   end
+  -- (the Saved Routes window up: its own controls, SavedRoutes.lua's R.PadRun)
+  if down and ns.SavedRoutes and ns.SavedRoutes.PadRun then
+    local r = ns.SavedRoutes.PadRun(has)
+    if r ~= nil then return r end
+  end
   if down and g0 and g0.QuestWaysPad then
     local r = g0.QuestWaysPad(has)
     if r ~= nil then return r end

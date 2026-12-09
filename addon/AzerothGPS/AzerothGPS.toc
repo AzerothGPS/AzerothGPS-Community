@@ -111,6 +111,7 @@ Shore.lua
 StopSnap.lua
 MapText.lua
 Import.lua
+SavedRoutes.lua
 GuideAhead.lua
 RestedXP.lua
 Zygor.lua
