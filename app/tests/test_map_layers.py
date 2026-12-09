@@ -221,7 +221,7 @@ def test_the_quests_and_caves_dungeons_raids_buttons_are_gone_map_layers_in_ques
     assert slots.index("mapLayers") == slots.index("hearth") + 1 and slots.index("gather") == slots.index("mapLayers") + 1
     col = [s for s in slots if G.QuickPlace(s) == "menuUp"]
     # (no Map View button: the map menu button's right-click, Kooki3z 2026-12-06)
-    assert col == ["search", "quickFind", "mapLayers", "gather", "report", "savedRoutes"]  # (Report a Problem, Saved Routes: 1.4.10)
+    assert col == ["search", "quickFind", "mapLayers", "gather", "report"]  # (Report a Problem: 1.4.10; Saved Routes in Route's flyout, item 257)
     # (the column as laid out: Map Layers the third button up the map menu, Herbs, Ore and Farming over it)
     _open_menu(lua, G)
     ups = [b for b in ns.Pad.MenuButtons().values()]
@@ -316,8 +316,9 @@ def test_its_groups_and_their_toggles_are_quick_buttons_out_of_it(gps):
     for g in G.LAYER_GROUPS.values():
         t = _open_group(lua, G, str(g.id))
         ids = [str(i) for i in t.subMembers.values()]
-        # (Route's flyout ends with Draw a No-Go Area after its layers: item I, Kooki3z 2026-12-08)
-        extra = ["nogo"] if str(g.id) == "route" else []
+        # (Route's flyout ends with Draw a No-Go Area after its layers: item I, Kooki3z 2026-12-08; then Saved Routes,
+        # item 257, Kooki3z 2026-12-09)
+        extra = ["nogo", "savedRoutes"] if str(g.id) == "route" else []
         assert ids == ["layer_" + str(i) for i in g.layers.values()] + extra
         for j, sid in enumerate(ids):
             b = _quick(G, sid).button
@@ -949,3 +950,25 @@ def test_the_docks_stay_hidden_where_points_of_interest_hid_them(poi, docks):
     assert ns.db.docks142 is True
     ns.settings.gps.layerDocks = True  # (turned back on: not put back off again by a later login's InitDB)
     assert ns.GPS.LayerOn("docks")
+
+
+def test_saved_routes_is_in_the_route_flyout_and_opens_on_the_map(gps):
+    # (item 257, Kooki3z 2026-12-09: Saved Routes moved into Map Layers > Route, beside Draw a No-Go Area; not the map
+    # menu's own button any more)
+    lua, ns = gps
+    G, R = ns.GPS, ns.SavedRoutes
+    same = lua.eval("rawequal")
+    assert "savedRoutes" not in [str(t.id) for t in G.QuickSlots().values()]
+    t = _open_group(lua, G, "route")
+    ids = [str(i) for i in t.subMembers.values()]
+    assert ids[-2:] == ["nogo", "savedRoutes"]
+    b = _quick(G, "savedRoutes").button
+    assert b._shown
+    try:
+        _click(b)
+        w = lua.globals().AzerothGPSSavedRoutes
+        assert w and w._shown
+        pt = w._pts["CENTER"]
+        assert same(pt[2], G.Frame()) and pt[3] == "CENTER"  # (centered on the map it was opened from)
+    finally:
+        R.Toggle(False)

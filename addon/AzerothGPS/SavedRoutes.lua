@@ -1,7 +1,8 @@
 -- Saved Routes (item 8, 1.4.10, approved by Kooki3z): the current route saved under a name and brought back later from
--- a list in game (Copy Route as /way and pasting it back, Import.lua, was the only way before). A map menu button and
--- /agps routes open the window: a name box with Save Route, the saved routes listed (name, stops), and Load, Rename and
--- Delete for the one picked (Delete asks first). Account-wide, kept for good (`ns.db.savedRoutes`: nothing is ever
+-- a list in game (Copy Route as /way and pasting it back, Import.lua, was the only way before). An entry in the map
+-- menu's Map Layers > Route flyout (item 257) and /agps routes open the window: a name box with Save Route, the saved
+-- routes listed (name, stops), and Load, Rename and Delete for the one picked (Delete asks first).
+-- Account-wide, kept for good (`ns.db.savedRoutes`: nothing is ever
 -- pruned; only the player's Delete takes one out). Each is data only: { name, made (time()), stops = { { x, y, cont,
 -- z, name, npcId, npcName }, ... }, order (the route went in its listed order), loop (a farming loop) }, every field
 -- checked as it's read (R.Entry), never run. A stop's guide keys, corpse runs and the like aren't saved: a saved route
