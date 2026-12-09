@@ -63,9 +63,16 @@ WIDE_MAPS = frozenset({946, 947, 1414, 1415})
 RANKS = {"elite": 1, "rareelite": 2, "worldboss": 3, "rare": 4}
 # The review's categories for these (volunteer_review.CATS' order)
 CATS = (("ship_mob", "enemies shipped"), ("ship_portal", "portals shipped"),
-        ("ship_entrance", "dungeon ways in shipped"), ("ship_flight", "flight masters shipped"))
+        ("ship_entrance", "dungeon ways in shipped"), ("ship_flight", "flight masters shipped"),
+        ("ship_enemy_spot", "enemy ground spots shipped"))
 SHIP = frozenset(c for c, _ in CATS)
-COUNT_KEY = {"ship_mob": "mobs", "ship_portal": "portals", "ship_entrance": "entrances", "ship_flight": "flights"}
+COUNT_KEY = {"ship_mob": "mobs", "ship_portal": "portals", "ship_entrance": "entrances", "ship_flight": "flights",
+             "ship_enemy_spot": "enemy_spots"}
+# A regular game NPC hostile to its reporter, where it was seen (item 237, Kooki3z 2026-12-08: Talen at the Zoram
+# Strand, 81 yd from the dump's spawn): "enemy_spots" { id: [[cont, x, y], ...] }, read by hostile.py (Data/Hostile.lua:
+# enemy ground at the spot, for an NPC the dump makes one side's PvP NPC; `agps gen-addon-data`). A spot within
+# ENEMY_SAME_YD of one kept is that one.
+ENEMY_SAME_YD = 30.0
 
 
 # ---- the file -------------------------------------------------------------------------------------------------------
@@ -77,6 +84,7 @@ def load(path: Path | None = None) -> dict:
     doc.setdefault("portals", [])
     doc.setdefault("entrances", {})
     doc.setdefault("flights", {})
+    doc.setdefault("enemy_spots", {})
     return doc
 
 
@@ -92,9 +100,10 @@ def save(doc: dict, path: Path | None = None) -> None:
     portals = sorted(doc["portals"], key=lambda r: (r["c1"], r["x1"], r["y1"], r["name"]))
     entrances = {k: sorted(v) for k, v in sorted(doc["entrances"].items(), key=lambda kv: int(kv[0]))}
     flights = dict(sorted(doc["flights"].items(), key=lambda kv: int(kv[0])))
+    enemy = {k: sorted(v) for k, v in sorted(doc.get("enemy_spots", {}).items(), key=lambda kv: int(kv[0]))}
     lines = ["{"]
     for name, body, last in (("mobs", mobs, False), ("portals", portals, False), ("entrances", entrances, False),
-                             ("flights", flights, True)):
+                             ("flights", flights, False), ("enemy_spots", enemy, True)):
         if isinstance(body, dict):
             lines.append(f' "{name}": {{')
             lines += [f"  {one(k)}: {one(v)}," for k, v in body.items()]
@@ -183,6 +192,26 @@ def decide_mob(d: dict, row: dict, g: list[dict], trust, cont, mapid, prec, maps
     if why and not approved:
         return dict(d, cat="held", why=why)
     return dict(d, cat="ship_mob", why=why)
+
+
+def decide_enemy_spot(d: dict, row: dict, trust, cont, mapid, prec, maps, shipped, approved: bool,
+                      place_problem, fg: str | None = None) -> dict | None:
+    """A regular game NPC (under CUSTOM_ID) of one side (its info's faction `fg`, "a" or "h": not a mob, hostile to
+    both) found hostile to its reporters, on one of the two continents: its spot for the enemy ground
+    (ship_enemy_spot, or held by the ship rule); None for WoW Forever's own (decide_mob's) and for the rest."""
+    nid = row["id"]
+    if nid is None or nid >= CUSTOM_ID or fg not in ("a", "h"):
+        return None
+    if cont not in (0, 1) or level_of(cont, mapid) not in (0, 1):
+        return dict(d, cat="listed", why=["an enemy off the two continents (no enemy ground there)"])
+    x, y = row["x"], row["y"]
+    if x is None or y is None:
+        return dict(d, cat="listed", why=["no spot"])
+    why = [w for w in (trust, place_problem(cont, mapid, x, y, prec, maps, shipped)) if w]
+    d = dict(d, payload={"id": nid, "name": row["name"] or "", "cont": cont, "x": round(x, 1), "y": round(y, 1)})
+    if why and not approved:
+        return dict(d, cat="held", why=why)
+    return dict(d, cat="ship_enemy_spot", why=why)
 
 
 def _mean(vals: list[float]) -> float | None:
@@ -342,6 +371,12 @@ def add_to_doc(doc: dict, d: dict) -> bool:
             return False
         have.append([p["cont"], p["x"], p["y"]])
         return True
+    if d["cat"] == "ship_enemy_spot":
+        have = doc.setdefault("enemy_spots", {}).setdefault(str(p["id"]), [])
+        if any(s[0] == p["cont"] and math.hypot(s[1] - p["x"], s[2] - p["y"]) < ENEMY_SAME_YD for s in have):
+            return False
+        have.append([p["cont"], p["x"], p["y"]])
+        return True
     if d["cat"] == "ship_flight":
         if str(p["node"]) in doc["flights"]:
             return False
@@ -364,6 +399,8 @@ def describe(d: dict) -> str:
         return f"portal \"{p['name']}\" to {p['to']}"
     if d["cat"] == "ship_entrance":
         return f"way into {p['name']} (map {p['map']})"
+    if d["cat"] == "ship_enemy_spot":
+        return f"enemy ground at {p['name']} ({p['id']}, {p['x']:.0f}, {p['y']:.0f})"
     return f"flight master node {p['node']} ({p['name']})"
 
 
@@ -510,7 +547,9 @@ _PARTS = (("mobs", r"(\d+) more enem(?:y|ies) for the search", "more enemy for t
            "more enemies for the search"),
           ("portals", r"(\d+) portals?\b", "portal", "portals"),
           ("entrances", r"(\d+) dungeon ways? in", "dungeon way in", "dungeon ways in"),
-          ("flights", r"(\d+) flight masters?\b", "flight master", "flight masters"))
+          ("flights", r"(\d+) flight masters?\b", "flight master", "flight masters"),
+          ("enemy_spots", r"(\d+) other-faction NPCs? where routes now keep off",
+           "other-faction NPC where routes now keep off", "other-faction NPCs where routes now keep off"))
 
 
 def bullet_text(counts: dict) -> str | None:

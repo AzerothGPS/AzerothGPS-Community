@@ -43,6 +43,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- Enemy territory follows where other-faction NPCs really stand on WoW Forever (Talen at the Zoram Strand, and more as players find them).
 - From the west side of Orgrimmar, routes to Ashenvale leave by the west gate, not round by the main gate.
 - "Risk enemy territory?" says the real time the shortcut saves, not the route planner's weighted estimate.
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.

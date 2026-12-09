@@ -53,6 +53,56 @@ DUMP = Path("thirdparty") / "cmangos-classic-db" / "ClassicDB_1_12_1_z2815.sql.g
 FOREVER_GUARDS = {
     1: {"A": [(-802.0, 366.5, GUARD_YD), (-650.0, 416.7, 110.0)]},
 }
+# Where players found the dump's PvP NPCs on WoW Forever (item 237, Kooki3z 2026-12-08: Talen, an Alliance quest giver
+# at the Zoram Strand, 81 yd from the dump's spawn, so a Horde route's light circle missed him): the data volunteers'
+# finds under their ship rule (Kooki3z's own sightings, or 2+ players), kept in overrides/volunteer_homes.json's
+# "enemy_spots" ({ id: [[cont, x, y], ...] }, volunteer_homes.add_to_doc). Each NPC the dump makes one side's PvP NPC
+# (its side, as its spawns') gets a circle at each found spot of its reach (GUARD_YD for guards, LIGHT_YD the others);
+# an NPC with one spawn in the dump whose finds are all FIND_MOVED_YD or more off it: moved, the dump's spot dropped.
+FIND_MOVED_YD = 30.0
+
+
+def enemy_finds(path: Path | None = None) -> dict[str, list]:
+    """overrides/volunteer_homes.json's "enemy_spots": { id: [(cont, x, y), ...] } (none: {})."""
+    import json
+
+    from .paths import REPO
+    p = Path(path) if path else REPO / "overrides" / "volunteer_homes.json"
+    if not p.exists():
+        return {}
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    return {str(k): [(int(c), float(x), float(y)) for c, x, y in v] for k, v in (doc.get("enemy_spots") or {}).items()}
+
+
+def apply_finds(spawns: list, side: dict, finds: dict) -> tuple[list, dict]:
+    """The found spots into `spawns` (guard_points' tuples (map, side, x, y, reach, entry, guid, patrols)): a circle each
+    for an NPC of a side, and an NPC the dump has once, all its finds FIND_MOVED_YD or more off, moved there. The new
+    list and counts {"added", "moved", "unknown"}."""
+    counts = {"added": 0, "moved": 0, "unknown": 0}
+    by_id: dict[str, list] = {}
+    for sp in spawns:
+        by_id.setdefault(sp[5], []).append(sp)
+    drop = set()
+    out = list(spawns)
+    for e, spots in sorted(finds.items(), key=lambda kv: int(kv[0])):
+        s = side.get(e)
+        if not s:
+            counts["unknown"] += 1  # (not one side's PvP NPC in the dump: no enemy ground)
+            continue
+        mine = by_id.get(e, [])
+        reach = GUARD_YD if s.isupper() else LIGHT_YD
+        if len(mine) == 1 and all(math.hypot(mine[0][2] - x, mine[0][3] - y) >= FIND_MOVED_YD
+                                  for c, x, y in spots if c == mine[0][0]):
+            drop.add(mine[0][6])
+            counts["moved"] += 1
+        for c, x, y in sorted(spots):
+            if c not in (0, 1):
+                continue
+            if any(sp[0] == c and math.hypot(sp[2] - x, sp[3] - y) < FIND_MOVED_YD and sp[6] not in drop for sp in mine):
+                continue  # (at a dump spot already)
+            out.append((c, s, x, y, reach, e, f"find:{e}:{x:.0f}:{y:.0f}", False))
+            counts["added"] += 1
+    return [sp for sp in out if sp[6] not in drop], counts
 
 
 def _tuples(s: str):
@@ -132,7 +182,8 @@ def _sources(txt: str, faction_templates: dict[int, dict]) -> tuple[dict, dict]:
     return side, left
 
 
-def guard_points(data_dir: Path, faction_templates: dict[int, dict], audit: dict | None = None) -> dict[int, dict[str, list]]:
+def guard_points(data_dir: Path, faction_templates: dict[int, dict], audit: dict | None = None,
+                 finds_path: Path | None = None) -> dict[int, dict[str, list]]:
     """{ continent: { "A": [(x, y, r)], "H": [...], "a": [...], "h": [...] } }: "A" is dangerous to Alliance players (its
     guards), "a" too, lighter (the other NPCs that would flag them for PvP). With `audit` (a dict), every spawn and
     patrol point looked at goes into it: audit[(continent, side)] = [(x, y, entry, name, faction, why)], why "" for the
@@ -171,6 +222,9 @@ def guard_points(data_dir: Path, faction_templates: dict[int, dict], audit: dict
             wander = float(r["spawndist"] or 0)
             reach = GUARD_YD + wander if s.isupper() else LIGHT_YD + min(wander, LIGHT_WANDER_YD)
             spawns.append((mp, s, x, y, reach, e, r["guid"], int(r["MovementType"] or 0) == PATROL))
+    spawns, found = apply_finds(spawns, side, enemy_finds(finds_path))
+    if audit is not None:
+        audit["finds"] = found
     patrol: dict[str, list] = {}
     for r in _rows(txt, "creature_movement"):  # (patrols: each point)
         patrol.setdefault(r["Id"], []).append((float(r["PositionX"]), float(r["PositionY"])))
