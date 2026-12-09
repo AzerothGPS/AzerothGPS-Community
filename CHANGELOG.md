@@ -44,6 +44,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- RestedXP Route (and the other guide routes) no longer stays on an old step when the guide also sets TomTom waypoints.
 - Elite and enemy areas stay put on the map as you move, instead of changing shape.
 - Better German wording in the herb and ore finder, and counts grouped the way your language writes them (2.155).
 - Enemy territory follows where other-faction NPCs really stand on WoW Forever (Talen at the Zoram Strand, and more as players find them).
