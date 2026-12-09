@@ -8405,6 +8405,7 @@ N.FLOOR_JUMP = 5
 N.FLOOR_JUMP_EVERY = 4 -- seconds, at most (walking along a ledge's foot flickers)
 local lastFloor, floorJumpAt = nil, -math.huge
 function N.Route(px, py, cont)
+  if N.InstanceHold then N.InstanceHold() end -- (in a dungeon: held, N.InstanceHold; resumed on the way out)
   -- (routing paused, N.SetPaused: nothing worked out, nothing drawn; the stops kept)
   if N.paused then
     N.route = nil
@@ -11243,6 +11244,9 @@ end
 function N.SetPaused(on, why)
   local was = N.paused
   if on and not N.dest then return false end
+  -- (resumed by hand in a dungeon, the Resume button or /agps pause: routed in there from then on, N.InstanceHold
+  -- leaving it be till the next instance)
+  if was == "instance" and not on and N.InstanceHoldWanted() then N.instanceResumed = N.InstanceKey() end
   N.paused = on and (why or "manual") or nil
   N.pauseWatch = nil
   N.ResetStutter()
@@ -11264,6 +11268,47 @@ function N.SetPaused(on, why)
 end
 function N.TogglePaused()
   return N.SetPaused(not N.paused, "manual")
+end
+
+-- Routing held in a dungeon, raid, scenario, battleground or arena (hotfix 1.4.9.3, Kooki3z 2026-12-08: "routes are
+-- paused during dungeons right?"; a player's FPS collapse in Gnomeregan out of combat): a route to a place outside
+-- worked the way out again every couple of seconds as the party moved about inside ("off the route: the leg again"),
+-- 44-139 ms of Lua a game second against 7 standing. Paused as the Pause Routing button does (N.paused "instance": the
+-- stops kept, nothing worked out or drawn), the background's route jobs dropped; resumed on the way out, the route
+-- worked out once from there. A stop inside that instance (its level, N.CurrentInstance) is routed to as before.
+-- Looked at once a second (N.INSTANCE_HOLD_EVERY) from N.Route.
+N.INSTANCE_HOLD_EVERY = 1
+N.INSTANCE_HOLD_KINDS = { party = true, raid = true, scenario = true, pvp = true, arena = true }
+function N.InstanceKey()
+  if not GetInstanceInfo then return nil end
+  local ok, name, kind, _, _, _, _, _, mapID = pcall(GetInstanceInfo)
+  return ok and (tostring(mapID or name) .. ":" .. tostring(kind)) or nil
+end
+function N.InstanceHoldWanted()
+  local f = rawget(_G, "IsInInstance")
+  if not (f and N.dest) then return false end
+  local ok, inside, kind = pcall(f)
+  if not (ok and inside and N.INSTANCE_HOLD_KINDS[kind]) then return false end
+  local lvl = N.CurrentInstance and N.CurrentInstance()
+  if lvl and N.dest.cont == lvl then return false end -- (the stop is in this dungeon: routed in it as before)
+  return true
+end
+function N.InstanceHold()
+  if coroutine.running() then return end
+  local now = GetTime()
+  if N.instanceHoldAt and now >= N.instanceHoldAt and now - N.instanceHoldAt < N.INSTANCE_HOLD_EVERY then return end
+  N.instanceHoldAt = now
+  local want = N.InstanceHoldWanted()
+  if want then
+    if not N.paused and N.instanceResumed ~= N.InstanceKey() then
+      N.SetPaused(true, "instance")
+      local R = ns.Router
+      if R and R.DropBackground then pcall(R.DropBackground) end
+    end
+  else
+    if not (rawget(_G, "IsInInstance") and select(2, pcall(IsInInstance))) then N.instanceResumed = nil end
+    if N.paused == "instance" then N.SetPaused(false) end
+  end
 end
 -- why it's paused, one line (nil when it isn't): the directions' and the square's Resume button's tooltip
 function N.PausedHead()

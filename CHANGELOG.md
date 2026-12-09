@@ -39,6 +39,12 @@ Each version's section is its release notes (GitHub and CurseForge).
 - "Risk enemy territory?" says the real time the shortcut saves, not the route planner's weighted estimate.
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.
 
+## 1.4.9.3
+
+### Fixed
+
+- Routing pauses in dungeons and raids when your stop is outside, and resumes when you leave.
+
 ## 1.4.9.2
 
 ### Fixed
