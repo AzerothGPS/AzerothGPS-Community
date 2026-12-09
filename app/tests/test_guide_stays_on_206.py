@@ -33,6 +33,8 @@ GUIDES = [
     ("AzerothPilot", "apr", "test_azerothpilot"),
     ("OpenXP", "openxp", "test_openxp"),
     ("FlowUp", "flowup", "test_flowup"),
+    ("Guidelime", "guidelime", "test_guidelime"),
+    ("Dugi", "dugi", "test_dugi"),
 ]
 
 
@@ -41,7 +43,7 @@ def _guide_game(module):
     lua, ns = mod._game()
     cdb = ns.CharDB()
     for k in ("rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow",
-              "flowupFollow"):
+              "flowupFollow", "guidelimeFollow", "dugiFollow"):
         cdb[k] = False
     return lua, ns
 

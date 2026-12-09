@@ -13,7 +13,7 @@ local GA = {}
 ns.GuideAhead = GA
 
 GA.MAX = 3
-GA.FIELDS = { "rxp", "zygor", "polestar", "questify", "apr", "openxp", "flowup" }
+GA.FIELDS = { "rxp", "zygor", "polestar", "questify", "apr", "openxp", "flowup", "guidelime", "dugi" }
 
 -- The steps to route to in all, from the setting: 1 (off: the step you're on alone) to 3.
 function GA.Count()

@@ -17,7 +17,7 @@ ns.FlowUp = F
 
 F.TICK = 0.5 -- s between looks at FlowUp's pin
 F.lastKey = nil -- the step place the route was last given (nil: none yet since turned on)
-F.OTHERS = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP" } -- (one guide at a time)
+F.OTHERS = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "Guidelime", "Dugi" } -- (one guide at a time)
 
 -- FlowUp is loaded: its saved table or its guide window.
 function F.Available()

@@ -212,7 +212,8 @@ local function Copy(d)
     local t = N.EntrancePortalAt(d.cont, d.x, d.y)
     if t and t.z1 then z, zSource = t.z1, "portal" end
   end
-  if z == nil and zSource == nil and not (d.corpse or d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup or d.guideAhead)
+  if z == nil and zSource == nil and not (d.corpse or d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup or d.guidelime or d.dugi
+      or d.guideAhead)
       and N.GuessStopZ then
     z, zSource = N.GuessStopZ(d)
   end
@@ -236,6 +237,8 @@ local function Copy(d)
     apr = d.apr, -- (an Azeroth Pilot Reloaded step's: its key, AzerothPilot.lua)
     openxp = d.openxp, -- (an OpenXP step's: its key, OpenXP.lua)
     flowup = d.flowup, -- (a FlowUp step's: its key, FlowUp.lua)
+    guidelime = d.guidelime, -- (a Guidelime step's: its key, Guidelime.lua)
+    dugi = d.dugi, -- (a Dugi step's: its key, Dugi.lua)
     guideAhead = d.guideAhead, aheadKey = d.aheadKey, -- (a guide's step ahead: its guide and key, GuideAhead.lua)
     guide = d.guide, -- (a guide step's guide and step, "RestedXP, step 89": its map pin's tooltip, N.GuideStopName)
     guideStep = d.guideStep, -- (a guide step's own step, without its place: N.GuideStepMoved)
@@ -2130,7 +2133,7 @@ function N.InsertStop(d, at, force)
   -- nearest, within GUIDE_NPC_YD), its name kept the step's. Kooki3z 2026-11-30: "if the step is to go to a NPC and its
   -- X, Y matches our data then route to the NPC instead so we know height". Else one named in its text nearer still:
   -- that NPC's, for the Target button; Layers.AttachNpc)
-  if (c.rxp or c.zygor or c.polestar or c.questify or c.apr or c.openxp or c.flowup or c.guideAhead) and ns.Layers and ns.Layers.AttachNpc then
+  if (c.rxp or c.zygor or c.polestar or c.questify or c.apr or c.openxp or c.flowup or c.guidelime or c.dugi or c.guideAhead) and ns.Layers and ns.Layers.AttachNpc then
     local Lay = ns.Layers
     local n = Lay.GuideNpc and c.x and c.cont and Lay.GuideNpc(c.cont, c.x, c.y, npcText or c.name)
     -- (not one on another floor than the step's own known height: a guard on the walk over Undercity's Royal Quarter)
@@ -10817,7 +10820,7 @@ local function CheckArrival(px, py, cont)
 end
 
 -- A leveling guide's stop: the step it's on (its guide's field, N.GUIDE_FIELDS, its key), or one ahead (GuideAhead.lua).
-N.GUIDE_FIELDS = { "rxp", "zygor", "polestar", "questify", "apr", "openxp", "flowup" }
+N.GUIDE_FIELDS = { "rxp", "zygor", "polestar", "questify", "apr", "openxp", "flowup", "guidelime", "dugi" }
 function N.IsGuideStop(d)
   if type(d) ~= "table" then return false end
   if d.guideAhead then return true end

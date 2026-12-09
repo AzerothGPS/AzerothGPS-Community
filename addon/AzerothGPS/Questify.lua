@@ -144,7 +144,7 @@ function Q.Toggle()
     ns.Print(L["Questify Route: off."])
     return
   end
-  for _, k in ipairs({ "RestedXP", "Zygor", "Polestar", "AzerothPilot", "OpenXP", "FlowUp" }) do -- (one guide at a time)
+  for _, k in ipairs({ "RestedXP", "Zygor", "Polestar", "AzerothPilot", "OpenXP", "FlowUp", "Guidelime", "Dugi" }) do -- (one guide at a time)
     local g = ns[k]
     if g and g.On and g.On() then g.Toggle() end
   end
