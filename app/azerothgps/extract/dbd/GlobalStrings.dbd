@@ -1,0 +1,12 @@
+COLUMNS
+int ID
+string BaseTag
+locstring TagText_lang
+int Flags
+
+LAYOUT D40F6D96
+COMMENT this client's layout only (WoW Forever 1.60.1): the translation glossary, localeglossary.py
+$noninline,id$ID<32>
+BaseTag
+TagText_lang
+Flags<8>
