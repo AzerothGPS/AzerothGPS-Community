@@ -5653,6 +5653,7 @@ local function PoiButton(i)
     -- the controller's not mouse instructions")
     if G.PadTipLine(GameTooltip, "select") then GameTooltip:Show() return end
     GameTooltip:AddLine(L["Double-click: add as a stop"], 0.4, 0.8, 1)
+    if self.questID and not self.pin then GameTooltip:AddLine(L["Right-click: quest details"], 0.4, 0.8, 1) end
     if self.dock and ns.Nav.RideAllowed(ns.Transports[self.dock[1]]) then
       GameTooltip:AddLine(L["Right-click: don't use it in routes"], 0.4, 0.8, 1)
     end
@@ -5709,6 +5710,10 @@ local function PoiButton(i)
       return
     end
     if button == "RightButton" then -- (a pin: "Remove?"; a boss: defeated or not, by hand; a dock: in routes or not)
+      if self.questID and not self.pin and ns.QuestPanel then -- (a quest's icon: its info panel, item 226)
+        ns.QuestPanel.Toggle(self.questID)
+        return
+      end
       if self.pin then G.AskRemove(self) end
       if self.dock then G.AskRideOff(self.dock) end
       if self.bossKey and self.level then
@@ -5767,6 +5772,7 @@ local function PoiButton(i)
   poiButtons[i] = b
   return b
 end
+G.PoiButton = PoiButton -- (the map's icon buttons: for the tests)
 
 local INSTANCE_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 local CAVE_ICON = "Interface\\Icons\\INV_Pick_02"
@@ -15206,6 +15212,7 @@ function G.PadClickedJustNow()
 end
 -- `dt`: a held control's frame, that many seconds (Pad.Tick); nil, a single step (a macro's).
 function G.PadPan(dxUI, dyUI, dt)
+  if ns.QuestPanel and ns.QuestPanel.PadScroll(dxUI, dyUI) then return end -- (the quest info panel open: scrolled)
   if not view.cont or (dxUI == 0 and dyUI == 0) then return end
   if G.NoMapPanBlocked() then return end -- (No Change on the game's own map: no pan, as that map)
   if view.world and G.AtWorldZoom() then return end -- (the world view: nothing to pan)
@@ -19603,6 +19610,42 @@ function G.RemovePending(i)
   -- removing a stop and its the only stop, don't snap back to the player's position")
 end
 
+-- The open quests whose areas (shown ones: not hidden, not left off by an addon's filter) hold the spot under the mouse,
+-- or with `pad` the crosshair (the map's middle); sorted. Empty when our areas aren't drawn here or a map tool is on.
+-- (the quest info panel's right-click and the area's Shift-click: item 226)
+function G.AreaQuestsUnder(pad)
+  if not (canvas and view.cont and ns.Layers and ns.Layers.QuestsAt and G.QuestAreasOn()) then return {} end
+  if G.roadMode or G.wallMode or G.drawMode then return {} end
+  local x, y = view.x, view.y
+  if not pad then
+    local mx, my = GetCursorPosition()
+    local sc = canvas:GetEffectiveScale()
+    local ccx, ccy = canvas:GetCenter()
+    if not (mx and ccx and sc and sc > 0) then return {} end
+    x, y = G.ScreenToWorld(view.x, view.y, mx / sc - ccx, my / sc - ccy, view.rot, view.s)
+  end
+  local _, _, pc = Geo.PlayerWorld()
+  local filtered = ns.Layers.QuestShown and next(ns.Layers.questFilters or {})
+  local quests = {}
+  for _, id in ipairs(ns.Layers.QuestsAt(browse and browseCont or pc, x, y) or {}) do
+    if not filtered or ns.Layers.QuestShown(id) then quests[#quests + 1] = id end
+  end
+  table.sort(quests)
+  return quests
+end
+-- Shift + left-click on a quest's area (item 226, as its objective icon's, item 202; Options > Map's
+-- `questAreaShiftClick`): the areas there hidden. True when there were any (no pin made then).
+function G.QuestAreaShiftAt()
+  if S().questAreaShiftClick == false or not (ns.Layers and ns.Layers.ToggleQuestArea) then return false end
+  local quests = G.AreaQuestsUnder(false)
+  if #quests == 0 then return false end
+  for _, id in ipairs(quests) do
+    if not ns.Layers.QuestAreaHidden(id) then ns.Layers.ToggleQuestArea(id) end
+  end
+  G.Redraw()
+  return true
+end
+
 -- Hovering a quest area on the map shows the quest and its objectives, like the minimap.
 local hoverWait, hoverKey = 0, nil
 local infoWait = 0
@@ -19659,6 +19702,17 @@ function G.AreaTooltip(dt)
   for i, q in ipairs(quests) do
     if i > 1 then GameTooltip:AddLine(" ") end
     ns.Layers.AddQuestToTooltip(GameTooltip, q)
+  end
+  -- (its clicks, item 226: the quest info panel, the area hidden; the controller's Select instead of the mouse's)
+  if pad then
+    if P.Key and P.Key("click") then
+      GameTooltip:AddLine(Format(L["%s: quest details"], P.ActionLabel("click")), 0.4, 0.8, 1)
+    end
+  else
+    GameTooltip:AddLine(L["Right-click: quest details"], 0.4, 0.8, 1)
+    if st.questAreaShiftClick ~= false then
+      GameTooltip:AddLine(L["Shift-click: hide this quest's area"], 0.7, 0.7, 0.7)
+    end
   end
   GameTooltip:Show()
 end
@@ -21599,6 +21653,7 @@ function G.Init()
     if button == "RightButton" then
       if G.SwimClick() then return end -- (a swim on the route: "Remove?", asked for 1.3.10)
       if G.JumpClick() then return end -- (a jump on the route: its menu, Kooki3z 2026-11-23)
+      if ns.QuestPanel and ns.QuestPanel.ClickArea() then return end -- (a quest's area: its info panel, item 226)
       if G.NoMapBackOut() then return end -- (No Change on the game's map: the map above, as that map's right-click)
       if G.NoMapWheel(-1) then return end -- (No map: a step out on the map under it)
       if G.IsMapStyle(G.Style()) then
@@ -21610,6 +21665,7 @@ function G.Init()
     end
     if button ~= "LeftButton" then return end
     if IsShiftKeyDown() then
+      if G.QuestAreaShiftAt() then return end -- (over a quest's area: that area hidden, item 226)
       G.PinClickDown() -- (Shift + click, not dragged: "Create Pin")
       if not S().locked and not G.MinimapMode() then
         f:StartMoving()
@@ -21699,6 +21755,11 @@ function G.Init()
   end)
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta)
+    local QP = ns.QuestPanel -- (over the quest info panel: its text scrolled, never the map zoomed; item 226)
+    if QP and QP.IsShown() and QP.frame:IsMouseOver() then
+      QP.Scroll(-delta * QP.WHEEL_STEP)
+      return
+    end
     if G.NoMapPanBlocked() then return end -- (No Change on the game's own map: the wheel is its, G.NoMapPass)
     if G.NoteMapUse then G.NoteMapUse() end
     if G.MapToolWheel and G.MapToolWheel(delta) then return end -- (the map editor's: the floor edited, the eraser's size)
