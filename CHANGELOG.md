@@ -42,6 +42,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- From the west side of Orgrimmar, routes to Ashenvale leave by the west gate, not round by the main gate.
 - "Risk enemy territory?" says the real time the shortcut saves, not the route planner's weighted estimate.
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.
 - Booty Bay: routes to Gringer and Krazek climb to their platform instead of ending on the floor under them.

@@ -3936,6 +3936,9 @@ end
 -- With "pending" or false, a long leg's Router's own route when worked out here (the stand-in; over open ground, the leg).
 function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
   local ck = CostKey(opts)
+  -- (`opts.strictEnd`: ended on tz's own floor only, none of the floors over or under it: a gate's way in on a bridge's
+  -- deck, not the canyon's floor under it, WG.Leg's CITY_GATES)
+  if opts and opts.strictEnd and tz then ck = ck .. "|z" end
   local tkey = string.format("%d>%.0f:%.0f:%s|%s", c.cont, tx, ty, ZKey(tz), ck)
   -- (the start's floor candidates, Nav.GridCandidates, when it has no height: another start)
   local zs = not sz and WG.StartZs(opts, sx, sy)
@@ -3971,9 +3974,14 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
   local function Work()
     local route = false
     local starts, goals = StartEnds(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy)), {}
-    for _, e in ipairs(Ends(c, tx, ty, tz)) do goals[e.id] = e.cost end
-    WG.UnderGoals(c, tx, ty, tz, goals)
-    WG.NearGoals(c, tx, ty, tz, goals)
+    local strict = opts and opts.strictEnd and tz
+    for _, e in ipairs(Ends(c, tx, ty, tz)) do
+      if not strict or abs(e.z - tz) <= WG.JOIN_FLOOR_Z then goals[e.id] = e.cost end
+    end
+    if not strict then
+      WG.UnderGoals(c, tx, ty, tz, goals)
+      WG.NearGoals(c, tx, ty, tz, goals)
+    end
     if starts[1] and next(goals) then
       -- (Kooki3z 2026-11-23: "we have to get rid of the fallback option, its fighting routing too much": the grid's
       -- search on its own, no corridor round the Router's own way nor its walk over open ground taken instead; their
@@ -5005,6 +5013,19 @@ WG.CROSS_DETOUR_ARC_YD = 8 -- (each ring round it looked at every this many yard
 -- long walk to any gate, beyond the crossings' walk caps (CROSS_WALK_NODES); Orgrimmar to the Crossroads, 2.7k yd off,
 -- never settled with them tried)
 WG.CROSS_DETOUR_NEAR_YD = 700
+-- A capital's gates (x, y just inside each), by continent and the city's name (CityGrid's): the ways in a trip from far off
+-- may take when the Router's own (by the roads) comes in by another a long way round (WG.Leg; item 229). Each tried
+-- only when the trip by it on the straight lines is shorter than the way found, at most CITY_GATE_SPOTS of its edge's
+-- spots, each walk outside within CITY_GATE_WALK_NODES, all within CITY_GATE_NODES.
+WG.CITY_GATES = {
+  -- (Orgrimmar: the main gate (Valley of Strength); the west gate's bridge, at its west end: the world grid has no deck
+  -- nearer the gate, only the canyon's floor under it)
+  [1] = { Orgrimmar = { { 1481.0, -4414.0 }, { 1650.0, -3840.0 } } },
+}
+WG.CITY_GATE_SAME_YD = 150 -- (the way found already through this gate: within this many yards of it)
+WG.CITY_GATE_SPOTS = 6
+WG.CITY_GATE_WALK_NODES = 60000
+WG.CITY_GATE_NODES = 150000
 function WG.CrossDetour(own, sx, sy, tx, ty)
   return own and own.length and own.length > WG.CROSS_DETOUR_K * Dist(sx, sy, tx, ty) + WG.CROSS_DETOUR_YD or false
 end
@@ -5163,7 +5184,8 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
     if retry then -- (another crossing: its walk outside within CROSS_WALK_NODES; one that isn't there flooded the land)
       wo = {}
       for kk, v in pairs(opts) do wo[kk] = v end
-      wo.crossCap = WG.CROSS_WALK_NODES
+      wo.crossCap = type(retry) == "number" and retry or WG.CROSS_WALK_NODES -- (a gate's: CITY_GATE_WALK_NODES)
+      wo.strictEnd = type(retry) == "number" or nil -- (a gate's: on the city's floor there, WG.Walk)
     end
     if a then
       local sz = opts.z
@@ -5216,6 +5238,31 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
         if i2 and o2 and WG.SpliceYards(i2, o2) < best - WG.CROSS_DETOUR_GAIN_YD then
           inside, outside, best = i2, o2, WG.SpliceYards(i2, o2)
           WG.stats.nearCrossed = (WG.stats.nearCrossed or 0) + 1
+        end
+      end
+    end
+    -- (and the capital's other gates (WG.CITY_GATES), the trip by one of them on the straight lines shorter than the way
+    -- found: item 229, Kooki3z 2026-12-08, from Orgrimmar's west side (the Valley of Honor) to Felfire Hill in
+    -- Ashenvale, out of the main gate and round past Rocktusk Farm, 2.8k yd, the west gate's way 1.6k; the stop far
+    -- beyond CROSS_DETOUR_NEAR_YD, where the straight line meets the city's edge on its cliffs)
+    local best = inside and outside and WG.SpliceYards(inside, outside) or huge
+    for _, g in ipairs(WG.CITY_GATES[cont] and WG.CITY_GATES[cont][name] or {}) do
+      local via = Dist(ix, iy, g[1], g[2]) + Dist(g[1], g[2], ox, oy)
+      if Dist(x, y, g[1], g[2]) > WG.CITY_GATE_SAME_YD and via < best - WG.CROSS_DETOUR_GAIN_YD then
+        local n0, tried = WG.stats.nodes, 0
+        for _, q in ipairs(WG.DetourCrossings(cont, name, cc, g[1], g[2], ox, oy, ix, iy)) do
+          if tried >= WG.CITY_GATE_SPOTS or WG.stats.nodes - n0 > WG.CITY_GATE_NODES then break end
+          local i2, o2
+          if WG.CrossEscapes(c, q[1], q[2], q[3], ox, oy, oz, opts) then
+            tried = tried + 1
+            i2, o2 = Splice(q[1], q[2], q[3], WG.CITY_GATE_WALK_NODES)
+          end
+          if i2 == "pending" then return "pending" end
+          if i2 and o2 and WG.SpliceYards(i2, o2) < best - WG.CROSS_DETOUR_GAIN_YD then
+            inside, outside, best = i2, o2, WG.SpliceYards(i2, o2)
+            WG.stats.gateCrossed = (WG.stats.gateCrossed or 0) + 1
+            break
+          end
         end
       end
     end
