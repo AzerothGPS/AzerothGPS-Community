@@ -1130,7 +1130,22 @@ function V.ShowSent(on)
   panel.sent:SetShown(panel.sentShown)
   panel.sentToggle:SetText(on and L["Hide What's Sent"] or L["Show What's Sent"])
   panel:SetHeight(V.REPORT_H + (on and (V.REPORT_SENT_H + 10) or 0))
-  if on then panel.sent.edit:SetText(panel.debug or "") end
+  if on then panel.sent.edit:SetText(V.SentText()) end
+end
+-- What goes with the report: the captured text with the map marks' lines in it (VolunteersMarks.lua's M.WithMarks).
+function V.SentText()
+  local debug = panel and panel.debug or ""
+  local M = ns.ReportMarks
+  return M and M.WithMarks(debug) or debug
+end
+-- The marks changed: the line by Mark the Map ("3 map marks"), and What's Sent when it's shown.
+function V.MarksChanged()
+  if not panel then return end
+  local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+  local n = ns.ReportMarks and #ns.ReportMarks.marks or 0
+  panel.marksLine:SetText(n == 0 and "" or n == 1 and L["1 map mark attached"]
+    or string.format(L["%d map marks attached"], n))
+  if panel.sentShown then panel.sent.edit:SetText(V.SentText()) end
 end
 -- A kind picked: its button lit (the gold style's selected look), the others not.
 function V.PickKind(kind)
@@ -1197,14 +1212,14 @@ local function Build()
   local sent = TextBox(f, W - 32, V.REPORT_SENT_H, GameFontHighlightSmall)
   sent:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -44)
   sent.edit:SetScript("OnTextChanged", function(self, user)
-    if user then self:SetText(f.debug or "") end
+    if user then self:SetText(V.SentText()) end
   end)
   sent:Hide()
   f.sent = sent
   local send = GoldButton(f, L["Report"], 110, true)
   send:SetPoint("BOTTOMRIGHT", -16, 14)
   send:SetScript("OnClick", function()
-    if V.AddReport(f.kind or "other", f.box:GetText(), f.debug) then
+    if V.AddReport(f.kind or "other", f.box:GetText(), V.SentText()) then
       -- (1.4.8, the audit's C5: a Scanner's report is handed to a Collector, VolunteersComm.lua's V.HandOffReport)
       if V.Uploads and V.Uploads() then
         ns.Print(L["Report kept: it goes to us with the next upload of your collected data."])
@@ -1213,16 +1228,37 @@ local function Build()
       end
     end
     f:Hide()
+    if ns.ReportMarks then ns.ReportMarks.Reset() end -- (sent with it: the map clear of them)
   end)
   f.send = send
+  -- (1.4.10, Track C item 3: map marks with the report, VolunteersMarks.lua; the window aside while marking, and the
+  -- marks gone when it closes otherwise: sent, cancelled, its close button)
+  local markBtn = GoldButton(f, L["Mark the Map"], 130, false)
+  markBtn:SetPoint("BOTTOMLEFT", 16, 14)
+  markBtn:SetScript("OnClick", function() if ns.ReportMarks then ns.ReportMarks.Start() end end)
+  f.markBtn = markBtn
+  -- (the count on its own line: right of Show What's Sent, under the box's "... are attached"; between Mark the Map and
+  -- Cancel it sat under Cancel, Kooki3z 2026-12-08, item 223)
+  local marksLine = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  marksLine:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -24)
+  marksLine:SetJustifyH("RIGHT")
+  f.marksLine = marksLine
+  f:HookScript("OnHide", function()
+    local M = ns.ReportMarks
+    if M and not M.on then M.Reset() end
+  end)
   local cancel = GoldButton(f, L["Cancel"], 110, false)
   cancel:SetPoint("RIGHT", send, "LEFT", -8, 0)
-  cancel:SetScript("OnClick", function() f:Hide() end)
+  cancel:SetScript("OnClick", function()
+    f:Hide()
+    if ns.ReportMarks then ns.ReportMarks.Reset() end
+  end)
   f.cancel = cancel
   return f
 end
 function V.OpenReport()
   if not V.On() then return false end
+  if ns.ReportMarks then ns.ReportMarks.Reset() end -- (a report afresh: no marks from before)
   local debug = select(2, pcall(V.Capture))
   if type(debug) ~= "string" then debug = "AzerothGPS problem report\n(capture failed: " .. tostring(debug) .. ")" end
   panel = panel or Build()
@@ -1265,6 +1301,16 @@ function V.KeysTarget()
     box:SetText(tostring(text or ""):sub(1, V.REPORT_LINE))
     if box.SetCursorPosition then box:SetCursorPosition(#box:GetText()) end
     Typed()
+  end
+  -- (the keyboard closed: the D-pad's left and right go along the window's buttons, A presses one; 1.4.10, Mark the
+  -- Map for a controller)
+  function t.PadButtons()
+    local out = {}
+    for _, b in ipairs(panel.kinds) do out[#out + 1] = b end
+    out[#out + 1] = panel.markBtn
+    out[#out + 1] = panel.cancel
+    out[#out + 1] = panel.send
+    return out
   end
   function t.PadPlaceKeys(kb)
     kb:SetPoint("TOP", panel, "BOTTOM", 0, -6)

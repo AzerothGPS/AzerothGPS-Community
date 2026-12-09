@@ -13910,6 +13910,7 @@ function G.Update()
   end, viewCont)
   G.DrawParty(cx, cy, rot, s, viewCont) -- (party members: G, not a local of this file's, the 60 limit)
   G.DrawYouHere(cx, cy, rot, s, viewCont) -- (in a dungeon: where the player marked themselves)
+  if ns.ReportMarks then ns.ReportMarks.Draw(cx, cy, rot, s, viewCont) end -- (Report a Problem's map marks, 1.4.10)
   if ns.Shore then ns.Shore.Draw(cx, cy, rot, s, viewCont) end -- (swimming with no route: the way out, item 116a)
   -- a farming area being drawn: its outline so far
   local lasso = G.lasso
@@ -21295,6 +21296,29 @@ function G.MapModClickHook(dxUI, dyUI, ctrl, alt)
   return ok and used == true
 end
 
+-- Report a Problem's map marks (1.4.10, VolunteersMarks.lua): the spot at a screen offset (dxUI, dyUI) from the map's
+-- middle as a mark takes it: world yards, the level the map shows there (a dungeon's map: its level) and the floor shown
+-- there (a dungeon's floor; a cave's or building's as a stop placed there, G.MapStopZ), else nil.
+function G.ReportMarkSpot(dxUI, dyUI)
+  if not (view.cont and view.x) then return nil end
+  local x, y = G.ScreenToWorld(view.x, view.y, dxUI or 0, dyUI or 0, view.rot, view.s)
+  if view.instance then return x, y, view.instance, G.ShownInstanceZ(view.instance, x, y) end
+  local level = G.PinLevel(x, y) or view.cont
+  return x, y, level, G.MapStopZ(level, x, y)
+end
+-- A plain left click on the map while Mark the Map is on: a mark at the pointer. True when it took the click.
+function G.ReportMarkClick()
+  local M = ns.ReportMarks
+  if not (M and M.on and canvas) or G.Held() then return false end
+  local mx, my = GetCursorPosition()
+  local sc = canvas:GetEffectiveScale()
+  local ccx, ccy = canvas:GetCenter()
+  if not (mx and sc and sc > 0 and ccx) then return false end
+  local x, y, level, z = G.ReportMarkSpot(mx / sc - ccx, my / sc - ccy)
+  if not x then return false end
+  return M.MapClick(x, y, level, z)
+end
+
 function G.CursorWorld()
   if not canvas or not view.cont or not canvas:IsVisible() or not canvas:IsMouseOver() then return nil end
   local ox, oy = canvas:GetCenter()
@@ -21561,6 +21585,7 @@ function G.Init()
     elseif tool then
       return
     end
+    if button == "RightButton" and ns.ReportMarks and ns.ReportMarks.on then return end -- (marking: a mark's own right-click only)
     if G.drawMode then
       if button == "RightButton" and (G.drawKind or "farm") == "farm" and IsShiftKeyDown and IsShiftKeyDown() then
         G.FarmWholeZone() -- (Shift+right-click: the whole zone's nodes, no area drawn)
@@ -21625,6 +21650,10 @@ function G.Init()
       f:StopMovingOrSizing()
       f.moving = false
       SavePosition()
+    end
+    if button == "LeftButton" and drag and not drag.moved and G.ReportMarkClick() then
+      drag = nil -- (Report a Problem's Mark the Map: a mark there, nothing else; VolunteersMarks.lua)
+      return
     end
     if button == "LeftButton" and drag and not drag.moved and G.MapToolClick and G.MapToolClick() then
       drag = nil -- (a click on a road or wall with the map editor's tools on: its details, not the map's click)

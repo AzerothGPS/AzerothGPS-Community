@@ -829,6 +829,10 @@ def cmd_volunteers(args) -> int:
     if args.what == "reports":
         # (the Report a Problem button's: listed, deduped; --file opens the new ones as issues)
         volunteers.file_reports(args.files, DATA / "volunteer_reports_filed.json", args.file)
+        if args.marks_out:  # (Mark the Map's marks, 1.4.10: GeoJSON points for the road fixers)
+            gj = volunteers.marks_geojson(volunteers.reports_of(args.files))
+            Path(args.marks_out).write_text(json.dumps(gj, indent=1), encoding="utf-8")
+            print(f"{len(gj['features'])} map marks written to {args.marks_out}")
         return 0
     volunteers.run(args.files, args.out, min_reporters=args.min_reporters)
     return 0
@@ -2219,6 +2223,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--min-reporters", type=int, default=None,
                     help="independent reporters that accept a find (default volunteers.MIN_REPORTERS, now 1)")
     sp.add_argument("--file", action="store_true", help="reports: open the new ones as issues (gh)")
+    sp.add_argument("--marks-out", help="reports: every report's map marks (Mark the Map) as GeoJSON points")
     sp.add_argument("--cache", help="dashboard, review: the local copy of the bucket's submissions (synced into)")
     sp.add_argument("--no-sync", action="store_true", help="dashboard, review: use the cache as it is (no aws s3 sync)")
     sp.add_argument("--me-install", action="append", default=[],

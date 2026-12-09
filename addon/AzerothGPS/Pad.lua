@@ -497,6 +497,15 @@ function Pad.BoxLines(icons)
   local function add(id, name)
     if Pad.Key(id) then out[#out + 1] = K(id) .. ": " .. name end
   end
+  if Pad.Marking() then -- (Report a Problem's Mark the Map: its own controls, Pad.MarkRun)
+    add("select", L["Drop Mark"])
+    add("remove", L["Undo"])
+    add("menu", L["Next Kind"])
+    add("back", L["Done"])
+    if Pad.Key("zoomOut") or Pad.Key("zoomIn") then out[#out + 1] = K("zoomOut") .. "/" .. K("zoomIn") .. ": " .. L["Zoom"] end
+    out[#out + 1] = Pad.PanLabel(icons) .. ": " .. L["Pan"]
+    return out
+  end
   if Pad.Drawing() then -- (drawing an area: its own controls)
     add("select", L["Add Corner"])
     add("remove", L["Undo Corner"])
@@ -1023,6 +1032,12 @@ function Pad.Drawing()
   local g = G()
   return (g and g.drawMode and not (g.Held and g.Held())) and true or false
 end
+-- Report a Problem's Mark the Map on (VolunteersMarks.lua, 1.4.10): the pad's buttons its (Pad.MarkRun).
+function Pad.Marking()
+  local M = ns.ReportMarks
+  local g = G()
+  return (M and M.on and not (g and g.Held and g.Held())) and true or false
+end
 -- the legend on the map: the buttons as bound now (the map menu open: its own; drawing: the drawing's); `icons`: as
 -- their pictures
 function Pad.LegendText(icons)
@@ -1035,6 +1050,10 @@ function Pad.LegendText(icons)
   if Pad.Picking() then
     return (ns.Format or string.format)(L["%s: Next   %s: Avoid   %s: Undo   %s: Done   %s: Zoom"], Pad.PanLabel(icons),
       K("remove"), K("menu"), K("back"), K("zoomOut") .. "/" .. K("zoomIn"))
+  end
+  if Pad.Marking() then
+    return (ns.Format or string.format)(L["%s: Drop Mark   %s: Undo   %s: Next Kind   %s: Done"], K("select"), K("remove"),
+      K("menu"), K("back"))
   end
   if Pad.Drawing() then
     return (ns.Format or string.format)(L["%s: Add Corner   %s: Undo Corner   %s: Finish Area   %s: Cancel   %s: Zoom   %s: Pan"],
@@ -1287,6 +1306,11 @@ end
 function Pad.Run(acts, down)
   local has = {}
   for _, id in ipairs(acts) do has[id] = true end
+  -- (Report a Problem's Mark the Map: a mark at the crosshair, Pad.MarkRun; the pan and zoom as ever)
+  if down and Pad.Marking() and not Pad.MenuOpen() then
+    local r = Pad.MarkRun(has)
+    if r ~= nil then return r end
+  end
   -- (drawing an area: its corners, Pad.DrawRun; the pan and zoom as ever, to move the reticle)
   if down and Pad.Drawing() and not Pad.MenuOpen() then
     local r = Pad.DrawRun(has)
@@ -1448,6 +1472,24 @@ function Pad.DrawRun(has)
     g.StopDrawing()
     return true
   end
+  return nil
+end
+
+-- Marking the map for a report with the pad (VolunteersMarks.lua, 1.4.10): A a mark at the crosshair (the map's middle),
+-- X the last one off, Y the next kind, B done (the report back). nil: not the marking's (pan, zoom, ...).
+function Pad.MarkRun(has)
+  local g, M = G(), ns.ReportMarks
+  if has.select then
+    local x, y, level, z = g.ReportMarkSpot(0, 0)
+    if x then M.MapClick(x, y, level, z) end
+    return true
+  end
+  if has.remove then
+    M.Undo()
+    return true
+  end
+  if has.menu then return M.NextKind() end
+  if has.back then return M.Done() end
   return nil
 end
 

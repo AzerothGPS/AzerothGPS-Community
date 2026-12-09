@@ -574,14 +574,68 @@ KIND_TITLES = {"route": "Wrong route", "missing": "Missing NPC or place", "map":
 REPO = "AzerothGPS/AzerothGPS"
 
 
+# Map marks (1.4.10, Track C item 3: Report a Problem's Mark the Map, the addon's VolunteersMarks.lua): up to MARKS_MAX
+# lines of the debug text, each strictly "mark <n>: kind=<kind> cont=<level> x=<x> y=<y> z=<z or ->" (world yards); any
+# other line, or a kind not in MARK_KINDS, is not a mark. In the filed issue as a table, and with --marks-out as GeoJSON
+# points for whoever fixes the roads and walls (the road tools' overrides are GeoJSON too).
+MARK_KINDS = {"road": "Road missing", "wall": "Wall here", "blocked": "Can't pass", "floor": "Wrong floor",
+              "other": "Other"}
+MARKS_MAX = 20
+_NUM = r"-?\d{1,6}(?:\.\d)?"
+_MARK = re.compile(rf"^\s*mark (\d{{1,2}}): kind=([a-z]+) cont=(-?\d{{1,6}}) x=({_NUM}) y=({_NUM}) z=(-|{_NUM})\s*$")
+
+
+def marks_of(debug: str) -> list[dict]:
+    """The map marks in a report's debug text: [{n, kind, cont, x, y, z (None: unknown)}], at most MARKS_MAX."""
+    out = []
+    for line in (debug or "").splitlines():
+        m = _MARK.match(line)
+        if not m or m.group(2) not in MARK_KINDS:
+            continue
+        z = None if m.group(6) == "-" else float(m.group(6))
+        out.append({"n": int(m.group(1)), "kind": m.group(2), "cont": int(m.group(3)), "x": float(m.group(4)),
+                    "y": float(m.group(5)), "z": z})
+        if len(out) >= MARKS_MAX:
+            break
+    return out
+
+
+def marks_geojson(reports: list[dict]) -> dict:
+    """Every report's marks as GeoJSON points ([x, y] world yards, as the road overrides are), each with its kind,
+    level, height, and the report's key, kind and line."""
+    feats = []
+    for r in reports:
+        for m in marks_of(r.get("debug") or ""):
+            props = {"mark": m["n"], "kind": m["kind"], "label": MARK_KINDS[m["kind"]], "continent": m["cont"],
+                     "report": r.get("key"), "report_kind": r.get("kind"), "text": r.get("text") or ""}
+            if m["z"] is not None:
+                props["z"] = m["z"]
+            feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [m["x"], m["y"]]},
+                          "properties": props})
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def _reports_in(p: str) -> list:
+    """A file's reports: an upload's (the website's stored object, JSON), or a player's own saved file (AzerothGPS.lua
+    in WTF, as the road watcher snapshots it: AzerothGPS_Collected's)."""
+    if str(p).lower().endswith(".lua"):
+        from .savedvars.parser import load_savedvariables
+        col = load_savedvariables(Path(p)).get("AzerothGPS_Collected") or {}
+        got = col.get("reports") if isinstance(col, dict) else None
+        if isinstance(got, dict):  # (a Lua array read as a table keyed 1..n)
+            got = [got[k] for k in sorted(got, key=lambda k: int(k) if str(k).isdigit() else 0)]
+        return got if isinstance(got, list) else []
+    text = Path(p).read_text(encoding="utf-8")
+    if has_header(text):
+        return []
+    return json.loads(text).get("reports") or []
+
+
 def reports_of(paths: list[str]) -> list[dict]:
     import hashlib
     seen, out = set(), []
     for p in paths:
-        text = Path(p).read_text(encoding="utf-8")
-        if has_header(text):
-            continue
-        for r in (json.loads(text).get("reports") or []):
+        for r in _reports_in(p):
             if not isinstance(r, dict) or r.get("kind") not in KIND_TITLES:
                 continue
             key = hashlib.sha256("\x00".join((r["kind"], r.get("text") or "", r.get("debug") or "")).encode()).hexdigest()[:16]
@@ -598,6 +652,14 @@ def issue_text(r: dict) -> tuple[str, str]:
     body = (f"A volunteer's **Report a Problem** (AzerothGPS {r.get('version') or '?'}), kind: "
             f"{KIND_TITLES[r['kind']]}.\n\n> {line}\n\n<details><summary>Debug text</summary>\n\n```\n"
             f"{(r.get('debug') or '').replace('```', '`` `')}\n```\n</details>\n\n(report {r['key']})")
+    marks = marks_of(r.get("debug") or "")
+    if marks:  # (Mark the Map, 1.4.10: where on the map, for whoever fixes roads and walls)
+        title = f"[Player report: {KIND_TITLES[r['kind']]}, {len(marks)} map mark{'s' if len(marks) > 1 else ''}] {line[:80]}"
+        rows = "\n".join(f"| {m['n']} | {MARK_KINDS[m['kind']]} | {m['cont']} | {m['x']:.1f} | {m['y']:.1f} | "
+                         f"{'-' if m['z'] is None else format(m['z'], '.1f')} |" for m in marks)
+        body = body.replace("\n\n<details>", "\n\n**Map marks** (world yards; `agps volunteers reports --marks-out FILE` "
+                            "writes them as GeoJSON):\n\n| # | Kind | Level | x | y | z |\n|---|---|---|---|---|---|\n"
+                            + rows + "\n\n<details>", 1)
     return title, body
 
 
