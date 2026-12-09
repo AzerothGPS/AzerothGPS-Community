@@ -18,6 +18,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Guidelime Route and Dugi Route: follow each step of your Guidelime or Dugi guide, as with the other leveling guides.
 - Kaliel's Tracker: right-click a quest for Route Here.
 - Report a Problem: Mark the Map drops up to 20 marks (road missing, wall here, and more) that go with your report.
+- Report a Problem is open to everyone: a volunteer online passes your report on, or copy it to our feedback page.
 - Turn boats, zeppelins or the Deeprun Tram off for all routes, and a "Permanent items only" option for teleports (Options > Routing).
 - New option: Fly instead of a long walk lets a flight win when it is a few minutes slower than walking (Options > Routing).
 - Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.

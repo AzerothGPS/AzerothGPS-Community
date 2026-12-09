@@ -22869,11 +22869,11 @@ function G.Init()
         if G.mapMenu then G.mapMenu:Hide() end
         ns.Nav.TogglePaused()
       end },
-    -- (1.4.6, item 200 B: the "?" Report button, volunteers only: Volunteers.lua's V.OpenReport. Not `steady`: it comes
-    -- and goes only with the Data volunteer option, so a player who picked Neither gets its room back)
+    -- (1.4.6, item 200 B: the "?" Report button: Volunteers.lua's V.OpenReport. For everyone since 1.4.10 (Kooki3z
+    -- 2026-12-08): a player who isn't a volunteer has the report relayed to a Collector once, VolunteersComm's V.OpenTick)
     { id = "report", icon = "Interface\\Icons\\INV_Misc_QuestionMark", label = L["Report a Problem"],
       tip = L["Tell us what went wrong here: the route, the map and the settings go along (never names or chat)."],
-      when = function() return ns.Volunteers ~= nil and ns.Volunteers.On() end,
+      when = function() return ns.Volunteers ~= nil end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
         ns.Volunteers.OpenReport()

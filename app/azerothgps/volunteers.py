@@ -649,7 +649,7 @@ def reports_of(paths: list[str]) -> list[dict]:
 def issue_text(r: dict) -> tuple[str, str]:
     line = (r.get("text") or "").strip() or "(no description)"
     title = f"[Player report: {KIND_TITLES[r['kind']]}] {line[:80]}"
-    body = (f"A volunteer's **Report a Problem** (AzerothGPS {r.get('version') or '?'}), kind: "
+    body = (f"A player's **Report a Problem** (AzerothGPS {r.get('version') or '?'}), kind: "
             f"{KIND_TITLES[r['kind']]}.\n\n> {line}\n\n<details><summary>Debug text</summary>\n\n```\n"
             f"{(r.get('debug') or '').replace('```', '`` `')}\n```\n</details>\n\n(report {r['key']})")
     marks = marks_of(r.get("debug") or "")

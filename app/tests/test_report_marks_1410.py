@@ -172,12 +172,14 @@ def test_cancel_or_closing_the_report_clears_the_marks():
     assert not V.AddReport("bogus", "", "")  # (unchanged: a known kind only)
 
 
-def test_neither_has_no_report_and_no_marking():
+def test_neither_reports_and_marks_too():
+    # (1.4.10, Kooki3z 2026-12-08: Report a Problem for everyone; marking needs the report open)
     lua, ns = _game()
     ns.settings.gps.volunteerRole = "none"
     ns.Volunteers.Refresh()
-    assert not ns.Volunteers.OpenReport()
     assert not ns.ReportMarks.Start()
+    assert ns.Volunteers.OpenReport()
+    assert ns.ReportMarks.Start()
 
 
 def test_a_controller_marks_at_the_crosshair():

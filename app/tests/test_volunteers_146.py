@@ -180,7 +180,7 @@ def test_the_report_button_keeps_a_report_with_the_debug_text(game):
     # (item 200 B: volunteers only; the kind, a line, the debug text; at most REPORTS_MAX kept)
     lua, ns = game
     V = ns.Volunteers
-    assert not V.OpenReport() and not V.AddReport("route", "x", "d")  # (Neither: nothing)
+    assert V.OpenReport()  # (1.4.10: Neither may report too, test_report_everyone_1410.py)
     ns.settings.gps.volunteerRole = "scanner"
     assert V.OpenReport()
     assert V.AddReport("route", "Went through|the wall\nhere", "DEBUG")
