@@ -221,7 +221,7 @@ def test_the_quests_and_caves_dungeons_raids_buttons_are_gone_map_layers_in_ques
     assert slots.index("mapLayers") == slots.index("hearth") + 1 and slots.index("gather") == slots.index("mapLayers") + 1
     col = [s for s in slots if G.QuickPlace(s) == "menuUp"]
     # (no Map View button: the map menu button's right-click, Kooki3z 2026-12-06)
-    assert col == ["search", "quickFind", "mapLayers", "gather", "savedRoutes"]  # (Saved Routes since 1.4.10)
+    assert col == ["search", "quickFind", "mapLayers", "gather", "report", "savedRoutes"]  # (Report a Problem, Saved Routes: 1.4.10)
     # (the column as laid out: Map Layers the third button up the map menu, Herbs, Ore and Farming over it)
     _open_menu(lua, G)
     ups = [b for b in ns.Pad.MenuButtons().values()]
@@ -630,7 +630,7 @@ def test_an_any_shape_map_is_as_narrow_as_its_row_going_right_needs(gps):
     was = (st.size, st.width, st.freeSize, st.quick)
     # (four going up, as before the map menu redesign; All Options on the row)
     st.quick = lua.table_from({"search": "barRight", "quickFind": "barRight", "city": "menuUp", "styles": "menuUp",
-                                "savedRoutes": "hidden"})
+                                "savedRoutes": "hidden", "report": "hidden"})
     st.freeSize, st.size, st.width = True, 260, 600
     G.ApplySettings()
     try:

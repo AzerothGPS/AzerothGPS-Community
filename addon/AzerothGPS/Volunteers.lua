@@ -820,9 +820,10 @@ function V.KindLabel(kind)
   return ({ route = L["Wrong route"], missing = L["Missing NPC or place"], map = L["Map or UI problem"],
     performance = L["Performance"], other = L["Other"] })[kind] or kind
 end
--- A report kept: true when it was (a volunteer, a known kind).
+-- A report kept: true when it was (a known kind). Since 1.4.10 anyone may report (Kooki3z 2026-12-08): a player who
+-- isn't a volunteer keeps it here too, marked `open`, and pressing Report is the consent for that one report only: it's
+-- relayed to a Collector once (VolunteersComm.lua's V.OpenTick), never anything else, and nothing joins for good.
 function V.AddReport(kind, text, debug)
-  if not V.On() then return false end
   local known = false
   for _, k in ipairs(V.REPORT_KINDS) do if k == kind then known = true end end
   if not known then return false end
@@ -831,8 +832,10 @@ function V.AddReport(kind, text, debug)
   local line = tostring(text or ""):gsub("[%c|]", " "):gsub("  +", " "):gsub("^ ", ""):gsub(" $", "")
   line = line:sub(1, V.REPORT_LINE)
   t.reports[#t.reports + 1] = { kind = kind, text = line ~= "" and line or nil,
-    debug = tostring(debug or ""):sub(1, V.REPORT_DEBUG_MAX), at = time and time() or 0, version = ns.VERSION }
+    debug = tostring(debug or ""):sub(1, V.REPORT_DEBUG_MAX), at = time and time() or 0, version = ns.VERSION,
+    open = not V.On() or nil }
   while #t.reports > V.REPORTS_MAX do table.remove(t.reports, 1) end
+  if not V.On() and V.OpenStart then V.OpenStart() end
   return true
 end
 
@@ -1222,7 +1225,11 @@ local function Build()
   send:SetScript("OnClick", function()
     if V.AddReport(f.kind or "other", f.box:GetText(), V.SentText()) then
       -- (1.4.8, the audit's C5: a Scanner's report is handed to a Collector, VolunteersComm.lua's V.HandOffReport)
-      if V.Uploads and V.Uploads() then
+      if not V.On() then
+        -- (1.4.10, anyone may report: the result window with its status and a Copy Report box, V.ShowOpenSent)
+        local t = V.Store()
+        V.ShowOpenSent(t.reports[#t.reports])
+      elseif V.Uploads and V.Uploads() then
         ns.Print(L["Report kept: it goes to us with the next upload of your collected data."])
       else
         ns.Print(L["Report kept: it's handed to a Collector near you, who sends it to us."])
@@ -1257,8 +1264,70 @@ local function Build()
   f.cancel = cancel
   return f
 end
+-- A report from a player who isn't a volunteer, sent (1.4.10, Kooki3z 2026-12-08: Report a Problem for everyone): a
+-- small window with where it is ("Sending to a volunteer...", then "Sent to a volunteer." or "Saved, will send when a
+-- volunteer is online.") and the report in a box to copy, with the feedback site's address, for sending it by hand.
+V.FEEDBACK_URL = "https://azerothgps.com/feedback/#report"
+V.OPEN_SENT_W, V.OPEN_SENT_H = 440, 300
+local openSent
+function V.OpenReportText(r)
+  if type(r) ~= "table" then return "" end
+  local nl = string.char(10)
+  return V.FEEDBACK_URL .. nl .. nl .. tostring(r.kind or "other") .. (r.text and (": " .. r.text) or "") .. nl .. nl
+    .. tostring(r.debug or "")
+end
+function V.OpenStatusText()
+  local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+  local st = V.OpenStatus and V.OpenStatus() or "saved"
+  return st == "sent" and L["Sent to a volunteer."] or st == "trying" and L["Sending to a volunteer..."]
+    or L["Saved, will send when a volunteer is online."]
+end
+function V.OpenSentRefresh()
+  if openSent and openSent:IsShown() then openSent.status:SetText(V.OpenStatusText()) end
+end
+function V.ShowOpenSent(r)
+  local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+  if not openSent then
+    local W, H = V.OPEN_SENT_W, V.OPEN_SENT_H
+    local f = ns.Window("AzerothGPSReportSent", W, H, L["Report a Problem"], ns.POPUP_OVER_STRATA or V.REPORT_STRATA)
+    f:HookScript("OnShow", function(self) if self.Raise then self:Raise() end end)
+    local status = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    status:SetPoint("TOPLEFT", 16, f.top - 8)
+    status:SetPoint("RIGHT", -16, 0)
+    status:SetJustifyH("LEFT")
+    f.status = status
+    local how = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    how:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, -6)
+    how:SetPoint("RIGHT", -16, 0)
+    how:SetJustifyH("LEFT")
+    how:SetText(L["You can also send it yourself: copy the report (Ctrl+C) and paste it on our feedback page:"] .. " "
+      .. V.FEEDBACK_URL)
+    f.how = how
+    local box = TextBox(f, W - 32, H - 140, GameFontHighlightSmall)
+    box:SetPoint("TOPLEFT", how, "BOTTOMLEFT", 0, -8)
+    box.edit:SetScript("OnTextChanged", function(self, user) if user then self:SetText(f.text or "") end end)
+    f.copy = box
+    local copyBtn = GoldButton(f, L["Copy Report"], 130, false)
+    copyBtn:SetPoint("BOTTOMLEFT", 16, 14)
+    copyBtn:SetScript("OnClick", function()
+      box.edit:SetFocus()
+      box.edit:HighlightText()
+    end)
+    f.copyBtn = copyBtn
+    local close = GoldButton(f, L["Close"], 110, true)
+    close:SetPoint("BOTTOMRIGHT", -16, 14)
+    close:SetScript("OnClick", function() f:Hide() end)
+    f.close = close
+    openSent = f
+    V.openSent = f
+  end
+  openSent.text = V.OpenReportText(r)
+  openSent.copy.edit:SetText(openSent.text)
+  openSent:Show()
+  V.OpenSentRefresh()
+  return openSent
+end
 function V.OpenReport()
-  if not V.On() then return false end
   if ns.ReportMarks then ns.ReportMarks.Reset() end -- (a report afresh: no marks from before)
   local debug = select(2, pcall(V.Capture))
   if type(debug) ~= "string" then debug = "AzerothGPS problem report\n(capture failed: " .. tostring(debug) .. ")" end

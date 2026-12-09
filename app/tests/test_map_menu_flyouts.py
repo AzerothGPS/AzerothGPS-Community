@@ -480,7 +480,8 @@ def test_no_map_view_button_and_the_all_options_button(g):
     # options": no such button, the column going up as before the redesign)
     assert G.QuickById("mapView") is None and "mapView" not in _menu_ids(ns)
     col = [str(t.id) for t in _vals(G.QuickSlots()) if G.QuickPlace(str(t.id)) == "menuUp"]
-    assert col == ["search", "quickFind", "mapLayers", "gather", "savedRoutes"], col  # (Saved Routes, 1.4.10)
+    # (1.4.10: Report a Problem for everyone, Kooki3z 2026-12-08: its "?" above Gather; Saved Routes after it)
+    assert col == ["search", "quickFind", "mapLayers", "gather", "report", "savedRoutes"], col
     ao = G.QuickById("allOptions")
     assert str(ao.label) == "All Options" and G.QuickPlace("allOptions") == "menuRight"
     # All Options last in the row going right

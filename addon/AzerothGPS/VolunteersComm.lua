@@ -840,7 +840,7 @@ end
 -- The volunteers' channel's number, joined (hidden from the chat frames) when not yet and it may be (above); nil when
 -- it can't be yet.
 function V.ChannelId()
-  if not V.On() then return nil end
+  if not V.On() and not V.OpenProbing() then return nil end
   if not V.ChannelReady() then return nil end
   local id = GetChannelName and GetChannelName(V.CHANNEL)
   if id and id ~= 0 and V.ChannelTooLow(id) then
@@ -1185,10 +1185,23 @@ function V.OnMessage(prefix, text, channel, sender)
   end
   if sender and V.offline[sender] then V.offline[sender] = nil end -- (heard again: online)
   local kind, a, b, c, d, e = strsplit("\t", text)
-  -- (everything only while a volunteer; 1.4.6's "H" is used for nothing here: passed on to V.OnHeard, else dropped)
-  if not V.On() then return end
+  -- (everything only while a volunteer; 1.4.6's "H" is used for nothing here: passed on to V.OnHeard, else dropped.
+  -- 1.4.10: a player who isn't one, with a report of theirs waiting to go (V.OpenProbing), hears only Collectors'
+  -- "C" and the answer "A" to that report)
+  if not V.On() then
+    if not V.OpenProbing() then return end
+    if kind == "C" and type(sender) == "string" then
+      V.collectors[sender] = { zone = tonumber(a) or 0, at = GetTime(), u = b == "u" or nil, f = tonumber(c) or 1 }
+      return
+    end
+    if kind ~= "A" or channel ~= "WHISPER" then return end
+  end
   if kind == "Q" then
     if V.AnswerWho then V.AnswerWho(sender, a) end -- (who's here: VolunteersWho.lua)
+    return
+  end
+  if kind == "W" then
+    V.AnswerWant(sender) -- (a player with a report wants a Collector, 1.4.10)
     return
   end
   if kind == "H" then
@@ -1260,6 +1273,9 @@ function V.OnMessage(prefix, text, channel, sender)
     local ps = perSender[sender]
     if not ps or ps.hour ~= hour then ps = { hour = hour, count = 0 } perSender[sender] = ps end
     if ps.count + 1 > V.PER_SENDER_HOUR then return end
+    -- (1.4.10, reports from anyone now: at most REPORTS_PER_SENDER_HOUR from one sender and REPORTS_PER_HOUR in all an
+    -- hour; past them dropped unanswered, so the sender keeps it and tries another Collector later)
+    if not V.ReportRoom(sender, now) then return end
     ps.count = ps.count + 1
     V.KeepReport(r, V.Tag(sender))
     V.Whisper("A\t" .. a, sender)
@@ -1290,6 +1306,7 @@ function V.OnMessage(prefix, text, channel, sender)
       rep.to = AddTo(rep.to, p.tag)
       if p.up then rep.up = stamp end
     end
+    if p.reports and V.OpenSentOne then V.OpenSentOne() end -- (a report of a player who isn't a volunteer: said)
   end
 end
 
@@ -1417,4 +1434,162 @@ do
       end
     end
   end
+end
+
+-- Report a Problem for everyone (1.4.10, Kooki3z 2026-12-08: "opens to everyone, and Collectors pick the reports up"),
+-- under the 1.4.7.1 consent rule: a player who isn't a volunteer is never put into anything. Pressing Report is the
+-- consent for that one report: it's kept in the player's own saved data (`open`, Volunteers.lua's V.AddReport) and,
+-- while it waits, a probe of OPEN_PROBE_SECONDS (out of combat, outside instances) looks for a Collector: "W" asked on the
+-- guild, group and the volunteers' channel, joined for the probe only (V.ChannelId's rules: never a low number) and left
+-- after; Collectors answer it by whisper ("C"), and 1.4.9's announce there. The first Collector heard is whispered the
+-- report as a Scanner hands one on (V.HandOffReport, "P"); its answer "A" marks it sent. Unsent, the probe comes again
+-- every OPEN_RETRY_SECONDS this session and at the next logins, for OPEN_GIVE_UP_DAYS; the report window's Copy Report box
+-- with the feedback page's address is the way by hand meanwhile (V.ShowOpenSent). Nothing else of the volunteers runs.
+-- Collectors take reports as untrusted input: V.UnpackReport's kinds and lengths, REPORT_CHUNKS, and at most
+-- REPORTS_PER_SENDER_HOUR from one sender and REPORTS_PER_HOUR in all (V.ReportRoom); "W" answered at most once a
+-- WANT_EVERY per player and WANT_PER_MINUTE in all.
+V.OPEN_PROBE_SECONDS, V.OPEN_RETRY_SECONDS, V.OPEN_GIVE_UP_DAYS, V.OPEN_TICK = 330, 1800, 7, 5
+V.REPORTS_PER_SENDER_HOUR, V.REPORTS_PER_HOUR = 4, 30
+V.WANT_EVERY, V.WANT_PER_MINUTE = 60, 10
+local reportHour, reportCount, reportsFrom = -1, 0, {}
+function V.ReportRoom(sender, now)
+  local hour = math.floor((now or GetTime()) / 3600)
+  if hour ~= reportHour then reportHour, reportCount, reportsFrom = hour, 0, {} end
+  if reportCount >= V.REPORTS_PER_HOUR or (reportsFrom[sender] or 0) >= V.REPORTS_PER_SENDER_HOUR then return false end
+  reportCount, reportsFrom[sender] = reportCount + 1, (reportsFrom[sender] or 0) + 1
+  return true
+end
+local wanted, wantMinute, wantCount = {}, -1, 0
+function V.AnswerWant(sender)
+  if V.Role() ~= "collector" or type(sender) ~= "string" or Quiet() then return false end
+  local now = GetTime()
+  if wanted[sender] and now - wanted[sender] < V.WANT_EVERY then return false end
+  local minute = math.floor(now / 60)
+  if minute ~= wantMinute then wantMinute, wantCount = minute, 0 end
+  if wantCount >= V.WANT_PER_MINUTE then return false end
+  wanted[sender], wantCount = now, wantCount + 1
+  V.Whisper("C\t" .. Zone() .. "\t" .. (V.Uploads() and "u" or "") .. "\t" .. V.FORMAT, sender)
+  return true
+end
+
+local probeUntil, nextProbe, asked, openTicker, openFrame = 0, 0, false, nil, nil
+local sentNote = false -- (a report sent this probe: said once)
+-- The player's own reports waiting to go (not a volunteer; within OPEN_GIVE_UP_DAYS).
+function V.OpenWaiting()
+  if V.On() then return false end
+  local t = rawget(_G, "AzerothGPS_Collected")
+  local now = time and time() or 0
+  for _, r in ipairs(type(t) == "table" and type(t.reports) == "table" and t.reports or {}) do
+    if type(r) == "table" and r.open and not r.sent and now - (tonumber(r.at) or 0) <= V.OPEN_GIVE_UP_DAYS * 86400 then
+      return true
+    end
+  end
+  return false
+end
+function V.OpenProbing()
+  return not V.On() and GetTime() < probeUntil and V.OpenWaiting()
+end
+-- "trying" (a probe on), "sent" (the last one went), "saved" (waiting for the next probe).
+function V.OpenStatus()
+  if V.OpenProbing() then return "trying" end
+  if not V.OpenWaiting() then return "sent" end
+  return "saved"
+end
+local function Listen(on)
+  if on then
+    local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
+    if register then pcall(register, V.PREFIX) end
+    if not openFrame and CreateFrame then
+      openFrame = CreateFrame("Frame")
+      openFrame:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
+        if not V.On() then pcall(V.OnMessage, prefix, text, channel, sender) end
+      end)
+    end
+    if openFrame then openFrame:RegisterEvent("CHAT_MSG_ADDON") end
+  elseif openFrame then
+    openFrame:UnregisterAllEvents()
+  end
+end
+-- The probe over (or the report sent): out of the channel, nothing listened to.
+local function EndProbe()
+  probeUntil, asked = 0, false
+  Listen(false)
+  if not V.On() then V.LeaveChannel() end
+  if V.OpenSentRefresh then V.OpenSentRefresh() end
+end
+function V.OpenStop()
+  if openTicker then openTicker:Cancel() openTicker = nil end
+  EndProbe()
+end
+-- A report waits (just sent, or at login): the ticker on, a probe at once.
+function V.OpenStart()
+  if V.On() or not V.OpenWaiting() then return false end
+  nextProbe, sentNote = 0, false
+  if not openTicker and C_Timer and C_Timer.NewTicker then
+    openTicker = C_Timer.NewTicker(V.OPEN_TICK, function() pcall(V.OpenTick) end)
+  end
+  V.OpenTick()
+  return true
+end
+function V.OpenSentOne()
+  if V.On() then return end
+  if not sentNote then
+    sentNote = true
+    local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+    ns.Print(L["Sent to a volunteer."])
+  end
+  if not V.OpenWaiting() then EndProbe() end
+  if V.OpenSentRefresh then V.OpenSentRefresh() end
+end
+function V.OpenTick()
+  if V.On() or not V.OpenWaiting() then
+    V.OpenStop()
+    return
+  end
+  local now = GetTime()
+  if now >= probeUntil then
+    if probeUntil > 0 then
+      EndProbe() -- (none answered: tried again in OPEN_RETRY_SECONDS)
+      local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+      ns.Print(L["Saved, will send when a volunteer is online."])
+    end
+    if now < nextProbe or Quiet() then return end
+    probeUntil, nextProbe, asked = now + V.OPEN_PROBE_SECONDS, now + V.OPEN_PROBE_SECONDS + V.OPEN_RETRY_SECONDS, false
+    Listen(true)
+    if V.OpenSentRefresh then V.OpenSentRefresh() end
+  end
+  if Quiet() then return end
+  if not asked then
+    local ch = V.ChannelId()
+    if ch or V.ChannelReady(now) then
+      asked = true
+      if ch then Send("W", "CHANNEL", ch) end
+      if IsInGuild and IsInGuild() then Send("W", "GUILD") end
+      if IsInRaid and IsInRaid() then Send("W", "RAID") elseif IsInGroup and IsInGroup() then Send("W", "PARTY") end
+    end
+  end
+  -- (any Collector heard, wherever it is: the uploading ones first)
+  local list = {}
+  for who, c in pairs(V.collectors) do
+    if not V.IsMe(who) and now - c.at <= V.HEARD_FOR and not V.Offline(who) then list[#list + 1] = who end
+  end
+  table.sort(list, function(x, y)
+    local cx, cy = V.collectors[x], V.collectors[y]
+    if (cx.u and 1 or 0) ~= (cy.u and 1 or 0) then return cx.u and true or false end
+    return x < y
+  end)
+  for _, to in ipairs(list) do
+    if V.HandOffReport(to) then break end
+  end
+end
+-- At login: a report still waiting from before.
+if CreateFrame then
+  local f = CreateFrame("Frame")
+  f:RegisterEvent("PLAYER_ENTERING_WORLD")
+  f:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    if C_Timer and C_Timer.After then
+      C_Timer.After(V.JOIN_DELAY or 20, function() pcall(V.OpenStart) end)
+    end
+  end)
 end
