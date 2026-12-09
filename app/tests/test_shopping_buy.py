@@ -1,5 +1,5 @@
 """The Shopping list's auto buy and repair (1.4.10, ShoppingBuy.lua): off by default; in a vendor's window the player
-opened, the items the list still needs by exact id, whole bundles within the list's amount, within the spending limit,
+opened, the items the list still needs by exact id, the fewest whole bundles that cover it, within the spending limit,
 never an extended cost or a sold-out item, each buy said; repairs first; a vendor who repairs in the route."""
 import pytest
 
@@ -110,7 +110,7 @@ def test_five_wanted_three_owned_buys_two(sh):
     assert _buys(lua) == [(2, 2)]
 
 
-def test_whole_bundles_only_within_the_lists_amount(sh):
+def test_whole_bundles_the_fewest_that_cover_the_need(sh):
     lua, ns, Sh, N = sh
     ns.settings.gps.shopAutoBuy = True
     Sh.Add(ARROW, 1000)
@@ -118,12 +118,13 @@ def test_whole_bundles_only_within_the_lists_amount(sh):
     _sell(lua, (ARROW, 10, 200, "max = 400"))
     Sh.AutoBuy()
     buys = _buys(lua)
-    assert sum(q for _, q in buys) == 600  # (700 needed: 3 bundles of 200, never 800)
+    # (700 needed: 4 bundles of 200, the fewest that cover it, item 249; was 3, leaving 100 short)
+    assert sum(q for _, q in buys) == 800
     assert all(q % 200 == 0 and q <= 400 for _, q in buys)  # (each call whole bundles, at most a stack)
-    # less than a bundle needed: nothing bought, said
+    # enough now: nothing more, nothing said about bundles
     lua.execute("AGPS_BUYS = {}")
     Sh.AutoBuy()
-    assert _buys(lua) == [] and any("sold 200 at a time" in m for m in _chat(lua))
+    assert _buys(lua) == [] and not any("at a time" in m or "yourself" in m for m in _chat(lua))
 
 
 def test_never_an_extended_cost_or_sold_out_item(sh):

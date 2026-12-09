@@ -5,8 +5,8 @@
 -- Auto buy (gps.shopAutoBuy, off by default) works only in a vendor's window the player opened: addons can't move the
 -- character or talk to an NPC. On MERCHANT_SHOW (ShoppingRoute.lua's Sh.OnEvent), for each item the vendor sells whose
 -- item id is exactly one the list still needs (a name is never matched), it buys what's still needed, and no more:
--- * whole bundles only (an item sold 5 at a time, 7 needed: 5), so never over the list's amount; less than one bundle
---   needed: nothing bought, said in chat;
+-- * whole bundles, the fewest that cover what's needed (item 249, Kooki3z 2026-12-09: reagents come in 20s, 10 needed:
+--   one bundle of 20; an item sold 5 at a time, 7 needed: 10);
 -- * never an item costing anything but gold (tokens, other items: an extended cost), nor one sold out;
 -- * at most gps.shopSpendPct percent (50 by default) of the money on hand when the window opened, repairs counted
 --   first: what doesn't fit is said in chat and left;
@@ -177,14 +177,14 @@ function Sh.AutoBuy()
         done[e] = true
         bundle = math.max(1, bundle)
         local need = Sh.Need(e)
-        local bundles = math.floor(need / bundle) -- (whole bundles within the list's amount)
+        local bundles = math.ceil(need / bundle) -- (the fewest whole bundles that cover it)
         if avail > 0 then bundles = math.min(bundles, avail) end
-        if bundles <= 0 then
-          ns.Print(Format(L["Shopping List: %s is sold %d at a time, more than the %d you still need: buy it yourself."], name, bundle, need))
-        else
+        if bundles > 0 then
           local afford = price > 0 and math.floor(budget / price) or bundles
           local take = math.min(bundles, afford)
-          if take <= 0 then
+          if take <= 0 and bundle > need then
+            ns.Print(Format(L["Shopping List: didn't buy %s: it comes in %d and you need %d, over your spending limit (%d%% of your money)."], name, bundle, need, Sh.SpendPct()))
+          elseif take <= 0 then
             ns.Print(Format(L["Shopping List: %s is over your spending limit (%d%% of your money): not bought."], name, Sh.SpendPct()))
           else
             local count = take * bundle

@@ -75,11 +75,18 @@ end
 local function InCombat() return (ns.inCombat or (InCombatLockdown and InCombatLockdown())) and true or false end
 
 ---------------------------------------------------------------------------------------------------------- the list
--- The character's list: { { id = item, want = n }, ... } (made the first time).
+-- The character's list: { { id = item, want = n }, ... } (made the first time). One table for the session (item 248,
+-- Kooki3z 2026-12-09: the window showed two rows while Route to Vendors said "your list is empty" and Clear List did
+-- nothing): while the game can't name the character (ns.PlayerName nil, a loading screen), ns.CharDB is a stand-in
+-- record with no list, so the list last had stays the one; and it's only ever emptied in place (Sh.Clear), never
+-- swapped for another table, so the window, the route and the reminder all read the same one.
 function Sh.List()
+  local named = ns.PlayerName and ns.PlayerName()
+  if not named and Sh.listT then return Sh.listT end
   local c = ns.CharDB and ns.CharDB()
-  if not c then return {} end
-  c.shopList = c.shopList or {}
+  if not c then return Sh.listT or {} end
+  if type(c.shopList) ~= "table" then c.shopList = {} end
+  if named then Sh.listT = c.shopList end
   return c.shopList
 end
 function Sh.Key(e)
@@ -140,10 +147,18 @@ function Sh.SetWant(key, n)
   Sh.Changed()
   return true
 end
+-- Every row off, the Highest for my level ones too (in place: Sh.List).
 function Sh.Clear()
-  local c = ns.CharDB and ns.CharDB()
-  if c then c.shopList = {} end
+  local list = Sh.List()
+  for i = #list, 1, -1 do list[i] = nil end
   Sh.Changed()
+end
+-- The window's Clear List: asked first (item 248).
+function Sh.ClearAsk()
+  if #Sh.List() == 0 then return false end
+  if not ns.Ask then Sh.Clear() return true end
+  ns.Ask("AzerothGPSShopClear", L["Clear your shopping list?"], L["Clear List"], L["Cancel"], function() Sh.Clear() end)
+  return true
 end
 
 ---------------------------------------------------------------------------------------------------------- counting
@@ -169,9 +184,23 @@ end
 function Sh.Class()
   return UnitClass and Safe(function() return select(2, UnitClass("player")) end) or nil
 end
+-- The character's level: the game's, else the last one read (a value it won't give: not 1, item 248). PLAYER_LEVEL_UP's
+-- own level counts till the game's catches up (UnitLevel still says the old one in that event: a GM's 1 to 60 left
+-- the list's food and water at level 1's).
 function Sh.Level()
   local v = Safe(UnitLevel, "player")
-  return type(v) == "number" and v or 1
+  if type(v) == "number" and v > 0 then Sh.lastLevel = v end
+  v = Sh.lastLevel or 1
+  if Sh.upLevel and Sh.upLevel > v then return Sh.upLevel end
+  Sh.upLevel = nil
+  return v
+end
+-- PLAYER_LEVEL_UP (`level`: the new one): the rows shown again now and a moment later, once the game's level is new too.
+function Sh.LevelUp(level)
+  level = tonumber(level)
+  if level and level > 0 then Sh.upLevel = level end
+  Sh.Changed()
+  if C_Timer and C_Timer.After then C_Timer.After(1, Sh.Changed) end
 end
 -- Whether reagent `id` is one of class `class`'s.
 function Sh.ReagentFor(id, class)
@@ -600,7 +629,7 @@ function Sh.BuildEditor(f, W, place, header)
   -- (Clear List and Route to Vendors, ShoppingRoute.lua's)
   local bar = CreateFrame("Frame", nil, f)
   bar:SetSize(W, 26)
-  P.clear = Sh.GoldButton(bar, L["Clear List"], function() Sh.Clear() end)
+  P.clear = Sh.GoldButton(bar, L["Clear List"], function() Sh.ClearAsk() end)
   P.clear:SetPoint("LEFT", 0, 0)
   Tip(P.clear, L["Clear List"], L["Takes every item off your shopping list."])
   if Sh.BuildRouteButton then Sh.BuildRouteButton(bar, P) end
@@ -828,7 +857,10 @@ function Sh.Init()
   if Sh.Events then Sh.Events(f) end
   f:SetScript("OnEvent", function(_, ev, ...)
     if Sh.OnEvent and Sh.OnEvent(ev, ...) then return end
-    if ev == "BAG_UPDATE_DELAYED" or ev == "PLAYER_LEVEL_UP" then
+    if ev == "PLAYER_LEVEL_UP" then
+      Sh.LevelUp(...)
+      if Sh.BagsChanged then Sh.BagsChanged() end
+    elseif ev == "BAG_UPDATE_DELAYED" then
       local P = Sh.ui
       if P and P.host and P.host:IsVisible() then Sh.RefreshPage() end
       if Sh.BagsChanged then Sh.BagsChanged() end
