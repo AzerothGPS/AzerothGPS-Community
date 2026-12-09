@@ -139,7 +139,7 @@ def test_learned_trainers_are_found_by_the_generic_trainer_words_nearest_first(n
             res = _search(ns, text)
             assert res and str(res[0].name) == "Brill Mage", (text, [str(e.name) for e in res])
             assert "Brill Rogue" not in [str(e.name) for e in res]  # (another class's)
-            yds = [e.yd for e in res if e.yd is not None]
+            yds = [ns.NearTravel.OrderYards(e, e.yd) for e in res if e.yd is not None]
             assert yds == sorted(yds)
         res = _search(ns, "profession trainer")
         assert res and str(res[0].name) == "Brill Miner", [str(e.name) for e in res]

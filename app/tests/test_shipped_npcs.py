@@ -102,7 +102,7 @@ def test_repair_finds_the_nearest_repair_vendors_before_talking_to_anyone(horde)
     res = _shipped(ns, "repair")
     assert len(res) >= 5
     assert "Abe Winters" in [str(e.name) for e in res[:3]]  # (Brill's armorer, 25 yd off)
-    yds = [e.yd for e in res if e.yd is not None]
+    yds = [ns.NearTravel.OrderYards(e, e.yd) for e in res if e.yd is not None]
     assert yds == sorted(yds) and yds[0] < 40
     assert all(ns.Layers.NpcOffers(e.shipped, "r") for e in res)
     (abe,) = [e for e in res if str(e.name) == "Abe Winters"]
@@ -566,8 +566,9 @@ def test_a_generic_word_begun_finds_its_kind(horde):
     for begun, whole in (("rep", "repair"), ("vend", "vendor"), ("innk", "innkeeper"), ("bank", "banker")):
         a = [str(e.name) for e in _shipped(ns, begun)[:5]]
         assert a and a == [str(e.name) for e in _shipped(ns, whole)[:5]], (begun, a)
-    yds = [e.yd for e in _shipped(ns, "vend") if e.yd is not None]
-    assert yds and yds == sorted(yds)  # (nearest first, as "vendor")
+    # (nearest first, as "vendor": by travel time where worked out since 1.4.10, NearTravel.lua; else by yards)
+    yds = [ns.NearTravel.OrderYards(e, e.yd) for e in _shipped(ns, "vend") if e.yd is not None]
+    assert yds and yds == sorted(yds)
 
 
 # Orgrimmar, 2026-11-15 (reported with #402's fix in, a screenshot): on top of the Wind Rider tower by Doras (45.6, 64.1

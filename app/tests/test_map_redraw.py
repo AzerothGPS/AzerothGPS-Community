@@ -2748,14 +2748,14 @@ def test_trainers_and_services_are_found_without_a_guard_nearest_first(game):
             res = search(text)
             assert len(res) >= 3 and all(str(e.name).endswith(name) for e in res), (text, show(res))
             assert not any(str(e.sub) in alliance for e in res), (text, show(res))  # (only the player's faction's)
-            yds = [e.yd for e in res if e.yd is not None]
+            yds = [ns.NearTravel.OrderYards(e, e.yd) for e in res if e.yd is not None]
             assert len(yds) >= 2 and yds == sorted(yds), (text, show(res))  # (nearest first)
             assert str(res[0].place) == "Brill " + name, (text, show(res))  # (Brill's, where the player stands)
         res = search("Profession Trainer")
         assert len(res) == 8 and all(str(e.name).endswith("Trainer") and "Rogue" not in str(e.name) for e in res), show(res)
-        assert [e.yd for e in res] == sorted(e.yd for e in res), show(res)
+        assert [ns.NearTravel.OrderYards(e, e.yd) for e in res] == sorted(ns.NearTravel.OrderYards(e, e.yd) for e in res), show(res)
         res = search("Flight master")
-        assert any(str(e.name) == "Bat Handler" for e in res) and [e.yd for e in res] == sorted(e.yd for e in res), show(res)
+        assert any(str(e.name) == "Bat Handler" for e in res) and [ns.NearTravel.OrderYards(e, e.yd) for e in res] == sorted(ns.NearTravel.OrderYards(e, e.yd) for e in res), show(res)
         # (two letters: names with them, not every flight master, profession trainer and NPC title by what it is)
         assert all("fl" in str(e.name).lower() for e in search("fl")), show(search("fl"))
         # the search box: each row with its yards
@@ -2798,7 +2798,7 @@ def test_a_weapons_trainer_is_found_and_routed_to_in_orgrimmar(game):
             assert res and str(res[0].name) == "Weapon Master" and str(res[0].sub) == "Orgrimmar", \
                 (text, [(str(e.name), str(e.sub)) for e in res])
             assert all(str(e.name) == "Weapon Master" for e in res)
-            yds = [e.yd for e in res if e.yd is not None]
+            yds = [ns.NearTravel.OrderYards(e, e.yd) for e in res if e.yd is not None]
             assert yds == sorted(yds), text  # (nearest first: Orgrimmar's, then Thunder Bluff's)
         assert any(str(e.name) == "Wind Rider Master" for e in search("flight masters"))
         assert all(str(e.name) == "Warrior Trainer" for e in search("class trainers"))
