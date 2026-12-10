@@ -2066,7 +2066,7 @@ L["- Route color can match your raid icon, or be Pink, Black or Rainbow, and you
 L["- Farming: right-click Draw a Farming Area to route every node in the zone."] = "- Фарм: щелчок правой кнопкой по «Область фарма» прокладывает маршрут через все точки зоны."
 L["- Stops keep their map icon, with a small green check in the corner."] = "- Точки маршрута сохраняют свой значок на карте, с маленькой зеленой галочкой в углу."
 L["- Dungeon quests now route to the dungeon entrance."] = "- Задания подземелий теперь ведут ко входу в подземелье."
-L["New: tattoo the 3D arrow, color your route, and right-click any map button for its settings:"] = "Новое: татуировка на 3D-стрелке, цвет маршрута и настройки любой кнопки карты по щелчку правой кнопкой:"
+L["New: right-click a quest on the map to read it, draw No-Go Areas that routes keep out of, and save routes by name in Saved Routes:"] = "Новое: щёлкните правой кнопкой по заданию на карте, чтобы прочитать его, рисуйте запретные зоны, которые маршруты обходят, и сохраняйте маршруты под именем в «Сохранённые маршруты»:"
 L["Log out and back in to load the new art."] = "Выйдите из игры и войдите снова, чтобы загрузить новую графику."
 L["Click: hide it for this route."] = "Щелчок: скрыть для этого маршрута."
 L["Shift-click: turn it off (Options > Map)."] = "Shift-щелчок: отключить (Настройки > Карта)."

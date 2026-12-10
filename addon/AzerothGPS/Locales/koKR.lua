@@ -2066,7 +2066,7 @@ L["- Route color can match your raid icon, or be Pink, Black or Rainbow, and you
 L["- Farming: right-click Draw a Farming Area to route every node in the zone."] = "- 채집: 채집 구역 그리기를 오른쪽 클릭하면 지역의 모든 채집 지점을 도는 경로를 만듭니다."
 L["- Stops keep their map icon, with a small green check in the corner."] = "- 정류지는 지도 아이콘을 유지하며, 모서리에 작은 초록색 체크 표시가 붙습니다."
 L["- Dungeon quests now route to the dungeon entrance."] = "- 던전 퀘스트가 이제 던전 입구로 안내합니다."
-L["New: tattoo the 3D arrow, color your route, and right-click any map button for its settings:"] = "새 기능: 3D 화살표에 문신을 새기고, 경로 색상을 정하고, 지도 버튼을 오른쪽 클릭해 해당 설정을 열 수 있습니다:"
+L["New: right-click a quest on the map to read it, draw No-Go Areas that routes keep out of, and save routes by name in Saved Routes:"] = "새 기능: 지도에서 퀘스트를 오른쪽 클릭해 내용을 읽고, 경로가 피해 가는 통행 금지 구역을 그리고, 저장된 경로에 이름을 붙여 경로를 저장할 수 있습니다:"
 L["Log out and back in to load the new art."] = "새 그래픽을 불러오려면 로그아웃했다가 다시 접속하세요."
 L["Click: hide it for this route."] = "클릭: 이 경로에서 숨깁니다."
 L["Shift-click: turn it off (Options > Map)."] = "Shift-클릭: 끕니다 (설정 > 지도)."
