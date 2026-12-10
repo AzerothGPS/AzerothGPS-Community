@@ -88,7 +88,7 @@ The option is really turned on for this section.
    Double-click anywhere on the map to place a stop.
    Noticed by: a stop is waiting or on the route.
 2. **Start the route** (the player does it; an example stop waits if the last step was skipped)
-   Click Confirm Route. It also starts by itself after 5 seconds of no further map activity.
+   Click Confirm Route. It also starts by itself after 2 seconds of no further map activity.
    Noticed by: the route has a stop.
 3. **Add more stops** (the player does it)
    Double-click two more places on the map. Each is added to the route.

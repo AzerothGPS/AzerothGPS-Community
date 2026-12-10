@@ -2959,7 +2959,7 @@ end
 local lastActivity = 0 -- GetTime() of the last click, drag or zoom on the map
 local lastClick -- { t, x, y } of the last plain left click, for double-click detection
 local stopPins = {}
-local AUTO_CONFIRM = 5 -- seconds without map activity before pending stops start the route
+local AUTO_CONFIRM = 2 -- seconds without map activity before pending stops start the route (5 until 1.4.10, asked 2026-12-10)
 local DOUBLE_CLICK = 0.4 -- seconds
 local poiLayer, poiButtons, poiLabels = nil, {}, {}
 G.poiButtons, G.stopPins = poiButtons, stopPins -- (the minimap hover's tests)
@@ -18356,7 +18356,7 @@ end
 
 -- A stop at world (x, y) in the viewed continent, named `name` in the directions (a point
 -- of interest's): appended to the route when one is set, else placed for Confirm Route
--- (or the 5 s auto-confirm). Stops following the player while placing. False at the limit.
+-- (or the 2 s auto-confirm). Stops following the player while placing. False at the limit.
 ---------------------------------------------------------------------------
 -- Search (the magnifier button above the map button)
 ---------------------------------------------------------------------------
@@ -24847,7 +24847,7 @@ function G.Init()
       GameTooltip:AddLine(L["Removes the route and all its stops. To add a stop instead, double-click the map; right-click a stop's marker to remove just that one."], nil, nil, nil, true)
     else
       GameTooltip:SetText(L["Confirm Route"], 1, 1, 1)
-      GameTooltip:AddLine(L["Routes to the crosshair, or through the stops you double-clicked (each gets its own marker). With stops placed, the route also starts by itself after 5 seconds without touching the map."], nil, nil, nil, true)
+      GameTooltip:AddLine(L["Routes to the crosshair, or through the stops you double-clicked (each gets its own marker). With stops placed, the route also starts by itself after 2 seconds without touching the map."], nil, nil, nil, true)
     end
     GameTooltip:Show()
   end)
@@ -25207,7 +25207,7 @@ function G.Init()
   if G.mx then ns.MapExtras.Make(G, top, { infoText, fl.text, routeBtn }) end
 
   -- Hidden (closed, a key, combat) with stops placed but not confirmed yet: they become the
-  -- route now (the 5 s auto-confirm runs only while the map shows), so the direction arrow
+  -- route now (the 2 s auto-confirm runs only while the map shows), so the direction arrow
   -- leads there in the background. Placing ends; the map follows the player again.
   -- (and closed without being hidden: the map as the minimap sent back to its square, the game's world map with the
   -- map in it closed; asked 2026-11-14: "how come I'm having to confirm route? If I set a destination and close the
