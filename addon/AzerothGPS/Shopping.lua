@@ -103,6 +103,7 @@ end
 Sh.version = 0
 function Sh.Changed()
   Sh.version = Sh.version + 1
+  Sh.townNote = nil -- ("Nothing on your list is sold in ...": said again only by the next Route to Vendors)
   if Sh.RefreshPage then Sh.RefreshPage() end
   if ns.GPS and ns.GPS.RefreshQuick then ns.GPS.RefreshQuick() end
 end
@@ -399,7 +400,7 @@ end
 ---------------------------------------------------------------------------------------------------------- the page
 -- Options' "Shopping list" page (Options.lua builds it with its own helpers, `ui`): the settings, the list, then
 -- what to add. The rows are made once (Sh.MAX, SEARCH_MAX) and shown as the list has them.
-Sh.ROW_H, Sh.RESULT_H = 24, 22
+Sh.ROW_H, Sh.RESULT_H = 34, 22 -- (a row: room for its red line under the name, item 250)
 local function Tip(w, title, line)
   w:HookScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -593,6 +594,18 @@ function Sh.BuildEditor(f, W, place, header)
     row.remove:SetHighlightTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Highlight", "ADD")
     row.remove:SetScript("OnClick", function() if row.key then Sh.Remove(row.key) end end)
     Tip(row.remove, L["Remove"], L["Takes it off your shopping list."])
+    -- (sold only elsewhere: a red line under the name, clicked: Route There, ShoppingRoute.lua's Sh.ElsewhereText)
+    row.notice = CreateFrame("Button", nil, row)
+    row.notice:SetSize(W - 210, 14)
+    row.notice:SetPoint("LEFT", 28, -8)
+    row.notice.text = row.notice:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    row.notice.text:SetAllPoints()
+    row.notice.text:SetJustifyH("LEFT")
+    row.notice.text:SetWordWrap(false)
+    row.notice.text:SetTextColor(1, 0.3, 0.3)
+    row.notice:SetScript("OnClick", function() if row.key and Sh.RouteThere then Sh.RouteThere(row.key) end end)
+    Tip(row.notice, L["Route There"], L["Routes to this vendor as a trip of its own."])
+    row.notice:Hide()
     row:EnableMouse(true)
     row:SetScript("OnEnter", function(self)
       local e = Sh.Find(self.key)
@@ -791,6 +804,7 @@ function Sh.RefreshPage()
   Sh.RefreshOptCount()
   local P = Sh.ui
   if not (P and P.rows) then return end
+  if Sh.RefreshElsewhere and P.host and P.host:IsVisible() then Sh.RefreshElsewhere() end
   local list = Sh.List()
   P.offset = math.max(0, math.min(P.offset or 0, #list - #P.rows))
   for i, row in ipairs(P.rows) do
@@ -808,6 +822,11 @@ function Sh.RefreshPage()
         local c = have >= (e.want or 0) and "|cff40ff40" or "|cffffd100"
         row.count:SetText(c .. string.format("%d / %d", have, e.want or 0) .. "|r")
       end
+      local note = Sh.ElsewhereText and Sh.ElsewhereText(row.key) or nil
+      row.notice.text:SetText(note or "")
+      row.notice:SetShown(note ~= nil)
+      row.name:ClearAllPoints()
+      row.name:SetPoint("LEFT", 28, note and 7 or 0)
       row:Show()
     else
       row:Hide()
@@ -815,7 +834,7 @@ function Sh.RefreshPage()
   end
   P.empty:SetShown(#list == 0)
   local below = #list - P.offset - #P.rows
-  P.more:SetText(below > 0 and Format(L["%d more: scroll the list"], below) or "")
+  P.more:SetText(Sh.townNote or (below > 0 and Format(L["%d more: scroll the list"], below)) or "")
   P.clear:SetEnabled(#list > 0)
   if P.RefreshRoute then P.RefreshRoute() end
   -- the suggestions: gold buttons, as many as fit on two lines
