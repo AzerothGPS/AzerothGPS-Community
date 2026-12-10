@@ -2675,10 +2675,47 @@ local BuildGraph
 local HostileSide
 -- (the road network's key: built for the player's enemies (HostileSide) and the mob camps weighed now (R.CampKey);
 -- built again when either changes)
-local function GraphKey()
+-- (in a frame's own work, not a background job, kept for the frame (GetTime's) while what it's made of is the same: every
+-- road query asks for it (each stretch of a new route's turns asks for its stairs, junctions and bridges), and making it
+-- (the faction through ns.CharDB, the elite areas' level, the camps' setup) was half of the 90 ms the arrow's turns took
+-- for a new route on the slow client's clock, its garbage megabytes; the stutter sweep, 2026-12-09. A job keeps its own,
+-- HostileSide's and R.CampSetup's per coroutine)
+local keyFrame = {}
+function R.GraphKeyForget() keyFrame = {} end
+local function KeyInputs(kf, now, lvl)
+  local st = ns.settings and ns.settings.gps
+  local N = ns.Nav
+  local rec = kf.rec
+  return kf.at == now and kf.st == st and kf.lvl == lvl and kf.db == AzerothGPSDB and rec ~= nil
+    and rec.faction == kf.faction and kf.ghost == R.GhostRun() and kf.packed == ns.MobsPacked
+    and kf.hostile == ns.Hostile and kf.elites == ns.EliteAreas and kf.tol == R.RoadTolerance()
+    and (st == nil or (kf.avoidHostile == st.avoidHostile and kf.avoidElites == st.avoidElites
+      and kf.eliteOffset == st.eliteOffset and kf.avoidHigh == st.avoidHighZones))
+    and kf.N == N
+end
+local function MakeKey()
   local camps = R.CampGraphSetup()
   return (HostileSide() or "-") .. "|" .. (camps and camps.key or "-")
 end
+local function GraphKey()
+  if CanYield() then return MakeKey() end
+  local now = GetTime and GetTime() or 0
+  local okL, lvl = pcall(UnitLevel or error, "player")
+  if not okL then lvl = nil end
+  local kf = keyFrame
+  if KeyInputs(kf, now, lvl) then return kf.key end
+  local key = MakeKey()
+  local st = ns.settings and ns.settings.gps
+  local rec = ns.CharDB and ns.CharDB() or nil
+  -- (filled in place, no new table: a search whose clock moves on, the tests', asks again and again)
+  kf.at, kf.st, kf.lvl, kf.db, kf.rec, kf.faction = now, st, lvl, AzerothGPSDB, rec, rec and rec.faction
+  kf.ghost, kf.packed, kf.hostile, kf.elites, kf.tol = R.GhostRun(), ns.MobsPacked, ns.Hostile, ns.EliteAreas,
+    R.RoadTolerance()
+  kf.avoidHostile, kf.avoidElites = st and st.avoidHostile, st and st.avoidElites
+  kf.eliteOffset, kf.avoidHigh, kf.N, kf.key = st and st.eliteOffset, st and st.avoidHighZones, ns.Nav, key
+  return key
+end
+R.GraphKeyNow = GraphKey -- (the tests)
 local mergedRoads = {} -- [cont] = the roads with the overlays merged in (BuildGraph: kept between rebuilds)
 -- (the background jobs building a road network now: R.Pump's slices of it are the data built once, as the warm-up's,
 -- not routing the player could stop by pausing it; issue #841, R.PumpBuilt)
@@ -3530,6 +3567,24 @@ end
 function R.HostileTownsReady(cont, side)
   return hostileTowns[cont .. side]
 end
+-- The player's own faction's towns on `cont`'s continent (Nav.OwnTowns' list: the guards the other faction's key has),
+-- worked out ahead in the background warm-up (R.WarmUp), pausing as it goes.
+function R.WarmOwnTowns(cont)
+  local N, Geo = ns.Nav, ns.Geo
+  local f = N and N.Faction and N.Faction()
+  if not (f and cont and Geo and Geo.Base) then return false end
+  local c, side = Geo.Base(cont), f == "A" and "H" or "A"
+  if not (ns.Hostile and ns.Hostile[c] and ns.Hostile[c][side]) or hostileTowns[c .. side] then return false end
+  R.HostileTowns(c, side)
+  return true
+end
+-- Whether `side`'s towns on `cont` can be had now: worked out already, or here (a background job, or the tests' way). In
+-- a frame of the game's, not yet: worked out in a background job (pausing as it goes), and false meanwhile.
+function R.HostileTownsNow(cont, side)
+  if hostileTowns[cont .. side] or CanYield() or not R.WARM or R.SYNC_WALKS or not R.Background then return true end
+  R.Background("towns:" .. cont .. side, function() R.HostileTowns(cont, side) return true end, nil, true)
+  return false
+end
 function R.HostileTowns(cont, side)
   local key = cont .. side
   local town = hostileTowns[key]
@@ -4237,6 +4292,7 @@ end
 function R.Reset()
   local dropped = walkJobs
   R.CampFrameForget()
+  R.GraphKeyForget()
   graphs, walks, walkCount, failed, walkJobs, walkQueued = {}, {}, 0, {}, {}, {}
   -- (a background job dropped unfinished is told so, R.Background's `dropped`: the grids' searches kept their own count
   -- and list of jobs, and one dropped here stayed in them for good. The world grid then never searched that stop again
@@ -4449,7 +4505,7 @@ function R.Background(key, fn, done, first, low, dropped)
     for i, j in ipairs(first and walkJobs or {}) do
       if j.key == key then
         local job = table.remove(walkJobs, i)
-        table.insert(walkJobs, FrontAt(), job)
+        table.insert(walkJobs, first == "now" and 1 or FrontAt(), job)
         break
       end
     end
@@ -4462,7 +4518,11 @@ function R.Background(key, fn, done, first, low, dropped)
   end
   walkQueued[key] = true
   local job = { key = key, bg = true, done = done, co = coroutine.create(fn), low = low or nil, first = first or nil, dropped = dropped }
-  if first then
+  if first == "now" then
+    -- (ahead of every job, the warm-ups' too: a few slices' work the frame's own answer waits on, CityGrid's floor
+    -- floods; behind a login's warm-up it waited many seconds with no floor picked)
+    table.insert(walkJobs, 1, job)
+  elseif first then
     -- (after the jobs already started: a search begun runs on, a newer one doesn't push it back each time the player
     -- moves; Mulgore 2026-11-23, two searches for one leg sharing the slices)
     local at = FrontAt()
@@ -8992,11 +9052,17 @@ function R.WarmUp(cont, x, y)
     NodeBuckets(g)
     R.StairIndex(g) -- (the turns' stairs and junctions: not at the first route's first turns, in the frame)
     R.JunctionIndex(g)
+    -- (the shipped NPCs read, in slices: the map's NPC dots, the search and the shopping list's vendors ask for them)
+    if ns.Layers and ns.Layers.ShippedNpcs then ns.Layers.ShippedNpcs(true) end
     if x and y and ns.Passability and ns.Passability.WarmRows then ns.Passability.WarmRows(cont, x, y, R.WARM_TERRAIN_YD) end
     -- (the map's index of the roads for drawing them, and the zones too high for the player)
     if ns.GPS and ns.GPS.WarmRoadIndex then ns.GPS.WarmRoadIndex(cont) end
     R.RedZones()
     if ns.GPS and ns.GPS.WarmLines then ns.GPS.WarmLines() end -- (and the map's lines for them)
+    -- (and the player's own faction's towns by their guards, Nav.OwnTowns': the Shopping list's town check a few seconds
+    -- after login built them in its timer's frame, 245 ms and 35 MB on the slow client's clock; the stutter sweep,
+    -- 2026-12-09)
+    if R.WarmOwnTowns then R.WarmOwnTowns(cont) end
   end)
   return true
 end

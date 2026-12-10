@@ -1718,8 +1718,21 @@ function G.InteriorNpcs(place, wmo, room, cont)
   local key = table.concat({ place[1], place[2], place[3], tostring(room), cont or 0 }, ":")
   local hit = G.npcDotCache[key]
   if hit then return hit end
-  local out = {}
   local Lay = ns.Layers
+  -- (in a frame of the game's: worked out in a background job, the shipped NPCs read first if they aren't, pausing as
+  -- it goes; none drawn till then and not kept, the map's next redraw draws them. Not a redraw forced for them: a whole
+  -- redraw of the center map in the Defias Hideout was 42 ms. The shipped NPCs read and these looked through in its
+  -- frame: 23 ms there, the slow client's clock; the stutter sweep, 2026-12-09)
+  local R = ns.Router
+  if R and R.Background and R.WARM and not R.SYNC_WALKS and not (ns.CanYield and ns.CanYield()) then
+    R.Background("npcdots:" .. key, function()
+      if Lay and Lay.ShippedNpcs then Lay.ShippedNpcs(true) end
+      G.InteriorNpcs(place, wmo, room, cont)
+      return true
+    end, nil, true)
+    return {}
+  end
+  local out = {}
   if Lay and Lay.ShippedNpcs and wmo and room then
     local groups, column = {}, {}
     local zlo, zhi = room[3] - Z_SLACK, room[6] + Z_SLACK
@@ -1744,7 +1757,10 @@ function G.InteriorNpcs(place, wmo, room, cont)
     local pattern = "[" .. G.NPC_DOT_SERVICES .. "]"
     -- (every side's: zoomed into the other faction's buildings, their NPCs show too; asked 2026-11-14, "they should
     -- still be able to zoom into alliance buildings to see the NPCs there")
+    local looked = 0
     for _, n in ipairs((Lay.ShippedNpcs())) do
+      looked = looked + 1
+      if looked % 128 == 0 and R and R.SliceOver and R.SliceOver() then coroutine.yield() end
       local special = n.svc and n.svc:find(pattern) ~= nil
       if special then
         local sp = n.spawns
@@ -7604,7 +7620,7 @@ function G.MinimapIconList(px, py, cont, reach)
   local base = Geo.Base(cont)
   if G.LayerOn("docks", st) then
     for _, t in ipairs(ns.Transports or {}) do
-      if DOCK_ICON[t[8]] and N.TransportUsable(t) then
+      if DOCK_ICON[t[8]] and N.TransportUsableNow(t) then
         local dim = not N.RideAllowed(t) and 0.35 or nil
         for side = 1, 2 do
           local o = side == 1 and 0 or 3
@@ -12400,12 +12416,24 @@ function G.WalkTurnsText(route, label, all)
   if all and path and path.total then
     local w = G.walkTurnsAll
     if not (w and w.route == route and w.label == label) then
-      local ok, full = pcall(T.Maneuvers, path, label, math.huge)
-      w = { route = route, label = label, ms = ok and full or {}, total = path.total }
-      G.walkTurnsAll = w
+      -- (every turn to the stop: the whole route's maneuvers, in a background job in the game (Turns.Later), the few
+      -- ahead shown till then. Worked out in the frame, a long route's were 100+ ms; the stutter sweep, 2026-12-09)
+      local want = { route = route, label = label, total = path.total }
+      local function Work()
+        local ok, full = pcall(T.Maneuvers, path, label, math.huge)
+        want.ms = ok and full or {}
+        return want
+      end
+      if T.InBackground and T.InBackground() and T.Later then
+        T.Later("all", Work, function(done) G.walkTurnsAll = done end)
+        w = nil
+      else
+        w = Work()
+        G.walkTurnsAll = w
+      end
     end
-    local gone = w.total - path.total
-    if w.ms[#w.ms] and w.ms[#w.ms].kind == "arrive" then
+    local gone = w and w.total - path.total
+    if w and w.ms[#w.ms] and w.ms[#w.ms].kind == "arrive" then
       rest = {}
       for _, m in ipairs(w.ms) do
         if m.dist - gone > m1.dist + 1 then
@@ -14248,7 +14276,7 @@ function G.Update()
     if zv and G.LayerOn("docks", st) and G.ShowsTravelMarkers() then
       local base = Geo.Base(viewCont)
       for i, t in ipairs(ns.Transports or {}) do
-        if DOCK_ICON[t[8]] and ns.Nav.TransportUsable(t) then -- (only the player's faction's)
+        if DOCK_ICON[t[8]] and ns.Nav.TransportUsableNow(t) then -- (only the player's faction's; nil: not worked out yet)
           for side = 1, 2 do
             local c, x, y = t[side == 1 and 1 or 4], t[side == 1 and 2 or 5], t[side == 1 and 3 or 6]
             -- (out on the art past a continent's worth: the other continent's docks too, placed through Azeroth's
@@ -16528,14 +16556,33 @@ G.CAVE_MOUTH_MERGE = 60
 G.CAVE_SAME_YD = 40 -- ... and ways in of the same name closer than this (neighboring models of one cave): one
 local caveEntrances = {}
 -- (neighboring models of one cave, same name, ways in side by side: one)
+-- (by buckets CAVE_SAME_YD wide: each way in against the kept ones of its name in its bucket and the 8 round it, not
+-- every one kept; the same ones kept, in the same order. Looked at against every kept one, the continent's ways in were
+-- 36 ms of the map's first draw on a continent, the slow client's clock; the stutter sweep, 2026-12-09)
 local function SameNameMerge(list)
-  local near2, out = G.CAVE_SAME_YD ^ 2, {}
+  local yd = G.CAVE_SAME_YD
+  local near2, out, buckets = yd ^ 2, {}, {}
+  local floor = math.floor
   for _, m in ipairs(list) do
+    local bx, by = floor(m.x / yd), floor(m.y / yd)
     local dup = false
-    for _, o in ipairs(out) do
-      if o.name == m.name and (o.x - m.x) ^ 2 + (o.y - m.y) ^ 2 < near2 then dup = true break end
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        local b = buckets[(bx + dx) * 65536 + by + dy]
+        for _, o in ipairs(b or {}) do
+          if o.name == m.name and (o.x - m.x) ^ 2 + (o.y - m.y) ^ 2 < near2 then dup = true break end
+        end
+        if dup then break end
+      end
+      if dup then break end
     end
-    if not dup then out[#out + 1] = m end
+    if not dup then
+      out[#out + 1] = m
+      local k = bx * 65536 + by
+      local b = buckets[k]
+      if not b then b = {} buckets[k] = b end
+      b[#b + 1] = m
+    end
   end
   return out
 end

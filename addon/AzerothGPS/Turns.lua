@@ -6,6 +6,13 @@ local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) --
 local Format = ns.Format or string.format
 
 local T = {}
+-- (a pause in a long loop, in a background job past its slice (Router.SliceOver): T.Later's jobs; in a frame, none)
+local function Pause(i)
+  if i % 16 == 0 then
+    local R = ns.Router
+    if R and R.SliceOver and R.SliceOver() then coroutine.yield() end
+  end
+end
 ns.Turns = T
 
 T.WINDOW = 35 -- yards before/after a point to measure how much the route bends there
@@ -372,6 +379,7 @@ function T.Stairs(path, horizon)
   local bstairs = T.BuildingFlights(path, horizon)
   local last
   for j = 1, #cum - 1 do
+    Pause(j)
     if horizon and cum[j] > horizon then break end
     local st, dz
     local z1, z2, len = zs[j], zs[j + 1], cum[j + 1] - cum[j]
@@ -528,6 +536,7 @@ function T.Ramps(path, horizon, stairs, places)
     end
   end
   for j = 1, #cum - 1 do
+    Pause(j)
     if horizon and cum[j] > horizon then break end
     local k = kinds[j]
     local h1, h2 = PtHeight(path, j), PtHeight(path, j + 1)
@@ -601,6 +610,7 @@ function T.Places(path, horizon)
     if startIn then was = "building" end
   end
   for j = 1, #cum - 1 do
+    Pause(j)
     if horizon and cum[j] > horizon then break end
     local place = was
     if kinds[j] == 0 then
@@ -654,7 +664,10 @@ function T.Places(path, horizon)
     local total = horizon and math.min(path.total, horizon) or path.total
     local j = 1
     local lastOn, soft -- (where the run was last on its bridge; whether the miss is a grid walk's, forgiven a little)
+    local steps = 0
     for s = 0, total, T.BRIDGE_STEP do
+      steps = steps + 1
+      Pause(steps)
       while j < #cum - 1 and cum[j + 1] < s do j = j + 1 end
       local on = false
       soft = false
@@ -758,6 +771,7 @@ function T.Swims(path, horizon)
   if not (N and N.SwimSpans and N.SwimPieces and path and path.srcPart) then return out end
   local runs, cum = {}, path.cum
   for j = 1, #cum - 1 do
+    Pause(j)
     if horizon and cum[j] > horizon then break end
     local part, i = path.srcPart[j], path.srcI[j]
     local w = part and N.SwimSpans(part, i)
@@ -926,6 +940,7 @@ function T.Maneuvers(path, stopLabel, horizon)
       kinds[1] == UP and "lift_up" or "lift_down")
   end
   for i = 2, #cum - 1 do
+    Pause(i)
     local s = cum[i]
     if horizon and s > horizon then break end
     -- a drop off a ledge starts here (said however near it is)
@@ -1175,6 +1190,36 @@ local fullKept -- { route, full part, consumed when worked out, path, maneuvers,
 -- they were, its swim said now).
 function T.Forget()
   aheadKept, fullKept = nil, nil
+  T.gen = (T.gen or 0) + 1 -- (a background job's answer, worked out before, isn't kept: T.Later)
+end
+
+-- A route's maneuvers in the game: worked out in a background job (the Router's queue, ahead of the searches), pausing
+-- as it goes, never in a frame. The stutter sweep (2026-12-09, Kooki3z: "not having fps drop for players is more
+-- important"): each new route's turns, stairs, places and bridges looked up in the arrow's frame were 90-160 ms and
+-- 15-26 MB on the slow client's clock (Thousand Needles, Orgrimmar), every reroute and at the route's start. Meanwhile
+-- the arrow shows the last ones (T.standIn) for the few frames it takes. The tests' way (synchronous): at once, as before.
+T.BACKGROUND = true
+T.standIn = nil -- (the maneuvers last given out)
+T.jobs = {} -- [kind] = the job queued or running ("full", "ahead"): one of each at a time
+function T.InBackground()
+  local R = ns.Router
+  if not (T.BACKGROUND and R and R.Background and R.WARM and not R.SYNC_WALKS) then return false end
+  return not (ns.CanYield and ns.CanYield())
+end
+-- `work()`'s answer handed to `keep` when its job is done (unless T.Forget came between). One job of a kind at a time:
+-- one under way (an earlier route's) finishes first, the next asked for after it.
+function T.Later(kind, work, keep)
+  if T.jobs[kind] then return false end
+  local R, gen = ns.Router, T.gen
+  local j = {}
+  T.jobs[kind] = j
+  local function free() if T.jobs[kind] == j then T.jobs[kind] = nil end end
+  local queued = R.Background("turns:" .. kind, work, function(kept)
+    free()
+    if kept and T.gen == gen then keep(kept) end
+  end, true, nil, free)
+  if not queued then free() end
+  return queued
 end
 local function FullOf(route, first)
   local full, c, cum = route.fullFirst, route.consumed, route.cum
@@ -1255,25 +1300,36 @@ function T.AheadFull(route, stopLabel)
     copy.parts = { full }
     for i = 2, #route.parts do copy.parts[i] = route.parts[i] end
     local was = fullKept
-    local path = (was and was[1] == route and was[2] == full) and was[4] or T.Path(copy)
-    local horizon = c + T.HORIZON_YD
-    local ms = T.Maneuvers(path, stopLabel, horizon)
-    -- (nothing ahead within the horizon but the arrival: looked further, as below)
-    local function ahead(list)
-      local n = 0
-      for _, m in ipairs(list) do if m.dist >= c - 0.5 or (m.stop and m.stop > c + T.SPAN_DONE_YD) then n = n + 1 end end
-      return n
+    local function Work()
+      local path = (was and was[1] == route and was[2] == full) and was[4] or T.Path(copy)
+      local horizon = c + T.HORIZON_YD
+      local ms = T.Maneuvers(path, stopLabel, horizon)
+      -- (nothing ahead within the horizon but the arrival: looked further, as below)
+      local function ahead(list)
+        local n = 0
+        for _, m in ipairs(list) do if m.dist >= c - 0.5 or (m.stop and m.stop > c + T.SPAN_DONE_YD) then n = n + 1 end end
+        return n
+      end
+      while ahead(ms) <= 1 and path.total > horizon and horizon - c < T.HORIZON_YD * T.HORIZON_STEPS do
+        horizon = c + (horizon - c) * 2
+        ms = T.Maneuvers(path, stopLabel, horizon)
+      end
+      path.swimRuns = path.swimRuns or T.Swims(path)
+      for _, m in ipairs(ms) do m.x, m.y = T.PointAt(path, m.dist) end -- (where it is: T.Steady)
+      T.MarkScale(path, ms) -- ("now" by its spot's grid: T.NowYd)
+      T.aheadRuns = (T.aheadRuns or 0) + 1 -- (the tests count them)
+      return { route, full, c, path, ms, stopLabel or "", horizon, moved = {}, thin = ahead(ms) <= 1 }
     end
-    while ahead(ms) <= 1 and path.total > horizon and horizon - c < T.HORIZON_YD * T.HORIZON_STEPS do
-      horizon = c + (horizon - c) * 2
-      ms = T.Maneuvers(path, stopLabel, horizon)
+    if T.InBackground() then
+      -- (in the game: worked out in a background job, T.Later; meanwhile the same route's last ones moved along, or the
+      -- last ones shown)
+      T.Later("full", Work, function(kept) fullKept = kept end)
+      if not (was and was[1] == route and was[2] == full) then return T.standIn or {} end
+      k = was
+    else
+      k = Work()
+      fullKept = k
     end
-    path.swimRuns = path.swimRuns or T.Swims(path)
-    for _, m in ipairs(ms) do m.x, m.y = T.PointAt(path, m.dist) end -- (where it is: T.Steady)
-    T.MarkScale(path, ms) -- ("now" by its spot's grid: T.NowYd)
-    k = { route, full, c, path, ms, stopLabel or "", horizon, moved = {}, thin = ahead(ms) <= 1 }
-    fullKept = k
-    T.aheadRuns = (T.aheadRuns or 0) + 1 -- (the tests count them)
   end
   local key = stopLabel or ""
   local mv = k.moved[key]
@@ -1344,30 +1400,41 @@ function T.Ahead(route, stopLabel)
       if not (aheadKept and aheadKept[1] == route and aheadKept[2] == first) then
         aheadKept = { route, first, T.Path(route), nil, key, labels = {}, full = true }
       end
+      T.standIn = ms
       return aheadKept[3], T.Steady(ms, GetTime and GetTime() or 0, route.version)
     end
   end
   if not (aheadKept and aheadKept[1] == route and aheadKept[2] == first and not aheadKept.full) then
     local path = T.Path(route)
-    local ms = T.Maneuvers(path, stopLabel, T.HORIZON_YD)
-    -- (nothing to do within the horizon but the arrival far past it: looked further, HORIZON_STEPS times as far at most,
-    -- so a turn 1.7k yd on is said, not "Straight, then arrive at destination in 3.4k yd" on a route that doubles back.
-    -- Kooki3z 2026-11-23, Tanaris's rim round to Un'Goro)
-    local horizon = T.HORIZON_YD
-    while path and #ms <= 1 and path.total > horizon and horizon < T.HORIZON_YD * T.HORIZON_STEPS do
-      horizon = horizon * 2
-      ms = T.Maneuvers(path, stopLabel, horizon)
+    local function Work()
+      local ms = T.Maneuvers(path, stopLabel, T.HORIZON_YD)
+      -- (nothing to do within the horizon but the arrival far past it: looked further, HORIZON_STEPS times as far at most,
+      -- so a turn 1.7k yd on is said, not "Straight, then arrive at destination in 3.4k yd" on a route that doubles back.
+      -- Kooki3z 2026-11-23, Tanaris's rim round to Un'Goro)
+      local horizon = T.HORIZON_YD
+      while path and #ms <= 1 and path.total > horizon and horizon < T.HORIZON_YD * T.HORIZON_STEPS do
+        horizon = horizon * 2
+        ms = T.Maneuvers(path, stopLabel, horizon)
+      end
+      T.MarkScale(path, ms) -- ("now" by its spot's grid: T.NowYd)
+      T.aheadRuns = (T.aheadRuns or 0) + 1 -- (the tests count them)
+      return { route, first, path, ms, key, labels = { [key] = ms } }
     end
-    T.MarkScale(path, ms) -- ("now" by its spot's grid: T.NowYd)
-    aheadKept = { route, first, path, ms, key, labels = { [key] = ms } }
-    T.aheadRuns = (T.aheadRuns or 0) + 1 -- (the tests count them)
-    return path, ms
+    if T.InBackground() then
+      -- (in the game: in a background job, T.Later; the path now (the arrow's aim), the last ones shown meanwhile)
+      T.Later("ahead", Work, function(kept) aheadKept = kept end)
+      return path, T.standIn or {}
+    end
+    aheadKept = Work()
+    T.standIn = aheadKept[4]
+    return path, aheadKept[4]
   end
   local ms = aheadKept.labels[key]
   if not ms then
     ms = Relabel(aheadKept[4], stopLabel)
     aheadKept.labels[key] = ms
   end
+  T.standIn = ms
   return aheadKept[3], ms
 end
 
@@ -1726,6 +1793,7 @@ function T.BuildingFlights(path, horizon)
   local cum, zs = path.cum, path.zs or {}
   local dirs, sure, last = {}, {}, 0
   for j = 1, #cum - 1 do
+    Pause(j)
     if horizon and cum[j] > horizon + T.BUILDING_LANDING_YD then break end
     local kind = path.kinds[j]
     if not zs[j] and not zs[j + 1] and not (R and (kind == R.KIND_DROP or kind == R.KIND_JUMP)) then

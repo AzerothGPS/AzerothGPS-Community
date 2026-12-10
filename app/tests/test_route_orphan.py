@@ -89,7 +89,9 @@ def test_a_new_trip_never_waits_behind_the_last_one_s_searches():
     N, R = ns.Nav, ns.Router
     lua.execute("AGPS_MAP = 1413; AGPS_POS = { -279.3, -2312.0, 1 }")
     N.SetStops(lua.eval("{ { x = -7155.0, y = -3780.0, cont = 1, name = 'far' } }"), False, "red")  # (Gadgetzan)
-    got = _frames(lua, ns, 3000, lambda: R.HasWork() and not R.Warming())
+    # (the trip's own: not the map's, the dock icons' guard check (Nav.TransportUsableNow) queued as it first draws)
+    trips = lua.eval("function(R) for _, j in ipairs(R.JobList()) do if j.key ~= 'transportsusable' then return true end end return false end")
+    got = _frames(lua, ns, 3000, lambda: R.HasWork() and not R.Warming() and trips(R))
     assert got is not None  # (the long trip's searches queued, its roads built)
     dropped = (R.stats.dropped or 0) if R.stats else 0
     N.SetStops(lua.eval("{ { x = -569.8, y = -2291.7, cont = 1, name = 'near' } }"), False, "red")
