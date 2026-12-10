@@ -46,6 +46,10 @@ local HELP = {
   "/agps debug route        (save your position and the route for a bug report; then /reload)",
   "/agps debug combat [on|off]  (an API probe a second into each fight)",
 }
+-- (the Shopping List held for 1.4.11, item 264: no /agps shop line while ns.FEATURE_SHOPPING is off, Core.lua)
+if not ns.FEATURE_SHOPPING then
+  for i = #HELP, 1, -1 do if HELP[i]:find("^/agps shop ") then table.remove(HELP, i) end end
+end
 
 -- Words other addons add to /agps (the dev addon's map editor: `dev`, `draw`): ns.COMMANDS[word] = fn(b, msg), its
 -- help lines in ns.COMMAND_HELP.
@@ -165,7 +169,7 @@ Command = function(msg)
   elseif a == "upload" then -- (a Collector's upload reminder now, VolunteersReminder.lua)
     if ns.CollectorReminder then ns.CollectorReminder.Slash() end
     return
-  elseif a == "shop" then -- (the Shopping List window, Shopping.lua: 1.4.10)
+  elseif a == "shop" and ns.Shopping then -- (the Shopping List window, Shopping.lua; held for 1.4.11, item 264)
     if ns.Shopping then ns.Shopping.ToggleWindow() end
     return
   elseif a == "faq" then -- (the FAQ window, Faq.lua: item 48)

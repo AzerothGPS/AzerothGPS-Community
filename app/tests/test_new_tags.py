@@ -10,7 +10,7 @@ import pytest
 def _start(saved=None):
     pytest.importorskip("lupa.lua51")
     from azerothgps.gameharness import start
-    return start(saved=saved)
+    return start(saved=saved, shopping=True)  # (the Shopping List held for 1.4.11 behind its gate, item 264: tested on)
 
 
 def _newest(O):

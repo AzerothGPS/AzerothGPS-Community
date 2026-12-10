@@ -24,6 +24,9 @@ local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 local Format = ns.Format or string.format
 
+-- (held for 1.4.11, item 264: with ns.FEATURE_SHOPPING off (Core.lua) none of the Shopping List loads)
+if not ns.FEATURE_SHOPPING then return end
+
 local Sh = {}
 ns.Shopping = Sh
 

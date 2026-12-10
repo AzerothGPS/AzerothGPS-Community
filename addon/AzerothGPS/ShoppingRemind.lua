@@ -10,6 +10,7 @@
 local _, ns = ...
 local L = ns.L
 local Sh = ns.Shopping
+if not Sh then return end -- (held for 1.4.11, item 264: ns.FEATURE_SHOPPING off, Shopping.lua)
 local Format = string.format
 
 local function S() return ns.settings and ns.settings.gps or {} end

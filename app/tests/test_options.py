@@ -149,7 +149,7 @@ VIEW_H = 480
 def _start():
     pytest.importorskip("lupa.lua51")
     from azerothgps.gameharness import start
-    return start()
+    return start(shopping=True)  # (the Shopping List held for 1.4.11 behind its gate, item 264: its options tested on)
 
 
 @pytest.fixture(scope="module")

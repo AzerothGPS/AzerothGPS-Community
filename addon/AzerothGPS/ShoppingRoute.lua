@@ -18,6 +18,7 @@
 local _, ns = ...
 local L = ns.L
 local Sh = ns.Shopping
+if not Sh then return end -- (held for 1.4.11, item 264: ns.FEATURE_SHOPPING off, Shopping.lua)
 local Format = string.format
 
 Sh.SELLERS_PER_ITEM = 6 -- vendors weighed for each item, the nearest

@@ -21,6 +21,7 @@
 local _, ns = ...
 local L = ns.L
 local Sh = ns.Shopping
+if not Sh then return end -- (held for 1.4.11, item 264: ns.FEATURE_SHOPPING off, Shopping.lua)
 local Format = string.format
 
 Sh.REPAIR_BELOW = 0.75 -- an item at or under this share of its durability: gear to repair

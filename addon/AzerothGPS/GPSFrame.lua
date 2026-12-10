@@ -23054,6 +23054,11 @@ function G.Init()
       if G.mapMenu then G.mapMenu:Hide() end
       if ns.Options and ns.Options.Show then ns.Options.Show() end
     end }
+  -- (the Shopping List button held for 1.4.11, item 264: not made while ns.FEATURE_SHOPPING is off, Core.lua; nor a row
+  -- of Options > Quick buttons)
+  if not ns.FEATURE_SHOPPING then
+    for i = #QUICK, 1, -1 do if QUICK[i].id == "shopList" then table.remove(QUICK, i) end end
+  end
   G.QUICK = QUICK
   -- Where each goes: always shown or in the menu, going up or right from the map button,
   -- or hidden. (The defaults, asked 2026-10-01: the menu up and right, the tools always shown.)

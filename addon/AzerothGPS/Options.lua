@@ -412,8 +412,14 @@ O.NEW_TAGS = {
   useBoats = "1.4.10", useZeppelins = "1.4.10", useTram = "1.4.10", -- (Routing, Ways to travel: each kind on or off; item 12)
   teleportsPermanentOnly = "1.4.10", -- (Routing, under Use class teleports and teleport items: Permanent items only)
   flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
-  shopButton = "1.4.10", shopBank = "1.4.10", shopAutoBuy = "1.4.10", shopSpendPct = "1.4.10", shopRepair = "1.4.10", shopReminder = "1.4.10", -- (Shopping list: the button in town, the bank counted; Kooki3z)
+  -- 1.4.11
+  shopButton = "1.4.11", shopBank = "1.4.11", shopAutoBuy = "1.4.11", shopSpendPct = "1.4.11", shopRepair = "1.4.11", shopReminder = "1.4.11", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
+-- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
+-- so no tags)
+if not ns.FEATURE_SHOPPING then
+  for _, k in ipairs({ "shopButton", "shopBank", "shopAutoBuy", "shopSpendPct", "shopRepair", "shopReminder" }) do O.NEW_TAGS[k] = nil end
+end
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
 -- The Arrow tattoo dropdown's tooltip while it's grayed out (Classic picked: the 3D arrow only), on the dropdown and
