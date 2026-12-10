@@ -16,6 +16,8 @@
 -- turns off `collectorReminder` (Options > General, under Data volunteer, turns it back on). It stays off: as the
 -- addon can't tell an upload happened, "new data after an upload" would be every login's new sightings, and the
 -- reminder would come back every time. `/agps upload` opens it any time.
+-- (1.4.10, item 267: the Collector app says when it last uploaded, CollectorSeen.lua read by V.AppSeen: no reminder
+-- within APP_FRESH_DAYS of one, and the records it uploaded aren't counted.)
 -- Below it, Neither's login line (NR): one chat line inviting a player who isn't volunteering to opt in.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
@@ -29,6 +31,7 @@ R.RETRY = 5 -- (seconds between looks while the setup, a tutorial or What's New 
 R.RETRIES = 60
 R.W = 480
 R.DAY = 86400
+R.APP_FRESH_DAYS = 3 -- (days after the Collector app's last upload with no reminder)
 
 local function V() return ns.Volunteers end
 local function GPS() return ns.settings and ns.settings.gps end
@@ -53,7 +56,7 @@ function R.Snapshot()
     if type(tbl) == "table" then
       local here = 0
       for _, r in pairs(tbl) do
-        if type(r) == "table" then
+        if type(r) == "table" and not (Vol and Vol.Uploaded and Vol.Uploaded(r)) then
           here = here + 1
           local first = tonumber(r.first) or tonumber(r.last)
           if first and (not oldest or first < oldest) then oldest = first end
@@ -77,6 +80,8 @@ end
 function R.Due(snap, now)
   snap, now = snap or R.atLoad, now or Now()
   if not (R.Collector() and R.Enabled()) then return false end
+  local app = V() and V().AppSeen and V().AppSeen(now)
+  if app and now - app.lastUpload < R.APP_FRESH_DAYS * R.DAY then return false end -- (the app sends it)
   if not snap or (snap.n or 0) <= 0 or not snap.oldest then return false end
   return now - snap.oldest >= KeepDays() * R.DAY * R.REMIND_SHARE
 end

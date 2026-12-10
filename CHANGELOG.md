@@ -68,6 +68,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.
 - Booty Bay: routes to Gringer and Krazek climb to their platform instead of ending on the floor under them.
 - Russian, Brazilian Portuguese, Traditional Chinese, Mexican Spanish and Korean text now uses the game's own words for banker, stable master, auctioneer and innkeeper.
+- Collectors using the AzerothGPS Collector app no longer get the upload reminder at login after the app has sent their data.
 
 ## 1.4.9.3
 

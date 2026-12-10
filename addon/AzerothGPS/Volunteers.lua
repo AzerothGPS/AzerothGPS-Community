@@ -58,8 +58,19 @@ function V.Store()
   if ns.VERSION and t.addon ~= ns.VERSION then t.addon = ns.VERSION end
   local loc = GetLocale and GetLocale()
   if type(loc) == "string" and t.locale ~= loc then t.locale = loc end
+  V.EnsureSid(t)
   return t
 end
+
+-- (1.4.10, item 267: the store's own random id, `sid`, so the Collector app's CollectorSeen.lua, one file for every
+-- account on the game, is only believed by the store it uploaded: V.AppSeen)
+function V.EnsureSid(t)
+  if type(t) ~= "table" or (type(t.sid) == "string" and t.sid ~= "") then return end
+  local r = math.random and math.random(0, 0xffff) or 0
+  local g = GetTime and math.floor((GetTime() % 1) * 0xffff) or 0
+  t.sid = string.format("%x%04x%04x", (time and time() or 0) % 0x7fffffff, r, g)
+end
+V.EnsureSid(rawget(_G, "AzerothGPS_Collected")) -- (as this file loads: the saved store, given one before the app reads it)
 
 -- The NPC id in a unit's GUID ("Creature-0-<server>-<instance>-<zone>-<id>-<spawn>", Vehicle too), or nil (a player,
 -- a pet, an object, a secret).
@@ -392,8 +403,9 @@ function V.Trim(recs) return V.TrimTable(recs, V.MAX_RECORDS) end
 -- (a) it's now known: a regular-game NPC we don't ship (V.SkipRecord), or a shipped NPC about its own spots (V.Roaming,
 --     an addon update having shipped it); (b) it was handed on and a Collector took it (`sent`); (c) it was first seen
 --     KEEP_DAYS ago or more, delivered or not.
--- A Collector's records are what the desktop Collector app uploads, which the addon can't see: (a) and (c) only, so the
--- app (or the website) has KEEP_DAYS to send them; VolunteersReminder.lua reminds a Collector at login. Run at login
+-- A Collector's records are what the desktop Collector app uploads: (a) and (c) only, so the app (or the website) has
+-- KEEP_DAYS to send them; VolunteersReminder.lua reminds a Collector at login. (d) (1.4.10) Records the app says it
+-- uploaded (CollectorSeen.lua's `through`, V.AppSeen), unchanged since login, go too, for anyone. Run at login
 -- and every SWEEP_EVERY seconds, SWEEP_SLICE records a tick (never the whole store in one frame: 1.4.6.1's stutters).
 -- The caps (V.TrimTable) stay as a backstop, and bound the store whatever KEEP_DAYS is.
 -- (1.4.9, Kooki3z 2026-12-06: "make it 14 days", a week before. Scanners' undelivered records keep the same 14. The
@@ -407,9 +419,69 @@ V.SWEEP_TICK = 0.5 -- (seconds between slices of a pass)
 V.SWEEP_SLICE = 40 -- (records looked at a tick, at most)
 V.SWEPT = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors" }
 local sweep = { tbl = 0, key = nil, nextAt = 0 }
+
+-- The Collector app's last upload (1.4.10, item 267, Kooki3z 2026-12-09: the reminder nagged app users, as the addon
+-- couldn't see the app's uploads). The app writes CollectorSeen.lua (AzerothGPS_CollectorApp) after each upload; read
+-- here, never written. { lastUpload, through } checked, or nil: numbers, not past now (APP_SKEW for the clocks),
+-- `through` not past `lastUpload`. Its `store` must be this store's `sid` (V.EnsureSid): another account's upload says
+-- nothing about this one. `through` is believed only then; `lastUpload` also when this store had no sid when the app
+-- read it (an addon before 1.4.10: the reminder only).
+V.APP_SKEW = 3600
+local function Stamp(v)
+  v = tonumber(v)
+  if not v or v ~= v or v <= 0 or v == math.huge then return nil end
+  return v
+end
+function V.AppSeen(now)
+  now = now or (time and time() or 0)
+  local app, t = rawget(_G, "AzerothGPS_CollectorApp"), rawget(_G, "AzerothGPS_Collected")
+  if type(app) ~= "table" then return nil end
+  local sid = type(t) == "table" and type(t.sid) == "string" and t.sid or nil
+  local store = type(app.store) == "string" and app.store or nil
+  local same = store ~= nil and sid ~= nil and store == sid
+  if store and sid and not same then return nil end
+  local last = Stamp(app.lastUpload)
+  if last and last > now + V.APP_SKEW then last = nil end
+  if not last then return nil end
+  local through = same and Stamp(app.through) or nil
+  if through and through > last then through = nil end
+  return { lastUpload = last, through = through }
+end
+
+-- The records the app had uploaded as they were at login (last seen by its `through`), each with its last-seen time and
+-- count then: the sweep drops one only while both are unchanged, so nothing noted or handed in since (a Scanner's old
+-- record merged in, a sighting more) goes before the app sends it. One pass as the file loads, only when the app gave
+-- a `through` (V.MarkUploaded); weak keys, the records themselves.
+local uploaded = setmetatable({}, { __mode = "k" })
+local function Mark(r) return (tonumber(r.last) or tonumber(r.first) or 0) .. ":" .. (tonumber(r.n) or 1) end
+function V.MarkUploaded(now)
+  for r in pairs(uploaded) do uploaded[r] = nil end
+  local seen, t = V.AppSeen(now), rawget(_G, "AzerothGPS_Collected")
+  local through = seen and seen.through
+  if not through or type(t) ~= "table" then return 0 end
+  local n = 0
+  for _, name in ipairs(V.SWEPT) do
+    local tbl = t[name]
+    if type(tbl) == "table" then
+      for _, r in pairs(tbl) do
+        if type(r) == "table" then
+          local stamp = Stamp(r.last) or Stamp(r.first)
+          if stamp and stamp <= through then
+            uploaded[r], n = Mark(r), n + 1
+          end
+        end
+      end
+    end
+  end
+  return n
+end
+-- Whether record `r` is one the app uploaded, unchanged since.
+function V.Uploaded(r) return type(r) == "table" and uploaded[r] ~= nil and uploaded[r] == Mark(r) end
+
 -- Whether record `r` of table `name` goes (`now`: time(), `collector`: the player's role is Collector).
 function V.SweepDrops(r, name, now, collector)
   if type(r) ~= "table" then return true end
+  if V.Uploaded(r) then return true end -- (the Collector app sent it: 1.4.10)
   if name == "records" and (r.t == nil or r.t == "n") and type(r.id) == "number" then
     if V.SkipRecord(r) then return true end
     if type(r.x) == "number" and type(r.y) == "number" and type(r.cont) == "number" and V.KnownSpots(r.id)
@@ -423,6 +495,7 @@ function V.SweepDrops(r, name, now, collector)
   end
   return now - first >= V.KEEP_DAYS * 86400
 end
+V.MarkUploaded() -- (the saved store as it loads, before the login's first sweep)
 -- One tick of the sweep: starts a pass when due, then looks at up to SWEEP_SLICE records. The records dropped.
 function V.SweepStep(now)
   now = now or (time and time() or 0)

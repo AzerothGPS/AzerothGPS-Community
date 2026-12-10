@@ -1785,6 +1785,22 @@ def private_client(addons: Path) -> bool:
     return bool(is_dev_client(Path(addons)))
 
 
+# The file the AzerothGPS Collector app writes into the installed addon after each upload (1.4.10, item 267): shipped
+# as an empty stub, never copied over the app's copy (one with its `lastUpload`), so that copy is the one installed
+# folders keep: `diff -rq` against the repo shows it as the one file that differs there.
+COLLECTOR_SEEN = "CollectorSeen.lua"
+
+
+def app_wrote_collector_seen(path: Path) -> bool:
+    """Whether `path` is a CollectorSeen.lua the Collector app wrote (not the shipped stub)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    except OSError:
+        return False
+    # (an assignment with a lastUpload, not the stub's comment naming it)
+    return re.search(r"^\s*AzerothGPS_CollectorApp\s*=\s*\{[^}]*\blastUpload\s*=\s*\d", text, re.M) is not None
+
+
 def _install_into(addons: Path, dev: bool) -> int:
     import shutil
 
@@ -1792,7 +1808,14 @@ def _install_into(addons: Path, dev: bool) -> int:
     # Copy over the installed addon, then remove files the addon no longer has (a clean copy
     # without deleting everything first: a file another program has open can't stop halfway
     # and leave the folder half empty).
-    shutil.copytree(ADDON_DIR, dst, dirs_exist_ok=True)
+    keep_seen = app_wrote_collector_seen(dst / COLLECTOR_SEEN)
+
+    def ignore(folder, names):
+        return [COLLECTOR_SEEN] if keep_seen and Path(folder) == ADDON_DIR and COLLECTOR_SEEN in names else []
+
+    shutil.copytree(ADDON_DIR, dst, dirs_exist_ok=True, ignore=ignore)
+    if keep_seen:
+        print(f"kept {dst / COLLECTOR_SEEN} (the Collector app's)")
     keep = {p.relative_to(ADDON_DIR) for p in ADDON_DIR.rglob("*")}
     for p in sorted(dst.rglob("*"), reverse=True):
         if p.relative_to(dst) not in keep:
