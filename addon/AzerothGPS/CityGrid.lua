@@ -2085,6 +2085,34 @@ CG.LIFT_ARRIVE_Z = 6 -- yards: a floor this near a lift car's arrival height is 
 -- spot stepped into one way). Not in a building's own grid, closed by design. Remembered for every surface the flood
 -- reached.
 CG.SEALED_MAX, CG.BURIED_SHARE, CG.BURIED_Z = 1500, 0.25, 3
+-- (in a background job past its slice: a pause, CG.SealedLater's floods)
+local function SealedPause()
+  local R = ns.Router
+  if R and R.SliceOver and R.SliceOver() then coroutine.yield() end
+end
+-- Whether CG.Sealed of the surfaces `here` (CG.SurfacesAt's) is still to be worked out, and in a frame of the game's:
+-- then it's worked out in a background job, and true meanwhile (CG.TrackFloor: none picked yet, Nav's floor meanwhile).
+-- The stutter sweep (2026-12-09): the floods of a fresh pick (into a city, after a jump) were 100-200 ms and 17-33 MB
+-- of a frame in Orgrimmar on the slow client's clock. In a background job or the tests' way: false, worked out at once.
+function CG.SealedLater(c, here, name)
+  if not c or c.building then return false end -- (a building's: none flooded, CG.Sealed answers at once)
+  local memo = c.sealedMemo
+  local todo
+  for _, f in ipairs(here) do
+    if f.s and f.ci and not (memo and memo[f.s] ~= nil) then
+      todo = todo or {}
+      todo[#todo + 1] = f
+    end
+  end
+  if not todo then return false end
+  local R = ns.Router
+  if not (R and R.Background and R.WARM and not R.SYNC_WALKS) or (ns.CanYield and ns.CanYield()) then return false end
+  R.Background("citysealed:" .. tostring(name), function()
+    for _, f in ipairs(todo) do CG.Sealed(c, f.s, f.ci) end
+    return true
+  end, nil, "now")
+  return true
+end
 function CG.Sealed(c, s, ci)
   if not (c and s and ci) or c.building then return false, false end
   local memo, bmemo = c.sealedMemo, c.buriedMemo
@@ -2103,6 +2131,7 @@ function CG.Sealed(c, s, ci)
     if n > CG.SEALED_MAX then out = true end
   end
   while open[qi] and not out do
+    if qi % 128 == 1 then SealedPause() end
     local s1, c1 = open[qi], open[qi + 1]
     qi = qi + 2
     local i, j = floor(c1 / c.h), c1 % c.h
@@ -2121,8 +2150,10 @@ function CG.Sealed(c, s, ci)
   end
   local sealed, buried = not out, false
   if sealed then
-    local under = 0
+    local under, looked = 0, 0
     for s2, c2 in pairs(seen) do
+      looked = looked + 1
+      if looked % 128 == 0 then SealedPause() end
       local z2, f2 = Z(c, s2), First(c, c2)
       for k = 0, Count(c, c2) - 1 do
         local s3 = f2 + k
@@ -2264,6 +2295,8 @@ function CG.TrackFloor(level, px, py, navZ)
       if not set[f.s] then set[f.s], roots[f.s] = f.ci, f.s end
     end
   end
+  -- (a fresh pick below asks which floors here have no way out, CG.Sealed: worked out in the background first in the game)
+  if not next(set) and not next(held) and (prev or not c.building) and CG.SealedLater(c, here, name) then return nil end
   if not next(set) and not next(held) and prev then
     -- (no way here from the last floors: after a fall, the floors under the one followed; else the floors near it)
     -- (never the land under a floor with no way out, CG.Buried, in these two: a floor with no way here from the last)

@@ -56,6 +56,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Fixed
 
 - Typing in Search Places no longer stutters the game while a route is running.
+- No more stutter at login, when routes start, entering capitals, or opening the map.
 - Windows opened from the map now close with the map instead of jumping to the screen's corner.
 - RestedXP Route (and the other guide routes) no longer stays on an old step when the guide also sets TomTom waypoints.
 - Elite and enemy areas stay put on the map as you move, instead of changing shape.

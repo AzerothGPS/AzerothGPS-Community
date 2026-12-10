@@ -2883,15 +2883,24 @@ end
 -- ("MAGE", "Mining", "Weapon", "Riding", "Pet" or nil), side ("A", "H", "B"), spawns = { level, x, y, z, ... } }; and
 -- { [id] = that }, and { [its name, lower case] = { those of that name } }. Read again when the string changes (the
 -- tests' own).
-function Lay.ShippedNpcs()
+-- (`paced`: in a background job, a pause every SHIPPED_NPCS_PACE lines when its slice is over; the warm-up's, and the
+-- map's NPC dots asked before it's done (Lay.ShippedNpcsLater). Read in a frame, the 15k lines were 80 ms of the map's
+-- frame on the slow client's clock: the stutter sweep, 2026-12-09)
+Lay.SHIPPED_NPCS_PACE = 64
+function Lay.ShippedNpcs(paced)
   local packed = ns.NpcsPacked
   if Lay.shippedFrom == packed and Lay.shippedNpcs then return Lay.shippedNpcs, Lay.shippedById, Lay.shippedByName end
+  local R = paced and ns.Router
+  local pace = R and R.SliceOver and Lay.SHIPPED_NPCS_PACE or nil
+  local lines = 0
   local out, byId, byName = {}, {}, {}
   -- (stand-ins: WoW Forever's own NPCs from Wowhead's pages, unverified, till logged in game: standin.py)
   local standin = {}
   for sid in tostring(ns.NpcsStandIn or ""):gmatch("%d+") do standin[tonumber(sid)] = true end
   if type(packed) == "string" then
     for line in packed:gmatch("[^\n]+") do
+      lines = lines + 1
+      if pace and lines % pace == 0 and R.SliceOver() then coroutine.yield() end
       local id, name, title, svc, trainer, side, spawns =
         line:match("^(%d+)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.*)$")
       id = tonumber(id)
@@ -2912,8 +2921,22 @@ function Lay.ShippedNpcs()
       end
     end
   end
+  -- (read meanwhile in a frame, Lay.ShippedNpcs(): that one kept, the tables the same ones from then on)
+  if Lay.shippedFrom == packed and Lay.shippedNpcs then return Lay.shippedNpcs, Lay.shippedById, Lay.shippedByName end
   Lay.shippedFrom, Lay.shippedNpcs, Lay.shippedById, Lay.shippedByName = packed, out, byId, byName
   return out, byId, byName
+end
+function Lay.ShippedNpcsReady()
+  return Lay.shippedFrom == ns.NpcsPacked and Lay.shippedNpcs ~= nil
+end
+-- In a frame of the game's with the shipped NPCs not read yet: read in a background job (`done` after), true meanwhile.
+-- Else (read, the tests' way, in a job already) false: Lay.ShippedNpcs() answers at once.
+function Lay.ShippedNpcsLater(done)
+  if Lay.ShippedNpcsReady() then return false end
+  local R = ns.Router
+  if not (R and R.Background and R.WARM and not R.SYNC_WALKS) or (ns.CanYield and ns.CanYield()) then return false end
+  R.Background("shippednpcs", function() Lay.ShippedNpcs(true) return true end, done, true)
+  return true
 end
 -- The shipped NPC that NPC record `n` (talked to: ns.db.npcs[id]) is: by its creature id, else one of its name with a
 -- spawn within NPC_SAME_YD of its spot (a creature id the data does not have: the same NPC). Nil when none.

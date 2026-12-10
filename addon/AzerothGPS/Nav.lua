@@ -1455,13 +1455,15 @@ function N.EnemyZonesIn(cont, x0, y0, x1, y1)
   end
   return out
 end
-EnemyTiles = function(cont, side, list)
+EnemyTiles = function(cont, side, list, paced)
   local key = cont .. side
   local tiles = enemyTiles[key]
   if not tiles or tiles.list ~= list then
     tiles = { list = list }
     local T = N.ENEMY_TILE_YD
+    local R = paced and ns.Router
     for i = 1, #list - 2, 3 do
+      if R and i % 192 == 1 and R.SliceOver() then coroutine.yield() end
       local x, y, r = list[i], list[i + 1], list[i + 2]
       for kx = math.floor((x - r) / T), math.floor((x + r) / T) do
         for ky = math.floor((y - r) / T), math.floor((y + r) / T) do
@@ -1475,9 +1477,26 @@ EnemyTiles = function(cont, side, list)
         end
       end
     end
+    local had = enemyTiles[key]
+    if had and had.list == list then return had end -- (built meanwhile in a frame: that one kept)
     enemyTiles[key] = tiles
   end
   return tiles
+end
+-- (the map's guard zones in a frame of the game's: the tiles built in a background job first, none drawn meanwhile,
+-- drawn at the map's next redraw (none forced: a whole redraw can be 40 ms); built in the frame, a continent's were
+-- 18 ms of the map's first draw with them on the slow
+-- client's clock, the stutter sweep 2026-12-09. The tests' way and a job's: false, built at once)
+function N.InFrameOfGame() -- (fields: Nav's main chunk is at Lua's 200 locals)
+  local R = ns.Router
+  return R and R.Background and R.WARM and not R.SYNC_WALKS and R.SliceOver and not (ns.CanYield and ns.CanYield())
+end
+function N.EnemyTilesLater(cont, side, list)
+  local t = enemyTiles[cont .. side]
+  if (t and t.list == list) or not N.InFrameOfGame() then return false end
+  ns.Router.Background("enemytiles:" .. cont .. side, function() EnemyTiles(cont, side, list, true) return true end,
+    nil, true)
+  return true
 end
 -- The guard zones drawn (Kooki3z on 6195a75c: item 98 drew every one in the map's view; as before it, only those near):
 -- of N.EnemyZonesIn's in the box, those within ENEMY_NEAR_PLAYER_YD of the player at (px, py) (the minimap's view, about)
@@ -1496,6 +1515,11 @@ function N.EnemyZoneGroup(list, towns, i) -- (a field: Nav's main chunk is at Lu
   return towns and towns[i] or i
 end
 function N.EnemyZonesShown(cont, x0, y0, x1, y1, px, py, r)
+  do
+    local side = N.EnemySide and N.EnemySide()
+    local list = side and ns.Hostile and ns.Hostile[cont] and ns.Hostile[cont][side]
+    if list and N.EnemyTilesLater(cont, side, list) then return {} end
+  end
   local all = N.EnemyZonesIn(cont, x0, y0, x1, y1)
   if not all[1] then return all end
   local near = N.EnemyZonesNearSteady(r, cont)
@@ -1543,8 +1567,11 @@ end
 -- (not the trip's) is looked at as it is.
 N.zoneHold = nil -- { key = the trip's stop, continent and enemy side, set = { [i] = true }, settled = the route }
 function N.EnemyZonesNearSteady(r, cont)
-  local near = r and N.EnemyZonesNearRoute(r, cont) or nil
+  local near, pending
+  if r then near, pending = N.EnemyZonesNearRoute(r, cont, true) end
   if not N.dest or (r and r ~= N.route) then return near end
+  -- (route r's still being looked at, in the background: the hold as it is, not settled on none)
+  if pending then return N.zoneHold and N.zoneHold.set or nil end
   local key = tostring(N.dest) .. "|" .. tostring(cont) .. "|" .. tostring(N.EnemySide and N.EnemySide())
   local hold = N.zoneHold
   if not hold or hold.key ~= key then
@@ -1565,7 +1592,8 @@ end
 -- The guard zones (their circles' indexes, a set) route `r` passes within ENEMY_NEAR_ROUTE_YD of on continent `cont`,
 -- worked out once a route, faction and continent.
 local nearRoute = setmetatable({}, { __mode = "k" }) -- [route] = { [cont .. side] = set }
-function N.EnemyZonesNearRoute(r, cont)
+-- With `bg`, in a frame of the game's: worked out in a background job, nil and true (pending) meanwhile.
+function N.EnemyZonesNearRoute(r, cont, bg, paced)
   local side = N.EnemySide and N.EnemySide()
   local list = side and ns.Hostile and ns.Hostile[cont] and ns.Hostile[cont][side]
   if not (list and r and r.parts) then return nil end
@@ -1576,13 +1604,22 @@ function N.EnemyZonesNearRoute(r, cont)
   end
   local key = cont .. side
   if memo[key] then return memo[key] end
-  local tiles, T, D = EnemyTiles(cont, side, list), N.ENEMY_TILE_YD, N.ENEMY_NEAR_ROUTE_YD
+  if bg and N.InFrameOfGame() then
+    ns.Router.Background("enemynear:" .. tostring(r) .. key, function()
+      N.EnemyZonesNearRoute(r, cont, nil, true)
+      return true
+    end, nil, true)
+    return nil, true
+  end
+  local R = paced and ns.Router
+  local tiles, T, D = EnemyTiles(cont, side, list, paced), N.ENEMY_TILE_YD, N.ENEMY_NEAR_ROUTE_YD
   local set = {}
   for _, part in ipairs(r.parts) do
     local pts = part.pts
     if part.cont == cont and pts and #pts >= 2 then
       local n = #pts
       for k = 1, math.max(1, n - 3), 2 do
+        if R and k % 64 == 1 and R.SliceOver() then coroutine.yield() end
         local ax, ay = pts[k], pts[k + 1]
         local bx, by = pts[k + 2] or ax, pts[k + 3] or ay
         local vx, vy = bx - ax, by - ay
@@ -1602,6 +1639,7 @@ function N.EnemyZonesNearRoute(r, cont)
       end
     end
   end
+  if memo[key] then return memo[key] end -- (worked out meanwhile in a frame)
   memo[key] = set
   return set
 end
@@ -2677,6 +2715,10 @@ function N.OwnTowns(cont, x, y)
   local memo = N.ownTowns
   local v = memo[key]
   if v == nil then
+    -- (in a frame, the towns not worked out yet: none for now, not remembered; they're worked out in the background,
+    -- R.HostileTownsNow. The Shopping list's town check built them in its timer's frame a few seconds after login, 245
+    -- ms on the slow client's clock; the stutter sweep, 2026-12-09)
+    if R.HostileTownsNow and not R.HostileTownsNow(c, side) then return nil end
     v = R.HostileTownsNear(c, side, x, y) or false
     if memo.n >= N.OWN_TOWNS_MAX then
       memo = { n = 0 }
@@ -2950,6 +2992,30 @@ function N.TransportUsable(t)
     usable[side][t] = v
   end
   return v
+end
+-- N.TransportUsable(t) for the map's dock icons: nil (not drawn yet) while it's still to be worked out in a frame of the
+-- game's, then worked out for every transport in a background job (pausing between them), drawn at the map's next redraw. Each
+-- one's guard check is 128 looks at the guards round its two docks, and the first asks the guards' buckets built: the
+-- map's first draw at login was 17 ms of them on the slow client's clock (the stutter sweep, 2026-12-09).
+function N.TransportUsableNow(t)
+  local side = Faction()
+  local v = side and usable[side] and usable[side][t]
+  if v ~= nil then return v end
+  local R = ns.Router
+  if not (R and R.Background and R.WARM and not R.SYNC_WALKS and R.SliceOver) or (ns.CanYield and ns.CanYield()) then
+    return N.TransportUsable(t)
+  end
+  if t.faction == "both" or ((t.faction == "A" or t.faction == "H") and side) or not (side and R.HostileAt and ns.Hostile) then
+    return N.TransportUsable(t) -- (no guards looked at)
+  end
+  R.Background("transportsusable", function()
+    for i, row in ipairs(ns.Transports or {}) do
+      N.TransportUsable(row)
+      if i % 4 == 0 and R.SliceOver() then coroutine.yield() end
+    end
+    return true
+  end, nil, true) -- (no redraw forced for them: the map's next one draws them; a whole redraw can be 40 ms)
+  return nil
 end
 
 -- Every trip between two known flight masters, connecting through known ones like the
