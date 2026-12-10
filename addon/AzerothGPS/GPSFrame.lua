@@ -23415,7 +23415,7 @@ function G.Init()
       isOn = function() return ns.RestedXP and ns.RestedXP.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.RestedXP.Toggle()
+        ns.GuidePicker.Pick("RestedXP") -- (one guide at a time: GuidePicker.lua)
       end },
     { id = "zygorRoute", icon = "Interface\\Icons\\INV_Misc_Book_11", label = L["Zygor Route"],
       tip = L["Routes to each step of your Zygor guide in turn: the place Zygor's arrow is taking you is your next stop, done when Zygor checks it off (not by getting there), then on to the next. Click again to stop. Replaces the current route. (Shown with Zygor Guides installed)"],
@@ -23423,7 +23423,7 @@ function G.Init()
       isOn = function() return ns.Zygor and ns.Zygor.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.Zygor.Toggle()
+        ns.GuidePicker.Pick("Zygor") -- (one guide at a time: GuidePicker.lua)
       end },
     { id = "polestarRoute", icon = "Interface\\Icons\\Spell_Arcane_StarFire", label = L["Polestar Route"],
       tip = L["Routes to each step of your Polestar guide in turn: the place Polestar's arrow is taking you is your next stop, done when Polestar checks it off (not by getting there), then on to the next. Click again to stop. Replaces the current route. (Shown with Polestar installed)"],
@@ -23431,7 +23431,7 @@ function G.Init()
       isOn = function() return ns.Polestar and ns.Polestar.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.Polestar.Toggle()
+        ns.GuidePicker.Pick("Polestar") -- (one guide at a time: GuidePicker.lua)
       end },
     { id = "questifyRoute", icon = "Interface\\Icons\\INV_Misc_Book_13", label = L["Questify Route"],
       tip = L["Routes to each step of your Questify guide in turn: the place Questify's arrow is taking you is your next stop, done when Questify checks it off (not by getting there), then on to the next. Click again to stop. Replaces the current route. (Shown with Questify installed)"],
@@ -23439,7 +23439,7 @@ function G.Init()
       isOn = function() return ns.Questify and ns.Questify.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.Questify.Toggle()
+        ns.GuidePicker.Pick("Questify") -- (one guide at a time: GuidePicker.lua)
       end },
     { id = "aprRoute", icon = "Interface\\Icons\\INV_Misc_Spyglass_03", label = L["Azeroth Pilot Route"],
       tip = L["Routes to each step of your Azeroth Pilot Reloaded guide in turn: the place Azeroth Pilot's arrow points at is your next stop, done when Azeroth Pilot checks it off (not by getting there), then on to the next. Click again to stop. Replaces the current route. (Shown with Azeroth Pilot Reloaded installed)"],
@@ -23447,7 +23447,7 @@ function G.Init()
       isOn = function() return ns.AzerothPilot and ns.AzerothPilot.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.AzerothPilot.Toggle()
+        ns.GuidePicker.Pick("AzerothPilot") -- (one guide at a time: GuidePicker.lua)
       end },
     -- (item 111, Kooki3z 2026-11-26: OpenXP 2.0, which no longer makes RestedXP's arrow; OpenXP.lua)
     { id = "openxpRoute", icon = "Interface\\Icons\\INV_Misc_Book_07", label = L["OpenXP Route"],
@@ -23456,7 +23456,7 @@ function G.Init()
       isOn = function() return ns.OpenXP and ns.OpenXP.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.OpenXP.Toggle()
+        ns.GuidePicker.Pick("OpenXP") -- (one guide at a time: GuidePicker.lua)
       end },
     -- (item 145, Kooki3z 2026-11-27: FlowUp Forever's steps, read from the pin it draws on the minimap; FlowUp.lua)
     { id = "flowupRoute", icon = "Interface\\Icons\\INV_Misc_Note_02", label = L["FlowUp Route"],
@@ -23465,7 +23465,7 @@ function G.Init()
       isOn = function() return ns.FlowUp and ns.FlowUp.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.FlowUp.Toggle()
+        ns.GuidePicker.Pick("FlowUp") -- (one guide at a time: GuidePicker.lua)
       end },
     -- (1.4.10, item 13: Guidelime's and Dugi Guides' steps, read from their arrows; Guidelime.lua, Dugi.lua)
     { id = "guidelimeRoute", icon = "Interface\\Icons\\INV_Misc_Book_09", label = L["Guidelime Route"],
@@ -23474,7 +23474,7 @@ function G.Init()
       isOn = function() return ns.Guidelime and ns.Guidelime.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.Guidelime.Toggle()
+        ns.GuidePicker.Pick("Guidelime") -- (one guide at a time: GuidePicker.lua)
       end },
     { id = "dugiRoute", icon = "Interface\\Icons\\INV_Misc_Book_11", label = L["Dugi Route"],
       tip = L["Routes to each step of your Dugi guide in turn: the place Dugi's arrow points at is your next stop, done when Dugi checks it off (not by getting there), then on to the next. Click again to stop. Replaces the current route. (Shown with Dugi Guides installed)"],
@@ -23482,7 +23482,7 @@ function G.Init()
       isOn = function() return ns.Dugi and ns.Dugi.On() end,
       action = function()
         if G.mapMenu then G.mapMenu:Hide() end
-        ns.Dugi.Toggle()
+        ns.GuidePicker.Pick("Dugi") -- (one guide at a time: GuidePicker.lua)
       end },
     -- (1.4.10, Kooki3z 2026-12-07: "a button that pops up when players are in town, called Shopping List, that routes to
     -- vendors"; shown in town only, Shopping.lua's Sh.ButtonShown; its right-click its settings, MenuFlyouts.lua)
@@ -23660,6 +23660,16 @@ function G.Init()
       if G.mapMenu then G.mapMenu:Hide() end
       if ns.Options and ns.Options.Show then ns.Options.Show() end
     end }
+  -- (1.4.10, issue #1157: the guide route buttons are the guide picker, one for each guide loaded, lit while it's
+  -- followed; a click follows it and turns the others off. Their tooltip's click line says so: GuidePicker.lua)
+  for _, t in ipairs(QUICK) do
+    for mod, id in pairs(ns.GuidePicker and ns.GuidePicker.BUTTONS or {}) do
+      if t.id == id then
+        t.clickTip = function() return ns.GuidePicker.ClickTip(mod) end
+        t.noteTip = function() return ns.GuidePicker.ManyTip() end
+      end
+    end
+  end
   -- (the Shopping List button held for 1.4.11, item 264: not made while ns.FEATURE_SHOPPING is off, Core.lua; nor a row
   -- of Options > Quick buttons)
   if not ns.FEATURE_SHOPPING then
@@ -23894,6 +23904,9 @@ function G.Init()
         local tip = t.tip
         if t.padTip and ns.Pad and ns.Pad.used then tip = t.padTip() end -- (the controller in use: its buttons)
         if tip then GameTooltip:AddLine(tip, nil, nil, nil, true) end
+        local note = t.noteTip and t.noteTip()
+        if note then GameTooltip:AddLine(note, 0.8, 0.8, 0.8, true) end
+        if t.clickTip then ns.TipAction(GameTooltip, t.clickTip(), true) end -- (a guide's button: GuidePicker.lua)
         if t.rightTip then ns.TipAction(GameTooltip, t.rightTip(), true) end
         local warn = t.warn and t.warn()
         if warn then GameTooltip:AddLine(warn, 1, 0.55, 0.2, true) end

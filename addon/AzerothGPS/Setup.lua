@@ -55,7 +55,7 @@ S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "
   "questAutoReroute", "centerMapRotate", "volunteerRole" }
 -- (and the character's: the leveling guides' follow switches, CharDB)
 S.CHAR_KEYS = { "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow",
-  "dugiFollow" }
+  "dugiFollow", "guidePick" }
 S.GUIDES = { RestedXP = "rxpFollow", Zygor = "zygorFollow", Polestar = "polestarFollow", Questify = "questifyFollow",
   AzerothPilot = "aprFollow", OpenXP = "openxpFollow", FlowUp = "flowupFollow",
   Guidelime = "guidelimeFollow", Dugi = "dugiFollow" }
@@ -104,21 +104,25 @@ function S.GuideFollow()
   end
   return false
 end
--- On: the first loaded guide in S.GUIDE_ORDER followed, picked here by the player (a guide is never on by itself since
--- 1.4.5), the others off (one guide at a time); off: all off.
+-- On: one loaded guide followed, picked here by the player (a guide is never on by itself since 1.4.5), the others off
+-- (one guide at a time); off: all off. Which one: the character's own pick, else the one in use when the others aren't,
+-- else the first in S.GUIDE_ORDER (GuidePicker.lua's GP.Default). Before 1.4.10 always the first in S.GUIDE_ORDER
+-- loaded: RestedXP over Zygor with both installed (issue #1157).
 S.GUIDE_ORDER = { "RestedXP", "Zygor", "Polestar", "Questify", "AzerothPilot", "OpenXP", "FlowUp", "Guidelime", "Dugi" }
 function S.SetGuideFollow(v)
   local c = CDB()
   if not c then return end
   local loaded = {}
   for _, mod in ipairs(S.GuidesLoaded()) do loaded[mod] = true end
-  local pick
+  local GP = ns.GuidePicker
+  local pick = v and GP and GP.Default() or nil
   for _, mod in ipairs(S.GUIDE_ORDER) do
     if loaded[mod] then
-      c[S.GUIDES[mod]] = (v and not pick) and true or false
       if v and not pick then pick = mod end
+      c[S.GUIDES[mod]] = (v and mod == pick) and true or false
     end
   end
+  if pick then c.guidePick = pick end
 end
 function S.DirMode()
   local st = GPS()

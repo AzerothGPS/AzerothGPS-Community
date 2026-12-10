@@ -55,7 +55,7 @@ T.NODES = {
 -- what of the character's saved record the snapshot takes (the route, the guide routes that put stops in it, and the
 -- quest areas hidden with a Shift-click, 1.4.10's quests section; the listed order a saved route loads with; a farming
 -- loop's session, FarmSession.lua)
-T.CHAR_KEYS = { "stops", "loop", "dest", "redOk", "skipLearn", "skipRides", "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow", "dugiFollow", "hiddenQuestAreas", "keepOrder", "farm" }
+T.CHAR_KEYS = { "stops", "loop", "dest", "redOk", "skipLearn", "skipRides", "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow", "dugiFollow", "guidePick", "hiddenQuestAreas", "keepOrder", "farm" }
 
 local function GPS() return ns.GPS end
 local function S() return ns.settings.gps end
