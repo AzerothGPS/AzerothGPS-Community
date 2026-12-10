@@ -176,6 +176,7 @@ def test_the_map_and_minimap_draw_the_fade_keeping_each_style(fade):
     lua.execute(f"AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = {pts[1][0]}, {pts[1][1]}, 0")
     lua.globals().AGPS_FAKE_ROUTE = route
     lua.execute("AGPS_NS.Nav.Route = function() return AGPS_FAKE_ROUTE end")
+    G.lineMerge = False  # (each piece its own line, to compare piece by piece: item 247 merges a run in one look)
     try:
         G.Follow()
 
@@ -237,6 +238,7 @@ def test_the_map_and_minimap_draw_the_fade_keeping_each_style(fade):
         st.zoom, st.routeSlopeShade = saved[0], saved[1]
         st.cityGrid, st.worldGrid = saved[3], saved[4]
         N.Route = saved[2]
+        G.lineMerge = True
         lua.execute("AGPS_FAKE_ROUTE = nil")
         N.Clear()
 
