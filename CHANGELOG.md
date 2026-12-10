@@ -55,6 +55,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- No more "AzerothGPS tried to call the protected function" error when turning in a quest during a fight with a route to the quest giver.
 - Typing in Search Places no longer stutters the game while a route is running.
 - No more stutter at login, when routes start, entering capitals, or opening the map.
 - Windows opened from the map now close with the map instead of jumping to the screen's corner.

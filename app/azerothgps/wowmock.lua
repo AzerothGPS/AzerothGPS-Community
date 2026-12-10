@@ -240,7 +240,10 @@ function CreateFrame(kind, name, parent, template)
   -- (AGPS_NO_MENUS: a client without Blizzard_Menu's dropdowns, for Options.lua's own)
   if kind == "DropdownButton" and AGPS_NO_MENUS then error("CreateFrame: unknown frame type DropdownButton") end
   local w = NewWidget(kind, name, parent)
-  if type(template) == "string" and template:find("Secure") then w._protected = true end -- (AnchorOK)
+  if type(template) == "string" and template:find("Secure") then -- (AnchorOK; AGPS_BLOCKED in combat)
+    w._protected = true
+    if AGPS_GUARD_SECURE then AGPS_GUARD_SECURE(w) end
+  end
   if type(parent) == "table" then
     parent._kids = parent._kids or {}
     parent._kids[#parent._kids + 1] = w
@@ -364,6 +367,37 @@ AGPS_PROTECTED = {}
 for _, f in ipairs({ "TargetUnit", "FocusUnit", "AssistUnit", "InteractUnit", "SetRaidTarget", "ClearRaidMarker",
   "PlaceRaidMarker", "RunMacroText" }) do
   _G[f] = function() AGPS_PROTECTED[#AGPS_PROTECTED + 1] = f error(f .. " is protected: blocked from an addon", 2) end
+end
+-- What the game blocks only in combat (InCombatLockdown): a secure frame's protected methods, and the calls wrapped with
+-- AGPS_COMBAT_ONLY_OUT (CheckInteractDistance, item 263). In game it raises ADDON_ACTION_BLOCKED ("UNKNOWN()" through a
+-- pcall, which doesn't stop it); here it's listed in AGPS_BLOCKED and the event fired, and the call still goes through
+-- (so a test's frames stay as they were set; it's the list a test checks).
+AGPS_BLOCKED = {}
+function AGPS_BLOCK(what)
+  AGPS_BLOCKED[#AGPS_BLOCKED + 1] = what
+  AGPS_FIRE("ADDON_ACTION_BLOCKED", "AzerothGPS", "UNKNOWN()")
+end
+function AGPS_COMBAT_ONLY_OUT(name, fn)
+  return function(...)
+    if InCombatLockdown() then AGPS_BLOCK(name) return nil end
+    return fn(...)
+  end
+end
+-- (set on the secure frames only, CreateFrame: every other widget keeps the plain methods, so the frame-time tests'
+-- instruction clock, test_center_map_fps.py, counts nothing more for them)
+local GUARDED = {}
+for _, k in ipairs({ "Show", "Hide", "SetShown", "SetAttribute", "SetPoint", "SetAllPoints", "ClearAllPoints",
+  "SetParent", "SetSize", "SetWidth", "SetHeight", "SetScale" }) do
+  local orig = M[k]
+  if orig then
+    GUARDED[k] = function(s, ...)
+      if InCombatLockdown() then AGPS_BLOCK((s._name or "?") .. ":" .. k .. "()") end
+      return orig(s, ...)
+    end
+  end
+end
+function AGPS_GUARD_SECURE(w)
+  for k, f in pairs(GUARDED) do rawset(w, k, f) end
 end
 UnitFactionGroup = function() return "Horde" end
 UnitRace = function() return "Undead", "Scourge" end
