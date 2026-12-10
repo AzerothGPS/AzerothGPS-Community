@@ -449,6 +449,101 @@ def shipped_roads(cont: int):
     return g
 
 
+# A cave's road piece left unjoined at its opening (Roguefeather Den, Thousand Needles, item 261): the cave's floor stops
+# a cell short of the ground outside (a seam there that is neither floor nor walkable ground), so the tunnel's road ended
+# 10 yd from the road on the mouth's ground and the whole tunnel was left out as not reached from a mouth. Routes from
+# inside then went straight through the rock to the mouth. Such a piece is joined to the mouths' roads when one of its
+# nodes is within MOUTH_GAP_YD of one of theirs, at about the same height (MOUTH_GAP_Z), by a way over the grid's
+# walkable cells crossing at most MOUTH_SEAM_CELLS others, no longer than MOUTH_GAP_WAY times the straight line.
+MOUTH_GAP_YD = 12.0
+MOUTH_GAP_Z = 6.0
+MOUTH_SEAM_CELLS = 2
+MOUTH_GAP_WAY = 1.5
+
+
+def join_mouth_gaps(u: dict, mouths: list, ground) -> list:
+    """Joins the road pieces of cave `u` that its mouths' don't reach across a seam at an opening (MOUTH_GAP_YD):
+    [(node in the piece, node on the mouths' roads, yards)], the joins added to u["graph"]. None in a cave with floors
+    over floors (its roads per floor are made from the graph as it was)."""
+    import heapq
+
+    if u.get("layered") or ground is None or any(k not in u for k in ("top", "has", "walk", "px_to_world")):
+        return []  # (no floor grid or ground to check a join against)
+    g, top, has, walk = u["graph"], u["top"], u["has"], u["walk"]
+    H, W = u["H"], u["W"]
+
+    def z_at(x, y):  # (the cave's floor there, else the ground's)
+        r, c = u["world_to_px"](x, y)
+        if 0 <= r < H and 0 <= c < W and has[r, c] and np.isfinite(top[r, c]) and top[r, c] > -9000:
+            return float(top[r, c])
+        h, _ = ground.sample(np.array([float(x)]), np.array([float(y)]))
+        return float(h[0])
+
+    def way(p, q, limit):  # (the cells from p's to q's over walkable ones, at most MOUTH_SEAM_CELLS others: or None)
+        a, b = tuple(int(v) for v in u["world_to_px"](*p)), tuple(int(v) for v in u["world_to_px"](*q))
+        r0, r1 = max(0, min(a[0], b[0]) - 4), min(H - 1, max(a[0], b[0]) + 4)
+        c0, c1 = max(0, min(a[1], b[1]) - 4), min(W - 1, max(a[1], b[1]) + 4)
+        if not (r0 <= a[0] <= r1 and c0 <= a[1] <= c1 and r0 <= b[0] <= r1 and c0 <= b[1] <= c1):
+            return None
+        best = {(a, 0): 0.0}
+        came = {}
+        todo = [(0.0, a, 0)]
+        while todo:
+            d, cell, seams = heapq.heappop(todo)
+            if cell == b:
+                out = [cell]
+                st = (cell, seams)
+                while st in came:
+                    st = came[st]
+                    out.append(st[0])
+                return out[::-1]
+            if d > best.get((cell, seams), math.inf) or d * CELL > limit:
+                continue
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    nb = (cell[0] + dr, cell[1] + dc)
+                    if (dr == dc == 0) or not (r0 <= nb[0] <= r1 and c0 <= nb[1] <= c1):
+                        continue
+                    s2 = seams + (0 if walk[nb] else 1)
+                    if s2 > MOUTH_SEAM_CELLS:
+                        continue
+                    d2 = d + math.hypot(dr, dc)
+                    if d2 < best.get((nb, s2), math.inf):
+                        best[(nb, s2)] = d2
+                        came[(nb, s2)] = (cell, seams)
+                        heapq.heappush(todo, (d2, nb, s2))
+        return None
+
+    added, tried = [], set()
+    while True:
+        comp = {}
+        for i, edges_ in enumerate(g.components()):
+            for eid in edges_:
+                comp[g.edges[eid].a] = comp[g.edges[eid].b] = i
+        reached = {comp.get(n) for n in mouths if n in g.nodes}
+        near = [n for n in g.nodes if comp.get(n) in reached]
+        pairs = sorted((math.hypot(*(g.nodes[a] - g.nodes[b])), a, b)
+                       for a in g.nodes if comp.get(a) is not None and comp[a] not in reached
+                       for b in near)
+        joined = False
+        for d, a, b in pairs:
+            if d > MOUTH_GAP_YD:
+                break
+            if (a, b) in tried:
+                continue
+            tried.add((a, b))
+            pa, pb = tuple(g.nodes[a]), tuple(g.nodes[b])
+            cells = abs(z_at(*pa) - z_at(*pb)) <= MOUTH_GAP_Z and way(pa, pb, max(d, CELL) * MOUTH_GAP_WAY + 2 * CELL)
+            if cells:
+                X, Y = u["px_to_world"](np.array([r for r, _ in cells[1:-1]]), np.array([c for _, c in cells[1:-1]]))
+                g.add_edge(a, b, [pa] + list(zip(np.atleast_1d(X).tolist(), np.atleast_1d(Y).tolist())) + [pb], source="gap")
+                added.append((a, b, d))
+                joined = True
+                break
+        if not joined:
+            return added
+
+
 def drawn_fixes(built: list, cont: int, log=print) -> dict:
     """The roads drawn and erased in game down in a cave (overrides/roads_<continent>.geojson, those
     marked `down`: the addon's G.EditFloor) that lie mostly over a cave's own cells (its grid's values
@@ -581,6 +676,10 @@ def build_continent(cd: ClientData, cont: int, data_dir, log=print, only=None, r
             if report is not None:
                 report.append((cont, name, p.uid, path, "skipped", "no way in from the ground (no walkable ground at its floors' height)"))
             continue
+        # (a piece the mouths' roads don't reach that ends a step from one of theirs, across the gap where the cave's
+        # floor stops short of the ground at its opening: joined there, not left out below)
+        for a, b, d in join_mouth_gaps(u, mouths, ground):
+            log(f"      road piece joined to its mouth's road across a {d:.0f} yd gap at ({g.nodes[b][0]:.0f}, {g.nodes[b][1]:.0f})")
         # (road pieces not reached from a mouth, walked or by stairs: left out)
         comp = {}
         for i, edges_ in enumerate(g.components()):

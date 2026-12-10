@@ -6,6 +6,28 @@ local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) --
 -- check. Its saved data (the list, its settings) is left as it is. The tests turn it on: gameharness.start(shopping=True).
 ns.FEATURE_SHOPPING = false
 
+-- A tooltip's action line ("Shift-click: ...", "Right-click: ...", "Drag: ...", a controller button's "A: ..."): one
+-- light blue in every tooltip, the map's quest tooltips' "Double-click: add as a stop" (item 260, Kooki3z 2026-12-09:
+-- "use the same light blue"). Every action line goes through these, no color of its own (test_tooltip_actions_260.py).
+ns.TIP_ACTION = { 0.4, 0.8, 1 }
+ns.TIP_ACTION_HEX = "|cff66ccff" -- (the same, as a color code: a line put together with others, ns.TipActionText)
+-- `text` as an action line on `tip` (GameTooltip when nil); `wrap` as AddLine's.
+function ns.TipAction(tip, text, wrap)
+  if not text then return end
+  local t, c = tip or GameTooltip, ns.TIP_ACTION
+  t:AddLine(text, c[1], c[2], c[3], wrap)
+end
+-- `text` as the tooltip's own first line, a tooltip that's all action ("Drag to resize the map").
+function ns.TipActionTitle(tip, text, wrap)
+  local t, c = tip or GameTooltip, ns.TIP_ACTION
+  t:SetText(text, c[1], c[2], c[3], 1, wrap)
+end
+-- `text` in the action blue inside a line of other text (a map icon's note, a button's tip): each of its lines.
+function ns.TipActionText(text)
+  if not text or text == "" then return text end
+  return ns.TIP_ACTION_HEX .. (text:gsub("\n", "|r\n" .. ns.TIP_ACTION_HEX)) .. "|r"
+end
+
 ns.DEFAULTS = {
   gps = {
     -- map window

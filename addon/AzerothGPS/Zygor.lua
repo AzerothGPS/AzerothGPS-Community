@@ -175,6 +175,39 @@ function Z.Ahead(w, n)
   return out
 end
 
+-- The step Zygor is on, with no place to go (a hearth, a flight, a train ...): Nav's N.GuideNoPlace (item 262): a row
+-- to route to, or nil (its text said as the directions). Its goals' actions (`hearth`, `fly`, ...) tell what it is.
+function Z.NoPlace()
+  local N = ns.Nav
+  local z = ZGV()
+  local s = z and z.CurrentStep
+  if type(s) ~= "table" or type(s.goals) ~= "table" then return N.GuideNoPlace(Z, nil) end
+  local t, tag
+  for _, g in ipairs(s.goals) do
+    if type(g) == "table" then
+      local a = g.action
+      if a == "fly" then
+        local to = Str(rawget(g, "landing")) or Str(rawget(g, "param"))
+        if to then t, tag = "Fly to " .. to, "fly" break end -- (the guides' own words: matched as RestedXP's are)
+      elseif a == "hearth" then
+        local to = Str(rawget(g, "param"))
+        t, tag = GoalText(g) or (to and "Hearth to " .. to) or "Hearth", "hearth"
+        break
+      else
+        t = t or GoalText(g)
+        if N.GUIDE_KIND_TAGS[a or ""] then tag = a end
+      end
+    end
+  end
+  local num = s.num
+  local row = N.GuideNoPlace(Z, string.format("%s#%s", tostring(type(s.parentGuide) == "table" and s.parentGuide.title
+    or "?"), tostring(num or "?")), t, tag, function()
+      return Z.Ahead({ goal = { parentStep = s } }, 1)[1]
+    end)
+  if row and not row.guide then row.guide = select(2, N.GuideStopName("Zygor", t, num)) end
+  return row
+end
+
 function Z.Tick()
   if not Z.On() or not ns.Nav then return end
   local N = ns.Nav
@@ -182,13 +215,21 @@ function Z.Tick()
   local x, y, cont
   if w then x, y, cont = Z.Place(w) end
   local key = x and Z.Key(w)
+  local row
+  if key then
+    N.GuideNoPlace(Z, nil)
+  else
+    w = nil
+    row = Z.NoPlace()
+    if row then x, y, cont, key = row.x, row.y, row.cont, row.key end
+  end
   local i, d = Z.Stop()
   local X = ns.RestedXP
   if d and d.zygor ~= key then
     -- (its waypoint moved round its quest's area, the player in it: the stop moved there quietly, no new route;
     -- N.GuideStepMoved)
     local H0 = X and X.HeightXY
-    if not (key and N.GuideStepMoved and N.GuideStepMoved(d, "zygor", key, Z.StepId(w), x, y, cont,
+    if not (w and N.GuideStepMoved and N.GuideStepMoved(d, "zygor", key, Z.StepId(w), x, y, cont,
       H0 and H0(cont, x, y), Z.Quests(w))) then
       -- (Zygor moved past it: the goal or step is done, so is the stop)
       N.ByCode(N.RemoveStop, i) -- (by the guide: not the player's change)
@@ -199,7 +240,8 @@ function Z.Tick()
   -- 2026-11-09: "use it for both"), else an NPC's spot's (Nav's N.SpawnZ), else an NPC talked to there, else the
   -- followed floor: as RestedXP Route's)
   local H = X and X.HeightXY
-  if d then N.RenameStop(d, Z.Name(w)) end -- (its text filled in since; no new route)
+  if d and w then N.RenameStop(d, Z.Name(w)) end -- (its text filled in since; no new route)
+  if d and row then N.RenameStop(d, row.name, row.guide) end -- (a hearth's cooldown, its minutes)
   if d and d.z == nil and H then
     local z = H(d.cont, d.x, d.y)
     if z then
@@ -216,7 +258,10 @@ function Z.Tick()
     ns.Print(L["Zygor Route: off (the route was changed). Click Zygor Route to follow the guide again."])
     return
   end
-  if what == "put" then
+  if what == "put" and row then
+    N.InsertStop({ x = x, y = y, z = row.z, cont = cont, name = row.name, guide = row.guide, npcText = row.npcText,
+      zygor = key, guideStep = row.step or N.GuideKeyStep(key), guideQuests = false }, 1, true)
+  elseif what == "put" then
     local name, guide, full = Z.Name(w)
     N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = name, guide = guide, npcText = full,
       zygor = key, guideStep = Z.StepId(w), guideQuests = Z.Quests(w) }, 1, true)

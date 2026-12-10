@@ -260,3 +260,30 @@ def test_the_herb_list_opens_centered_on_the_map_too():
     f.Hide(f)
     f = Lay.ShowNodeFinder()
     assert same(f._pts["CENTER"][2], G.Frame())
+
+
+def test_a_guide_stop_offers_its_place_not_its_step_text():
+    # (item 266, Kooki3z 2026-12-09: the name box offered a guide step's text, "Enter the SFK Instance portal. Zone in")
+    lua, ns = _game()
+    R, N = ns.SavedRoutes, ns.Nav
+    step = "Enter the SFK Instance portal. Zone in"
+    N.SetStops(lua.eval("{ { x = -9000.0, y = 400.0, cont = 0, name = 'Goldshire' },"
+                        f" {{ x = -231.7, y = 1568.4, cont = 0, name = '{step}', rxp = 'sfk:12' }} }}"))
+    assert ns.Nav.IsGuideStop(N.stops[2])
+    f = R.Toggle(True)
+    offered = str(f.placeholder.GetText(f.placeholder))
+    assert offered == "Silverpine Forest", offered  # (its zone's)
+    assert R.Save("") == "Silverpine Forest"
+    # at a guide step's NPC: the NPC's name
+    N.stops[2].npcName = "Deathstalker Adamant"
+    assert R.SuggestedName() == "Deathstalker Adamant"
+    # a guide stop nowhere named: nothing offered; saved with no name typed, "Route"
+    N.SetStops(lua.eval(f"{{ {{ x = 50000.0, y = 50000.0, cont = 0, name = '{step}', guideAhead = 'rxp' }} }}"))
+    assert R.SuggestedName() == ""
+    R.Toggle(False)
+    f = R.Toggle(True)
+    assert str(f.placeholder.GetText(f.placeholder)) == ""
+    assert R.Save("") == "Route"
+    # (a stop the player put in keeps its own name, as before)
+    _route(lua, ns, 2)
+    assert R.SuggestedName() == "Stop 2"

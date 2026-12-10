@@ -951,7 +951,7 @@ def test_search_places_hover_is_short_and_its_help_is_on_the_help_page(game):
         lua.globals().GameTooltip.AddLine = old
     said = [str(lines[i]) for i in range(1, len(lines) + 1)]
     # (and since Option A the right-click's line, as every map menu button's: Kooki3z 2026-12-06)
-    assert said[1:] == ["Right-click for its settings."], said
+    assert said[1:] == ["Right-click: its settings"], said
     assert len(said) == 2 and not any(s.startswith("Finds:") for s in said), said
     ws = lua.eval("AGPS_WIDGETS")
     texts = [str(w._text) for w in ws.values() if w._text]

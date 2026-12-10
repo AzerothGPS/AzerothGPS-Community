@@ -142,8 +142,14 @@ def test_a_drop_says_how_far_it_falls(game):
         ns.FallSpells = was
     # (its fall unknown: as before)
     assert str(T.DropWords(lua.table(dist=0, kind="drop")).text) == "Jump down here"
-    # (on a route: the drop off the Wailing Caverns' hill, its fall noted where the grid made it)
-    path = _route_path(lua, ns, WC_STOP, WC_START)
+    # (on a route: the drop off the Wailing Caverns' hill, its fall noted where the grid made it; a steep hillside, 26 yd
+    # down over 24, walked since item 266 (Router.SlopeDrop): taken as a ledge here, to be said)
+    was = R.SLOPE_SHARE
+    R.SLOPE_SHARE = math.inf
+    try:
+        path = _route_path(lua, ns, WC_STOP, WC_START)
+    finally:
+        R.SLOPE_SHARE = was
     said, _ = _said(ns, path)
     drops = [t for k, t, _d in said if k == "drop"]
     assert drops and all(t.startswith("Jump down here (") and t.endswith(" yd)") for t in drops), said

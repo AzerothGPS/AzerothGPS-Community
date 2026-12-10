@@ -249,7 +249,7 @@ local function Pin(i)
     if not m then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(string.format(L["Map mark %d: %s"], self.index, M.Label(m.kind)), 1, 1, 1)
-    GameTooltip:AddLine(L["Right-click: remove this mark"], 0.4, 0.8, 1)
+    ns.TipAction(GameTooltip, L["Right-click: remove this mark"])
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", GameTooltip_Hide)

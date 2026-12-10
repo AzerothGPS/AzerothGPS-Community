@@ -854,8 +854,14 @@ local function Ends(c, x, y, z, swimming, indoors, zs)
   if gz and indoors then
     -- (indoors with floors over floors: a cave under the hill, a building's floor under the ground's; as the Router's
     -- CaveDown takes IsIndoors: the floor under the ground nearest it)
+    -- (over a cave's grid, a floor in it first: WG.InCave's depth; the land's own surfaces a few yards under the ground's
+    -- sampled height are up top, not in the cave. Item 261, Roguefeather Den)
     local under = {}
-    for _, f in ipairs(pick) do if f.z < gz - WG.CAVE_UNDER_Z then under[#under + 1] = f end end
+    local depths = WG.CaveAt(c.cont, x, y) and { WG.CAVE_UNDER_YD, WG.CAVE_UNDER_Z } or { WG.CAVE_UNDER_Z }
+    for _, d in ipairs(depths) do
+      for _, f in ipairs(pick) do if f.z < gz - d then under[#under + 1] = f end end
+      if under[1] then break end
+    end
     if under[1] then
       table.sort(under, function(p, q) return p.z > q.z end)
       pick, gz = { under[1] }, nil
@@ -2888,7 +2894,11 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
       if best < #P and q then nb.x, nb.y, nb.z = q[1], q[2], q[3] or nb.z else Put(nb.x, nb.y, nb.z, kind) end
       for m = k0 + 1, #kinds do onLink[m] = true end
     elseif nb.drop then
-      if Rt.NoteDrop and #pts >= 2 and P[a].z and nb.z then Rt.NoteDrop(pts[#pts - 1], pts[#pts], P[a].z - nb.z) end
+      if Rt.NoteDrop and #pts >= 2 and P[a].z and nb.z then
+        local dz = P[a].z - nb.z
+        local x0, y0 = pts[#pts - 1], pts[#pts] -- (down a steep hillside, not off a ledge: Router.SlopeDrop, item 266)
+        Rt.NoteDrop(x0, y0, dz, Rt.SlopeDrop and Rt.SlopeDrop(c.cont, x0, y0, nb.x, nb.y, dz))
+      end
       Put(nb.x, nb.y, nb.z, DROP)
     else
       -- (from a spot off its step's own point (a road link's end, the start) to the next step across a model wall, no
@@ -3168,6 +3178,7 @@ WG.SNAP_TRIES = 8 -- (the best ways checked walkable, cheapest first, a run: one
 WG.SNAP_NUDGE_STEP = 2 -- (samples a merge or a leave is moved by when its walk isn't straight, SnapRun's NUDGE)
 WG.SNAP_LEAVE_YD = 5 -- (a walk this short onto or off the road: no direction to check)
 WG.SNAP_CLEAR_YD = 12 -- (a new piece checked walkable in steps this long, on the floor followed, and dry when a walk)
+WG.SNAP_CLIMB_SLOPE = 1.2 -- (yards up or down a yard a step of a new piece at most: about 50 degrees, the steepest walked)
 -- The spots along edge `e` (its points flat from e[5]) every SNAP_STEP_YD or less and at its own points, within the box:
 -- xs, ys, their yards along it, and for each the index of the edge's point it is at or after.
 local function EdgeSamples(e, x0, y0, x1, y1)
@@ -3335,6 +3346,11 @@ function WG.SnapRun(c, x, pts, kinds, hs, k0, k1, tx, ty)
         if abs(qz - z1) > WG.CLEAR_Z then return nil end
         qz = z1
       end
+      -- (never up or down more than a road climbs over the step: the road's line over another floor than the one
+      -- followed. Item 261, Roguefeather Den: a road on the mesa's top runs over the cave's tunnel, and from the cave's
+      -- floor (24.5) the ride along it took the mesa's surface at 126.5 where the tunnel bends away, straight through
+      -- the rock)
+      if abs(qz - pz) > max(WG.CLEAR_Z, Dist(px, py, qx, qy) * WG.SNAP_CLIMB_SLOPE) then return nil end
       if walk and wet then return nil end
       if walk and not WG.Clear(c, px, py, pz, qx, qy, qz, true) then return nil end
       subs[q] = { x = qx, y = qy, z = qz }

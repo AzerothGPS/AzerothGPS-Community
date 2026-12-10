@@ -236,12 +236,62 @@ function X.Ahead(e, n)
   return out
 end
 
+-- The step RestedXP is on (its own RXPCData.currentStep, else its guide's), and its number; nil when it can't say.
+function X.Current()
+  local rxp = rawget(_G, "RXP")
+  local guide = type(rxp) == "table" and rxp.currentGuide
+  if type(guide) ~= "table" or type(guide.steps) ~= "table" then return nil end
+  local cd = rawget(_G, "RXPCData")
+  local n = (type(cd) == "table" and tonumber(cd.currentStep)) or tonumber(guide.currentStep)
+  local s = n and guide.steps[n]
+  if type(s) ~= "table" then return nil end
+  return s, n
+end
+
+-- The arrow's waypoint left on a step before the one RestedXP is on (item 262: on step 107 "Hearth to Freewind Post",
+-- which has no waypoint, the arrow's element was still step 106's "Talk to Tatternack", and the route stayed there).
+-- A `#completewith` step stays on beside later ones: never stale.
+function X.Stale(e, n)
+  local i = tonumber(e.step.index)
+  return (i and n and i < n and not e.step.completewith) and true or false
+end
+
+-- The step RestedXP is on, with no place to go: Nav's N.GuideNoPlace (a hearth, a flight, a train ...): a row to route
+-- to, or nil (its text said as the directions). Its elements' tags (`.hs`, `.fly`, ...) tell what it is.
+function X.NoPlace(s, n)
+  local N = ns.Nav
+  local t, join = X.StepText({ step = s })
+  local tag
+  for _, f in ipairs(type(s.elements) == "table" and s.elements or {}) do
+    if type(f) == "table" and type(f.tag) == "string" and N.GUIDE_KIND_TAGS[f.tag] then
+      tag = f.tag
+      if not t then t = f.text end
+      break
+    end
+  end
+  if join then t = N.StepText(t, true, true) end
+  local idx = s.index or n
+  local row = N.GuideNoPlace(X, tostring(idx), t, tag, function()
+    return X.Ahead({ step = s.index and s or setmetatable({ index = n }, { __index = s }) }, 1)[1]
+  end)
+  if row and not row.guide then row.guide = select(2, N.GuideStopName("RestedXP", t, idx)) end
+  return row
+end
+
 -- One look at RestedXP's arrow (every X.TICK while on).
 function X.Tick()
   if not X.On() or not ns.Nav then return end
   local N = ns.Nav
   local e = X.Element()
-  local key = e and X.Key(e)
+  local cur, n = X.Current()
+  if e and X.Stale(e, n) then e = nil end
+  local row
+  if e or not cur then
+    N.GuideNoPlace(X, nil)
+  else
+    row = X.NoPlace(cur, n)
+  end
+  local key = (e and X.Key(e)) or (row and row.key) or nil
   local i, d = X.Stop()
   if d and d.rxp ~= key then
     -- (its waypoint moved round its quest's area, the player in it: the stop moved there quietly, no new route;
@@ -254,8 +304,9 @@ function X.Tick()
       d = nil
     end
   end
-  if d then N.RenameStop(d, X.Name(e)) end -- (its text filled in since: a quest's name; no new route)
-  if d and d.z == nil then
+  if d and e then N.RenameStop(d, X.Name(e)) end -- (its text filled in since: a quest's name; no new route)
+  if d and row then N.RenameStop(d, row.name, row.guide) end -- (a hearth's cooldown, its minutes)
+  if d and e and d.z == nil then
     -- (its floor told since: the player's followed floor taken up, an NPC there talked to)
     local z = X.Height(e, d.cont)
     if z then
@@ -272,7 +323,10 @@ function X.Tick()
     ns.Print(L["RestedXP Route: off (the route was changed). Click RestedXP Route to follow the guide again."])
     return
   end
-  if what == "put" then
+  if what == "put" and row then
+    N.InsertStop({ x = row.x, y = row.y, z = row.z, cont = row.cont, name = row.name, guide = row.guide,
+      npcText = row.npcText, rxp = key, guideStep = row.step or N.GuideKeyStep(key), guideQuests = false }, 1, true)
+  elseif what == "put" then
     local cont = X.Cont(e)
     local name, guide, full = X.Name(e)
     N.InsertStop({ x = e.wy, y = e.wx, z = X.Height(e, cont), cont = cont, name = name, guide = guide, npcText = full,

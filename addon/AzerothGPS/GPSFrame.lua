@@ -4405,12 +4405,30 @@ function G.SwimTip(sg, pad)
   if not sg then sg = select(3, G.SwimAtCursor()) end
   if G.SwimSegStays(sg) then -- (only when there's truly no way by land: removed, and swum after all)
     lines[#lines + 1] = L["No way round by land: this swim stays."]
+    return { title = L["Swim"], lines = lines, noAction = true }
   elseif pad then
     lines[#lines + 1] = Format(L["%s: avoid swimming for this stop"], pad)
   else
     lines[#lines + 1] = L["Right-click: avoid swimming for this stop"]
   end
   return { title = L["Swim"], lines = lines }
+end
+-- A swim's or jump's tooltip lines (G.SwimTip, G.JumpTip; `t.lines.colors` a line's own) on `tip`: the last, its
+-- right-click's or the controller's button's, the action blue (ns.TipAction); gray when it's no action (`t.noAction`).
+function G.AddTipLines(tip, t)
+  local colors = t.lines.colors or {}
+  for k, l in ipairs(t.lines) do
+    local c = colors[k]
+    if k == #t.lines and not t.noAction then
+      ns.TipAction(tip, l, true)
+    elseif k == #t.lines then
+      tip:AddLine(l, 0.7, 0.7, 0.7, true)
+    elseif c then
+      tip:AddLine(l, c[1], c[2], c[3], true)
+    else
+      tip:AddLine(l, nil, nil, nil, true)
+    end
+  end
 end
 function G.SwimHover(dt)
   G.swimHoverWait = (G.swimHoverWait or 0) - dt
@@ -4430,13 +4448,7 @@ function G.SwimHover(dt)
   G.swimTip = true
   GameTooltip:SetOwner(frame, "ANCHOR_CURSOR")
   GameTooltip:SetText(tip.title, 1, 1, 1)
-  for k, l in ipairs(tip.lines) do
-    if k == #tip.lines then
-      GameTooltip:AddLine(l, 0.7, 0.7, 0.7, true)
-    else
-      GameTooltip:AddLine(l, nil, nil, nil, true)
-    end
-  end
+  G.AddTipLines(GameTooltip, tip)
   GameTooltip:Show()
 end
 -- A right-click on the map over a swim: "Remove?" there (G.AskRemove); true when it was one. (`x`, `y`, `sg`: the
@@ -4604,17 +4616,7 @@ function G.JumpHover(dt)
   G.jumpTip = on
   GameTooltip:SetOwner(frame, "ANCHOR_CURSOR")
   GameTooltip:SetText(tip.title, 1, 1, 1)
-  local colors = tip.lines.colors or {}
-  for k, l in ipairs(tip.lines) do
-    local c = colors[k]
-    if k == #tip.lines then
-      GameTooltip:AddLine(l, 0.7, 0.7, 0.7, true)
-    elseif c then
-      GameTooltip:AddLine(l, c[1], c[2], c[3], true)
-    else
-      GameTooltip:AddLine(l, nil, nil, nil, true)
-    end
-  end
+  G.AddTipLines(GameTooltip, tip)
   GameTooltip:Show()
 end
 -- A right-click on the map over a jump: its menu there (G.AskJump); true when it was one. (`x`, `y`, `sg`: the jump at
@@ -5833,7 +5835,7 @@ local function PoiButton(i)
     end
     if self.note then GameTooltip:AddLine(self.note, 0.7, 0.7, 0.7) end
     local areaLine = G.QuestAreaClickLine(self)
-    if areaLine then GameTooltip:AddLine(areaLine, 0.7, 0.7, 0.7) end
+    if areaLine then ns.TipAction(GameTooltip, areaLine) end
     -- (a dungeon or raid with no map yet: its click does nothing, G.ShowInstance)
     if self.instance and not G.InstanceHasMap(self.instance) then
       GameTooltip:AddLine(L["Map and routes inside coming soon"], 0.6, 0.6, 0.6)
@@ -5841,18 +5843,18 @@ local function PoiButton(i)
     -- (the controller in use: its button, and no mouse-only lines; asked 2026-11-16, "the tool tip controls should be
     -- the controller's not mouse instructions")
     if G.PadTipLine(GameTooltip, "select") then GameTooltip:Show() return end
-    GameTooltip:AddLine(L["Double-click: add as a stop"], 0.4, 0.8, 1)
-    if self.questID and not self.pin then GameTooltip:AddLine(L["Right-click: quest details"], 0.4, 0.8, 1) end
+    ns.TipAction(GameTooltip, L["Double-click: add as a stop"])
+    if self.questID and not self.pin then ns.TipAction(GameTooltip, L["Right-click: quest details"]) end
     if self.dock and ns.Nav.RideAllowed(ns.Transports[self.dock[1]]) then
-      GameTooltip:AddLine(L["Right-click: don't use it in routes"], 0.4, 0.8, 1)
+      ns.TipAction(GameTooltip, L["Right-click: don't use it in routes"])
     end
     if self.dock and G.DockShareText(self.dock[1], self.dock[2]) then
-      GameTooltip:AddLine(L["Shift-click: paste its times in chat"], 0.4, 0.8, 1)
+      ns.TipAction(GameTooltip, L["Shift-click: paste its times in chat"])
     end
     if self.pin then
-      GameTooltip:AddLine(L["Right-click: remove this pin"], 0.4, 0.8, 1)
+      ns.TipAction(GameTooltip, L["Right-click: remove this pin"])
       local shift = self.npc and G.IconHint(self.npc) -- (another addon's, which takes the Shift-click first)
-      GameTooltip:AddLine(shift and Format(L["Shift-click: %s"], shift) or L["Shift-click: share it in chat"], 0.4, 0.8, 1)
+      ns.TipAction(GameTooltip, shift and Format(L["Shift-click: %s"], shift) or L["Shift-click: share it in chat"])
     end
     GameTooltip:Show()
   end)
@@ -6423,17 +6425,17 @@ local function DrawPois(pois, zoom)
         b.stopTex, b.questID = CAVE_ICON, nil
         local map = p.cave and G.CaveArt(p.caveCont, p.cave)
         b.cave, b.caveCont = map and p.cave or nil, map and p.caveCont or nil
-        b.note = map and L["Cave entrance. Click: show its map. Double-click: a stop there"]
-          or L["Cave entrance. Double-click: a stop there"]
+        b.note = L["Cave entrance"] .. "\n" .. ns.TipActionText(map and (L["Click: show its map"] .. "\n"
+          .. L["Double-click: a stop there"]) or L["Double-click: a stop there"])
         G.PoiSize(b, 16, 16)
       elseif p[1] == 7 then -- a boss, in a dungeon's map
         ns.SetIcon(b.icon, BOSS_ICON)
         b.stopTex, b.questID = BOSS_ICON, nil
         b.note = (p.dead and L["|cff40ff40Defeated|r"] or p.next and L["|cffffd100Next|r"] or p.optional and L["Optional"] or "")
-          .. "\n" .. (p.dead and L["Right-click: not defeated after all"] or L["Right-click: mark defeated"])
+          .. "\n" .. ns.TipActionText(p.dead and L["Right-click: not defeated after all"] or L["Right-click: mark defeated"])
         b.bossKey, b.dead = p.bossKey, p.dead -- (right-click: its kill marked by hand, Nav.SetBossDead)
         local shift = G.IconHint({ kind = "boss", name = BossName(b.name), x = b.wx, y = b.wy, cont = b.level })
-        if shift then b.note = b.note .. "\n" .. Format(L["Shift-click: %s"], shift) end
+        if shift then b.note = b.note .. "\n" .. ns.TipActionText(Format(L["Shift-click: %s"], shift)) end
         G.PoiSize(b, p.next and 22 or 18, p.next and 22 or 18)
       elseif p[1] == 9 then -- stairs to another floor (a dungeon's), up or down
         ns.SetIcon(b.icon, p.up and "atlas:poi-door-up" or "atlas:poi-door-down",
@@ -6445,14 +6447,14 @@ local function DrawPois(pois, zoom)
       elseif p[1] == 8 then -- a dungeon's way out, in its map
         ns.SetIcon(b.icon, "atlas:poi-door", EXIT_ICON)
         b.stopTex, b.questID = nil, nil
-        b.note = L["Click: back out on the map"]
+        b.note = ns.TipActionText(L["Click: back out on the map"])
         b.exit = p.exit
         G.PoiSize(b, 18, 18)
       elseif p[1] == 5 then -- a capital on a continent's map: click for the city
         ns.SetIcon(b.icon, "atlas:poi-majorcity", "Interface\\Icons\\INV_Misc_Map02")
         b.icon.markR = nil b.icon:SetVertexColor(1, 1, 1)
         b.stopTex, b.questID = nil, nil
-        b.note = L["Click: show the city"]
+        b.note = ns.TipActionText(L["Click: show the city"])
         b.cityMap = p.cityMap
         snap = G.PoiSizePct(b, 20, G.IconPct("cityIconSize"), poiLayer)
       elseif p[1] == 1 then
@@ -6482,14 +6484,15 @@ local function DrawPois(pois, zoom)
         b.stopTex, b.questID = p.npcIcon, nil
         b.npc = p.npc -- (Shift-click: another addon's, API.OnIconShiftClick)
         local shift = p.npc and G.IconHint(p.npc)
-        b.note = shift and ((p.note and (p.note .. "\n") or "") .. Format(L["Shift-click: %s"], shift)) or p.note
+        b.note = shift and ((p.note and (p.note .. "\n") or "") .. ns.TipActionText(Format(L["Shift-click: %s"], shift)))
+          or p.note
         local u = G.PxUnits(poiLayer, p.npcIcon and G.NPC_ICON_PX or G.NPC_DOT_PX)
         G.PoiSize(b, u, u)
       elseif p[1] == 13 then -- the map pin (Import.MapPin): the game's waypoint diamond
         ns.SetIcon(b.icon, "atlas:Waypoint-MapPin-Untracked", "Interface\\TargetingFrame\\UI-RaidTargetingIcon_3")
         b.stopTex, b.questID = nil, nil
         b.mapPin = true
-        b.note = L["Shift-click: link it in chat\nCtrl-click: remove it"]
+        b.note = ns.TipActionText(L["Shift-click: link it in chat\nCtrl-click: remove it"])
         G.PoiSize(b, 20, 20)
       elseif p[1] == 4 then -- map layer mark (Layers.lua)
         ns.SetIconOnce(b.icon, p.icon, ns.Layers and ns.Layers.ICON.objectiveFallback) -- (unchanged: left as it is)
@@ -6697,13 +6700,13 @@ local function StopPin(i)
     end
     if (self.stopIndex or self.pendingIndex) and G.PadTipLine(GameTooltip, "remove") then GameTooltip:Show() return end
     if G.PadTipLine(GameTooltip) then GameTooltip:Show() return end -- (a ride's or detour's: the mouse's own)
-    GameTooltip:AddLine(G.PinHint(self), 0.7, 0.7, 0.7)
+    ns.TipAction(GameTooltip, G.PinHint(self))
     if G.PinStop(self) then
-      GameTooltip:AddLine(L["Shift-click: link it in chat as a map pin"], 0.7, 0.7, 0.7)
-      GameTooltip:AddLine(L["Ctrl + left-click: copy as a /way line"], 0.7, 0.7, 0.7)
+      ns.TipAction(GameTooltip, L["Shift-click: link it in chat as a map pin"])
+      ns.TipAction(GameTooltip, L["Ctrl-click: copy as a /way line"])
     end
     if self.dock and G.DockShareText(self.dock[1], self.dock[2]) then
-      GameTooltip:AddLine(L["Shift-click: paste its times in chat"], 0.7, 0.7, 0.7)
+      ns.TipAction(GameTooltip, L["Shift-click: paste its times in chat"])
     end
     GameTooltip:Show()
   end)
@@ -6757,7 +6760,7 @@ function G.PadTipLine(tip, action)
   local key = action and P.Key(action)
   if key then
     local line = action == "remove" and L["%s: remove this stop"] or L["%s: add as a stop"]
-    tip:AddLine(Format(line, P.ActionLabel(action)), 0.4, 0.8, 1)
+    ns.TipAction(tip, Format(line, P.ActionLabel(action)))
   end
   return true
 end
@@ -7463,8 +7466,8 @@ function G.DrawParty(cx, cy, rot, s, viewCont)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(self.name or "?", 1, 1, 1)
             GameTooltip:AddLine(self.raid and L["Raid member"] or L["Party member"], 0.7, 0.7, 0.7)
-            GameTooltip:AddLine(L["Double-click: route to them (the route follows them)"], 0.8, 0.8, 0.8)
-            GameTooltip:AddLine(L["Right-click: route to them, or ask for their route"], 0.8, 0.8, 0.8)
+            ns.TipAction(GameTooltip, L["Double-click: route to them (the route follows them)"])
+            ns.TipAction(GameTooltip, L["Right-click: route to them, or ask for their route"])
             GameTooltip:Show()
           end)
           -- (asked 2026-10-06: request a route in a party) right-click: ask them for theirs, after a yes here
@@ -9712,7 +9715,7 @@ function G.WorldMapGrip()
   end)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(L["Drag to resize the world map"], 1, 1, 1)
+    ns.TipActionTitle(GameTooltip, L["Drag to resize the world map"])
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", GameTooltip_Hide)
@@ -9998,7 +10001,7 @@ end
 -- The tooltip's last line on a button with a settings flyout (`agpsRightClick`, G.TakeRightClick): every map menu
 -- button says it, those with a tooltip of their own (Search Places, Import and Share) too.
 function G.AddRightClickTip(b)
-  if b and b.agpsRightClick then GameTooltip:AddLine(L["Right-click for its settings."], 0.6, 0.6, 0.6, true) end
+  if b and b.agpsRightClick then ns.TipAction(GameTooltip, L["Right-click: its settings"], true) end
 end
 -- The map menu button's name (1.4.2, Kooki3z 2026-11-27: "Make the Map Menu say AzerothGPS Map Menu in game map mode"):
 -- in the game's world map, among its own buttons and other addons', ours by name; in the GPS map's window, Map Menu.
@@ -12349,10 +12352,10 @@ function G.InitMinimapReplace()
         or L["Also with Escape."], 0.8, 0.8, 0.8, true)
     else
       GameTooltip:SetText(L["Open the GPS Map"], 1, 1, 1)
-      GameTooltip:AddLine(G.WorldMapWanted() and L["Left-click: the game's world map, with the GPS map in it."]
-        or L["Left-click: the whole map window, to set a route."], 0.8, 0.8, 0.8, true)
+      ns.TipAction(GameTooltip, G.WorldMapWanted() and L["Left-click: the game's world map, with the GPS map in it."]
+        or L["Left-click: the whole map window, to set a route."], true)
     end
-    GameTooltip:AddLine(L["Right-click: options"], 0.8, 0.8, 0.8, true)
+    ns.TipAction(GameTooltip, L["Right-click: options"], true)
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", GameTooltip_Hide)
@@ -12464,8 +12467,8 @@ function G.DrawYouHere(cx, cy, rot, s, viewCont)
     youPin:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:SetText(L["You (where you marked)"], 1, 1, 1)
-      GameTooltip:AddLine(L["Double-click the map: you're there now"], 0.4, 0.8, 1)
-      GameTooltip:AddLine(L["Right-click: clear"], 0.4, 0.8, 1)
+      ns.TipAction(GameTooltip, L["Double-click the map: you're there now"])
+      ns.TipAction(GameTooltip, L["Right-click: clear"])
       GameTooltip:Show()
     end)
     youPin:SetScript("OnLeave", GameTooltip_Hide)
@@ -14824,7 +14827,7 @@ function G.MakeSizeGrip()
   end)
   grip:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(L["Drag to resize the map"], 1, 1, 1)
+    ns.TipActionTitle(GameTooltip, L["Drag to resize the map"])
     GameTooltip:AddLine(L["Turn off \"Resize from the corner\" (Options, Map window), or lock the map's position, to hide this."], 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
   end)
@@ -15011,9 +15014,9 @@ function G.MiniIcon()
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText("AzerothGPS", 1, 1, 1)
-    GameTooltip:AddLine(L["Double-click: show the map"], 0.8, 0.8, 0.8)
-    GameTooltip:AddLine(L["Right-click: options"], 0.8, 0.8, 0.8)
-    GameTooltip:AddLine(L["Drag: move it"], 0.8, 0.8, 0.8)
+    ns.TipAction(GameTooltip, L["Double-click: show the map"])
+    ns.TipAction(GameTooltip, L["Right-click: options"])
+    ns.TipAction(GameTooltip, L["Drag: move it"])
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", GameTooltip_Hide)
@@ -20120,12 +20123,12 @@ function G.AreaTooltip(dt)
   -- (its clicks, item 226: the quest info panel, the area hidden; the controller's Select instead of the mouse's)
   if pad then
     if P.Key and P.Key("click") then
-      GameTooltip:AddLine(Format(L["%s: quest details"], P.ActionLabel("click")), 0.4, 0.8, 1)
+      ns.TipAction(GameTooltip, Format(L["%s: quest details"], P.ActionLabel("click")))
     end
   else
-    GameTooltip:AddLine(L["Right-click: quest details"], 0.4, 0.8, 1)
+    ns.TipAction(GameTooltip, L["Right-click: quest details"])
     if st.questAreaShiftClick ~= false then
-      GameTooltip:AddLine(L["Shift-click: hide this quest's area"], 0.7, 0.7, 0.7)
+      ns.TipAction(GameTooltip, L["Shift-click: hide this quest's area"])
     end
   end
   GameTooltip:Show()
@@ -22212,7 +22215,7 @@ function G.Init()
   tab:SetScript("OnDragStop", function() frame:StopMovingOrSizing(); SavePosition() end)
   tab:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(L["Drag to move the GPS"], 1, 1, 1)
+    ns.TipActionTitle(GameTooltip, L["Drag to move the GPS"])
     GameTooltip:AddLine(L["Lock it in the options (or /agps lock) to hide this tab."], 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
   end)
@@ -22288,8 +22291,8 @@ function G.Init()
       plate:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("AzerothGPS", 1, 1, 1)
-        GameTooltip:AddLine(L["Double-click: minimize the map to this logo (double-click it again to bring the map back)"], 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine(L["Right-click: options"], 0.8, 0.8, 0.8)
+        ns.TipAction(GameTooltip, L["Double-click: minimize the map to this logo (double-click it again to bring the map back)"], true)
+        ns.TipAction(GameTooltip, L["Right-click: options"])
         GameTooltip:Show()
       end)
       plate:HookScript("OnLeave", GameTooltip_Hide)
@@ -22309,7 +22312,7 @@ function G.Init()
         GameTooltip:SetText("AzerothGPS", 1, 1, 1)
         GameTooltip:AddLine(L["Locked. Unlock the map in the options (or /agps unlock map) to move it."], 0.8, 0.8, 0.8, true)
       else
-        GameTooltip:SetText(L["Drag to move the GPS"], 1, 1, 1)
+        ns.TipActionTitle(GameTooltip, L["Drag to move the GPS"])
         GameTooltip:AddLine(L["Lock it in the options (or /agps lock map) to keep it in place."], 0.8, 0.8, 0.8, true)
       end
       GameTooltip:Show()
@@ -22549,9 +22552,9 @@ function G.Init()
     GameTooltip:AddLine(L["Opens the quick buttons you keep in the menu: map styles, layers, drawing a farming area and more (Options: Quick buttons). Closes after 20 seconds untouched."], nil, nil, nil, true)
     local P = ns.Pad
     if P and P.used and P.ActionLabel then -- (the controller in use: its button for it, the focus on this one)
-      GameTooltip:AddLine(Format(L["%s: map view settings."], P.ActionLabel("remove")), 0.6, 0.6, 0.6, true)
+      ns.TipAction(GameTooltip, Format(L["%s: map view settings."], P.ActionLabel("remove")), true)
     else
-      GameTooltip:AddLine(L["Right-click for map view settings."], 0.6, 0.6, 0.6, true)
+      ns.TipAction(GameTooltip, L["Right-click: map view settings"], true)
     end
     GameTooltip:Show()
   end)
@@ -22731,7 +22734,7 @@ function G.Init()
           GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
           GameTooltip:SetText(self.entry.name, 1, 1, 1)
           if better then GameTooltip:AddLine(better, 1, 0.82, 0, true) end
-          if shift then GameTooltip:AddLine(Format(L["Shift-click: %s"], shift), 0.4, 0.8, 1) end
+          if shift then ns.TipAction(GameTooltip, Format(L["Shift-click: %s"], shift)) end
           GameTooltip:Show()
         end)
         r:SetScript("OnLeave", GameTooltip_Hide)
@@ -23058,7 +23061,7 @@ function G.Init()
     GameTooltip:AddLine(L["A route through your quest log: where each quest's objectives are, and where finished quests are turned in, in the fastest order. Replaces the current route."], nil, nil, nil, true)
     -- (players' request relayed by Kooki3z 2026-11-21, "Quest route to be able to go through tracked quests only": it
     -- was there already, unfound; said where)
-    GameTooltip:AddLine(L["Right-click to choose how it routes."], nil, nil, nil, true)
+    ns.TipAction(GameTooltip, L["Right-click: choose how it routes"], true)
     GameTooltip:AddLine(L["Only tracked quests, lowest level first, quests left out: Options > Routing > Quest Route."], 0.6, 0.6, 0.6, true)
     GameTooltip:Show()
   end)
@@ -23560,7 +23563,7 @@ function G.Init()
         local tip = t.tip
         if t.padTip and ns.Pad and ns.Pad.used then tip = t.padTip() end -- (the controller in use: its buttons)
         if tip then GameTooltip:AddLine(tip, nil, nil, nil, true) end
-        if t.rightTip then GameTooltip:AddLine(t.rightTip(), 0.6, 0.6, 0.6, true) end
+        if t.rightTip then ns.TipAction(GameTooltip, t.rightTip(), true) end
         local warn = t.warn and t.warn()
         if warn then GameTooltip:AddLine(warn, 1, 0.55, 0.2, true) end
         if t.needs and not t.style and not S()[t.needs] then
@@ -24009,8 +24012,12 @@ function G.Init()
         G.quickFindIdle = 0
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(v.label, 1, 1, 1)
-        GameTooltip:AddLine(v.desc or (v.sub and L["Click for arrows or bullets. Right-click: the search, nearest first."]
-          or L["Click: a stop at the nearest. Right-click: the search, nearest first."]), nil, nil, nil, true)
+        if v.desc then
+          GameTooltip:AddLine(v.desc, nil, nil, nil, true)
+        else
+          ns.TipAction(GameTooltip, v.sub and L["Click: arrows or bullets"] or L["Click: a stop at the nearest"], true)
+          ns.TipAction(GameTooltip, L["Right-click: the search, nearest first"], true)
+        end
         GameTooltip:Show()
       end)
       b:Hide()
@@ -24464,7 +24471,8 @@ function G.Init()
     if G.NavLocked() then
       GameTooltip:AddLine(L["Locked. To unlock it: Options > Map window > Lock the panel."], nil, nil, nil, true)
     else
-      GameTooltip:AddLine(L["Drag to move it. Right-click to put it back on the map."], nil, nil, nil, true)
+      ns.TipAction(GameTooltip, L["Drag: move it"], true)
+      ns.TipAction(GameTooltip, L["Right-click: put it back on the map"], true)
     end
     GameTooltip:Show()
   end)
@@ -24632,7 +24640,7 @@ function G.Init()
   end)
   edge:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(L["Drag to change the panel's width"], 1, 1, 1)
+    ns.TipActionTitle(GameTooltip, L["Drag to change the panel's width"])
     GameTooltip:Show()
   end)
   edge:SetScript("OnLeave", GameTooltip_Hide)
@@ -24671,7 +24679,7 @@ function G.Init()
   grip:SetScript("OnEnter", function(self)
     G.NavHover(true)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(L["Drag to resize the panel"], 1, 1, 1)
+    ns.TipActionTitle(GameTooltip, L["Drag to resize the panel"])
     GameTooltip:Show()
   end)
   grip:SetScript("OnLeave", function()

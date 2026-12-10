@@ -4809,9 +4809,17 @@ function N.GridStart(level, px, py, ss, swimming, indoors)
     -- (the highest of them, as before item 106: item 89, on Blackrock Mountain's ring over the lava (261) the Molten
     -- Span's floor under it (182) was the cheapest start to Blackrock Depths and the route began under him; indoors
     -- and nothing followed, the floor under the ground nearest it is the better guess than the cheapest)
+    -- (over a cave's grid (Data/Caves.lua), a floor in it: WorldGrid.InCave's depth first. Item 261, Roguefeather Den:
+    -- the ground there is 110 and the land's own surfaces 104-106.5, a few yards under the ground's sampled height, so the
+    -- highest under it was the land up top, not the cave's floor at 23.5, and the route went straight up through the rock)
+    local WG = ns.WorldGrid
+    local cave = gz and WG and WG.CaveAt and WG.CaveAt(level, px, py)
     local top
-    for _, e in ipairs(gz and ss or {}) do
-      if e.z < gz - N.GRID_CAVE_UNDER_Z and (not top or e.z > top.z) then top = e end
+    for _, under in ipairs(cave and { WG.CAVE_UNDER_YD, N.GRID_CAVE_UNDER_Z } or { N.GRID_CAVE_UNDER_Z }) do
+      for _, e in ipairs(gz and ss or {}) do
+        if e.z < gz - under and (not top or e.z > top.z) then top = e end
+      end
+      if top then break end
     end
     if top then list = { top } end
   elseif #ss > 1 and ns.WorldGrid.DrySplit then
@@ -10978,11 +10986,143 @@ function N.GuideSeen(g, has)
   if not has then return end
   g.edits = N.playerEdits
   N.guideWaiting = nil
+  N.guideStep = nil
 end
 -- A guide turned on or off: nothing seen yet, nor waited for.
 function N.GuideReset(g)
   g.lastKey, g.edits = nil, N.playerEdits -- (the player's changes counted from here: N.GuideNoStop)
   N.guideWaiting = nil
+  N.guideStep, g.hearthSeen = nil, nil
+end
+
+-- A guide's step with no place to go (item 262, Kooki3z 2026-12-09: RestedXP's "Hearth to Freewind Post" step and the
+-- route still on the step before's "Talk to Tatternack"; a hearth, a train, a create, a use-item or a "fly to" step has
+-- no waypoint). Never the step before's place kept: what the step says, as the directions (N.guideStep, N.Status and
+-- Arrow.lua, with no route), or where it leads:
+-- * a hearth: "Use your Hearthstone (to Freewind Post)" with its icon (no button: nothing protected from a guide's look,
+--   item 263); on its cooldown (or with none in the bags), the route to where it lands (Teleports.Home) instead, the time
+--   left said; taken (moved N.GUIDE_HEARTH_JUMP_YD or more between two looks, onto another level: a loading screen), or
+--   that place reached, the guide's next step with a place (`ahead`) till the guide moves on itself;
+-- * "Fly to X": the route to X's flight master (the route's flights take it, from the nearest flight master);
+-- * the rest (train, create, use an item, ...): its text, no route.
+-- For every guide's route (RestedXP, Zygor, ...): `g` its module, `step` its step's id (nil: the guide has a place now,
+-- nothing said), `text` its text, `tag` its kind as the guide names it (RestedXP's element tags, Zygor's goal actions),
+-- `ahead` a function giving the guide's next step with a place (an ahead row, GuideAhead.lua's). Returns a row
+-- { x, y, cont, z, name, guide, npcText, key, step } to route to, or nil.
+N.guideStep = nil -- { text, icon }: the directions for a guide's step with no place to go
+N.GUIDE_HEARTH_JUMP_YD, N.GUIDE_HEARTH_HOME_YD = 300, 60
+N.GUIDE_HEARTH_ICON = "Interface\\Icons\\INV_Misc_Rune_01"
+N.GUIDE_KIND_TAGS = { hs = "hearth", hearth = "hearth", fly = "fly", train = "train", trainer = "train",
+  create = "create", craft = "create", use = "use" }
+function N.GuideStepKind(text, tag)
+  local t = N.StepText(text, false, true)
+  if not t then return nil end
+  local low = t:lower()
+  local function After(p)
+    local _, e = low:find(p)
+    if not e then return nil end
+    local d = t:sub(e + 1):gsub("%s*%b()$", ""):gsub("[%.!]+$", ""):gsub(" +$", "")
+    return d ~= "" and d or nil
+  end
+  local kind = tag and N.GUIDE_KIND_TAGS[tag]
+  if kind == "hearth" or low:find("^hearth") or low:find("^use your hearthstone") then
+    return "hearth", After("^hearth to ") or After("^hearthstone to ") or After("^use your hearthstone to "), t
+  end
+  if kind == "fly" or low:find("^fly to ") then return "fly", After("^fly to "), t end
+  return kind or "text", nil, t
+end
+
+-- X's flight master (its name, English or the game's, as the guides write it): { cont, x, y, name }, or nil. The
+-- player's faction's first.
+function N.FlightMasterNamed(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  local want = name:lower()
+  local okF, fac = pcall(function() return UnitFactionGroup("player") end)
+  local best
+  for cont, list in pairs(ns.Pois or {}) do
+    for _, p in ipairs(list) do
+      if p[1] == 1 and type(p[4]) == "string" then
+        local en = p[4]:lower()
+        local shown = (ns.PoiName and ns.PoiName(p) or p[4]):lower()
+        if en:find(want, 1, true) == 1 or shown:find(want, 1, true) == 1 then
+          local spot = { cont = cont, x = p[2], y = p[3], name = name }
+          if not (okF and fac) or not p[6] or string.find(p[6], fac, 1, true) then return spot end
+          best = best or spot
+        end
+      end
+    end
+  end
+  return best
+end
+
+function N.GuideNoPlace(g, step, text, tag, ahead)
+  if step == nil then
+    N.guideStep, g.hearthSeen = nil, nil
+    return nil
+  end
+  local kind, dest, t = N.GuideStepKind(text, tag)
+  if not t then
+    N.guideStep = nil
+    return nil
+  end
+  local T = ns.Teleports
+  if kind == "hearth" then
+    local px, py, pc = Geo.PlayerWorld()
+    local home = T and T.Home and T.Home()
+    local h = g.hearthSeen
+    if not h or h.step ~= step then
+      h = { step = step }
+      g.hearthSeen = h
+    end
+    if not h.done and px and pc then
+      if h.cont and (Geo.Base(pc) ~= Geo.Base(h.cont)
+          or (px - h.x) ^ 2 + (py - h.y) ^ 2 > N.GUIDE_HEARTH_JUMP_YD ^ 2) then
+        h.done = true -- (a loading screen since the last look: hearthed)
+      elseif home and Geo.Base(home.cont) == Geo.Base(pc)
+          and (px - home.x) ^ 2 + (py - home.y) ^ 2 <= N.GUIDE_HEARTH_HOME_YD ^ 2 then
+        h.done = true -- (there already: walked, flown)
+      end
+      h.x, h.y, h.cont = px, py, pc
+    end
+    if h.done then
+      N.guideStep = nil
+      return ahead and ahead() or nil
+    end
+    local to = dest or (home and home.name)
+    local item, ready = nil, false
+    if T and T.Hearthstone then item, ready = T.Hearthstone() end
+    if ready then
+      N.guideStep = { text = to and Format(L["Use your Hearthstone (to %s)"], to) or Format(L["Use %s"], L["your Hearthstone"]),
+        icon = N.GUIDE_HEARTH_ICON }
+      return nil
+    end
+    -- (on its cooldown, or none in the bags: the way to where it lands instead)
+    local spot = home or (dest and T and T.Place and T.Place(dest))
+    local name
+    if item then
+      local left = T.CooldownLeft and T.CooldownLeft({ item = item }) or 0
+      name = Format(L["Hearthstone ready in %s: going to %s"], Format(L["%d min"], math.max(1, math.ceil(left / 60))),
+        to or "?")
+    else
+      name = Format(L["No Hearthstone in your bags: going to %s"], to or "?")
+    end
+    N.guideStep = { text = name, icon = N.GUIDE_HEARTH_ICON }
+    if not spot then return nil end
+    return { x = spot.x, y = spot.y, cont = spot.cont, name = name, npcText = name, key = "hearth:" .. tostring(step),
+      step = tostring(step) }
+  end
+  g.hearthSeen = nil
+  if kind == "fly" then
+    local fm = N.FlightMasterNamed(dest)
+    N.guideStep = { text = t }
+    if fm then
+      return { x = fm.x, y = fm.y, cont = fm.cont, name = N.StepText(t) or t, npcText = t,
+        key = "fly:" .. tostring(step) .. ":" .. dest, step = tostring(step) }
+    end
+    return nil
+  end
+  N.guideStep = { text = N.StepText(t) or t }
+  return nil
 end
 
 -- A stop that stays when it's reached (CheckArrival keeps it): a leveling guide's step (done when its guide checks it
@@ -11644,7 +11784,11 @@ function N.Status(px, py, cont)
     if N.arrivedAt then return L["|cff40ff40Arrived|r"] end -- (the last stop just reached)
     local head = N.FlightHead(px, py, cont) -- (on a flight: where it lands and when, until landing)
     if head then return head end
-    if N.guideWaiting then return L["|cff9d9d9dWaiting for the guide's next step|r"] end -- (a guide on: N.GuideNoStop)
+    if N.guideWaiting then
+      -- (a guide on: N.GuideNoStop; its step with no place to go said as itself, N.GuideNoPlace, item 262)
+      if N.guideStep then return "|cffffd100" .. N.guideStep.text .. "|r" end
+      return L["|cff9d9d9dWaiting for the guide's next step|r"]
+    end
     return nil
   end
   N.QuestCheck(px, py, cont)

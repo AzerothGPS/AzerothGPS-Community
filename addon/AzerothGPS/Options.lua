@@ -905,7 +905,7 @@ function O.MakePadDiagram(parent, w, h, clickable)
           GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
           GameTooltip:SetText(ns.Pad.KeyLabel(self.key), 1, 0.82, 0)
           for _, line in ipairs(self.tip or {}) do GameTooltip:AddLine(line, 1, 1, 1, true) end
-          GameTooltip:AddLine(L["Click to change its action."], 0.4, 0.8, 1)
+          ns.TipAction(GameTooltip, L["Click to change its action."])
           GameTooltip:Show()
         end)
         b:SetScript("OnLeave", GameTooltip_Hide)
@@ -5281,14 +5281,14 @@ local function BuildButton()
     GameTooltip:SetText("AzerothGPS", 1, 1, 1)
     local G = ns.GPS
     if GPS().shown and G and G.mmState and G.mmState.on then
-      GameTooltip:AddLine(G.WorldMapWanted and G.WorldMapWanted()
+      ns.TipAction(GameTooltip, G.WorldMapWanted and G.WorldMapWanted()
         and L["Left-click: the game's world map, with the GPS map in it."]
-        or L["Left-click: the whole map window, to set a route."], nil, nil, nil, true)
+        or L["Left-click: the whole map window, to set a route."], true)
     else
-      GameTooltip:AddLine(L["Left-click: show/hide the GPS"], nil, nil, nil)
+      ns.TipAction(GameTooltip, L["Left-click: show/hide the GPS"])
     end
-    GameTooltip:AddLine(L["Right-click: options"], nil, nil, nil)
-    if O.ButtonOwned() then GameTooltip:AddLine(L["Drag: move this button"], nil, nil, nil) end
+    ns.TipAction(GameTooltip, L["Right-click: options"])
+    if O.ButtonOwned() then ns.TipAction(GameTooltip, L["Drag: move this button"]) end
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", GameTooltip_Hide)
