@@ -489,7 +489,7 @@ def pois_lua(cd: ClientData) -> str:
         level = underground_level(cd, p)
         tail = f",{level}" if level else ""
         rows[p["continent"]].append(f'{{1,{p["wx"]},{p["wy"]},{_lua_str(p["name"])},{p["id"]},"{fac}"{tail}}}')
-    for p in area_pois(cd):
+    for p in dedupe_area_pois(area_pois(cd)):
         rows[p["continent"]].append(f'{{2,{p["wx"]},{p["wy"]},{_lua_str(p["name"])},{p["importance"]},{p["id"]}}}')
     for cont in CONTINENTS:
         grid, _ = extract_area_grid(cd, cont)
@@ -515,6 +515,27 @@ def pois_lua(cd: ClientData) -> str:
         out.append(f"  [{_lua_str(name)}] = {{ {c}, {x:.1f}, {y:.1f} }},")
     out.append("}")
     return "\n".join(out) + "\n"
+
+
+SAME_POI_YD = 30.0  # one map POI's name this near on one continent: the same place
+
+
+def dedupe_area_pois(pois: list[dict]) -> list[dict]:
+    """The map's points of interest with each place once: the client has a copy of a POI for each of its states (an
+    Eastern Plaguelands tower: Alliance, Horde, contested and the rest, 7 at one spot), and the map drew them all on top
+    of each other (item 253, Kooki3z 2026-12-09: "there are still duplicates"). The first of a name on a continent within
+    SAME_POI_YD of another kept is kept (its id names it in the game's language all the same)."""
+    import math
+
+    kept: list[dict] = []
+    seen: dict[tuple, list[dict]] = defaultdict(list)
+    for p in pois:
+        key = (p["continent"], p["name"])
+        if any(math.hypot(p["wx"] - q["wx"], p["wy"] - q["wy"]) <= SAME_POI_YD for q in seen[key]):
+            continue
+        seen[key].append(p)
+        kept.append(p)
+    return kept
 
 
 UNDERGROUND_YD = 10.0  # a flight master this far below the ground over it is down in a city

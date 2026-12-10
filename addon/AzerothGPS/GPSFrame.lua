@@ -6281,6 +6281,7 @@ G.poiScaleNow = 1
 function G.PoiSize(b, w, h)
   local k = G.poiScaleNow or 1
   b:SetSize(w * k, h * k)
+  b.spreadW, b.spreadH = w * k, h * k -- (its size: overlapping icons spread apart, IconSpread.lua)
 end
 -- The city icons' and the flight masters' own size (1.4.8, Kooki3z: "adjust their size, as well as the size of the
 -- flight master icons"; Options > Map icons, `cityIconSize`, `taxiIconSize`): percent of their usual size, on top of
@@ -6305,6 +6306,7 @@ function G.PoiSizePct(b, w, pct, layer)
   local px = w * (G.poiScaleNow or 1) * pct / 100 * ppu
   px = math.max(2, 2 * math.floor(px / 2 + 0.5))
   b:SetSize(px / ppu, px / ppu)
+  b.spreadW, b.spreadH = px / ppu, px / ppu
   return true
 end
 -- The herb and ore icons' opacity (1.4.8, Kooki3z 2026-12-05; Options > Map icons, `herbIconOpacity`,
@@ -6523,9 +6525,11 @@ local function DrawPois(pois, zoom)
         * (p.node and G.NodeAlpha(p.node) or 1))
       b.icon:SetShown(not p.under) -- (a dock under a stop: the stop's marker over it, its timer still under)
       b:ClearAllPoints()
+      b.spreadX, b.spreadY = p[2], p[3] -- (its true spot: IconSpread moves it from there when icons overlap)
       -- (a pin's, a city place's or a node's item's game icon: G.ICON_PX, on whole pixels)
       local exact = (p[1] == 12 and G.IsGameIcon(ns.Pins.IconTexture(p.icon)))
         or (p[1] == 4 and (p.city or p.exact) and G.IsGameIcon(p.icon))
+      b.spreadSnap = (exact or snap) and true or nil
       if exact then
         local u = G.PxUnits(poiLayer, G.ICON_PX)
         G.PoiSize(b, u, u)
@@ -6546,6 +6550,8 @@ local function DrawPois(pois, zoom)
   end
   for i = nb + 1, #poiButtons do poiButtons[i]:Hide() end
   for i = nl + 1, #poiLabels do poiLabels[i]:Hide() end
+  -- (icons that would cover each other stacked with a count, or a few spread apart: IconSpread.lua, item 253)
+  if ns.IconSpread then ns.IconSpread.Apply(poiLayer, poiButtons, nb, zoom) end
 end
 
 -- The docks' countdowns set again on the buttons already placed: an icon refresh with nothing else changed

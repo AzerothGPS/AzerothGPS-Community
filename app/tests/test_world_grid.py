@@ -1410,9 +1410,36 @@ def test_from_the_sand_to_uldum_the_background_lands_the_straight_walk(on, secon
 # the roads' does in Nav.WalkLonger: where it goes is the ground, so a walk that long past its line has the next plan
 # tried, the best kept)
 def test_a10_with_world_routing_flies_to_chillwind_camp_as_without(monkeypatch):
+    import random
+
     from azerothgps import routequality as rq
+    from azerothgps import tripsweep as ts
     monkeypatch.setenv("AGPS_WORLD_GRID", "1")
-    row = rq.weigh_trips(146, 21, None, log=lambda *a: None, shard=(145, 146))[0]
+    # (the trip as seed 21 drew it on 2026-11-23, picked by name: the draw itself moves whenever Pois.lua's places do,
+    # as the deduped places of #1281 did; its 13 known flight masters, all of them taken)
+    known = [2, 4, 5, 6, 12, 19, 43, 45, 66, 74, 84, 87, 3276]
+    ends = iter([("The Lost Fleet", (-2883.3, -983.3)), ("Crown Guard Tower", (1853.5, -3723.2))])
+
+    class Trip(random.Random):
+        def choice(self, seq):
+            if tuple(seq) == (0, 1):
+                return 0
+            if tuple(seq) == ("Horde", "Alliance"):
+                return "Alliance"
+            if tuple(seq) == tuple(ts.LEVELS):
+                return 10
+            name, (x, y) = next(ends)
+            return next(p for p in seq if p[2] == name and abs(p[0] - x) < 1 and abs(p[1] - y) < 1)
+
+        def random(self):
+            return 0.0
+
+        def uniform(self, a, b):
+            return 0.5
+
+    monkeypatch.setattr(rq.random, "Random", Trip)
+    monkeypatch.setattr(ts, "_masters", lambda ns, cont, fac: list(known))
+    row = rq.weigh_trips(1, 21, None, log=lambda *a: None)[0]
     assert row["trip"] == "A10 The Lost Fleet -> Crown Guard Tower", row["trip"]
     assert any("Chillwind Camp" in r for r in row["rides"]), row["rides"]
     assert row["secs"] <= 2074, row["secs"]  # (the walk's grid route: no slower than the Router's own, grid off)
