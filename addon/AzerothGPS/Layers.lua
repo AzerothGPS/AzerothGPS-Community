@@ -2030,8 +2030,12 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   if kinds.herb or kinds.ore then
     local db = DB()
     local filter = Lay.NodeFilter(st) -- (Find Herbs and Ore: only those picked)
+    -- (a farming loop running: only its own nodes, Nav's N.LoopNodeKeys; option farmLoopNodesOnly)
+    local loopKeys = ns.Nav and ns.Nav.LoopNodeKeys and ns.Nav.LoopNodeKeys()
+    local NodeKeyXY = ns.Nav and ns.Nav.NodeKeyXY
     for _, n in ipairs(Lay.NodesNear(db and db[cont], cx, cy, reach)) do -- (only those near: Lay.NodesNear)
-      if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n) then
+      if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n)
+          and not (loopKeys and not loopKeys[NodeKeyXY(cont, n[1], n[2])]) then
         -- (the item gathering it gives, else the gathering spell's: game icons, drawn at their exact size)
         local icon = Lay.NodeIcon(n[4], n[3])
         local ore = n[4] == "ore"
@@ -3416,14 +3420,20 @@ function Lay.OnLootOpened(now)
   local g = lastGather or (pendingCast and { name = pendingCast.name, at = pendingCast.at or -math.huge })
   if not g or now - g.at > Lay.LOOT_AFTER_GATHER or not GetNumLootItems or not GetLootSlotInfo then return nil end
   lastGather = nil
-  local slots = {}
+  local slots, got = {}, {}
   for i = 1, GetNumLootItems() or 0 do
     local item = not GetLootSlotType or GetLootSlotType(i) == 1 -- (LOOT_SLOT_ITEM: not money)
-    local icon, name, _, _, _, _, isQuest = GetLootSlotInfo(i)
+    local icon, name, count, _, _, _, isQuest = GetLootSlotInfo(i)
     if item and icon and not ns.IsSecret(icon) and not ns.IsSecret(name) then
       slots[#slots + 1] = { icon, name, isQuest and true or nil }
+      -- (what a farming session counts, FarmSession.lua: the item, by its id from the slot's link, and how many)
+      local link = GetLootSlotLink and GetLootSlotLink(i)
+      local id = type(link) == "string" and not ns.IsSecret(link) and tonumber(link:match("item:(%d+)")) or nil
+      local n = not ns.IsSecret(count) and tonumber(count) or 1
+      got[#got + 1] = { name = name, id = id, count = n > 0 and n or 1 }
     end
   end
+  if ns.Farm and got[1] then pcall(ns.Farm.OnLoot, got) end
   return Lay.OnGatherLoot(g.name, slots)
 end
 
@@ -3767,6 +3777,7 @@ function Lay.Init()
       local added = Lay.AddNode(p.cont, p.x, p.y, p.name, p.kind)
       pcall(Lay.NoteGather, p, added)
       pcall(Lay.SayIfHidden, p.name, p.kind)
+      if ns.Farm then pcall(ns.Farm.OnGather, p) end -- (a farming session's node, FarmSession.lua)
       lastGather = { name = p.name, at = GetTime() }
       if ns.MarkUnsaved then ns.MarkUnsaved(("node:%s:%.0f:%.0f"):format(tostring(p.cont), p.x, p.y), "add") end
     end

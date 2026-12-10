@@ -149,6 +149,9 @@ ns.DEFAULTS = {
     nodeFilter = {}, -- the herbs and veins picked in Find Herbs and Ore, { [name] = true }: only those shown (none: all)
     nodeAvailable = false, -- Find Herbs and Ore's Available: only those the character's skill gathers shown
     farmNodeCooldown = false, -- a farming loop passes by nodes reached in the last 10 minutes (Nav's N.FarmSkipCooling)
+    farmRespawnMin = 10, -- ... how long: 5, 10, 15, 20 or 30 minutes (Nav's N.FarmRespawnMin; 1.4.10, item 246)
+    farmLoopNodesOnly = true, -- while a farming loop runs, only its nodes on the map (Nav's N.LoopNodeKeys; item 246)
+    farmWholeLoop = true, -- ... and the whole loop drawn, faintly past its live legs (GPSFrame's DrawLoopLegs; item 246)
     -- (1.4.10, Kooki3z: the shopping list, Shopping.lua; the list itself is the character's, ns.CharDB().shopList)
     shopButton = true, -- the Shopping List quick button, shown in town only (Shopping.lua's Sh.ButtonShown)
     shopBank = false, -- the list's counts take the bank in too (GetItemCount's includeBank)
@@ -272,6 +275,7 @@ ns.DEFAULTS = {
     -- (item 114, MapExtras.lua) the route's height profile strip on the map, and the floor picker where floors stack
     heightProfile = true,
     floorPicker = true,
+    mapTips = true, -- (item 252, MapTips.lua) a tip about a feature each time the map menu opens
     -- (1.4.3, Kooki3z 2026-11-28) the cell-drawn interior maps (Data/AutoMaps.lua) filled with the game's own interior
     -- art, tiled, with wall lines and shadows (GPSFrame's G.LayoutAutoArt); off: the plain color
     texturedInteriors = true,
@@ -2074,6 +2078,8 @@ ns.MAP_POPUPS = {
   AzerothGPSShoppingList = true, AzerothGPSSavedRoutes = true, AzerothGPSImport = true, AzerothGPSCopyLine = true,
   AzerothGPSPinDialog = true, AzerothGPSSearchEdit = true, AzerothGPSIconPicker = true, AzerothGPSFaq = true,
   AzerothGPSReportPanel = true, AzerothGPSReportSent = true, AzerothGPSNodeFinder = true,
+  AzerothGPSFarmTarget = true, -- (FarmTarget.lua's "How many?")
+  AzerothGPSMapTip = true, -- (a map menu tip's more, MapTips.lua)
 }
 function ns.FollowMap(f)
   f.agpsFollowMap = true

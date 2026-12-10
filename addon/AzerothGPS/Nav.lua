@@ -67,7 +67,8 @@ N.route = nil -- Router result from the player's position at routeX/routeY
 N.arrivedAt = nil
 N.MAX_STOPS = 100 -- a trip's stops (imported lists, /way, placed)
 N.PLAN_AHEAD = 8 -- stops routed and drawn ahead at most (option stopsAhead, default 3); the next comes in as each is reached
-N.MAX_LOOP_STOPS = 60 -- a farming loop (nodes circled on the map)
+N.MAX_LOOP_STOPS = 5000 -- a farming loop (nodes circled on the map): every node of a zone (1.4.10, Kooki3z: "yes raise
+-- the cap for all nodes in the zone"; was 60). A ceiling only: a zone's herbs and ore are 1,500 at the most
 N.LOOP_AHEAD = 4 -- a loop routes this many stops ahead (it goes round and round)
 N.loop = false -- the stops are a loop: reaching one moves it to the end
 -- The stops go in the order listed, never reordered (an import with "Route in the listed order", gps.importKeepOrder:
@@ -195,7 +196,10 @@ local function Copy(d)
   local z, zSource = d.z, d.zSource
   -- (at a dungeon's or raid's way in, its icon's spot: its portal's height, N.EntrancePortalAt; Kooki3z 2026-11-23,
   -- Blackrock Depths' stop "arrived" on the mountainside 108 yd over its door)
-  if z == nil and not d.corpse and N.EntrancePortalAt then
+  -- (looked at once: a stop copied again (Save's, each change of the route) has its `zSource` from the first time, and
+  -- its portal or ghost height then was none. 1.4.10: a zone's farming loop of 1,000+ stops looked them all up again on
+  -- every node reached, ~3 ms of instructions each time)
+  if z == nil and zSource == nil and not d.corpse and N.EntrancePortalAt then
     local t = N.EntrancePortalAt(d.cont, d.x, d.y)
     if t and t.z1 then z, zSource = t.z1, "own" end
     -- (a raid's way in through another instance: its own spot's height, Blackwing Lair's orb; item 185)
@@ -269,7 +273,13 @@ local function Save()
   local cdb = ns.CharDB and ns.db and ns.CharDB()
   if not cdb then return end
   local list = {}
-  for i, d in ipairs(N.stops) do list[i] = Copy(d) end
+  if N.loop and #N.stops > N.LOOP_BACKGROUND_MIN then
+    -- (a zone's farming loop, hundreds of nodes: the stops themselves, not copies (N.PrepareLoopStops made the next few
+    -- ready); saved on every node reached, 1,000+ copies were ~4 ms each time)
+    for i, d in ipairs(N.stops) do list[i] = d end
+  else
+    for i, d in ipairs(N.stops) do list[i] = Copy(d) end
+  end
   cdb.stops = #list > 0 and list or nil
   cdb.loop = (N.loop and #list > 1) or nil
   cdb.keepOrder = (N.keepOrder and #list > 0) or nil
@@ -309,6 +319,7 @@ end
 N.SaveStops = Save
 
 local function Changed()
+  if N.loop and N.PrepareLoopStops then N.PrepareLoopStops() end -- (a big loop's next few stops made ready)
   N.dest = N.stops[1]
   N.route, N.arrivedAt = nil, nil
   version = version + 1
@@ -317,6 +328,8 @@ local function Changed()
   Save()
   if ns.NoGo and ns.db and ns.db.noGo and ns.db.noGo[1] then ns.NoGo.Sync() end -- (a stop in a no-go area: lifted)
   if ns.RouteApi and ns.RouteApi.StopsChanged then ns.RouteApi.StopsChanged() end -- (API 28: OnRouteChanged's listeners)
+  if N.SyncLoopNodes then N.SyncLoopNodes() end -- (a farming loop's nodes: the map's herbs and ore, N.LoopNodeKeys)
+  if ns.Farm then ns.Farm.Sync() end -- (its session: ended with the loop, FarmSession.lua)
 end
 -- A route just asked for (the stops changed FRESH_SECONDS ago or less): its background searches get the warm-up's
 -- bigger slices (GPS.PumpBudget), not the 1 ms a frame of a route being kept up. At 1 ms, from Lakeshire's town hall
@@ -2232,50 +2245,269 @@ end
 
 -- Order for a loop through points { x, y } starting nearest (px, py): nearest-next, then
 -- 2-opt on the closed loop (straight distances: the points are close together, one area).
-function N.LoopOrder(pts, px, py)
+-- (1.4.10, Kooki3z on the farming build: "huge stutter when starting a large farming route". The 2-opt copied the
+-- whole loop and measured it again for every pair, n^3 a round: 60 nodes were ~90 ms in one frame. Now each pair is
+-- weighed by the four distances it changes (from a table made once) and the stretch reversed in place: the same
+-- loops, a fraction of the work; and in a background job (N.SetLoop, R.Background) it pauses at each slice's end.)
+function N.LoopDist(pts)
+  local n, dm = #pts, {}
+  for i = 1, n do
+    local a, row = pts[i], {}
+    for j = 1, n do
+      local b = pts[j]
+      row[j] = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+    end
+    dm[i] = row
+    local R = ns.Router
+    if i % 8 == 0 and R and R.SliceOver and R.SliceOver() then coroutine.yield() end
+  end
+  return dm
+end
+-- Nearest-next from (px, py): the loop's first draft (cheap, n^2).
+function N.LoopGreedy(pts, px, py)
   local n = #pts
-  if n < 2 then return { 1 } end
-  local function d(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
   local used, order = {}, {}
-  local cur = { x = px, y = py }
+  local cx, cy = px, py
   for k = 1, n do
     local best, bd
     for i = 1, n do
       if not used[i] then
-        local di = d(cur, pts[i])
+        local p = pts[i]
+        local di = (p.x - cx) ^ 2 + (p.y - cy) ^ 2
         if not bd or di < bd then best, bd = i, di end
       end
     end
-    used[best], order[k], cur = true, best, pts[best]
+    used[best], order[k] = true, best
+    cx, cy = pts[best].x, pts[best].y
   end
-  local function len(o)
-    local t = 0
-    for k = 1, n do t = t + d(pts[o[k]], pts[o[k % n + 1]]) end
-    return t
-  end
-  local improved, bestLen, rounds = true, len(order), 0
+  return order
+end
+N.LOOP_DENSE_MAX = 150 -- (up to this many points: the distance table and every pair; more: the near ones only)
+N.LOOP_NEAR = 8 -- (a big loop's 2-opt: each point's nearest this many, the only moves weighed)
+function N.LoopPause(i, every)
+  local R = ns.Router
+  if i % every == 0 and R and R.SliceOver and R.SliceOver() then coroutine.yield() end
+end
+function N.LoopOrder(pts, px, py)
+  local n = #pts
+  if n < 2 then return { 1 } end
+  if n > N.LOOP_DENSE_MAX then return N.LoopOrderBig(pts, px, py) end
+  local order = N.LoopGreedy(pts, px, py)
+  local dm = N.LoopDist(pts)
+  -- (positions a..b of the loop reversed: the edges (a-1, a) and (b, b+1) become (a-1, b) and (a, b+1); a = 1 and
+  -- b = n is the whole loop turned round, no shorter)
+  local improved, rounds = true, 0
   while improved and rounds < 50 do
     improved, rounds = false, rounds + 1
     for a = 1, n - 1 do
+      local pa = order[a == 1 and n or a - 1]
       for b = a + 1, n do
-        local o = {}
-        for k = 1, n do o[k] = order[k] end
-        for k = 0, math.floor((b - a) / 2) do o[a + k], o[b - k] = o[b - k], o[a + k] end
-        local l = len(o)
-        if l < bestLen - 1e-6 then order, bestLen, improved = o, l, true end
+        if not (a == 1 and b == n) then
+          local oa, ob, nb = order[a], order[b], order[b == n and 1 or b + 1]
+          local delta = dm[pa][ob] + dm[oa][nb] - dm[pa][oa] - dm[ob][nb]
+          if delta < -1e-6 then
+            local i, j = a, b
+            while i < j do
+              order[i], order[j] = order[j], order[i]
+              i, j = i + 1, j - 1
+            end
+            improved = true
+          end
+        end
       end
+      N.LoopPause(a, 4)
     end
   end
   -- (the shortening reverses stretches of the loop, its first stop with them: Kooki3z, 2026-11-19, a loop round
   -- Hillsbrad's Headland started ~1k yd away with nodes all round. The loop the same length from any of its stops: it
   -- starts again at the one nearest the player, going the way whose next stop is nearer)
-  local k0, bd = 1, nil
-  local here = { x = px, y = py }
+  return N.LoopFrom(pts, order, px, py, dm)
+end
+
+-- The points in grid cells about `per` points each: { size, cells = { [key] = { i, ... } } }, key = cx * 65536 + cy.
+function N.LoopGrid(pts, per)
+  local n = #pts
+  local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+  for i = 1, n do
+    local p = pts[i]
+    if p.x < x0 then x0 = p.x end
+    if p.x > x1 then x1 = p.x end
+    if p.y < y0 then y0 = p.y end
+    if p.y > y1 then y1 = p.y end
+  end
+  local size = math.max(1, math.sqrt(math.max(1, (x1 - x0) * (y1 - y0)) * (per or 2) / n))
+  local g = { size = size, x0 = x0, y0 = y0, cells = {}, span = math.floor(math.max(x1 - x0, y1 - y0) / size) + 2 }
+  for i = 1, n do
+    local p = pts[i]
+    local k = math.floor((p.x - x0) / size) * 65536 + math.floor((p.y - y0) / size)
+    local c = g.cells[k]
+    if not c then
+      c = {}
+      g.cells[k] = c
+    end
+    c[#c + 1] = i
+    N.LoopPause(i, 64)
+  end
+  return g
+end
+-- Nearest-next from (px, py) over the grid (rings of cells round the last point till none nearer can be): n log n-ish,
+-- not n^2. Takes the points out of `g` as it goes.
+function N.LoopGridGreedy(pts, g, px, py)
+  local n, order, size, cells = #pts, {}, g.size, g.cells
+  local cx, cy = px, py
   for k = 1, n do
-    local dk = d(here, pts[order[k]])
+    local gx, gy = math.floor((cx - g.x0) / size), math.floor((cy - g.y0) / size)
+    local best, bd, bc, bj
+    local function Cell(ix, iy)
+      local c = cells[ix * 65536 + iy]
+      if c then
+        for j = 1, #c do
+          local p = pts[c[j]]
+          local d = (p.x - cx) ^ 2 + (p.y - cy) ^ 2
+          if not bd or d < bd then best, bd, bc, bj = c[j], d, c, j end
+        end
+      end
+    end
+    local r = 0
+    while true do
+      -- (ring r's cells only, its edge: the last few points far apart walked out ring by ring)
+      if r == 0 then
+        Cell(gx, gy)
+      else
+        for ix = gx - r, gx + r do
+          Cell(ix, gy - r)
+          Cell(ix, gy + r)
+        end
+        for iy = gy - r + 1, gy + r - 1 do
+          Cell(gx - r, iy)
+          Cell(gx + r, iy)
+        end
+      end
+      -- (none nearer than a found one can be past ring r; far from the points: up to the grid's own reach)
+      if bd and bd <= (r * size) ^ 2 then break end
+      r = r + 1
+      if r > g.span then break end
+      N.LoopPause(r, 8)
+    end
+    order[k] = best
+    bc[bj] = bc[#bc]
+    bc[#bc] = nil
+    cx, cy = pts[best].x, pts[best].y
+    N.LoopPause(k, 16)
+  end
+  return order
+end
+-- A big loop's order: nearest-next over a grid, then 2-opt with each point's LOOP_NEAR nearest only (a move joins a
+-- point to one of them), the shorter side of the loop reversed; rounds till none shortens it (at most 50). Pauses at
+-- each slice's end in a background job (N.SetLoop's).
+function N.LoopOrderBig(pts, px, py)
+  local n = #pts
+  local g = N.LoopGrid(pts, 2)
+  local order = N.LoopGridGreedy(pts, g, px, py)
+  local function d(i, j)
+    local a, b = pts[i], pts[j]
+    return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+  end
+  -- each point's nearest LOOP_NEAR (from a fresh grid, the cells round it)
+  local g2, K = N.LoopGrid(pts, 4), N.LOOP_NEAR
+  local near, size = {}, g2.size
+  for i = 1, n do
+    local p = pts[i]
+    local gx, gy = math.floor((p.x - g2.x0) / size), math.floor((p.y - g2.y0) / size)
+    local list = {}
+    local r = 1
+    while true do
+      list = {}
+      for ix = gx - r, gx + r do
+        for iy = gy - r, gy + r do
+          local c = g2.cells[ix * 65536 + iy]
+          if c then
+            for j = 1, #c do
+              if c[j] ~= i then list[#list + 1] = c[j] end
+            end
+          end
+        end
+      end
+      if #list >= K or r >= 6 then break end
+      r = r + 1
+    end
+    local di = {}
+    for _, j in ipairs(list) do di[j] = (pts[j].x - p.x) ^ 2 + (pts[j].y - p.y) ^ 2 end
+    table.sort(list, function(a, b) return di[a] < di[b] end)
+    for j = #list, K + 1, -1 do list[j] = nil end
+    near[i] = list
+    N.LoopPause(i, 2)
+  end
+  local pos = {}
+  for k = 1, n do pos[order[k]] = k end
+  local function Reverse(i, j) -- (positions i..j, cyclic, i before j going forward: the shorter side turned)
+    local len = (j - i) % n + 1
+    if len * 2 > n then i, j, len = j % n + 1, (i - 2) % n + 1, n - len end
+    for _ = 1, math.floor(len / 2) do
+      local a, b = order[i], order[j]
+      order[i], order[j] = b, a
+      pos[b], pos[a] = i, j
+      i, j = i % n + 1, (j - 2) % n + 1
+    end
+  end
+  local improved, rounds, steps = true, 0, 0
+  while improved and rounds < 50 do
+    improved, rounds = false, rounds + 1
+    for a = 1, n do
+      local ia = pos[a]
+      local sa = order[ia % n + 1]
+      local dsa = d(a, sa)
+      for _, c in ipairs(near[a]) do
+        local dac = d(a, c)
+        if dac >= dsa then break end -- (sorted: none further on joins shorter)
+        local ic = pos[c]
+        local sc = order[ic % n + 1]
+        if c ~= sa and sc ~= a then
+          local delta = dac + d(sa, sc) - dsa - d(c, sc)
+          if delta < -1e-6 then
+            Reverse(ia % n + 1, ic) -- (a, c ... sa, sc: a joined to c, sa to sc)
+            improved = true
+            ia = pos[a]
+            sa = order[ia % n + 1]
+            dsa = d(a, sa)
+          end
+        end
+      end
+      steps = steps + 1
+      N.LoopPause(steps, 8)
+    end
+  end
+  return N.LoopFrom(pts, order, px, py)
+end
+-- A loop's first order, at once (a big loop's, shortened after in the background): round the points' middle by the
+-- angle, from the one nearest (px, py). n log n; a star more than a loop, for the few moments it shows.
+function N.LoopRough(pts, px, py)
+  local n, mx, my = #pts, 0, 0
+  for i = 1, n do mx, my = mx + pts[i].x, my + pts[i].y end
+  mx, my = mx / n, my / n
+  local ang, order, atan2 = {}, {}, math.atan2 or math.atan
+  for i = 1, n do
+    ang[i] = atan2(pts[i].y - my, pts[i].x - mx)
+    order[i] = i
+  end
+  table.sort(order, function(a, b) return ang[a] < ang[b] end)
+  return N.LoopFrom(pts, order, px, py)
+end
+
+-- `order` turned to start at the point nearest (px, py), going the way whose next point is nearer.
+function N.LoopFrom(pts, order, px, py, dm)
+  local n = #order
+  local function d(i, j)
+    if dm then return dm[i][j] end
+    return math.sqrt((pts[i].x - pts[j].x) ^ 2 + (pts[i].y - pts[j].y) ^ 2)
+  end
+  local k0, bd = 1, nil
+  for k = 1, n do
+    local p = pts[order[k]]
+    local dk = (p.x - px) ^ 2 + (p.y - py) ^ 2
     if not bd or dk < bd then k0, bd = k, dk end
   end
-  local fwd = d(pts[order[k0]], pts[order[k0 % n + 1]]) <= d(pts[order[k0]], pts[order[(k0 - 2) % n + 1]])
+  local fwd = d(order[k0], order[k0 % n + 1]) <= d(order[k0], order[(k0 - 2) % n + 1])
   local out = {}
   for j = 0, n - 1 do
     out[j + 1] = order[fwd and ((k0 - 1 + j) % n + 1) or ((k0 - 1 - j) % n + 1)]
@@ -2283,9 +2515,83 @@ function N.LoopOrder(pts, px, py)
   return out
 end
 
--- A farming loop through `nodes` ({ x, y, cont, name }): visited round and round, each
--- reached one moving to the end. Starts at the node nearest the player. More than MAX_LOOP_STOPS: the nearest that
--- many, looped (the first MAX_LOOP_STOPS of a loop through all of them went anywhere in the area and jumped back).
+-- A loop of more than this many nodes is first set in a rough order (N.LoopRough: round its middle, from the nearest),
+-- the route starting at once to that nearest one only (N.PlannedStops while planning: the legs after it worked out
+-- once, in the final order), and shortened in a background job (R.Background, its slices); fewer: shortened at once
+-- (~3 ms at 60).
+N.LOOP_BACKGROUND_MIN = 60
+N.loopSeq = 0
+function N.LoopPlanning() return N.loopPlanning ~= nil end
+function N.LoopStops(nodes, order, old)
+  local stops = {}
+  -- (a big loop's: as they are, made ready (Copy: on walkable ground, their heights guessed, ~10k instructions each) only
+  -- as they come up, N.PrepareLoopStops; 1,200 at once were ~80 ms)
+  local light = #order > N.LOOP_BACKGROUND_MIN
+  local marks = N.MarkerOrder()
+  for k, i in ipairs(order) do
+    local n = nodes[i]
+    local c = old and old[i] or (light and { x = n.x, y = n.y, cont = n.cont, name = n.name } or Copy(n))
+    c.icon = marks[(k - 1) % #marks + 1] -- (N.MarkerFor's)
+    c.loopIdx = light and i or nil -- (its node in `nodes`: N.LoopPlanned)
+    stops[k] = c
+  end
+  return stops
+end
+-- A loop's next stops (those routed, and one more) made ready (Copy), each once: from Changed, so before the route is
+-- worked out and saved.
+function N.PrepareLoopStops()
+  local stops = N.stops
+  if #stops <= N.LOOP_BACKGROUND_MIN then return end
+  for k = 1, math.min(#stops, 2 + N.LOOP_AHEAD) do
+    local d = stops[k]
+    if not d.loopReady then
+      local c = Copy(d)
+      c.loopReady, c.loopIdx = true, d.loopIdx
+      stops[k] = c
+    end
+  end
+end
+-- The shortened order in (a background job's done): the loop the same nodes still, its stops set in the new order from
+-- the stop it's going to now (the arrival's turning kept), the way round whose next stop is nearer. Whether it went in.
+function N.LoopPlanned(seq, nodes, order)
+  if N.loopPlanning ~= seq then return false end
+  N.loopPlanning = nil
+  if ns.Farm and ns.Farm.OnPlanned then ns.Farm.OnPlanned() end
+  if not (N.loop and order and #order == #N.stops) then return false end
+  -- (each stop's node: its `loopIdx`, N.LoopStops'; else by its key)
+  local at
+  local function Idx(d)
+    if d.loopIdx and nodes[d.loopIdx] then return d.loopIdx end
+    if not at then
+      at = {}
+      for i, n in ipairs(nodes) do at[N.NodeKey(n)] = i end
+    end
+    return at[N.NodeKey(d)]
+  end
+  local next = N.stops[1] and Idx(N.stops[1])
+  if not next then return false end
+  local pos
+  for k, i in ipairs(order) do
+    if i == next then pos = k end
+  end
+  if not pos then return false end
+  local nx, ny = nodes[next].x, nodes[next].y
+  local rot = N.LoopFrom(nodes, order, nx, ny)
+  if rot[1] ~= next then return false end
+  local same, old = true, {}
+  for k, d in ipairs(N.stops) do
+    local i = Idx(d)
+    if i ~= rot[k] then same = false end
+    if i then old[i] = d end
+  end
+  if same then return true end
+  -- (the stops already made ready (N.PrepareLoopStops) kept, the next one's too: renumbered only, nothing worked out again)
+  local stops = N.LoopStops(nodes, rot, old)
+  N.stops = stops
+  Changed()
+  return true
+end
+
 function N.SetLoop(nodes, px, py)
   if Locked() then return false end
   px, py = px or nodes[1].x, py or nodes[1].y
@@ -2297,29 +2603,66 @@ function N.SetLoop(nodes, px, py)
     nodes = {}
     for i = 1, N.MAX_LOOP_STOPS do nodes[i] = near[i] end
   end
-  local order = N.LoopOrder(nodes, px, py)
+  local R = ns.Router
+  local bg = #nodes > N.LOOP_BACKGROUND_MIN and R and R.Background and not R.SYNC_WALKS
+  N.loopSeq = N.loopSeq + 1
+  N.loopPlanning = nil
+  local order = bg and N.LoopRough(nodes, px, py) or N.LoopOrder(nodes, px, py)
   N.PlayerEdit()
-  N.stops = {}
-  for k, i in ipairs(order) do
-    local c = Copy(nodes[i])
-    c.icon = N.MarkerFor(k)
-    N.stops[k] = c
-  end
+  N.stops = N.LoopStops(nodes, order)
   N.loop, N.keepOrder = #N.stops > 1, false
   N.farmAllCool = nil
+  -- ("Planning the loop..." on the progress bar till it's in: FarmSession's F.Progress, N.LoopPlanning)
+  if bg and N.loop then N.loopPlanning = N.loopSeq end
+  if N.loop and ns.Farm then ns.Farm.Start(#N.stops) end -- (a new farming session: the progress bar, FarmSession.lua)
+  if bg and N.loop then
+    local seq, mine = N.loopSeq, {}
+    for i, n in ipairs(nodes) do mine[i] = n end
+    R.Background("farmloop:" .. seq, function() return N.LoopOrder(mine, px, py) end,
+      function(o) N.LoopPlanned(seq, mine, o) end, true, nil,
+      function() if N.loopPlanning == seq then N.loopPlanning = nil end end)
+  end
   N.FarmSkipCooling() -- (Skip nodes reached in the last 10 minutes: on from the next one ready)
   Changed()
+end
+
+-- A node into a running farming loop (1.4.10, item 246: a farming target's loop, a node found gone; FarmTarget.lua's
+-- F.Extend): where it lengthens the loop least, never before the next stop; at most MAX_LOOP_STOPS. Whether it went in.
+function N.AddLoopStop(node)
+  if not (N.loop and node and node.x and #N.stops >= 2 and #N.stops < N.MAX_LOOP_STOPS) then return false end
+  local function d(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+  local n, best, bc = #N.stops, nil, nil
+  for k = 2, n + 1 do -- (between stop k-1 and stop k, the last one closing the loop)
+    local a, b = N.stops[k - 1], N.stops[k <= n and k or 1]
+    local c = d(a, node) + d(node, b) - d(a, b)
+    if not bc or c < bc then best, bc = k, c end
+  end
+  local c = Copy(node)
+  c.icon = N.MarkerFor(n + 1)
+  table.insert(N.stops, best, c)
+  Changed()
+  return true
 end
 
 -- Skip nodes reached in the last 10 minutes (1.4.9, Kooki3z 2026-12-06: "add a off by default 10 min timer to not route
 -- to a farming node that was reached in the last 10 minutes"; gps.farmNodeCooldown, off by default). A farming loop's
 -- node reached (its own arrival, CheckArrival's) is remembered with the time (`time()`, so a /reload or a relog keeps
--- it) in ns.db.farmReached ({ [N.NodeKey] = seconds }); for FARM_COOLDOWN_SEC the loop passes it by, on to the next one
+-- it) in ns.db.farmReached ({ [N.NodeKey] = seconds }); for N.FarmCooldownSec() the loop passes it by, on to the next one
 -- not cooling down. Every one cooling down: the one ready soonest is next, said once in chat, and reaching it before
 -- it's ready doesn't count (the route waits there, no spinning round). Only on arrival and a new loop: nothing per
 -- frame but the lookup at the stop reached. Off: nothing remembered, nothing skipped. Timers, not player data: entries
 -- older than FARM_COOLDOWN_SEC are dropped (N.PruneFarmReached), the store never grows.
 N.FARM_COOLDOWN_SEC = 600
+-- (1.4.10, item 246: how long, the option "Node respawn time", gps.farmRespawnMin: one of these minutes, 10 by default)
+N.FARM_RESPAWN_CHOICES = { 5, 10, 15, 20, 30 }
+function N.FarmRespawnMin()
+  local m = ns.settings and ns.settings.gps and tonumber(ns.settings.gps.farmRespawnMin)
+  for _, c in ipairs(N.FARM_RESPAWN_CHOICES) do
+    if m == c then return c end
+  end
+  return N.FARM_COOLDOWN_SEC / 60
+end
+function N.FarmCooldownSec() return N.FarmRespawnMin() * 60 end
 N.farmAllCool = nil -- (every node cooling down was said: not again until one isn't)
 function N.FarmCooldownOn()
   return ns.settings ~= nil and ns.settings.gps ~= nil and ns.settings.gps.farmNodeCooldown == true
@@ -2327,7 +2670,10 @@ end
 function N.FarmNow() return time and time() or 0 end -- (`time()`: a fixed clock, a /reload's too)
 -- A node's key: its continent and spot to the yard.
 function N.NodeKey(d)
-  return string.format("%s:%d:%d", tostring(d.cont or 0), math.floor((d.x or 0) + 0.5), math.floor((d.y or 0) + 0.5))
+  return N.NodeKeyXY(d.cont, d.x, d.y)
+end
+function N.NodeKeyXY(cont, x, y)
+  return string.format("%s:%d:%d", tostring(cont or 0), math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5))
 end
 function N.FarmStore(create) -- (ns.db.farmReached; `create`: made when missing)
   local db = ns.db
@@ -2335,7 +2681,7 @@ function N.FarmStore(create) -- (ns.db.farmReached; `create`: made when missing)
   if create and type(db.farmReached) ~= "table" then db.farmReached = {} end
   return type(db.farmReached) == "table" and db.farmReached or nil
 end
--- The reached times older than FARM_COOLDOWN_SEC (or not times, or ahead of the clock) let go; none left, the key too.
+-- The reached times older than the respawn time (N.FarmCooldownSec; or not times, or ahead of the clock) let go; none left, the key too.
 function N.PruneFarmReached(now)
   local s = N.FarmStore()
   if not s then
@@ -2343,8 +2689,9 @@ function N.PruneFarmReached(now)
     return
   end
   now = now or N.FarmNow()
+  local cool = N.FarmCooldownSec()
   for k, t in pairs(s) do
-    if type(t) ~= "number" or now - t >= N.FARM_COOLDOWN_SEC or t > now + 60 then s[k] = nil end
+    if type(t) ~= "number" or now - t >= cool or t > now + 60 then s[k] = nil end
   end
   if not next(s) then ns.db.farmReached = nil end
 end
@@ -2354,7 +2701,7 @@ function N.FarmCoolLeft(d, now)
   local s = N.FarmStore()
   local t = s and s[N.NodeKey(d)]
   if type(t) ~= "number" then return nil end
-  local left = t + N.FARM_COOLDOWN_SEC - (now or N.FarmNow())
+  local left = t + N.FarmCooldownSec() - (now or N.FarmNow())
   return left > 0 and left or nil
 end
 -- A loop's node reached: remembered (the option on).
@@ -2399,10 +2746,62 @@ function N.FarmCooldownTurnedOn()
   if N.FarmSkipCooling() then Changed() end
 end
 
+-- Only the loop's nodes while farming (1.4.10, item 246; gps.farmLoopNodesOnly, on by default): while a farming loop
+-- runs, the map's herbs and ore are its own nodes only (Layers' Lay.Marks asks N.LoopNodeKeys), in the GPS window, the
+-- world map and the minimap alike; the rest come back when it ends. The set is made only when the stops change
+-- (Changed), never per frame, and Layers.version goes up when it differs, so the icons are gathered again.
+N.loopKeys = nil -- ({ [N.NodeKey] = true } of the loop's stops; nil: no loop)
+function N.FarmLoopNodesOnly()
+  return not (ns.settings and ns.settings.gps and ns.settings.gps.farmLoopNodesOnly == false)
+end
+-- The loop's nodes by N.NodeKey while only they show; nil when every node shows (no loop, or the option off).
+function N.LoopNodeKeys()
+  if not (N.loop and N.loopKeys and N.FarmLoopNodesOnly()) then return nil end
+  return N.loopKeys
+end
+N.stopKeyMemo = setmetatable({}, { __mode = "k" }) -- [stop] = { x, y, cont, N.NodeKey }
+function N.SyncLoopNodes()
+  local keys
+  if N.loop and #N.stops > 1 then
+    keys = {}
+    local memo = N.stopKeyMemo
+    for _, d in ipairs(N.stops) do
+      if d.x then
+        -- (each stop's key made once: a zone's loop, 1,000+ stops, came here on every node reached)
+        local m = memo[d]
+        if not (m and m[1] == d.x and m[2] == d.y and m[3] == d.cont) then
+          m = { d.x, d.y, d.cont, N.NodeKey(d) }
+          memo[d] = m
+        end
+        keys[m[4]] = true
+      end
+    end
+  end
+  local old, same = N.loopKeys, (keys == nil) == (N.loopKeys == nil)
+  if same and keys then
+    local n = 0
+    for k in pairs(keys) do
+      n = n + 1
+      if not old[k] then same = false break end
+    end
+    if same then
+      for _ in pairs(old) do n = n - 1 end
+      same = n == 0
+    end
+  end
+  N.loopKeys = keys
+  if not same and ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
+end
+-- The option turned on or off: the icons gathered again.
+function N.FarmLoopNodesChanged()
+  if ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
+  if ns.GPS and ns.GPS.Redraw then pcall(ns.GPS.Redraw) end
+end
+
 -- How many stops the route is worked out through (and drawn): a few ahead. A long list
 -- (an imported guide) is routed PLAN_AHEAD stops at a time; reaching one brings in the next.
 function N.PlannedStops()
-  if N.loop then return math.min(#N.stops, 1 + N.LOOP_AHEAD) end
+  if N.loop then return N.loopPlanning and 1 or math.min(#N.stops, 1 + N.LOOP_AHEAD) end
   local st = ns.settings and ns.settings.gps
   local ahead = math.max(1, math.min(N.PLAN_AHEAD, math.floor(tonumber(st and st.stopsAhead) or 3)))
   return math.min(#N.stops, ahead)
@@ -2608,10 +3007,22 @@ function N.Restore()
   N.PruneFarmReached() -- (the farming loop's node timers run out: N.FarmReached)
   local list = cdb.stops or (cdb.dest and { cdb.dest }) or {}
   N.stops = {}
+  -- (a zone's farming loop: as saved, the next few made ready below, N.PrepareLoopStops; not 1,000+ Copies at login)
+  local big = cdb.loop and #list > N.LOOP_BACKGROUND_MIN
   for _, d in ipairs(list) do
-    if d.x and d.y and d.cont then N.stops[#N.stops + 1] = Copy(d) end
+    if d.x and d.y and d.cont then
+      local c = d
+      if big then
+        c = {}
+        for k, v in pairs(d) do c[k] = v end
+      else
+        c = Copy(d)
+      end
+      N.stops[#N.stops + 1] = c
+    end
   end
   N.loop = cdb.loop and #N.stops > 1 or false
+  if N.loop then N.PrepareLoopStops() end
   N.keepOrder = cdb.keepOrder and #N.stops > 0 or false
   N.keepOrder = N.ListedOrder() -- (or its stops say so)
   N.paused = (#N.stops > 0 and (cdb.paused == "auto" or cdb.paused == "manual" or cdb.paused == "perf")) and cdb.paused or nil
@@ -2645,6 +3056,8 @@ function N.Restore()
   N.dest = N.stops[1]
   N.route, N.arrivedAt = nil, nil
   version = version + 1
+  N.SyncLoopNodes() -- (a farming loop brought back: only its nodes on the map)
+  if ns.Farm then ns.Farm.Sync() end -- (and its session, kept in the saved data with the stops)
 end
 
 ---------------------------------------------------------------------------
@@ -10134,7 +10547,13 @@ function N.Steps()
   -- out yet (about: the straight line from the one before, as planning counts it)
   local planned = N.PlannedStops()
   local prev = N.stops[planned]
-  for i = planned + 1, #N.stops do
+  -- (a zone's farming loop, hundreds of stops: the next STEPS_UNROUTED_MAX listed, then one line for the rest; every one
+  -- was a line made on each update of the panel)
+  local last = #N.stops
+  if N.loop and last > N.LOOP_BACKGROUND_MIN and last - planned > N.STEPS_UNROUTED_MAX then
+    last = planned + N.STEPS_UNROUTED_MAX
+  end
+  for i = planned + 1, last do
     local d = N.stops[i]
     local far = prev and Geo.Base(prev.cont) == Geo.Base(d.cont)
       and math.sqrt((d.x - prev.x) ^ 2 + (d.y - prev.y) ^ 2) * N.WALK_FACTOR
@@ -10142,8 +10561,12 @@ function N.Steps()
       or Format(L["|cff9d9d9dThen to %s (not routed yet)|r"], StopLabel(i, d, count))
     prev = d
   end
+  if last < #N.stops then
+    steps[#steps + 1] = Format(L["|cff9d9d9dThen %d more stops round the loop (not routed yet)|r"], #N.stops - last)
+  end
   return steps
 end
+N.STEPS_UNROUTED_MAX = 20
 
 -- Steps text for the nav panel: the first `shown` steps numbered, then "... N more".
 -- Empty when the trip is a single walk.
@@ -10923,6 +11346,7 @@ local function CheckArrival(px, py, cont)
     if N.loop and #N.stops > 1 then
       -- a loop: this stop goes to the end, on to the next one (not cooling down, N.FarmSkipCooling)
       N.FarmReached(d)
+      if ns.Farm then ns.Farm.OnLoopStop() end -- (the place in the loop: the progress bar)
       table.insert(N.stops, table.remove(N.stops, 1))
       N.FarmSkipCooling()
       Changed()

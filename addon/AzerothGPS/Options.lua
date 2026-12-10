@@ -401,7 +401,7 @@ O.NEW_TAGS = {
   cityIconSize = "1.4.8", taxiIconSize = "1.4.8", -- (Map icons: City icon size, Flight master icon size)
   herbIconOpacity = "1.4.8", oreIconOpacity = "1.4.8", -- (Map icons: Herb icon opacity, Ore icon opacity; Kooki3z)
   -- 1.4.9
-  farmNodeCooldown = "1.4.9", -- (Map icons, after Ore: Skip nodes reached in the last 10 minutes; Kooki3z)
+  farmNodeCooldown = "1.4.9", -- (Map icons, after Ore: Skip nodes reached recently, 10 minutes then; Kooki3z)
   collectorReminder = "1.4.9", -- (General, Data volunteer: Remind me to upload my collected data; VolunteersReminder.lua)
   arrowTattoo = "1.4.9", -- (Directions: Arrow tattoo, after Arrow style; Kooki3z)
   routeColor = "1.4.9", -- (Map: Route color: Match raid icon (the default), Pink, Black or Rainbow; Blue gone; Kooki3z)
@@ -412,7 +412,10 @@ O.NEW_TAGS = {
   useBoats = "1.4.10", useZeppelins = "1.4.10", useTram = "1.4.10", -- (Routing, Ways to travel: each kind on or off; item 12)
   teleportsPermanentOnly = "1.4.10", -- (Routing, under Use class teleports and teleport items: Permanent items only)
   flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
+  mapTips = "1.4.10", -- (Map, after Floor picker: Show tips when the map menu opens; item 252)
   iconStack = "1.4.10", -- (Map icons, after Round icons: Icon stack; IconSpread.lua, item 253)
+  farmRespawnMin = "1.4.10", farmLoopNodesOnly = "1.4.10", -- (Map icons, under Skip nodes reached recently: item 246)
+  farmWholeLoop = "1.4.10", -- (Map icons, after Only the loop's nodes while farming: item 246)
   -- 1.4.11
   shopButton = "1.4.11", shopBank = "1.4.11", shopAutoBuy = "1.4.11", shopSpendPct = "1.4.11", shopRepair = "1.4.11", shopReminder = "1.4.11", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
@@ -2534,6 +2537,13 @@ local function BuildWindow()
         if g and g.Redraw then g.Redraw() end
       end
     end)
+  -- (item 252, MapTips.lua: a tip each time the map menu opens; the tip's X turns it off)
+  Key("mapTips")
+  check(L["Show tips when the map menu opens"], L["Each time you open the map menu, a one-line tip about a feature shows over its bottom row for 10 seconds. Click the tip for more about it; its X turns tips off."],
+    function() return GPS().mapTips ~= false end, function(v)
+      GPS().mapTips = v and true or false
+      if not v and ns.MapTips then ns.MapTips.OnMenuHide(ns.GPS) end
+    end)
   header(L["Following and zooming"])
   Key("rotate")
   check(L["Turn the map with me"], L["On: the map turns so that where you face is up (heading-up). Off: north stays up and the arrow turns. Not in the game's world map: north stays up there, as on the game's map."],
@@ -2880,12 +2890,40 @@ local function BuildWindow()
     L["How solid the ore icons are on the map, in the GPS window and in the game's world map. Lower it to see the map through them."])
   -- (1.4.9, Kooki3z 2026-12-06: a farming loop passes by the nodes reached in the last 10 minutes; Nav's
   -- N.FarmSkipCooling. Turned on mid-loop: on from the next node ready at once)
+  -- (1.4.10, item 246: how long is a choice, "Node respawn time" under it; the label says "recently")
   Key("farmNodeCooldown")
-  check(L["Skip nodes reached in the last 10 minutes"], L["Farming routes pass by herbs and ore you reached less than 10 minutes ago, while they respawn."],
+  check(L["Skip nodes reached recently"], L["Farming routes pass by herbs and ore you reached recently, while they respawn. Set how long under Node respawn time."],
     function() return GPS().farmNodeCooldown == true end,
     function(v)
       GPS().farmNodeCooldown = v
       if v then ns.Nav.FarmCooldownTurnedOn() end
+    end)
+  Key("farmRespawnMin")
+  local respawn = {}
+  for _, m in ipairs(ns.Nav.FARM_RESPAWN_CHOICES) do
+    respawn[#respawn + 1] = { value = m, text = Format(L["%d min"], m) }
+  end
+  Dropdown(L["Node respawn time"], respawn, function() return ns.Nav.FarmRespawnMin() end,
+    function(v)
+      GPS().farmRespawnMin = v
+      ns.Nav.FarmCooldownTurnedOn() -- (shorter: a node may be ready now; longer: one may be cooling again)
+    end, function() return GPS().farmNodeCooldown == true end)
+  note(L["How long a farming route passes by a node you reached, while Skip nodes reached recently is on."])
+  -- (1.4.10, item 246: while a farming loop runs, only its nodes on the map; Nav's N.LoopNodeKeys)
+  Key("farmLoopNodesOnly")
+  check(L["Only the loop's nodes while farming"], L["While a farming route runs, the map shows only the herbs and ore it visits. The others come back when it ends."],
+    function() return GPS().farmLoopNodesOnly ~= false end,
+    function(v)
+      GPS().farmLoopNodesOnly = v and true or false
+      ns.Nav.FarmLoopNodesChanged()
+    end)
+  -- (1.4.10, item 246: the legs past the next few drawn too, faintly; GPSFrame's DrawLoopLegs)
+  Key("farmWholeLoop")
+  check(L["Show the whole farming loop"], L["Draws every leg of a farming route's loop, the ones past the next few stops fainter. Legs not walked yet show as straight lines."],
+    function() return GPS().farmWholeLoop ~= false end,
+    function(v)
+      GPS().farmWholeLoop = v and true or false
+      if ns.GPS and ns.GPS.Redraw then pcall(ns.GPS.Redraw) end
     end)
   -- (asked 2026-11-19: undo an import, GatherMate2's or a list's; asked first, O.AskRemoveUnconfirmed)
   do
