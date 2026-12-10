@@ -25,7 +25,8 @@
 -- end of every section and at the end or exit of the tutorial; it's saved (db.tutorial.run) while a tutorial runs, so
 -- a /reload or a crash restores it at the next login (T.RestoreSaved, before anything reads the settings). Anything a
 -- new step changes must be in the snapshot. The player's data is never written: example herbs and ore are
--- Layers.demoNodes (in memory only). The one
+-- Layers.demoNodes (in memory only); a pin, no-go area or saved route made in its section is practice, taken off again
+-- as the tutorial moves on (T.DropPins, T.DropPractice). The one
 -- thing kept: "Keep the GPS map as your minimap?" answered Yes (the option on, at the size picked).
 -- Display only: the tutorial drives AzerothGPS's own windows and settings, never the character or the game's own UI.
 local _, ns = ...
@@ -38,7 +39,7 @@ ns.Tutorial = T
 T.POLL = 0.1 -- seconds between looks at whether the player did the step
 T.DONE_PAUSE = 0.8 -- seconds "Done!" shows before the next step
 T.HOLD = "tutorial" -- G.mmHold's value: the map as the minimap held opened out
-T.ORDER = { "minimap", "route", "quests", "arrow", "cities", "gather", "pins", "search", "dungeon", "window" }
+T.ORDER = { "minimap", "route", "quests", "arrow", "cities", "gather", "pins", "search", "saved", "nogo", "menu", "dungeon", "window" }
 T.RAGEFIRE = 389 -- Ragefire Chasm's map id (the dungeon map shown)
 T.FILL_MAX = 160 -- the glow fills what it points at up to this wide (UI units); wider, the outline alone
 -- the example across the sea, from each continent (world x, y, continent, the game's own name for the place's map)
@@ -51,8 +52,10 @@ T.NODES = {
   { 70, 20, "Peacebloom", "herb" }, { 40, 75, "Copper Vein", "ore" }, { -30, 80, "Silverleaf", "herb" },
   { -75, 25, "Tin Vein", "ore" }, { -60, -50, "Earthroot", "herb" }, { 30, -70, "Copper Vein", "ore" },
 }
--- what of the character's saved record the snapshot takes (the route, and the guide routes that put stops in it)
-T.CHAR_KEYS = { "stops", "loop", "dest", "redOk", "skipLearn", "skipRides", "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow", "dugiFollow" }
+-- what of the character's saved record the snapshot takes (the route, the guide routes that put stops in it, and the
+-- quest areas hidden with a Shift-click, 1.4.10's quests section; the listed order a saved route loads with; a farming
+-- loop's session, FarmSession.lua)
+T.CHAR_KEYS = { "stops", "loop", "dest", "redOk", "skipLearn", "skipRides", "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow", "dugiFollow", "hiddenQuestAreas", "keepOrder", "farm" }
 
 local function GPS() return ns.GPS end
 local function S() return ns.settings.gps end
@@ -88,6 +91,15 @@ function T.Snapshot()
   return snap
 end
 
+-- A set's keys as one text, to compare (a table's keys sorted; "" for none).
+function T.Keys(t)
+  if type(t) ~= "table" then return "" end
+  local out = {}
+  for k in pairs(t) do out[#out + 1] = tostring(k) end
+  table.sort(out)
+  return table.concat(out, ",")
+end
+
 -- The saved part put back: the settings (into the same table, whichever it is now) and the character's route.
 function T.RestoreData(snap)
   -- (the profile they were taken from: at the next login the character may be another, on another profile)
@@ -110,6 +122,8 @@ end
 -- What the answer to "Keep the GPS map as your minimap?" keeps, over the settings just put back; and the two
 -- "back to the minimap" options ticked in the tutorial itself (asked 2026-11-10: offered there, so kept).
 T.BACK_KEYS = { "replaceMinimapCollapseOnMove", "replaceMinimapCollapseOnCombat" }
+-- (1.4.10: Icon stack, on for the map menu section's demo, kept when ticked there)
+T.KEEP_KEYS = { "iconStack" }
 -- The world map option shown on its own step: on (the step entered), the game's map opened with the GPS map in it;
 -- off (the step left), the game's map closed and the map in its own window again for the steps after.
 function T.WorldMapPreview(on)
@@ -135,7 +149,7 @@ function T.ApplyKeep(run, final)
     -- (turned on here: the No Map switch, GPSFrame's G.UseWorldMapPicked)
     if was ~= (st.useWorldMap == true) and ns.GPS and ns.GPS.UseWorldMapPicked then ns.GPS.UseWorldMapPicked(st.useWorldMap == true) end
   end
-  for _, keys in ipairs({ T.BACK_KEYS }) do
+  for _, keys in ipairs({ T.BACK_KEYS, T.KEEP_KEYS }) do
     for _, k in ipairs(keys) do
       if run.keepOpts and run.keepOpts[k] ~= nil then st[k] = run.keepOpts[k] end
     end
@@ -173,6 +187,11 @@ function T.ClearDemo()
   end
   g.mmHold = nil
   T.DropPins()
+  T.DropPractice(true) -- (the practice no-go areas and saved routes)
+  if ns.QuestPanel and ns.QuestPanel.IsShown() then ns.QuestPanel.Hide() end
+  local F = ns.Farm -- (the farming targets window, opened from the gather section's map menu)
+  local fw = F and F.TargetWindow and F.TargetWindow()
+  if fw and fw:IsShown() then fw:Hide() end
   if g.searchPanel then g.searchPanel:Hide() end
   if g.mapMenu then g.mapMenu:Hide() end
   if g.drawMode or g.lasso then g.StopDrawing() end
@@ -188,8 +207,15 @@ function T.RestoreLive(snap, tweak, keepOut)
   local g, N = GPS(), ns.Nav
   T.Try("the demo off", T.ClearDemo)
   T.Try("the settings", function()
+    local cdb = ns.CharDB()
+    local hidden = T.Keys(cdb.hiddenQuestAreas)
     T.RestoreData(snap)
     if tweak then tweak(S()) end
+    -- (a quest area hidden or shown again meanwhile: the map and the route count them again, as a Shift-click does)
+    if hidden ~= T.Keys(cdb.hiddenQuestAreas) and ns.Layers then
+      ns.Layers.version = (ns.Layers.version or 0) + 1
+      if ns.Nav and ns.Nav.QuestAreasChanged then ns.Nav.QuestAreasChanged() end
+    end
   end)
   T.Try("the route", N.Restore)
   T.Try("the view", function() T.ApplyView(snap.view) end)
@@ -410,6 +436,95 @@ function T.DropPins()
   end
   T.ClosePinDialog()
   if any then ns.Pins.Changed() end
+end
+
+-- The practice no-go areas and saved routes (1.4.10's sections): one made during its section is tagged `tutorial` in
+-- its own saved table (so a /reload in between loses nothing) and taken off again, as if never made, when the
+-- tutorial moves on (T.ClearDemo) or at the next login (T.RestoreSaved). The player's own are never touched.
+T.PRACTICE = { noGo = true, savedRoutes = true } -- (the account-wide lists, ns.db's)
+local function PracticeList(kind)
+  local list = ns.db and ns.db[kind]
+  return type(list) == "table" and list or {}
+end
+-- The entries there as the section began (by the tables themselves), once a section.
+function T.PracticeBegin(run, kind)
+  run.memo.before = run.memo.before or {}
+  if run.memo.before[kind] then return end
+  local set = {}
+  for _, e in ipairs(PracticeList(kind)) do
+    if type(e) == "table" and not e.tutorial then set[e] = true end
+  end
+  run.memo.before[kind] = set
+end
+-- The entries made since: tagged as practice; the newest of them (or nil).
+function T.PracticeNew(run, kind)
+  T.PracticeBegin(run, kind)
+  local before, newest = run.memo.before[kind], nil
+  for _, e in ipairs(PracticeList(kind)) do
+    if type(e) == "table" and not before[e] then
+      e.tutorial = true
+      newest = e
+    end
+  end
+  return newest
+end
+-- Every practice entry taken off. `live`: the game running (the walls built again, the saved-changes count told).
+function T.DropPractice(live)
+  for kind in pairs(T.PRACTICE) do
+    local list, any = PracticeList(kind), false
+    for i = #list, 1, -1 do
+      local e = list[i]
+      if type(e) == "table" and e.tutorial then
+        table.remove(list, i)
+        any = true
+        if live and kind == "savedRoutes" and ns.MarkUnsaved and type(e.name) == "string" then
+          ns.MarkUnsaved("savedRoute:" .. e.name:lower(), "remove") -- (made and taken back: nothing to save)
+        end
+      end
+    end
+    if any and live and kind == "noGo" and ns.NoGo then ns.NoGo.Changed() end
+  end
+  local SR = ns.SavedRoutes
+  if live and SR and SR.Window and SR.Window() and SR.Window():IsShown() then SR.Toggle(false) end
+end
+
+-- The no-go section's practice area: the one drawn, or one made beside the player when the drawing was skipped.
+function T.EnsureNoGo(run)
+  local a = T.PracticeNew(run, "noGo")
+  if a then return a end
+  local x, y, level = T.Here()
+  local cx, cy, r = x + 120, y + 40, 35
+  ns.NoGo.Add(level, { cx - r, cy - r, cx + r, cy - r, cx + r, cy + r, cx - r, cy + r })
+  return T.PracticeNew(run, "noGo")
+end
+-- The saved routes section's practice route (its index in the saved list): the one saved, or the route saved for them.
+function T.EnsureSavedRoute(run)
+  local SR = ns.SavedRoutes
+  local e = T.PracticeNew(run, "savedRoutes")
+  if not e then
+    T.EnsureRoute(2)
+    SR.Save(nil) -- (under the name offered: its last stop's)
+    e = T.PracticeNew(run, "savedRoutes")
+  end
+  for i, x in ipairs(PracticeList("savedRoutes")) do
+    if x == e then return i end
+  end
+  error("no saved route")
+end
+function T.SavedRoutesOpen()
+  local SR = ns.SavedRoutes
+  local w = SR and SR.Window and SR.Window()
+  return w and w:IsShown() and w or nil
+end
+
+-- The quest info panel's demo: one of the player's quests shown in it (nil with none in the log).
+function T.QuestPanelDemo()
+  local Lay, QP = ns.Layers, ns.QuestPanel
+  if not (Lay and Lay.LogQuests and QP) then return nil end
+  local ok, ids = pcall(Lay.LogQuests)
+  local id = ok and type(ids) == "table" and ids[1] or nil
+  if id and QP.Show(id) then return id end
+  return nil
 end
 
 -- The search open; `text` put in its box as it opens (`force`: also when it was open already, over what's typed).
@@ -901,7 +1016,8 @@ function T.BuildSections()
           }
         end },
     } },
-    { id = "route", version = "1.2.0", title = L["Set a route"], full = true, steps = {
+    -- (1.4.10: route to a party member added, updated = "1.4.10")
+    { id = "route", version = "1.2.0", updated = "1.4.10", title = L["Set a route"], full = true, steps = {
       { title = L["Place a stop"], text = L["Double-click anywhere on the map to place a stop."],
         enter = function() T.ClearRoute() end, target = T.MapFrame,
         done = function() return T.StopCount() > 0 end },
@@ -941,8 +1057,13 @@ function T.BuildSections()
           GPS().Update()
         end,
         target = function() return GPS().navCancel end, done = function() return T.StopCount() == 0 end },
+      -- (1.4.10, item 15: PartyFollow.lua. Told, not shown: not every player is in a group)
+      { title = L["Route to a party member"],
+        text = L["In a group, double-click a party member's icon on the map, or right-click it and pick Route to Them: the route follows them as they move. Also /agps routeto."],
+        enter = function() T.ClearRoute() end, target = T.MapFrame },
     } },
-    { id = "gather", version = "1.2.0", title = L["Herbs and ore"], full = true, steps = {
+    -- (1.4.10: the progress bar, a whole zone's farming with targets and the respawn time added, updated = "1.4.10")
+    { id = "gather", version = "1.2.0", updated = "1.4.10", title = L["Herbs and ore"], full = true, steps = {
       { title = L["Example herbs and ore"],
         text = L["These icons are examples for the tutorial. Yours appear as you gather, and you can import more."],
         enter = function() T.DemoNodes() end, target = T.MapFrame },
@@ -977,13 +1098,35 @@ function T.BuildSections()
       { title = L["A loop route"],
         -- (why only some of the loop is drawn, asked 2026-11-10: the paths to the next few stops, Options >
         -- Performance's "Stops routed and drawn ahead")
-        text = function() return L["The route visits every one you circled until you reach them."] .. " " .. Format(L["To save work, only the paths to the next stops are drawn (%d at a time). Every stop is still in the route: reach one for the next path to appear. Options > Performance to adjust this number."], S().stopsAhead or 3) end,
+        -- (1.4.10, item 246: the rest of the loop drawn too, fainter: Options > Map icons' Show the whole farming loop)
+        text = function() return L["The route visits every one you circled until you reach them."] .. " " .. Format(L["To save work, only the paths to the next stops are worked out (%d at a time); the rest of the loop is drawn fainter. Every stop is still in the route. Options > Performance to adjust this number."], S().stopsAhead or 3) end,
         enter = function()
           T.DemoNodes()
           if GPS().drawMode then GPS().StopDrawing() end
           if #N.stops == 0 then T.DemoLoop() end
         end,
         target = T.MapFrame },
+      -- (1.4.10, item 246: FarmSession.lua's bar, FarmTarget.lua's targets and the respawn time. Told: the examples
+      -- are never gathered)
+      { title = L["The progress bar"],
+        text = L["While you farm, a bar in the directions shows your place in the loop, the nodes you gathered and how many an hour. Click it to set how many of each item you want."],
+        enter = function()
+          T.DemoNodes()
+          if GPS().drawMode then GPS().StopDrawing() end
+          if #N.stops == 0 then T.DemoLoop() end
+        end,
+        target = T.MapFrame },
+      { title = L["Farm a whole zone"],
+        text = L["Right-click Draw a Farming Area to farm every node in the zone: pick the items and how many of each (All by default), then click Start Farming. A drawn area starts at once."],
+        enter = function()
+          T.DemoNodes()
+          if GPS().drawMode then GPS().StopDrawing() end
+        end,
+        target = T.Quick("farm") },
+      -- (Skip nodes reached recently is off by default: said as a choice)
+      { title = L["Respawn time"],
+        text = L["Check Skip nodes reached recently in Options > Map icons and farming routes pass by nodes you reached while they respawn. Node respawn time sets how long."],
+        enter = function() T.DemoNodes() end, target = T.MapFrame },
     } },
     { id = "pins", version = "1.2.0", title = L["Custom pins"], full = true, steps = {
       { title = L["Create a pin"], text = L["Hold Shift and click a spot on the map, then click Create Pin."],
@@ -1098,7 +1241,8 @@ function T.BuildSections()
         text = L["Right-click the map to leave a dungeon's map. The tutorial has done it for you."],
         enter = function() GPS().Follow() end, target = T.MapFrame },
     } },
-    { id = "quests", version = "1.2.0", title = L["Quest Route"], full = true, steps = {
+    -- (1.4.10: the quest info panel and hiding a quest's area added, updated = "1.4.10")
+    { id = "quests", version = "1.2.0", updated = "1.4.10", title = L["Quest Route"], full = true, steps = {
       { title = L["A route through your quests"],
         text = function(run)
           if run.mark.has then return L["Click Quest Route in the map menu."] end
@@ -1116,6 +1260,23 @@ function T.BuildSections()
         done = function(run) return N.Version() ~= run.mark.v and #N.stops > 0 end },
       { title = L["What it does"],
         text = L["It visits your quests' objectives in the fastest order, then the turn-ins. A stop is done when its quest is, not when you get there. Right-click the button to choose how it routes."],
+        enter = function() if #N.stops == 0 then T.DemoQuests() end end, target = T.MapFrame },
+      -- (1.4.10, item 226: QuestPanel.lua. One of the player's quests shown in it when the log has one; closed on
+      -- leaving the step)
+      { title = L["Quest info panel"],
+        text = L["Right-click a quest's area or objective icon on the map for its quest text in a small panel. Drag it to move it; the mouse wheel scrolls it."],
+        enter = function(run)
+          if #N.stops == 0 then T.DemoQuests() end
+          run.mark.quest = T.QuestPanelDemo()
+        end,
+        leave = function() if ns.QuestPanel then ns.QuestPanel.Hide() end end,
+        target = function()
+          local QP = ns.QuestPanel
+          return QP and QP.IsShown() and QP.frame or T.MapFrame()
+        end },
+      -- (item 202's Shift-click, on the area too since item 226; hidden areas are in the snapshot, T.CHAR_KEYS)
+      { title = L["Hide a quest's area"],
+        text = L["Shift-click a quest's area to hide it: routes then act as if you weren't in it. Shift-click its objective icon to show it again."],
         enter = function() if #N.stops == 0 then T.DemoQuests() end end, target = T.MapFrame },
       { when = function() return T.OtherAddons() ~= nil end, title = L["With your other addons"],
         text = function() return Format(L["AzerothGPS also works with: %s."], T.OtherAddons() or "") end },
@@ -1192,6 +1353,106 @@ function T.BuildSections()
       { title = L["Your choice"],
         text = L["Use class spells, Expert jumper and Safe drop are in Options > Routing."],
         enter = function() T.ArrowOn() end },
+    } },
+    -- (1.4.10, item 8: SavedRoutes.lua. The route saved here is practice: tagged and taken off again as the tutorial
+    -- moves on, T.DropPractice; the player's own saved routes are never touched)
+    { id = "saved", version = "1.4.10", title = L["Saved Routes"], full = true, steps = {
+      { title = L["Open Saved Routes"],
+        text = L["Open Map Layers in the map menu, then Route, and click Saved Routes. Typing /agps routes opens it too."],
+        enter = function()
+          if T.SavedRoutesOpen() then ns.SavedRoutes.Toggle(false) end
+          T.EnsureRoute(2)
+        end,
+        target = T.Quick("savedRoutes"), done = function() return T.SavedRoutesOpen() ~= nil end },
+      { title = L["Save your route"],
+        text = L["Type a name, or keep the one offered, and click Save Route."],
+        enter = function(run)
+          T.PracticeBegin(run, "savedRoutes")
+          T.EnsureRoute(2)
+          ns.SavedRoutes.Toggle(true)
+        end,
+        target = function() return T.SavedRoutesOpen() or T.MapFrame() end,
+        done = function(run) return T.PracticeNew(run, "savedRoutes") ~= nil end },
+      { title = L["Load it again"],
+        text = L["Your route is cleared for this step. Pick the saved route and click Load to bring it back. Rename and Delete are beside it."],
+        enter = function(run)
+          local i = T.EnsureSavedRoute(run)
+          T.ClearRoute()
+          ns.SavedRoutes.Toggle(true)
+          ns.SavedRoutes.Pick(i)
+          run.mark.v = N.Version()
+        end,
+        target = function() return T.SavedRoutesOpen() or T.MapFrame() end,
+        done = function(run) return #N.stops > 0 and N.Version() ~= run.mark.v end },
+      { title = L["Kept for good"],
+        text = L["Saved routes are kept for all your characters until you delete them. The one saved here is practice: it is removed when you move on."],
+        enter = function(run)
+          T.EnsureSavedRoute(run)
+          if T.SavedRoutesOpen() then ns.SavedRoutes.Toggle(false) end
+        end,
+        target = T.MapFrame },
+    } },
+    -- (1.4.10, Track C item 17: NoGo.lua. The area drawn here is practice, as the saved route above)
+    { id = "nogo", version = "1.4.10", title = L["No-go areas"], full = true, steps = {
+      { title = L["Draw a No-Go Area"],
+        text = L["Open Map Layers in the map menu, then Route, and click Draw a No-Go Area."],
+        enter = function()
+          T.ClearRoute()
+          if GPS().drawMode then GPS().StopDrawing() end
+        end,
+        target = T.Quick("nogo"),
+        done = function() return GPS().drawMode and GPS().drawKind == "nogo" or false end },
+      { title = L["Circle a place"],
+        text = L["Drag a loop around a place on the map that routes should keep out of."],
+        enter = function(run)
+          T.PracticeBegin(run, "noGo")
+          if not (GPS().drawMode and GPS().drawKind == "nogo") then GPS().StartDrawing("nogo") end
+        end,
+        target = T.MapFrame, done = function(run) return T.PracticeNew(run, "noGo") ~= nil end,
+        -- (a loop too small or too big ends the drawing: on again for the next try)
+        poll = function() if not GPS().drawMode and not GPS().lasso then GPS().StartDrawing("nogo") end end },
+      { title = L["Routes go around it"],
+        text = L["Routes keep out of it on every character, unless you or a stop are inside. Right-click its edge to remove it."],
+        enter = function(run)
+          if GPS().drawMode then GPS().StopDrawing() end
+          T.EnsureNoGo(run)
+          GPS().Redraw()
+        end,
+        target = T.MapFrame },
+      { title = L["Turn them off for a while"],
+        text = L["Uncheck Avoid my no-go areas in Options > Routing to turn them all off but keep them. The area drawn here is practice: it is removed when you move on."],
+        enter = function(run) T.EnsureNoGo(run) end, target = T.MapFrame },
+    } },
+    -- (1.4.10: the map menu's settings, its tips (item 252) and Map Layers' Icon stack, item 253, IconSpread.lua; on for its step and offered
+    -- to keep, as the minimap section's back-to-the-minimap options)
+    { id = "menu", version = "1.4.10", title = L["Map menu"], full = true, steps = {
+      { title = L["Settings on a right-click"],
+        text = L["Right-click any button in the map menu for its settings. Right-click Map Layers for the icons' size, round icons and Icon stack."],
+        enter = function() T.ClearRoute() end, target = T.Quick("mapLayers") },
+      -- (1.4.10, item 252: MapTips.lua. Told: the menu opened here would move the player's place in the tips' list)
+      { title = L["Tips"],
+        text = L["Each time you open the map menu, a one-line tip about a feature shows over its bottom row. Click it for more; its X turns tips off (Options > Map)."],
+        target = function() return GPS().mapButton end },
+      { title = L["Icon stack"],
+        text = L["Icon stack is on for this demo: icons that would cover each other become one with a count. Point at it for the list, click it to zoom in. Check here to keep it on."],
+        enter = function(run)
+          local keep = run.keepOpts or {}
+          if keep.iconStack == nil then keep.iconStack = run.snapshot.gps.iconStack and true or false end
+          run.keepOpts = keep
+          local g = GPS()
+          S().iconStack = true
+          g.SetZoom(1200) -- (out far enough for icons to crowd)
+          g.ApplySettings()
+          g.Redraw()
+        end,
+        target = T.MapFrame,
+        checks = function(run)
+          return { { L["Icon stack"], function() return run.keepOpts and run.keepOpts.iconStack end, function(v)
+            run.keepOpts = run.keepOpts or {}
+            run.keepOpts.iconStack = v and true or false
+            T.Persist()
+          end } }
+        end },
     } },
     { id = "window", version = "1.2.0", title = L["The map window"], full = true, steps = {
       { title = L["Hide the map"],
@@ -1963,6 +2224,7 @@ function T.RestoreSaved()
     T.ApplyKeep(run, true) -- (cut short by a /reload: what was ticked is kept, as at its end)
     ns.db.mapView = type(snap.view) == "table" and snap.view or nil -- (the view the map opens on: the player's own)
   end
+  T.DropPractice(false) -- (a practice no-go area or saved route left by the /reload)
 end
 
 -- Options > Help's section: Play All, and a Play button a section (done ones marked).

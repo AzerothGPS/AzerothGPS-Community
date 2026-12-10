@@ -16,9 +16,11 @@ be checked without the game. The code is `addon/AzerothGPS/Tutorial.lua`; the te
   and Don't Ask Again, and a "Carry on where you were?" after a /reload; all removed.)
 - **Any time.** Options > Help has a Tutorial section: **Play All** and a **Play** button for every section (done ones
   are marked). `/agps tutorial` plays all of it, `/agps tutorial <section>` one section (`minimap`, `route`, `quests`,
-  `arrow`, `cities`, `gather`, `pins`, `search`, `dungeon`, `window`), `/agps tutorial exit` leaves it. (`roads` was
-  removed in 1.3.14; `cities` was added in 1.4.0 and shows "(new)" in the list for a player who has played 1.2.0's
-  sections.) It never starts in combat, in a dungeon, dead, on a flight, or during a companion's game on the map.
+  `arrow`, `cities`, `gather`, `pins`, `search`, `saved`, `nogo`, `menu`, `dungeon`,
+  `window`), `/agps tutorial exit` leaves
+  it. (`roads` was removed in 1.3.14; `cities` was added in 1.4.0 and shows "(new)" in the list for a player who has
+  played 1.2.0's sections; `saved`, `nogo` and `menu` were added in 1.4.10, and `route`, `quests`
+  and `gather` updated.) It never starts in combat, in a dungeon, dead, on a flight, or during a companion's game on the map.
 - **The player does it.** Each step points at the control with a pulsing gold outline and waits for the player to do
   the thing; the addon notices and moves on ("Done!"). Every such step has **Skip Step**. Steps that can't be done on
   the spot (the route across the sea, the dungeon's map) are set up by the addon and have **Next**.
@@ -29,8 +31,10 @@ be checked without the game. The code is `addon/AzerothGPS/Tutorial.lua`; the te
 - **Everything goes back.** The player's settings, route, waiting stops, map view, window size and shape, arrow
   places, layers and tools are put back exactly at the end, on exit, and between sections. The one thing kept: "Keep
   the GPS map as your minimap?" answered Yes.
-- **Nothing of the player's is written.** The example herbs and ore live in memory only.
-- **In the game's language.** All of its text is in the ten locale files (134 new lines each).
+- **Nothing of the player's is written.** The example herbs and ore live in memory only. A pin, no-go area or saved
+  route made in its section is practice, taken off again as the tutorial moves on.
+- **In the game's language.** All of its text is in the ten locale files (134 new lines each in 1.2.0; 21 more in
+  1.4.10).
 
 ## The panel
 
@@ -78,7 +82,7 @@ The option is really turned on for this section.
    For a player who has the option on already there is no question: "You already use the GPS map as your minimap, so
    it stays on."
 
-### 2. Set a route (`route`, added in 1.2.0)
+### 2. Set a route (`route`, added in 1.2.0, updated in 1.4.10)
 
 1. **Place a stop** (the player does it)
    Double-click anywhere on the map to place a stop.
@@ -98,8 +102,11 @@ The option is really turned on for this section.
    top panel's steps are opened for it.
 6. **Clear a route** (waits for the route to end; the X on the directions is pointed at, and ends the route for the step)
    Click the X at the top right of the directions to end the route.
+7. **Route to a party member** (shown; added in 1.4.10, PartyFollow.lua. Told, not shown: not every player is in a
+   group)
+   In a group, double-click a party member's icon on the map, or right-click it and pick Route to Them: the route follows them as they move. Also /agps routeto.
 
-### 3. Quest Route (`quests`, added in 1.2.0)
+### 3. Quest Route (`quests`, added in 1.2.0, updated in 1.4.10)
 
 1. **A route through your quests** (the player does it, with quests that have places; else shown, with three example
    stops "Example quest 1" to "Example quest 3")
@@ -108,7 +115,13 @@ The option is really turned on for this section.
    Noticed by: a new route with stops.
 2. **What it does** (shown)
    It visits your quests' objectives in the fastest order, then the turn-ins. A stop is done when its quest is, not when you get there. Right-click the button to choose how it routes.
-3. **With your other addons** (shown; only when RestedXP Guides, Zygor Guides Viewer, Questie or TomTom is loaded,
+3. **Quest info panel** (shown; added in 1.4.10, QuestPanel.lua. With a quest in the log, the first one's text is
+   shown in the panel for the step and the glow is on it; it closes as the step is left)
+   Right-click a quest's area or objective icon on the map for its quest text in a small panel. Drag it to move it; the mouse wheel scrolls it.
+4. **Hide a quest's area** (shown; added in 1.4.10. Areas hidden during the tutorial are shown again after: the
+   character's hidden areas are in the snapshot)
+   Shift-click a quest's area to hide it: routes then act as if you weren't in it. Shift-click its objective icon to show it again.
+5. **With your other addons** (shown; only when RestedXP Guides, Zygor Guides Viewer, Questie or TomTom is loaded,
    listing those that are)
    AzerothGPS also works with: RestedXP Route, Zygor Route, and Questie.
 
@@ -158,7 +171,7 @@ at them. With the map as the minimap it stays in its corner.
 The spells aren't named (Slow Fall, Levitate, the Skyborne's Gliding on Air): their names differ in each language and
 the step's text would be wrong in some. The directions name them in the game's own words when the time comes.
 
-### 5. Herbs and ore (`gather`, added in 1.2.0)
+### 5. Herbs and ore (`gather`, added in 1.2.0, updated in 1.4.10)
 
 Six example nodes (Peacebloom, Silverleaf, Earthroot, Copper Vein twice, Tin Vein) within 80 yards of the player,
 their tooltip "Example for the tutorial"; the Herbs and Ore layers are turned on and any Find Herbs and Ore pick is
@@ -175,7 +188,17 @@ set aside for the section.
    Drag a loop around the example icons.
    Noticed by: a new route with stops (the farming loop).
 5. **A loop route** (shown; a loop through the examples is set if the last step was skipped)
-   The route visits every one you circled until you reach them. To save work, only the paths to the next stops are drawn (3 at a time). Every stop is still in the route: reach one for the next path to appear. Options > Performance to adjust this number.
+   The route visits every one you circled until you reach them. To save work, only the paths to the next stops are worked out (3 at a time); the rest of the loop is drawn fainter. Every stop is still in the route. Options > Performance to adjust this number.
+6. **The progress bar** (shown; added in 1.4.10, FarmSession.lua. Told: the examples are never gathered)
+   While you farm, a bar in the directions shows your place in the loop, the nodes you gathered and how many an hour. Click it to set how many of each item you want.
+7. **Farm a whole zone** (shown; added in 1.4.10, FarmTarget.lua; the glow on Draw a Farming Area. Its targets window,
+   if the player opens it, closes with the section)
+   Right-click Draw a Farming Area to farm every node in the zone: pick the items and how many of each (All by default), then click Start Farming. A drawn area starts at once.
+8. **Respawn time** (shown; added in 1.4.10)
+   Check Skip nodes reached recently in Options > Map icons and farming routes pass by nodes you reached while they respawn. Node respawn time sets how long.
+
+A farming session the player had going (its counts, `farm` in the character's record) is in the snapshot with the
+route, and comes back with it.
 
 ### 6. Custom pins (`pins`, added in 1.2.0)
 
@@ -217,6 +240,54 @@ loses nothing). The player's own pins are never touched.
    Near an NPC stop, click the pulsing Target button under the directions: it targets the NPC and, when you're solo, marks it.
 
 Updated in 1.4.0: the section is marked "(updated)" in the lists for players who played it before, not offered again.
+
+### 7b. Saved Routes (`saved`, added in 1.4.10)
+
+SavedRoutes.lua (item 8). The route has at least two stops for the section (example stops fill it). A route saved in
+it is practice: tagged in the saved list (`tutorial`), taken off again as the tutorial moves on, and at the next login
+after a /reload. The player's own saved routes are never touched.
+
+1. **Open Saved Routes** (the player does it)
+   Open Map Layers in the map menu, then Route, and click Saved Routes. Typing /agps routes opens it too.
+   Noticed by: the Saved Routes window is open.
+2. **Save your route** (the player does it; the window is opened)
+   Type a name, or keep the one offered, and click Save Route.
+   Noticed by: a saved route was made since the section began.
+3. **Load it again** (the player does it; the route is saved for them if the last step was skipped, then cleared, and
+   the window opened with it picked)
+   Your route is cleared for this step. Pick the saved route and click Load to bring it back. Rename and Delete are beside it.
+   Noticed by: the route has stops again.
+4. **Kept for good** (shown; the window closed)
+   Saved routes are kept for all your characters until you delete them. The one saved here is practice: it is removed when you move on.
+
+### 7c. No-go areas (`nogo`, added in 1.4.10)
+
+NoGo.lua (Track C item 17). An area drawn in the section is practice, as the saved route above: tagged, taken off
+again as the tutorial moves on (the walls built again), and at the next login after a /reload. The player's own areas
+are never touched.
+
+1. **Draw a No-Go Area** (the player does it)
+   Open Map Layers in the map menu, then Route, and click Draw a No-Go Area.
+   Noticed by: the drawing is on, as a no-go area (`G.drawKind` "nogo").
+2. **Circle a place** (the player does it; the drawing is turned on again after a loop too small or too big)
+   Drag a loop around a place on the map that routes should keep out of.
+   Noticed by: a no-go area was made since the section began.
+3. **Routes go around it** (shown; a square area 120 yards from the player is made if the last step was skipped)
+   Routes keep out of it on every character, unless you or a stop are inside. Right-click its edge to remove it.
+4. **Turn them off for a while** (shown)
+   Uncheck Avoid my no-go areas in Options > Routing to turn them all off but keep them. The area drawn here is practice: it is removed when you move on.
+
+### 7d. Map menu (`menu`, added in 1.4.10)
+
+1. **Settings on a right-click** (shown; the glow on Map Layers, else the map menu's button)
+   Right-click any button in the map menu for its settings. Right-click Map Layers for the icons' size, round icons and Icon stack.
+2. **Tips** (shown; added with the map menu's tips, MapTips.lua. Told: a menu opened by the tutorial would move the
+   player's place in the tips' list; the glow on the map menu's button)
+   Each time you open the map menu, a one-line tip about a feature shows over its bottom row. Click it for more; its X turns tips off (Options > Map).
+3. **Icon stack** (shown; Icon stack, off by default, is turned on for the step and the map zoomed out so icons crowd)
+   Icon stack is on for this demo: icons that would cover each other become one with a count. Point at it for the list, click it to zoom in. Check here to keep it on.
+   One checkbox: "Icon stack". Ticked, it stays on after the tutorial (`T.KEEP_KEYS`); else it goes back to the
+   player's own.
 
 ### 8. Dungeon maps (`dungeon`, added in 1.2.0)
 
@@ -305,7 +376,8 @@ their end: the "(done)" marks) and `run` while a tutorial runs. The old offer's 
 `askedFor` and `fresh` may still be in saved data from before 1.4.0; nothing reads them.
 
 Before the first step the tutorial takes a snapshot: every option of the map (`settings.gps`, whole), the character's
-route (stops, loop, the zones and rides answered for it, RestedXP Route / Zygor Route on or off), the stops waiting for
+route (stops, loop, the zones and rides answered for it, the guide routes on or off, the quest areas hidden with a
+Shift-click, the farming session), the stops waiting for
 Confirm Route, the map's view (browsed map, dungeon map, zoom), whether the road or wall tools were on and whether the
 Record window was open. It's put back at the end of every section (so each section starts from the player's own
 setup), at the end and on exit. While a tutorial runs the snapshot is in the saved variables (`tutorial.run`): after a
@@ -336,7 +408,7 @@ is put back too.
   back with the snapshot.
 - **One generic line for a step that can't be done** rather than a reason each, to keep the text (and its ten
   translations) short. The window section's logo steps have their own line with the map as the minimap.
-- **The Quest Route section has 2 or 3 steps**, the others 3 to 8.
+- **The Quest Route section has 4 or 5 steps** (2 or 3 before 1.4.10), the map menu section 3, the others 3 to 8.
 - **The example across the sea** was picked to be a route the planner is known to make (Brill to Orgrimmar is the
   tests' own zeppelin trip); the Alliance one goes to Auberdine or Stormwind, not Darnassus.
 
