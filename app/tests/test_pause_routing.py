@@ -72,17 +72,35 @@ def _count_router(lua):
     lua.execute("""
       AGPS_ROUTER_CALLS = {}
       AGPS_ROUTER_REAL = {}
+      AGPS_QUEST_MAPS_DEPTH = 0
       for k, v in pairs(AGPS_NS.Router) do
         if type(v) == "function" then
           AGPS_ROUTER_REAL[k] = v
-          AGPS_NS.Router[k] = function(...) AGPS_ROUTER_CALLS[k] = (AGPS_ROUTER_CALLS[k] or 0) + 1 return v(...) end
+          AGPS_NS.Router[k] = function(...)
+            if AGPS_QUEST_MAPS_DEPTH == 0 then AGPS_ROUTER_CALLS[k] = (AGPS_ROUTER_CALLS[k] or 0) + 1 end
+            return v(...)
+          end
+        end
+      end
+      -- (the quest layer's "which zone does the view show" lookup, G.QuestLayerMaps (1.4.10): the map's drawing, not
+      -- the route's work, so its ZoneAt isn't counted)
+      local G = AGPS_NS.GPS
+      AGPS_QUEST_MAPS_REAL = G and G.QuestLayerMaps
+      if AGPS_QUEST_MAPS_REAL then
+        G.QuestLayerMaps = function(...)
+          AGPS_QUEST_MAPS_DEPTH = AGPS_QUEST_MAPS_DEPTH + 1
+          local r = { pcall(AGPS_QUEST_MAPS_REAL, ...) }
+          AGPS_QUEST_MAPS_DEPTH = AGPS_QUEST_MAPS_DEPTH - 1
+          if not r[1] then error(r[2], 0) end
+          return unpack(r, 2)
         end
       end
     """)
 
 
 def _uncount_router(lua):
-    lua.execute("for k, v in pairs(AGPS_ROUTER_REAL or {}) do AGPS_NS.Router[k] = v end AGPS_ROUTER_REAL = nil")
+    lua.execute("for k, v in pairs(AGPS_ROUTER_REAL or {}) do AGPS_NS.Router[k] = v end AGPS_ROUTER_REAL = nil "
+                "if AGPS_QUEST_MAPS_REAL then AGPS_NS.GPS.QuestLayerMaps = AGPS_QUEST_MAPS_REAL end AGPS_QUEST_MAPS_REAL = nil")
     return dict(lua.eval("AGPS_ROUTER_CALLS").items())
 
 

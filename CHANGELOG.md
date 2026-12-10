@@ -51,6 +51,7 @@ For WoW Forever client 1.60.1 (interface 16001), build 71346: the map data is up
 - Typing in Search Places no longer stutters the game while a route is running.
 - No more stutter at login, when routes start, entering capitals, or opening the map.
 - Windows opened from the map now close with the map instead of jumping to the screen's corner.
+- The quest panel and quest areas show on the game's world map too, with or without the GPS map in it.
 - RestedXP Route (and the other guide routes) no longer stays on an old step when the guide also sets TomTom waypoints.
 - Elite and enemy areas stay put on the map as you move, instead of changing shape.
 - Better German wording in the herb and ore finder, and counts grouped the way your language writes them (2.155).

@@ -5719,6 +5719,40 @@ function G.WarmLines()
   end
 end
 
+-- The maps whose quests the map shows (their icons, Layers.Marks, and their areas, DrawAreas): the player's, the one
+-- browsed, and the zone the view shows (its middle's), and in the game's world map the map it shows there. Kooki3z
+-- 2026-12-10 for 1.4.10, the world map on Arathi Highlands from Orgrimmar, the game's own quest pins there: "don't see
+-- quest icons or areas". It was the player's map and the browsed one alone, so a zone looked at by panning (or by the
+-- world map) showed none of its quests. The zone under the view's middle found again only as the view moves.
+G.QUEST_MAPS_CELL = 100 -- (yards: the view's middle moved this far, its zone looked up again)
+function G.QuestLayerMaps(viewCont, cx, cy)
+  local list, seen = {}, {}
+  local function add(id)
+    if id and not seen[id] then
+      seen[id] = true
+      list[#list + 1] = id
+    end
+  end
+  add(Geo.PlayerMap())
+  add(browse)
+  if viewCont and cx and cy then
+    local key = viewCont .. ":" .. math.floor(cx / G.QUEST_MAPS_CELL) .. ":" .. math.floor(cy / G.QUEST_MAPS_CELL)
+    local c = G.questViewZone
+    if not c or c.key ~= key then
+      local ok, id = pcall(G.LocateWorld, viewCont, cx, cy)
+      c = { key = key, id = ok and id or nil }
+      G.questViewZone = c
+    end
+    add(c.id)
+  end
+  if G.wmState and G.wmState.on then
+    local id = G.WorldMapShownID()
+    local m = id and ns.Maps and ns.Maps[id]
+    if m and (m.type or 0) >= 3 then add(id) end -- (a zone's or smaller: a continent's quests are its zones')
+  end
+  return list
+end
+
 -- Quest area outlines: drawn once on their own layer around an anchor point (the view's
 -- centre then), which just slides as the view moves: one SetPoint a frame instead of every
 -- outline segment. Redrawn when the zoom, scale, rotation, continent or outlines change, every
@@ -5743,7 +5777,7 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
     return
   end
   local st = areaState
-  local mapsKey = tostring(maps[1]) .. ":" .. tostring(maps[2])
+  local mapsKey = table.concat(maps, ":") -- (G.QuestLayerMaps: ids only, no gaps)
   local now = GetTime()
   local stale = not st or st.cont ~= viewCont or st.zoom ~= zoom or st.s ~= s or math.abs(st.rot - rot) > 0.0005
     or st.version ~= ns.Layers.version or st.maps ~= mapsKey or now - st.t > AREA_REFRESH
@@ -8765,7 +8799,8 @@ function G.WorldMapIconTop()
   local ui = (box:GetFrameLevel() or 0) + G.WORLD_MAP_UI
   local function Look(f, depth)
     for _, k in ipairs({ f:GetChildren() }) do
-      if type(k) == "table" and k ~= frame and k ~= G.hudLayer and k.GetFrameLevel then
+      -- (nor the quest info panel over them, QuestPanel.lua: not an icon, it goes over the HUD itself)
+      if type(k) == "table" and k ~= frame and k ~= G.hudLayer and not rawget(k, "agpsNotIcon") and k.GetFrameLevel then
         local l = k:GetFrameLevel() or 0
         if l < ui then
           if l > best then best = l end
@@ -10123,6 +10158,10 @@ function G.WorldMapChanged()
   if not ok then G.LogError("world map", err) end
 end
 function G.WorldMapLook()
+  -- (its canvas made since the hook: QuestPanel.lua's layer on it now)
+  if not G.clone and ns.QuestPanel and not ns.QuestPanel.map and ns.QuestPanel.HookGameMap then
+    pcall(ns.QuestPanel.HookGameMap)
+  end
   pcall(G.UpdateEscCatcher)
   local on = G.WorldMapHosted()
   local w, h = 0, 0
@@ -10330,6 +10369,8 @@ function G.HookWorldMap()
   local wm = rawget(_G, "WorldMapFrame")
   if G.clone or not (wm and wm.HookScript) then return false end
   G.wmHooked = true
+  -- (our quest areas and the quest info panel on the game's own world map, the world map option off: QuestPanel.lua)
+  if ns.QuestPanel and ns.QuestPanel.HookGameMap then pcall(ns.QuestPanel.HookGameMap) end
   if ns.db then ns.db.wmDiag = nil end -- (a record a test build kept there: let go)
   pcall(wm.HookScript, wm, "OnShow", function() G.WorldMapChanged() end)
   pcall(wm.HookScript, wm, "OnHide", function()
@@ -14256,7 +14297,7 @@ function G.Update()
     end
   end
   -- Quest objective areas (Layers.lua), outlined in the minimap's blue, on their own layer.
-  local layerMaps = { Geo.PlayerMap(), browse }
+  local layerMaps = G.QuestLayerMaps(viewCont, cx, cy)
   DrawAreas(ns.Layers and G.QuestAreasOn() and not place and not inst, viewCont, cx, cy, zoom, rot, s, half, layerMaps)
   ns.PerfEnd("redraw: roads and quest areas", pt)
   pt = ns.PerfStart()
@@ -20360,7 +20401,7 @@ function G.AreaQuestsUnder(pad)
   local _, _, pc = Geo.PlayerWorld()
   local filtered = ns.Layers.QuestShown and next(ns.Layers.questFilters or {})
   local quests = {}
-  for _, id in ipairs(ns.Layers.QuestsAt(browse and browseCont or pc, x, y) or {}) do
+  for _, id in ipairs(ns.Layers.QuestsAt(view.cont or (browse and browseCont) or pc, x, y) or {}) do
     if not filtered or ns.Layers.QuestShown(id) then quests[#quests + 1] = id end
   end
   table.sort(quests)
@@ -20405,7 +20446,8 @@ function G.AreaTooltip(dt)
       x, y = G.ScreenToWorld(view.x, view.y, mx / sc - ccx, my / sc - ccy, view.rot, view.s)
     end
     local _, _, pc = Geo.PlayerWorld()
-    quests = ns.Layers.QuestsAt(browse and browseCont or pc, x, y) -- (a hidden area's not: no tooltip for it, item 215)
+    -- (the view's continent: another one's areas looked at from here, Arathi from Orgrimmar, item 226)
+    quests = ns.Layers.QuestsAt(view.cont or (browse and browseCont) or pc, x, y) -- (a hidden area's not: no tooltip for it, item 215)
     if ns.Layers.QuestShown and next(ns.Layers.questFilters or {}) then -- (nor one an addon's filter leaves off, API 28)
       local shown = {}
       for _, id in ipairs(quests) do
