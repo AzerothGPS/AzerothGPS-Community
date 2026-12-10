@@ -507,6 +507,8 @@ OPENMAP_FILES |= {"app/tests/test_no_map_style.py"}
 OPENMAP_FILES |= {"app/tests/test_supported_uis.py", "app/tests/test_ui_overlap.py"}
 # (and the HUD tests: icons over No Map over OpenMap's map, the HUD over them; 1.4.2)
 OPENMAP_FILES |= {"app/tests/test_hud_on_top.py"}
+# (and the world map grip tests: ours stands aside from the OpenMap addon's own corner grips; 1.4.10)
+OPENMAP_FILES |= {"app/tests/test_world_map_resize_grip.py"}
 
 
 def _repo_files():
