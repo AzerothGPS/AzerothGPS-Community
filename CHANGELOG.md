@@ -41,6 +41,7 @@ For WoW Forever client 1.60.1 (interface 16001), build 71346: the map data is up
 - Trip planning knows the real walking distance between flight masters, docks and portals, so it picks better flights and boats.
 - New Map Layers option "Icon stack" (off by default): icons that would cover each other stack into one icon with a count in its corner (hover lists them, click zooms in), and a few close together in a town spread apart.
 - The Eastern Plaguelands towers and a few other places no longer show their map icon several times over.
+- A placed destination's route starts by itself after 2 seconds instead of 5.
 
 ### Fixed
 

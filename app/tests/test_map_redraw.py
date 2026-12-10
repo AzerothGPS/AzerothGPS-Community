@@ -11350,6 +11350,50 @@ def test_closing_the_map_with_stops_placed_starts_the_route(game):
         G.Follow()
 
 
+def test_placed_stops_start_the_route_after_two_quiet_seconds(game):
+    # (asked 2026-12-10, 1.4.10: "lets reduce the time for the route to start automatically when setting a destination
+    # then no action from 5 seconds to 2 seconds") a stop placed and the map left alone: nothing at 1.9 s, the route
+    # at 2 s (AUTO_CONFIRM); a click, drag or zoom between starts the 2 s over
+    lua, ns = game
+    G, N = ns.GPS, ns.Nav
+    frame = lua.globals().AzerothGPSFrame
+    t0 = math.floor(float(lua.eval("AGPS_T"))) + 10  # (whole seconds: 2.0 later is exactly 2.0 later)
+
+    def at(t):
+        lua.execute(f"AGPS_T = {t0 + t}")
+        frame._scripts.OnUpdate(frame, 0.05)
+
+    try:
+        N.Clear()
+        G.PendingStops(lua.eval("{}"))
+        lua.execute(f"""AGPS_T = {t0}
+          AGPS_NS.GPS.lastMouseX, AGPS_NS.GPS.lastMouseY = GetCursorPosition()""")  # (the pointer still: no activity)
+        G.AddStopAt(2250, 250, "Brill", 0)
+        assert len(G.PendingStops()) == 1 and len(N.stops) == 0
+        for t in (0.5, 1.0, 1.5, 1.9):
+            at(t)
+            assert len(G.PendingStops()) == 1 and len(N.stops) == 0, t  # (still waiting)
+        at(2.0)
+        assert len(G.PendingStops()) == 0 and len(N.stops) == 1  # (started by itself)
+        # touched meanwhile: 2 s from the last touch
+        N.Clear()
+        G.PendingStops(lua.eval("{}"))
+        lua.execute(f"AGPS_T = {t0 + 10}")
+        G.AddStopAt(2300, 300, "Tirisfal", 0)
+        at(11.5)
+        G.MarkActivity()
+        at(13.0)
+        at(13.4)
+        assert len(G.PendingStops()) == 1 and len(N.stops) == 0
+        at(13.5)
+        assert len(G.PendingStops()) == 0 and len(N.stops) == 1
+    finally:
+        N.Clear()
+        G.PendingStops(lua.eval("{}"))
+        G.Follow()
+        lua.execute("AGPS_T = AGPS_T + 1")
+
+
 def test_the_other_factions_city_locations_are_hidden(game):
     # (asked 2026-11-14 with a screenshot of Teldrassil on a Horde character: "If player has opposing faction character
     # just hide the city guard locations that get marked") the places learned in Darnassus by an Alliance character

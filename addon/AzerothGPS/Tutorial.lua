@@ -1021,7 +1021,7 @@ function T.BuildSections()
       { title = L["Place a stop"], text = L["Double-click anywhere on the map to place a stop."],
         enter = function() T.ClearRoute() end, target = T.MapFrame,
         done = function() return T.StopCount() > 0 end },
-      { title = L["Start the route"], text = L["Click Confirm Route. It also starts by itself after 5 seconds of no further map activity."],
+      { title = L["Start the route"], text = L["Click Confirm Route. It also starts by itself after 2 seconds of no further map activity."],
         enter = function()
           -- (the stop the player placed waits; none, or a route going already (come back to): an example waits)
           if #GPS().PendingStops() == 0 then

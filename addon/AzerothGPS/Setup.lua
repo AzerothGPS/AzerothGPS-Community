@@ -1689,7 +1689,7 @@ end
 function S.BuildTips()
   S.TIPS = {
     { L["Place a stop"], L["Double-click anywhere on the map to place a stop."] },
-    { L["Start the route"], L["Click Confirm Route. It also starts by itself after 5 seconds of no further map activity."] },
+    { L["Start the route"], L["Click Confirm Route. It also starts by itself after 2 seconds of no further map activity."] },
     { L["Open the search"], L["Click the magnifier, Search Places, in the map menu."] },
     { L["Quest Route"], L["Click Quest Route in the map menu."] },
     { L["Create a pin"], L["Hold Shift and click a spot on the map, then click Create Pin."] },
