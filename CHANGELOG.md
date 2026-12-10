@@ -24,8 +24,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Added
 
 - Right-click a quest's area or objective icon on the map for its quest text in a small panel you can scroll and move; Shift-click the area to hide it.
-- Data volunteers found 172 more enemies for the search and 2 portals.
-- Search knows 25 more NPCs, 244 more spots of known NPCs and 14 more places found by data volunteers.
+- Data volunteers found 311 more enemies for the search and 2 portals.
+- Search knows 49 more NPCs, 503 more spots of known NPCs and 55 more places found by data volunteers.
 
 ### New
 

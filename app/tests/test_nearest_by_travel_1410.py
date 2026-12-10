@@ -191,8 +191,22 @@ def test_a_higher_rank_trainer_close_by_is_hinted_at(at):
 def test_a_vendor_that_also_repairs_close_by_is_hinted_at_by_quick_find(at):
     lua, ns = at(GOLDSHIRE_SUPPLIES)
     G = ns.GPS
-    G.QuickFindClick(lua.eval("{ kind = 'vendor', label = 'Vendor' }"))
-    assert _stop(ns) == "Tharynn Bouden"
+    # (volunteers found Nordun Steadysight, a traveling salesman who repairs, a few yards off: he'd be the nearest
+    # vendor and need no hint, so this test leaves him out)
+    lua.execute("""
+      AGPS_NT_PACKED = AGPS_NS.NpcsPacked
+      AGPS_NS.NpcsPacked = tostring(AGPS_NT_PACKED):gsub("268238|Nordun Steadysight|[^\\n]*\\n?", "")
+      AGPS_NS.NearTravel.Forget()
+    """)
+    try:
+        G.QuickFindClick(lua.eval("{ kind = 'vendor', label = 'Vendor' }"))
+        assert _stop(ns) == "Tharynn Bouden"
+        _repair_hint_checks(at, lua, ns, G)
+    finally:
+        lua.execute("AGPS_NS.NpcsPacked = AGPS_NT_PACKED AGPS_NS.NearTravel.Forget()")
+
+
+def _repair_hint_checks(at, lua, ns, G):
     said = [m for m in _printed(lua) if "also repairs" in m]
     assert len(said) == 1, _printed(lua)
     # (none for a repair vendor picked)
