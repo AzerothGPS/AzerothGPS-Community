@@ -951,8 +951,8 @@ def instances_lua(cd: ClientData, built: list, log=print) -> str:
             c, x, y = inst.corpse
             # (its height where the game has one: GHOST_Z, item 185)
             gz = GHOST_Z.get(inst.map_id)
-            zs = f", {gz:.1f}" if gz is not None else ""
-            out.append(f"  ghost = {{ {c}, {x:.1f}, {y:.1f}{zs} }},")
+            gzs = f", {gz:.1f}" if gz is not None else ""
+            out.append(f"  ghost = {{ {c}, {x:.1f}, {y:.1f}{gzs} }},")
         out.append("  bosses = {")
         out += bl
         out.append("  } }")
