@@ -5712,9 +5712,11 @@ def test_the_minimap_draws_only_the_way_to_the_next_stop_on_the_players_level(ga
         seen = dict(lua.eval("AGPS_SEEN").items())
         assert seen.get("1:10001", 0) > 0 and seen.get("2:10001", 0) > 0 and seen.get("2:0", 0) > 0
         G.ClipCircle = lua.eval("function(f) return function(...) AGPS_CLIPS = AGPS_CLIPS + 1 return f(...) end end")(real)
+        G.lineMerge = False  # (a line a piece, to count them: item 247 merges a run in one look)
         n = G.UpdateMinimapRoute(True)
         assert n > 0 and lua.eval("AGPS_CLIPS") == seen["1:10001"]  # (was every one of them)
     finally:
+        G.lineMerge = True
         G.ClipCircle = real
         lua.execute("AGPS_MAP = AGPS_MAP_REAL AGPS_POS[1], AGPS_POS[2], AGPS_POS[3] = 2254.0, 293.0, 0 AGPS_T = AGPS_T + 1")
         N.Clear()

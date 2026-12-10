@@ -3860,6 +3860,16 @@ local function AddSeg(ax, ay, bx, by, c, w, a, keep, dotted, sub)
   end
   sg[1], sg[2], sg[3], sg[4], sg[5], sg[6], sg[7], sg[8], sg[9] = ax, ay, bx, by, c, w, a, keep or false, dotted or false
   sg[10] = sub or 0
+  -- (item 247: the route's own lines, G.segRoute set while it's drawn: sg[11] true, they may be merged and joined,
+  -- G.MergeSegs; sg[12] the UI units along the whole route to this line's start, so its dashes carry on from the line
+  -- before; sg[13], set by G.MergeSegs: a round join at its start)
+  local rt = G.segRoute
+  if rt then
+    sg[11], sg[12] = true, rt[1] + math.sqrt((ax - rt[2]) ^ 2 + (ay - rt[3]) ^ 2)
+  else
+    sg[11], sg[12] = false, nil
+  end
+  sg[13] = false
 end
 function G.DrawnSegs() return segPool, segN end -- (the tests: the last redraw's lines)
 -- The map's own, for the map editor (the dev addon's, through AzerothGPS_Extend; never shipped): the view drawn last,
@@ -4857,6 +4867,21 @@ function G.RouteSlopeLevel(route, part, i)
   end
   return G.SlopeLevel(part, i)
 end
+-- The yards cut off the start of a followed route's first part (Nav trims it to the player each step: G.RouteSlopeLevel's
+-- fullFirst, followIdx), 0 for any other: the route's yards along from where it was worked out, for dashes that stay put
+-- on the ground as the player walks (item 247).
+G.segRouteBuf = { 0, 0, 0 }
+function G.RouteTrimYards(route)
+  local full = route and route.fullFirst
+  local part = route and route.parts and route.parts[1]
+  if not (full and part and full ~= part and full.pts and part.pts and full.cont == part.cont) then return 0 end
+  local off = (route.followIdx or 1) - 1
+  local p = part.pts
+  if #full.pts - #p ~= 2 * off or #p < 4 then return 0 end
+  local c = G.SlopeEntry(full).cum[2 + off]
+  if not c then return 0 end
+  return c - math.sqrt((p[3] - p[1]) ^ 2 + (p[4] - p[2]) ^ 2)
+end
 -- `col` (a color index or { r, g, b }) for stretch `i` of `route`'s `part`, of `kind`: shaded by its slope.
 function G.SlopeColor(route, part, i, kind, col)
   if not (part and part.pts and i and G.SLOPE_KINDS[kind] and G.SlopeShadeOn()) then return col end
@@ -5004,15 +5029,143 @@ local function HideLine(l)
   end
 end
 
+-- The route's line drawn smooth at any zoom (item 247, Kooki3z 2026-12-09: zoomed out on a long route it looked
+-- low-res, notched at its turns and splotchy). The route's points are yards apart, so zoomed out its pieces were a
+-- pixel or less on the screen, each its own line: hundreds of sub-pixel lines, a notch at every turn where two lines'
+-- square ends meet, and each dotted piece starting its dash pattern afresh (a piece shorter than a dash drawn solid,
+-- a longer one cut off mid-gap: uneven blobs). Now, each redraw, on the redraw's own records (their colors, fades,
+-- dashes and floors already set, so those stay exactly as they were):
+-- * G.MergeSegs: a run of the route's lines that join end to start in the same look is drawn as one line where its
+--   points lie within MERGE_TOL_PX screen pixels of it (MERGE_SHORT_SHARE of the width for a line under
+--   MERGE_MIN_PX): zoomed out, a few long lines instead of many short ones (fewer lines placed: the redraw gets
+--   cheaper, never dearer), zoomed in the same lines as before. At most MERGE_RUN_MAX points a line (each point is
+--   checked against the line, a run's work bounded).
+-- * A round join (Media\LineJoin, a disc with soft edges) where two solid lines of the same look meet at a turn
+--   (sharper than JOIN_CAP_COS), the width of the line: no notch. Not under a faded line (alpha under JOIN_MIN_ALPHA:
+--   a disc over two faded lines' overlap would show as a darker dot), at most MAX_JOIN_CAPS a redraw.
+-- * Dotted lines' dashes placed by their UI units along the route (sg[12]), so they carry on across the points.
+-- * Every line's width snapped to whole screen pixels at the map's effective scale (ns.PixelsPerUnit).
+-- `/agps debug lines` switches the merging and joins off (G.lineMerge = false): the lines as before.
+G.MERGE_TOL_PX, G.MERGE_MIN_PX, G.MERGE_SHORT_SHARE = 0.6, 4, 0.35
+G.MERGE_RUN_MAX = 48
+G.JOIN_CAP_COS, G.JOIN_MIN_ALPHA, G.MAX_JOIN_CAPS = 0.995, 0.99, 600
+G.JOIN_TEXTURE = "Interface\\AddOns\\AzerothGPS\\Media\\LineJoin"
+G.lineMerge = true
+G.joinCaps, G.joinCapsUsed = {}, 0
+G.mergeVx, G.mergeVy = {}, {} -- (a run's points; reused)
+local function SameLook(s, t)
+  return s[5] == t[5] and s[6] == t[6] and s[7] == t[7] and s[8] == t[8] and s[9] == t[9] and s[10] == t[10]
+end
+-- pool[1..n] (AddSeg's records, UI units) with the route's runs merged in place, and each record's round join (sg[13])
+-- set; `ppu`: screen pixels per UI unit. Returns the new count.
+function G.MergeSegs(pool, n, ppu)
+  ppu = ppu or 1
+  local tol, minLen = G.MERGE_TOL_PX / ppu, G.MERGE_MIN_PX / ppu
+  local merge, runMax = G.lineMerge, G.MERGE_RUN_MAX
+  local vx, vy = G.mergeVx, G.mergeVy
+  local abs, sqrt = math.abs, math.sqrt
+  local out, i, prev = 0, 1, nil
+  while i <= n do
+    local s = pool[i]
+    local x1, y1, x2, y2 = s[1], s[2], s[3], s[4]
+    local j = i + 1
+    if s[11] and merge then
+      local nv, w = 0, s[6] or 1
+      while j <= n and nv < runMax do
+        local t = pool[j]
+        if not (t[11] and SameLook(s, t) and abs(t[1] - x2) < 0.01 and abs(t[2] - y2) < 0.01) then break end
+        local ex, ey = t[3], t[4]
+        local dx, dy = ex - x1, ey - y1
+        local L = sqrt(dx * dx + dy * dy)
+        if L < 1e-6 then break end
+        local lim = L < minLen and math.max(tol, w * G.MERGE_SHORT_SHARE) or tol
+        vx[nv + 1], vy[nv + 1] = x2, y2
+        local ok = true
+        for k = 1, nv + 1 do
+          local px, py = vx[k] - x1, vy[k] - y1
+          local along = (px * dx + py * dy) / L
+          if abs(px * dy - py * dx) / L > lim or along < -lim or along > L + lim then
+            ok = false
+            break
+          end
+        end
+        if not ok then break end
+        nv = nv + 1
+        x2, y2 = ex, ey
+        j = j + 1
+      end
+    end
+    out = out + 1
+    local o = pool[out]
+    if o ~= s then
+      for k = 5, 12 do o[k] = s[k] end
+      o[1], o[2] = x1, y1
+    end
+    o[3], o[4] = x2, y2
+    -- (a round join where it meets the line before at a turn: both the route's, solid, as wide and as strong, on the
+    -- same sublevel; in this line's color where the color changes there, a slope's shade or a stop's leg)
+    local cap = false
+    if merge and o[11] and not o[9] and prev and prev[11] and not prev[9] and prev[6] == o[6] and prev[7] == o[7]
+        and prev[8] == o[8] and prev[10] == o[10] and abs(prev[3] - x1) < 0.01 and abs(prev[4] - y1) < 0.01 then
+      local ax, ay, bx, by = prev[3] - prev[1], prev[4] - prev[2], x2 - x1, y2 - y1
+      local la, lb = sqrt(ax * ax + ay * ay), sqrt(bx * bx + by * by)
+      cap = la > 0 and lb > 0 and (ax * bx + ay * by) / (la * lb) < G.JOIN_CAP_COS
+    end
+    o[13] = cap
+    prev = o
+    i = j
+  end
+  return out
+end
+-- Round join `k` at (x, y) (UI units round the view's middle), `w` across, color `c`, alpha `a`, draw sublevel `sub`.
+function G.PlaceJoinCap(k, x, y, w, c, a, sub)
+  local t = G.joinCaps[k]
+  if not t then
+    t = lineLayer:CreateTexture(nil, "OVERLAY")
+    t:SetTexture(G.JOIN_TEXTURE)
+    G.joinCaps[k] = t
+  end
+  if t.agpsC ~= c or t.agpsA ~= a then
+    t:SetVertexColor(c[1], c[2], c[3], a)
+    t.agpsC, t.agpsA = c, a
+  end
+  if t.agpsCapW ~= w then
+    t:SetSize(w, w)
+    t.agpsCapW = w
+  end
+  if (t.agpsSub or 0) ~= sub then
+    t:SetDrawLayer("OVERLAY", sub)
+    t.agpsSub = sub
+  end
+  local e = G.LINE_EPS
+  if not t.agpsCapX or math.abs(t.agpsCapX - x) > e or math.abs(t.agpsCapY - y) > e then
+    t:ClearAllPoints()
+    t:SetPoint("CENTER", G.markLayer, "CENTER", x, y)
+    t.agpsCapX, t.agpsCapY = x, y
+  end
+  if not t.agpsShown then
+    t:Show()
+    t.agpsShown = true
+  end
+end
+-- `w` UI units snapped to whole screen pixels (at least one) at `ppu` pixels a unit.
+function G.SnapWidth(w, ppu)
+  return math.max(1, math.floor(w * ppu + 0.5)) / ppu
+end
+
 -- Draw segPool[1..n], each clipped to the map (a little past its edges).
 local function DrawLines(n, thickness, colors, alpha)
-  local nl, nd = 0, 0
+  local nl, nd, nc = 0, 0, 0
   local b = (canvas and canvas:GetWidth() or 800) / 2 + G.CLIP_PAD
+  local ppu = ns.PixelsPerUnit(lineLayer and lineLayer:GetEffectiveScale() or 1)
+  n = G.MergeSegs(segPool, n, ppu) -- (item 247: the route's lines merged and joined)
+  segN = n
   if G.center then n = G.CenterSplitSegs(segPool, n) end -- (the center map: faded to its round edge, G.CenterFade)
   for i = 1, n do
     local sg = segPool[i]
     local c = type(sg[5]) == "table" and sg[5] or colors[sg[5]] or colors[0] -- index or { r, g, b }
     local a = (sg[7] or alpha) * (sg[8] and 1 or fade) * (sg.centerFade or 1) -- (the center map's edge)
+    local w = G.SnapWidth(sg[6] or thickness, ppu)
     local x1, y1, x2, y2, cut = G.ClipSeg(sg[1], sg[2], sg[3], sg[4], b)
     local l
     if not x1 then
@@ -5025,10 +5178,11 @@ local function DrawLines(n, thickness, colors, alpha)
         l:SetTexture(DASH_TEXTURE, "REPEAT", "REPEAT")
         dashes[nd] = l
       end
-      Style(l, c, a, sg[6] or thickness, true)
-      -- (the dashes where they'd be on the whole line: they don't slide along it as the view moves)
+      Style(l, c, a, w, true)
+      -- (the dashes where they'd be on the whole line: they don't slide along it as the view moves; the route's from
+      -- its units along the whole route, sg[12], so they carry on from the line before, item 247)
       local full = math.sqrt((sg[3] - sg[1]) ^ 2 + (sg[4] - sg[2]) ^ 2)
-      local s0 = (full * cut / (DASH + GAP)) % 1
+      local s0 = (((sg[12] or 0) + full * cut) / (DASH + GAP)) % 1
       local reps = math.min(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / (DASH + GAP), G.MAX_DASH_REPEAT)
       if not l.agpsS0 or math.abs(l.agpsS0 - s0) > 0.01 or math.abs(l.agpsReps - reps) > 0.01 then
         l:SetTexCoord(s0, s0 + reps, 0, 1)
@@ -5041,7 +5195,12 @@ local function DrawLines(n, thickness, colors, alpha)
         l = lineLayer:CreateLine(nil, "OVERLAY")
         lines[nl] = l
       end
-      Style(l, c, a, sg[6] or thickness, false)
+      Style(l, c, a, w, false)
+      -- (a round join at its start, G.MergeSegs: where it meets the line before at a turn, its start on the map)
+      if sg[13] and cut == 0 and a >= G.JOIN_MIN_ALPHA and nc < G.MAX_JOIN_CAPS then
+        nc = nc + 1
+        G.PlaceJoinCap(nc, x1, y1, w, c, a, sg[10] or 0)
+      end
     end
     if l then
       PlaceLine(l, x1, y1, x2, y2)
@@ -5056,7 +5215,8 @@ local function DrawLines(n, thickness, colors, alpha)
   end
   for i = nl + 1, linesUsed do HideLine(lines[i]) end
   for i = nd + 1, dashesUsed do HideLine(dashes[i]) end
-  linesUsed, dashesUsed = nl, nd
+  for i = nc + 1, G.joinCapsUsed do HideLine(G.joinCaps[i]) end
+  linesUsed, dashesUsed, G.joinCapsUsed = nl, nd, nc
   G.PlaceStairGlyphs(n > 0 and G.stairGlyphN or 0) -- (no lines: none of the stairs' icons either)
   G.PlaceRoadEndGlow()
 end
@@ -7367,8 +7527,9 @@ function G.MinimapRouteColor(d)
   return N.StopLegColor(d, false) or G.MINIMAP_ROUTE_COLOR
 end
 G.MINIMAP_ROUTE_WIDTH = 3
+G.MINIMAP_JOIN_MIN_ALPHA = 0.9 -- (its roads at 0.95: joined round; its off-road walks at 0.6 not, item 247)
 G.MINIMAP_ROUTE_REACH = 0.72 -- (of the minimap's yards across, round the player: past its square's corner, sqrt(2) / 2)
-local mm ={ lines = {}, used = 0, draws = 0 }
+local mm ={ lines = {}, used = 0, draws = 0, recs = {}, caps = {} }
 -- the minimap's next stop hidden, its ring and badge with it (textures of their own on the minimap's frame)
 function G.HideMinimapStop()
   local t = mm.stop
@@ -7401,8 +7562,9 @@ function G.ClipCircle(x1, y1, x2, y2, r)
   if t0 >= t1 then return nil end
   return x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1
 end
-local function MinimapHide(from)
+local function MinimapHide(from, capFrom)
   for i = from, #mm.lines do mm.lines[i]:Hide() end
+  for i = capFrom or 1, #mm.caps do mm.caps[i]:Hide() end -- (its round joins, item 247)
 end
 -- The game's minimap square (a bug report, 2026-10-30: under EllesmereUI's square minimap the route stopped at a circle
 -- inside it): the option `minimapShape` ("round", "square"), else what the minimap addon says (GetMinimapShape, the
@@ -7478,44 +7640,90 @@ function G.UpdateMinimapRoute(force)
   G.waveLeft = G.SWIM_WAVE_MAX
   local Line
   local floorA = 1
+  -- (item 247: the pieces gathered as records first, G.MergeSegs' (sg[11]: may be merged, not a coil's or a wave's),
+  -- then merged, drawn and joined round at their turns, as on the map)
+  local recs, nr, tag = mm.recs, 0, true
   local function Piece(x1, y1, x2, y2, kind, c, swim)
     local ax, ay = G.MinimapPoint(px, py, x1, y1, yards, width, facing)
     local bx, by = G.MinimapPoint(px, py, x2, y2, yards, width, facing)
     local R = ns.Router
     if kind == R.KIND_DROP or kind == R.KIND_JUMP then -- (a jump: a coil, as on the map)
       local sx1, sy1, sx2, sy2 = G.ClipSeg(ax, ay, bx, by, rad + 4)
+      tag = false
       if sx1 then G.CoilLines(sx1, sy1, sx2, sy2, 3, 6, function(a, b, cc, d) Line(a, b, cc, d, 0, c) end) end
+      tag = true
       return
     end
     if swim then -- (a swim: wavy, Nav.SwimSpans)
       local total = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
       local sx1, sy1, sx2, sy2, t0 = G.ClipSeg(ax, ay, bx, by, rad + 4) -- (only what's on the minimap)
+      tag = false
       if sx1 then
         G.WaveLines(sx1, sy1, sx2, sy2, 1.5, 8, total * t0, total, function(a, b, cc, d) Line(a, b, cc, d, 0, c) end)
       end
+      tag = true
       return
     end
     Line(ax, ay, bx, by, kind, c)
   end
   function Line(ax, ay, bx, by, kind, c)
-    local cx1, cy1, cx2, cy2
-    if square then
-      cx1, cy1, cx2, cy2 = G.ClipSeg(ax, ay, bx, by, rad)
-    else
-      cx1, cy1, cx2, cy2 = G.ClipCircle(ax, ay, bx, by, rad)
+    nr = nr + 1
+    local sg = recs[nr]
+    if not sg then
+      sg = {}
+      recs[nr] = sg
     end
-    if not cx1 then return end
-    n = n + 1
-    local l = mm.lines[n]
-    if not l then
-      l = f:CreateLine(nil, "OVERLAY")
-      l:SetThickness(G.MINIMAP_ROUTE_WIDTH)
-      mm.lines[n] = l
+    sg[1], sg[2], sg[3], sg[4], sg[5], sg[6] = ax, ay, bx, by, c, G.MINIMAP_ROUTE_WIDTH
+    sg[7] = (kind == 0 and 0.95 or 0.6) * floorA -- (off the roads: fainter)
+    sg[8], sg[9], sg[10], sg[11], sg[12], sg[13] = true, false, 0, tag, nil, false
+  end
+  local function DrawRecs()
+    local nc = 0
+    local ppu = ns.PixelsPerUnit(f:GetEffectiveScale())
+    local w = G.SnapWidth(G.MINIMAP_ROUTE_WIDTH, ppu)
+    nr = G.MergeSegs(recs, nr, ppu)
+    for k = 1, nr do
+      local sg = recs[k]
+      local ax, ay, bx, by, c = sg[1], sg[2], sg[3], sg[4], sg[5]
+      local cx1, cy1, cx2, cy2
+      if square then
+        cx1, cy1, cx2, cy2 = G.ClipSeg(ax, ay, bx, by, rad)
+      else
+        cx1, cy1, cx2, cy2 = G.ClipCircle(ax, ay, bx, by, rad)
+      end
+      if cx1 then
+        n = n + 1
+        local l = mm.lines[n]
+        if not l then
+          l = f:CreateLine(nil, "OVERLAY")
+          mm.lines[n] = l
+        end
+        if l.agpsW ~= w then
+          l:SetThickness(w)
+          l.agpsW = w
+        end
+        l:SetColorTexture(c[1], c[2], c[3], sg[7])
+        l:SetStartPoint("CENTER", f, cx1, cy1)
+        l:SetEndPoint("CENTER", f, cx2, cy2)
+        l:Show()
+        -- (its round join, its start on the minimap: the line not cut there)
+        if sg[13] and cx1 == ax and cy1 == ay and sg[7] >= G.MINIMAP_JOIN_MIN_ALPHA then
+          nc = nc + 1
+          local t = mm.caps[nc]
+          if not t then
+            t = f:CreateTexture(nil, "OVERLAY")
+            t:SetTexture(G.JOIN_TEXTURE)
+            mm.caps[nc] = t
+          end
+          t:SetVertexColor(c[1], c[2], c[3], sg[7])
+          t:SetSize(w, w)
+          t:ClearAllPoints()
+          t:SetPoint("CENTER", f, "CENTER", ax, ay)
+          t:Show()
+        end
+      end
     end
-    l:SetColorTexture(c[1], c[2], c[3], (kind == 0 and 0.95 or 0.6) * floorA) -- (off the roads: fainter)
-    l:SetStartPoint("CENTER", f, cx1, cy1)
-    l:SetEndPoint("CENTER", f, cx2, cy2)
-    l:Show()
+    return nc
   end
   -- (only the route's chunks within the minimap's reach: G.EachSegmentNear; its reach the square's corner, half the
   -- width's diagonal, and each piece wholly past it on one side skipped before its guards and swims are looked at:
@@ -7540,7 +7748,8 @@ function G.UpdateMinimapRoute(force)
       Piece(x1, y1, x2, y2, kind, G.SlopeColor(r, part, i, kind, col)) -- (lighter uphill, darker downhill)
     end
   end)
-  MinimapHide(n + 1)
+  local nc = DrawRecs()
+  MinimapHide(n + 1, nc + 1)
   mm.used = n
   -- the next stop's marker: where it is, or on the edge toward it
   local d = N.dest
@@ -10536,7 +10745,7 @@ G.CENTER_PIECE_SHARE = 0.25 -- (a line's pieces in the faded ring: at most this 
 G.CENTER_MAX_PIECES = 24
 -- segPool[1..n] (DrawLines' records, pixels round the middle) with every line reaching the faded ring cut into pieces,
 -- each at its middle's fade (its alpha times it; none at 0): the new count. Lines inside it are left as they are.
-G.centerBuf = {} -- (the pieces, 11 values each: the record's 10 and its fade; reused, no table a piece)
+G.centerBuf = {} -- (the pieces, 14 values each: the record's 13 and its fade; reused, no table a piece)
 function G.CenterSplitSegs(pool, n)
   local R = canvas and (canvas:GetWidth() or 0) / 2 or 0
   if R <= 0 then return n end
@@ -10552,18 +10761,22 @@ function G.CenterSplitSegs(pool, n)
   end
   if not first then return n end
   local buf, m = G.centerBuf, 0
-  local function Put(sg, x1, y1, x2, y2, f)
-    local o = m * 11
+  -- (`at`: the share of the record's line before this piece, for its dashes' place along the route and its round join,
+  -- item 247: the first piece's only)
+  local function Put(sg, x1, y1, x2, y2, f, at)
+    local o = m * 14
     buf[o + 1], buf[o + 2], buf[o + 3], buf[o + 4] = x1, y1, x2, y2
-    for j = 5, 10 do buf[o + j] = sg[j] == nil and false or sg[j] end
-    buf[o + 11] = f
+    for j = 5, 11 do buf[o + j] = sg[j] == nil and false or sg[j] end
+    buf[o + 12] = sg[12] and sg[12] + at * math.sqrt((sg[3] - sg[1]) ^ 2 + (sg[4] - sg[2]) ^ 2) or false
+    buf[o + 13] = at == 0 and sg[13] or false
+    buf[o + 14] = f
     m = m + 1
   end
   for i = first, n do
     local sg = pool[i]
     local x1, y1, x2, y2 = sg[1], sg[2], sg[3], sg[4]
     if In(x1, y1, x2, y2) then
-      Put(sg, x1, y1, x2, y2, 1)
+      Put(sg, x1, y1, x2, y2, 1, 0)
     else
       local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
       local k = math.max(1, math.min(G.CENTER_MAX_PIECES, math.ceil(len / math.max(1, w * G.CENTER_PIECE_SHARE))))
@@ -10572,7 +10785,7 @@ function G.CenterSplitSegs(pool, n)
         local ax, ay = x1 + (x2 - x1) * a, y1 + (y2 - y1) * a
         local bx, by = x1 + (x2 - x1) * b, y1 + (y2 - y1) * b
         local f = G.CenterFade((ax + bx) / 2, (ay + by) / 2)
-        if f > 0.02 then Put(sg, ax, ay, bx, by, f) end
+        if f > 0.02 then Put(sg, ax, ay, bx, by, f, a) end
       end
     end
   end
@@ -10583,13 +10796,13 @@ function G.CenterSplitSegs(pool, n)
       sg = {}
       pool[i] = sg
     end
-    local o = q * 11
-    for j = 1, 10 do
+    local o = q * 14
+    for j = 1, 13 do
       local v = buf[o + j]
       if v == false and j >= 5 then v = nil end
       sg[j] = v
     end
-    sg.centerFade = buf[o + 11] < 1 and buf[o + 11] or nil -- (DrawLines: its alpha times it)
+    sg.centerFade = buf[o + 14] < 1 and buf[o + 14] or nil -- (DrawLines: its alpha times it)
   end
   return first + m - 1
 end
@@ -13672,6 +13885,7 @@ function G.Update()
   ns.PerfEnd("redraw: tiles", pt)
   pt = ns.PerfStart()
   segN = 0
+  G.segRoute = nil -- (item 247: nothing tagged as the route's till it's drawn, a failed redraw's left over too)
   G.stairGlyphN = 0
   G.DrawInsetFrames(cx, cy, rot, s)
   if G.RefreshFloorHint then G.RefreshFloorHint() end -- (the map editor's, the dev addon's: the floor the player is on)
@@ -13828,6 +14042,8 @@ function G.Update()
         if look and look.glow then AddSeg(ax, ay, bx, by, col, width * 2.6 + 2, 0.3 * fa, true, nil, legTop and legTop - 1) end -- (under it)
         local cx1, cy1, cx2, cy2, t0
         if swim or jump then cx1, cy1, cx2, cy2, t0 = G.ClipSeg(ax, ay, bx, by, swimBound) end
+        local rt = G.segRoute
+        if swim or jump then G.segRoute = nil end -- (a coil's or a wave's short lines: kept as they are, item 247)
         if jump and cx1 then -- (a jump: a solid coil, full strength; Kooki3z 2026-11-23)
           G.AddJumpSeg(cx1, cy1, cx2, cy2, jump[1], jump[2], col)
           G.CoilLines(cx1, cy1, cx2, cy2, G.JUMP_COIL_R + width * 0.25, G.JUMP_COIL_PX + width,
@@ -13850,14 +14066,20 @@ function G.Update()
           local vx, vy = bx - ax, by - ay
           local len = math.sqrt(vx * vx + vy * vy)
           local t, n = 0, 0
+          G.segRoute = nil -- (a line a dash: not merged)
           while t < len and n < 400 do
             local t2 = math.min(t + DASH, len)
             AddSeg(ax + vx * t / len, ay + vy * t / len, ax + vx * t2 / len, ay + vy * t2 / len, col, width, fa, true, nil, legTop)
             t, n = t2 + GAP, n + 1
           end
         end
+        G.segRoute = rt
       end
     end
+    -- (item 247: the route's lines tagged for G.MergeSegs, G.segRoute = { units along the whole route to this piece's
+    -- start, its start on the screen }; the yards a followed route's first part was trimmed by, G.RouteTrimYards, added,
+    -- so its dashes stay put on the ground as the player walks)
+    local segRoute, trimYd = G.segRouteBuf, G.RouteTrimYards(route)
     -- (only the chunks of the route near the view, however turned: G.EachSegmentNear)
     G.EachSegmentNear(route, viewCont, cx, cy, reach * 1.5 / s, function(x1, y1, x2, y2, kind, stop, partCont, along, _, _, part, i)
       if questing and stop == 1 then return end -- in the stop's quest area, spot reached: no way there
@@ -13869,6 +14091,8 @@ function G.Update()
       -- nowhere near the view: skip (no dashes, no line objects, no garbage)
       if (ax > reach and bx > reach) or (ax < -reach and bx < -reach) or (ay > reach and by > reach)
           or (ay < -reach and by < -reach) then return end
+      segRoute[1], segRoute[2], segRoute[3] = (along + trimYd) * s, ax, ay
+      G.segRoute = segRoute
       local style = ROUTE_STYLE[kind] or ROUTE_STYLE[1]
       legTop = multi and stop == 1 and G.ROUTE_TOP_SUB or nil
       local fk = floorKeys[partCont]
@@ -13944,6 +14168,7 @@ function G.Update()
         end
       end
     end)
+    G.segRoute = nil
     -- a flight master not learned yet by the route (Nav.LearnOnRoute): a brown line to it from the
     -- route, a detour (listed in the steps)
     -- (not `x, y = learn and ToContinent(...)`: `and` keeps only a call's first value, y was nil and

@@ -363,6 +363,11 @@ Command = function(msg)
       ns.GPS.dashTexture = not ns.GPS.dashTexture
       ns.Print("dotted route lines: " .. (ns.GPS.dashTexture and "textured (one line per leg)" or "a line per dash"))
       ns.GPS.Redraw()
+    elseif b == "lines" then
+      -- (item 247: the route's lines merged and joined at their turns, or each piece its own line as before)
+      ns.GPS.lineMerge = not ns.GPS.lineMerge
+      ns.Print("route lines: " .. (ns.GPS.lineMerge and "merged, round joins" or "a line per piece"))
+      ns.GPS.Redraw()
     elseif b == "layers" then
       ns.Print(ns.Layers.Describe())
     elseif b == "arrival" then

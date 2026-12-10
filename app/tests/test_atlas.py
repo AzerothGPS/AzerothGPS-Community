@@ -15,7 +15,7 @@ ATLAS = ADDON / "Atlas"
 REPO = ADDON.parents[1]
 IMAGES = {".tga", ".blp", ".png", ".jpg", ".jpeg", ".bmp", ".dds", ".webp", ".gif"}
 # AzerothGPS's own art (agps media and the hand-made icons): the only images outside the Atlas folder
-OWN_MEDIA = {"Dash.tga", "Device.tga", "Feather.tga", "MapMenu.tga", "Ship.tga", "Zeppelin.tga",
+OWN_MEDIA = {"Dash.tga", "LineJoin.tga", "Device.tga", "Feather.tga", "MapMenu.tga", "Ship.tga", "Zeppelin.tga",
               "MinimapClear.tga"}  # (an all-clear mask for the minimap: test_map_redraw.py checks it is)
 
 
