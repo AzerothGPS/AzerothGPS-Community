@@ -12,8 +12,10 @@ import pytest
 from test_map_redraw import MM_SETUP
 
 ROOT = Path(__file__).resolve().parents[2]
-SECTIONS = ["minimap", "route", "quests", "arrow", "cities", "gather", "pins", "search", "dungeon", "window"]  # (roads: gone,
-# 1.3.14; cities: 1.4.0)
+SECTIONS = ["minimap", "route", "quests", "arrow", "cities", "gather", "pins", "search", "saved", "nogo", "menu",
+            "dungeon", "window"]  # (roads: gone, 1.3.14; cities: 1.4.0; saved, nogo, menu: 1.4.10)
+VERSIONS = {"cities": "1.4.0", "saved": "1.4.10", "nogo": "1.4.10", "menu": "1.4.10"}  # (the others 1.2.0)
+UPDATED = {"search": "1.4.0", "route": "1.4.10", "quests": "1.4.10", "gather": "1.4.10"}
 
 # The player's side of the test, in Lua: a canonical text of any table (to compare before and after), the saved
 # variables as the game would write them, and what the player does at each step that waits for them.
@@ -210,6 +212,25 @@ SETUP = MM_SETUP + r"""
         ns.GPS.ApplySettings()
       end,
     } },
+    -- (1.4.10: Saved Routes, Map Layers > Route; the window's own buttons)
+    saved = {
+      [1] = function(ns) ns.SavedRoutes.Toggle(true) end, -- (Saved Routes clicked in Map Layers > Route)
+      [2] = function(ns)
+        ns.SavedRoutes.Window().box:SetText("Fishing trip")
+        ns.SavedRoutes.OnSave()
+      end,
+      [3] = function(ns) ns.SavedRoutes.OnLoad() end,
+    },
+    -- (1.4.10: No-Go Areas, Map Layers > Route's Draw a No-Go Area, then a loop dragged)
+    nogo = {
+      [1] = function(ns) Click(Quick("nogo")) end,
+      [2] = function(ns)
+        local G = ns.GPS
+        local x, y, level = ns.Tutorial.Here()
+        G.lasso = { cont = level, pts = { x + 200, y + 60, x + 260, y + 60, x + 260, y + 120, x + 200, y + 120 } }
+        G.FinishDrawing()
+      end,
+    },
     roads = {
       [2] = function(ns)
         Click(Quick("mapEdit"))
@@ -359,7 +380,8 @@ def test_the_sections_and_no_offer_at_login(tut):
     T = ns.Tutorial
     assert [s.id for s in T.SECTIONS.values()] == SECTIONS
     versions = {s.id: s.version for s in T.SECTIONS.values()}
-    assert versions == {s: ("1.4.0" if s == "cities" else "1.2.0") for s in SECTIONS}
+    assert versions == {s: VERSIONS.get(s, "1.2.0") for s in SECTIONS}
+    assert {s.id: s.updated for s in T.SECTIONS.values() if s.updated} == UPDATED
     # (2026-11-25: "Let's make the tutorials only on request from the Help section": the offer's code is gone)
     for gone in ("MaybePrompt", "PromptDue", "OnEnteringWorld", "ShowPrompt", "NewSections", "Offered", "NotNow"):
         assert T[gone] is None, gone
@@ -534,12 +556,12 @@ def test_the_quest_route_step_waits_for_the_button_when_there_are_quests(tut):
     assert sorted(names) == ["Example quest 1", "Example quest 2", "Example quest 3"]
     assert all(d.quest is None for d in ns.Nav.stops.values())
     # the other addons' line only with one of them loaded
-    assert len(list(T.run.steps.values())) == 2 and T.OtherAddons() is None
+    assert len(list(T.run.steps.values())) == 4 and T.OtherAddons() is None
     T.Exit()
     lua.execute("RXPG_ARROW = {} C_AddOns.IsAddOnLoaded = function(n) return n == 'TomTom' end")
     try:
         assert _ok(T.Start(lua.eval("{ 'quests' }"))) is True
-        assert len(list(T.run.steps.values())) == 3 and str(T.OtherAddons()) == "RestedXP Route and TomTom /way"
+        assert len(list(T.run.steps.values())) == 5 and str(T.OtherAddons()) == "RestedXP Route and TomTom /way"
     finally:
         lua.execute("RXPG_ARROW = nil C_AddOns.IsAddOnLoaded = function() return false end")
 
@@ -620,8 +642,9 @@ def test_the_sections_are_jumped_between_and_each_starts_from_the_players_own_st
     ns.db.tutorial.seen.route = "1.2.0"
     lua.globals().AGPS_CLICK(T.panel.list)
     rows = [str(b._text) for b in T.list.rows.values()]
-    assert T.list._shown and rows[1] == "Set a route (done)" and rows[2] == "Quest Route" and len(rows) == len(SECTIONS)
+    assert T.list._shown and rows[1] == "Set a route (updated)" and rows[2] == "Quest Route" and len(rows) == len(SECTIONS)
     assert rows[4] == "Ground, stairs and jumps (new)"  # (added after the newest one played, 1.4.0)
+    assert rows[SECTIONS.index("saved")] == "Saved Routes (new)" and rows[SECTIONS.index("nogo")] == "No-go areas (new)"
     lua.globals().AGPS_CLICK(T.list.rows[4])
     assert _where(ns) == ("arrow", 1) and T.list._shown is False
     # played on from there to the end: the sections after it, in order
@@ -856,7 +879,7 @@ def test_the_panel_says_where_it_is_and_points_at_the_control(tut):
     T, G = ns.Tutorial, ns.GPS
     assert _ok(T.Start(lua.eval("{ 'route', 'search' }"))) is True
     p = T.panel
-    assert str(p.progress._text) == "Set a route: step 1 of 6" and str(p.title._text) == "Place a stop"
+    assert str(p.progress._text) == "Set a route: step 1 of 7" and str(p.title._text) == "Place a stop"
     assert str(p.body._text) == "Double-click anywhere on the map to place a stop."
     assert [str(b._text) for b in (p.back, p.list, p.exit, p.next)] == ["Back", "Sections", "Exit Tutorial", "Skip Step"]
     assert p._strata == "FULLSCREEN_DIALOG" and T.glow._strata == "FULLSCREEN_DIALOG"  # (over the map opened out)
@@ -1229,3 +1252,211 @@ def test_the_section_list_marks_done_updated_and_new(tut):
     assert T.SectionLabel(sec("1.3.0"), lua.eval("{ route = '1.2.0' }")) == "X (new)"  # (added after the newest played)
     assert T.SectionLabel(sec("1.2.0"), lua.eval("{ route = '1.2.0' }")) == "X"  # (as old, not played: no mark)
     assert T.SectionLabel(sec("1.3.0"), lua.eval("{}")) == "X"  # (none played: nothing is new to them)
+
+
+# ---------------------------------------------------------------- 1.4.10's sections (item 268)
+
+def _db_list(lua, kind):
+    return lua.eval("AGPS_DUMP(AGPS_NS.db.%s or {})" % kind)
+
+
+def test_the_saved_routes_section_runs_and_its_practice_route_is_taken_off(tut):
+    # (1.4.10, item 268: Map Layers > Route > Saved Routes, SavedRoutes.lua. The player's own saved routes untouched; the
+    # one saved in the section is practice, gone as the tutorial moves on, after a /reload too)
+    lua, ns = tut
+    T, N, SR = ns.Tutorial, ns.Nav, ns.SavedRoutes
+    lua.execute("""
+      AGPS_NS.db.savedRoutes = { { name = "My herbs", made = 5, stops = { { x = 2100, y = 300, cont = 0 } } } }
+      AGPS_NS.Nav.SetStops({ { x = 2000, y = 400, cont = 0, name = "Mine" } }, false, "red")
+    """)
+    try:
+        before, own, unsaved = _state(lua), _db_list(lua, "savedRoutes"), ns.unsaved
+        for act in (True, False):
+            assert _ok(T.Start(lua.eval("{ 'saved' }"))) is True
+            assert _where(ns) == ("saved", 1) and T.Waits(T.run) and len(list(N.stops.values())) >= 2
+            _step(lua, ns, act)
+            assert _where(ns) == ("saved", 2) and T.SavedRoutesOpen()
+            _step(lua, ns, act)
+            # step 3: the route cleared, the practice route picked in the window, Load brings it back
+            assert _where(ns) == ("saved", 3) and len(list(N.stops.values())) == 0
+            practice = [e for e in ns.db.savedRoutes.values() if e.tutorial]
+            assert len(practice) == 1 and len(list(ns.db.savedRoutes.values())) == 2
+            assert str(practice[0].name) == ("Fishing trip" if act else "Example stop")
+            assert lua.eval("(AGPS_NS.SavedRoutes.Selected())") == lua.eval(
+                "(function() for i, e in ipairs(AGPS_NS.db.savedRoutes) do if e.tutorial then return i end end end)()")
+            assert str(ns.db.savedRoutes[1].name) == "My herbs" and ns.db.savedRoutes[1].tutorial is None
+            _step(lua, ns, act)
+            assert _where(ns) == ("saved", 4) and (len(list(N.stops.values())) >= 2 or not act)
+            _step(lua, ns, act)
+            assert _where(ns) == "card"
+            T.NextClicked()
+            assert SR.Window() is None or not T.SavedRoutesOpen()
+            after = _state(lua)
+            assert _diff(before[0], after[0]) is None and _diff(before[1], after[1]) is None
+            assert _db_list(lua, "savedRoutes") == own and ns.unsaved == unsaved
+        # a /reload in the middle: the practice route is taken off at the next login (T.RestoreSaved)
+        assert _ok(T.Start(lua.eval("{ 'saved' }"))) is True
+        _step(lua, ns, True)
+        _step(lua, ns, True)
+        assert len(list(ns.db.savedRoutes.values())) == 2
+        lua.execute("AGPS_NS.Tutorial.run = nil")  # (the session gone, its saved record left)
+        T.RestoreSaved()
+        assert _db_list(lua, "savedRoutes") == own and ns.db.tutorial.run is None
+        lua.execute("AGPS_NS.Tutorial.Ticker():Hide() AGPS_NS.Tutorial.ClearDemo()")
+    finally:
+        lua.execute("AGPS_NS.db.savedRoutes = nil")
+
+
+def test_the_no_go_section_runs_and_its_practice_area_is_taken_off(tut):
+    # (1.4.10, item 268: Map Layers > Route > Draw a No-Go Area, NoGo.lua. The player's own areas untouched; the one
+    # drawn in the section is practice)
+    lua, ns = tut
+    T, G, NG = ns.Tutorial, ns.GPS, ns.NoGo
+    lua.execute("AGPS_NS.db.noGo = { { cont = 0, pts = { 1000, 1000, 1050, 1000, 1050, 1050, 1000, 1050 }, time = 7 } }")
+    NG.Changed()
+    try:
+        before, own = _state(lua), _db_list(lua, "noGo")
+        for act in (True, False):
+            assert _ok(T.Start(lua.eval("{ 'nogo' }"))) is True
+            assert _where(ns) == ("nogo", 1) and T.Waits(T.run) and not G.drawMode
+            _step(lua, ns, act)
+            assert _where(ns) == ("nogo", 2) and G.drawMode and str(G.drawKind) == "nogo"
+            _step(lua, ns, act)
+            assert _where(ns) == ("nogo", 3) and not G.drawMode
+            areas = list(ns.db.noGo.values())
+            assert len(areas) == 2 and areas[0].tutorial is None and areas[1].tutorial is True
+            assert NG.Active(areas[1])  # (avoided, as any area is)
+            _step(lua, ns, act)
+            _step(lua, ns, act)
+            assert _where(ns) == "card"
+            T.NextClicked()
+            after = _state(lua)
+            assert _diff(before[0], after[0]) is None and _diff(before[1], after[1]) is None
+            assert _db_list(lua, "noGo") == own and not G.drawMode
+            assert len(list(NG.Lines(0).values())) > 0  # (the player's own still avoided)
+        # a loop too small ends the drawing: it's on again for the next try, nothing made
+        assert _ok(T.Start(lua.eval("{ 'nogo' }"))) is True
+        T.NextClicked()
+        lua.execute("""
+          local G = AGPS_NS.GPS
+          local x, y, level = AGPS_NS.Tutorial.Here()
+          G.lasso = { cont = level, pts = { x, y, x + 2, y, x + 2, y + 2 } }
+          G.FinishDrawing()
+        """)
+        T.Tick()
+        assert _where(ns) == ("nogo", 2) and G.drawMode and len(list(ns.db.noGo.values())) == 1
+        T.Exit()
+        assert not G.drawMode and _db_list(lua, "noGo") == own
+    finally:
+        lua.execute("AGPS_NS.db.noGo = nil")
+        NG.Changed()
+
+
+def test_the_quests_section_shows_the_quest_info_panel_and_puts_hidden_areas_back(tut):
+    # (1.4.10, item 268: the quest info panel, QuestPanel.lua, shown with one of the player's quests; a quest area
+    # hidden with a Shift-click during the tutorial is shown again after, as everything else)
+    lua, ns = tut
+    T, QP = ns.Tutorial, ns.QuestPanel
+    lua.execute("AGPS_OLD_LQ = AGPS_NS.Layers.LogQuests AGPS_NS.Layers.LogQuests = function() return { 783 } end")
+    try:
+        before = _state(lua)
+        assert _ok(T.Start(lua.eval("{ 'quests' }"))) is True
+        while _where(ns) != ("quests", 3):
+            _step(lua, ns, False)
+        assert str(T.panel.title._text) == "Quest info panel" and QP.IsShown() and QP.id == 783
+        assert lua.eval("AGPS_NS.Tutorial.target == AGPS_NS.QuestPanel.frame")
+        ns.Layers.ToggleQuestArea(783)  # (a Shift-click on its area)
+        _step(lua, ns, False)
+        assert _where(ns) == ("quests", 4) and not QP.IsShown()  # (closed on leaving the step)
+        assert str(T.panel.title._text) == "Hide a quest's area" and ns.Layers.QuestAreaHidden(783)
+        _play(lua, ns, False)
+        T.NextClicked()
+        assert not ns.Layers.QuestAreaHidden(783)
+        after = _state(lua)
+        assert _diff(before[0], after[0]) is None and _diff(before[1], after[1]) is None
+        # no quest in the log: the step only tells
+        lua.execute("AGPS_NS.Layers.LogQuests = function() return {} end")
+        assert _ok(T.Start(lua.eval("{ 'quests' }"))) is True
+        while _where(ns) != ("quests", 3):
+            _step(lua, ns, False)
+        assert not QP.IsShown() and str(T.panel.next._text) == "Next"
+        T.Exit()
+    finally:
+        lua.execute("AGPS_NS.Layers.LogQuests = AGPS_OLD_LQ")
+
+
+def test_the_route_section_ends_with_the_party_member_route(tut):
+    # (1.4.10, item 268: PartyFollow.lua, told: not every player is in a group)
+    lua, ns = tut
+    T = ns.Tutorial
+    assert _ok(T.Start(lua.eval("{ 'route' }"))) is True
+    while _where(ns) != ("route", 7):
+        _step(lua, ns, False)
+    assert str(T.panel.title._text) == "Route to a party member" and not T.Waits(T.run)
+    assert "/agps routeto" in str(T.panel.body._text) and len(list(ns.Nav.stops.values())) == 0
+    T.Exit()
+
+
+def test_the_map_menu_section_shows_icon_stack_and_keeps_it_only_when_ticked(tut):
+    # (1.4.10, item 268: Map Layers' Icon stack, IconSpread.lua, off by default: on for its step, kept when ticked)
+    lua, ns = tut
+    T, st = ns.Tutorial, ns.settings.gps
+    assert not st.iconStack
+    for keep in (False, True):
+        before = _state(lua)
+        assert _ok(T.Start(lua.eval("{ 'menu' }"))) is True
+        assert str(T.panel.title._text) == "Settings on a right-click" and not T.Waits(T.run)
+        _step(lua, ns, True)
+        assert str(T.panel.title._text) == "Tips" and "turns tips off" in str(T.panel.body._text)
+        _step(lua, ns, True)
+        assert str(T.panel.title._text) == "Icon stack" and st.iconStack is True and lua.eval("AGPS_NS.IconSpread.Stacking()")
+        box = T.panel.checks[1]
+        assert str(box.label._text) == "Icon stack" and box._shown
+        if keep:
+            box.GetChecked = lua.eval("function() return true end")
+            box._scripts.OnClick(box)
+        _step(lua, ns, True)
+        assert _where(ns) == "card"
+        T.NextClicked()
+        assert bool(st.iconStack) is keep
+        if not keep:
+            after = _state(lua)
+            assert _diff(before[0], after[0]) is None and _diff(before[1], after[1]) is None
+    st.iconStack = False
+
+
+def test_the_gather_section_tells_the_farming_bar_whole_zone_and_respawn_and_puts_the_session_back(tut):
+    # (1.4.10, item 268: FarmSession.lua's progress bar, FarmTarget.lua's whole zone with targets, the respawn time; the
+    # player's own farming session, kept with the route, comes back with it)
+    lua, ns = tut
+    T = ns.Tutorial
+    lua.execute("""
+      local x, y = 2254, 293
+      AGPS_NS.Nav.SetLoop({ { x = x + 30, y = y, cont = 0, name = "Peacebloom" }, { x = x, y = y + 40, cont = 0, name = "Silverleaf" } }, x, y)
+      AGPS_NS.CharDB().farm.nodes = 7
+    """)
+    try:
+        before = _state(lua)
+        farm = lua.eval("AGPS_DUMP(AGPS_NS.CharDB().farm)")
+        assert "[\"nodes\"]=7" in farm
+        assert _ok(T.Start(lua.eval("{ 'gather' }"))) is True
+        titles = []
+        for _ in range(8):
+            titles.append(str(T.panel.title._text))
+            _step(lua, ns, True)
+        assert titles[5:] == ["The progress bar", "Farm a whole zone", "Respawn time"]
+        assert _where(ns) == "card"
+        T.NextClicked()
+        assert lua.eval("AGPS_DUMP(AGPS_NS.CharDB().farm)") == farm
+        after = _state(lua)
+        assert _diff(before[0], after[0]) is None and _diff(before[1], after[1]) is None
+        # the whole zone's window, opened from the map menu meanwhile, closes with the section
+        assert _ok(T.Start(lua.eval("{ 'gather' }"))) is True
+        while _where(ns) != ("gather", 7):
+            _step(lua, ns, False)
+        lua.execute("AGPS_NS.Farm.ShowPlan({ pool = {}, rows = {}, start = function() end })")
+        assert lua.eval("AGPS_NS.Farm.TargetWindow():IsShown()")
+        T.Exit()
+        assert not lua.eval("AGPS_NS.Farm.TargetWindow():IsShown()")
+    finally:
+        lua.execute("AGPS_NS.Nav.Clear()")

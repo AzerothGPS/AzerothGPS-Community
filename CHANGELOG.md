@@ -22,6 +22,7 @@ For WoW Forever client 1.60.1 (interface 16001), build 71346: the map data is up
 - New option: Fly instead of a long walk lets a flight win when it is a few minutes slower than walking (Options > Routing).
 - Companion addons can show your route's length, clear a route they set (yours only after asking you), and show only their quests on the map.
 - Route to a party member: right-click or double-click their icon on the map (or /agps routeto), and the route follows them as they move.
+- The tutorial (Options > Help) covers Saved Routes, No-Go Areas, the quest info panel, routing to a party member, farming, map menu tips and Icon stack.
 - Farming routes: choose how long nodes you reached are skipped (5 to 30 minutes), and while a farming route runs the map shows only its nodes (idea from Gathering Guide Forever by cjber).
 - Farming routes: a progress bar in the directions shows your place in the loop, the nodes you gathered and how many an hour.
 - Farming routes: the map draws the whole loop, not just the next few stops (Show the whole farming loop, in Map icons).
