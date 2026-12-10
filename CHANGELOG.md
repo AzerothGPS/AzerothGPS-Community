@@ -68,6 +68,7 @@ For WoW Forever client 1.60.1 (interface 16001), build 71346: the map data is up
 - Saved Routes offers the last stop's place or NPC name, not a leveling guide step's text.
 - Collectors using the AzerothGPS Collector app no longer get the upload reminder at login after the app has sent their data.
 - With the GPS map in the game's world map, that window can be resized from its bottom-right corner again (the grip no longer hides under the quest log button).
+- With the GPS map in the game's world map, its window no longer flickers between two sizes or slows the game when another addon (such as Spoken Places) or the game sizes it.
 
 ## 1.4.9.3
 
