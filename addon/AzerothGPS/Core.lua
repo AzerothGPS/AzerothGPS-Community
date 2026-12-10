@@ -1,6 +1,10 @@
 -- AzerothGPS core: saved variables, settings, events, API probe.
 local addonName, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
+-- Features held for a later release (item 264, Kooki3z 2026-12-09): the Shopping List (Shopping*.lua) is 1.4.11's.
+-- Off, none of it loads (ns.Shopping stays nil): no button, Options section, reminder, slash command, events or town
+-- check. Its saved data (the list, its settings) is left as it is. The tests turn it on: gameharness.start(shopping=True).
+ns.FEATURE_SHOPPING = false
 
 ns.DEFAULTS = {
   gps = {

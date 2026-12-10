@@ -2,6 +2,23 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
+## 1.4.11 (planned: the Shopping List, held from 1.4.10)
+
+### New
+
+- Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.
+- Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
+- Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
+- Leaving town with your shopping list short: the directions say so, with a Shop First button.
+- Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
+- Shopping list: edit your list in its own window (Edit List in Options > Routing, Shift-click the Shopping List button, or /agps shop), with a search of what vendors sell.
+
+### Fixed
+
+- Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
+- Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
+- Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
+
 ## 1.4.10 (in progress)
 
 ### Added
@@ -21,14 +38,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Report a Problem is open to everyone: a volunteer online passes your report on, or copy it to our feedback page.
 - Turn boats, zeppelins or the Deeprun Tram off for all routes, and a "Permanent items only" option for teleports (Options > Routing).
 - New option: Fly instead of a long walk lets a flight win when it is a few minutes slower than walking (Options > Routing).
-- Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.
 - Companion addons can show your route's length, clear a route they set (yours only after asking you), and show only their quests on the map.
 - Route to a party member: right-click or double-click their icon on the map (or /agps routeto), and the route follows them as they move.
-- Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
-- Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
-- Leaving town with your shopping list short: the directions say so, with a Shop First button.
-- Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
-- Shopping list: edit your list in its own window (Edit List in Options > Routing, Shift-click the Shopping List button, or /agps shop), with a search of what vendors sell.
 
 ### Changed
 
@@ -45,10 +56,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Fixed
 
 - Typing in Search Places no longer stutters the game while a route is running.
-- Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
-- Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
-- The Shopping List and other windows opened from the map now close with the map instead of jumping to the screen's corner.
-- Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
+- Windows opened from the map now close with the map instead of jumping to the screen's corner.
 - RestedXP Route (and the other guide routes) no longer stays on an old step when the guide also sets TomTom waypoints.
 - Elite and enemy areas stay put on the map as you move, instead of changing shape.
 - Better German wording in the herb and ore finder, and counts grouped the way your language writes them (2.155).

@@ -11,7 +11,7 @@ WATER = 159  # Refreshing Spring Water
 
 @pytest.fixture(scope="module")
 def game():
-    lua, ns = start()
+    lua, ns = start(shopping=True)  # (the Shopping List held for 1.4.11 behind its gate, item 264: tested on)
     yield lua, ns
 
 

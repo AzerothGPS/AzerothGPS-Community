@@ -12,7 +12,7 @@ ARROW_1, ARROW_10, BULLET_1 = 2512, 2515, 2516
 
 @pytest.fixture(scope="module")
 def game():
-    lua, ns = start()
+    lua, ns = start(shopping=True)  # (the Shopping List held for 1.4.11 behind its gate, item 264: tested on)
     yield lua, ns
 
 

@@ -124,6 +124,8 @@ G.MENU_FLYOUTS = {
     run = function() if ns.Shopping then ns.Shopping.ShowWindow() end end }, keys = { "shopButton", "shopBank", "shopAutoBuy", "shopRepair", "shopReminder" }, page = "Routing",
     section = L["Shopping list"] },
 }
+-- (the Shopping List held for 1.4.11, item 264: no button, no flyout while ns.FEATURE_SHOPPING is off, Core.lua)
+if not ns.FEATURE_SHOPPING then G.MENU_FLYOUTS.shopList = nil end
 -- (buttons sharing another's flyout: the Map Style group is Map View's; the leveling guides' routes, Leveling guides)
 G.FLYOUT_ALIAS = { styles = "mapView", savedRoutes = "import", rxpRoute = "guides", zygorRoute = "guides", polestarRoute = "guides",
   questifyRoute = "guides", aprRoute = "guides", openxpRoute = "guides", flowupRoute = "guides",
