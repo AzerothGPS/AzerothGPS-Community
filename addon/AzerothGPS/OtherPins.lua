@@ -786,7 +786,7 @@ function OP.OnEnter(b)
       pcall(tip.SetPoint, tip, "BOTTOMLEFT", b, "TOPRIGHT", 0, 0)
       return
     end
-    pcall(tip.AddLine, tip, L["Double-click: add as a stop"], 0.4, 0.8, 1)
+    pcall(ns.TipAction, tip, L["Double-click: add as a stop"])
   end
   if Usable(o) and OP.QuestieTooltip(b) then
     Hint(GameTooltip)
@@ -834,7 +834,7 @@ function OP.OnEnter(b)
   tip:SetText(b.title or L["Another addon's map icon"], 1, 1, 1)
   local ref = OP.index and OP.index.refOf and OP.index.refOf[o] -- (the addon's name, when it registered by one)
   if type(ref) == "string" and ref ~= "" and not Secret(ref) and ref ~= b.title then tip:AddLine(ref, 0.6, 0.6, 0.6) end
-  tip:AddLine(L["Double-click: add as a stop"], 0.4, 0.8, 1)
+  ns.TipAction(tip, L["Double-click: add as a stop"])
   tip:Show()
 end
 

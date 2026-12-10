@@ -134,7 +134,7 @@ def test_shift_click_on_the_button_opens_the_window_and_a_plain_click_doesnt(sh)
         assert calls[1] == 1 and Sh.window._shown is True
     finally:
         lua.execute("AGPS_NS.Shopping.RouteClick = AGPS_SHOP_RC")
-    assert "Shift-click: edit your list." in Sh.ButtonTip()
+    assert "Shift-click: edit your list" in Sh.ButtonTip()
 
 
 def test_the_controllers_select_on_the_button_opens_the_window(sh):

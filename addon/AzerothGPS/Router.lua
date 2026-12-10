@@ -496,7 +496,7 @@ R.DROP_NOTES = 5000
 R.DROP_CELL = 8
 local notesNew, notesOld, dropNoteN = {}, {}, 0
 local function NoteCell(x, y) return math.floor(x / R.DROP_CELL) * 65536 + math.floor(y / R.DROP_CELL) end
-local function PutNote(x, y, dz)
+local function PutNote(x, y, dz, slope)
   local k = NoteCell(x, y)
   local b = notesNew[k]
   if not b then
@@ -505,53 +505,56 @@ local function PutNote(x, y, dz)
   end
   for _, e in ipairs(b) do
     if math.abs(e[1] - x) < 0.05 and math.abs(e[2] - y) < 0.05 then
-      e[3] = dz
+      e[3], e[4] = dz, slope or nil
       return
     end
   end
-  b[#b + 1] = { x, y, dz }
+  b[#b + 1] = { x, y, dz, slope or nil }
   dropNoteN = dropNoteN + 1
 end
-function R.NoteDrop(x, y, dz)
+-- (`slope`: the fall is down a steep hillside, not off a ledge: R.SlopeDrop)
+function R.NoteDrop(x, y, dz, slope)
   if not (x and y and dz) then return end
   if dropNoteN >= R.DROP_NOTES then notesOld, notesNew, dropNoteN = notesNew, {}, 0 end
-  PutNote(x, y, dz)
+  PutNote(x, y, dz, slope)
 end
--- The nearest noted drop within `yd` of (x, y) in notes `t`: dz, its distance squared, its point.
+-- The nearest noted drop within `yd` of (x, y) in notes `t`: dz, its distance squared, its point, whether a slope.
 local function Nearest(t, x, y, yd)
-  local best, bd, bx, by = nil, yd * yd, nil, nil
+  local best, bd, bx, by, sl = nil, yd * yd, nil, nil, nil
   local r = math.ceil(yd / R.DROP_CELL)
   local cx, cy = math.floor(x / R.DROP_CELL), math.floor(y / R.DROP_CELL)
   for i = cx - r, cx + r do
     for j = cy - r, cy + r do
       for _, e in ipairs(t[i * 65536 + j] or {}) do
         local d = (e[1] - x) ^ 2 + (e[2] - y) ^ 2
-        if d <= bd then best, bd, bx, by = e[3], d, e[1], e[2] end
+        if d <= bd then best, bd, bx, by, sl = e[3], d, e[1], e[2], e[4] end
       end
     end
   end
-  return best, bd, bx, by
+  return best, bd, bx, by, sl
 end
 -- ... the nearest noted within `yd` (the route trimmed to the player standing on the drop's top: its first point
 -- theirs; a point a few yards off where it was noted)
 function R.DropNear(x, y, yd)
   if not (x and y) then return nil end
-  local a, ad = Nearest(notesNew, x, y, yd)
-  local b, bd, bx, by = Nearest(notesOld, x, y, yd)
+  local a, ad, _, _, asl = Nearest(notesNew, x, y, yd)
+  local b, bd, bx, by, bsl = Nearest(notesOld, x, y, yd)
   if b and (not a or bd < ad) then
     if dropNoteN >= R.DROP_NOTES then notesOld, notesNew, dropNoteN = notesNew, {}, 0 end
-    PutNote(bx, by, b) -- (in use: kept)
-    return b
+    PutNote(bx, by, b, bsl) -- (in use: kept)
+    return b, bsl
   end
-  return a
+  return a, asl
 end
 -- A drop called out as a jump (Kooki3z 2026-11-23: "saying jump here really should be like 25 yd or more"): its
 -- step ("Jump down here"), the map's and the minimap's coil, only for a fall of JUMP_CALLOUT_YD or more, or one that
--- needs a fall spell (past Nav.PlainSafeDrop), or one whose fall isn't known; a smaller one is just part of the walk
+-- needs a fall spell (past Nav.PlainSafeDrop), or one whose fall isn't known; a smaller one, or one down a steep
+-- hillside under the safe drop (R.SlopeDrop: no ledge there, item 266), is just part of the walk
 -- (routed the same). `i`: a piece of the drop in pts/kinds (its top found back along it). A running jump always.
 R.JUMP_CALLOUT_YD = 25
 -- A drop's fall: the biggest noted along its whole run of KIND_DROP pieces (`i` any piece of it; each piece's top within
--- `yd`, default 8 as the steps find it, Turns.DROP_NOTE_YD), not only its first piece's; and the run's first piece.
+-- `yd`, default 8 as the steps find it, Turns.DROP_NOTE_YD), not only its first piece's; the run's first piece; and
+-- whether that biggest one was noted as down a slope (R.SlopeDrop).
 -- (Item 88, Kooki3z 2026-11-25, a mage by the Dun Algaz pass: the world grid's way off a cliff's rim is a step down of a
 -- few yards, then the fall itself, two drop pieces in a row. Read at the run's top alone, the 4 yd step, the 190 yd fall
 -- that only Slow Fall makes was a plain walk: drawn dotted, no cast step, till the player stood past the step.)
@@ -559,19 +562,39 @@ function R.DropFall(pts, kinds, i, yd)
   if not (pts and kinds and i) or kinds[i] ~= R.KIND_DROP then return nil, i end
   local j = i
   while j > 1 and kinds[j - 1] == R.KIND_DROP do j = j - 1 end
-  local best
+  local best, slope
   local k = j
   while kinds[k] == R.KIND_DROP and pts[2 * k] do
-    local dz = R.DropNear(pts[2 * k - 1], pts[2 * k], yd or 8)
-    if dz and (not best or dz > best) then best = dz end
+    local dz, sl = R.DropNear(pts[2 * k - 1], pts[2 * k], yd or 8)
+    if dz and (not best or dz > best) then best, slope = dz, sl end
     k = k + 1
   end
-  return best, j
+  return best, j, slope
+end
+-- Whether a fall of `dz` from (x1, y1) to where it lands, (x2, y2), is down a steep hillside, not off a ledge
+-- (item 266, Kooki3z 2026-12-09, Silverpine 50.3, 55.5: the world grid's 30 yd drop down 25 yd of hillside was drawn
+-- as a jump's coil, read as the route looping): the map's ground falls most of it (SLOPE_SHARE) along the way and never
+-- more than SLOPE_STEP_YD in a SLOPE_SAMPLE_YD step (a ledge's wall falls far more in one); the way across SLOPE_MIN_YD
+-- or more.
+R.SLOPE_MIN_YD, R.SLOPE_SAMPLE_YD, R.SLOPE_STEP_YD, R.SLOPE_SHARE = 8, 2, 3, 0.7
+function R.SlopeDrop(cont, x1, y1, x2, y2, dz)
+  local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+  if not (dz and len >= R.SLOPE_MIN_YD) then return false end
+  local n = math.ceil(len / R.SLOPE_SAMPLE_YD)
+  local top = R.GroundZ(cont, x1, y1)
+  if not top then return false end
+  local prev, low = top, top
+  for k = 1, n do
+    local z = R.GroundZ(cont, x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n)
+    if not z or prev - z > R.SLOPE_STEP_YD * len / n / R.SLOPE_SAMPLE_YD then return false end
+    prev, low = z, math.min(low, z)
+  end
+  return top - low >= R.SLOPE_SHARE * dz
 end
 function R.JumpCalledOut(pts, kinds, i)
   if not (pts and kinds) or kinds[i] ~= R.KIND_DROP then return true end
-  local dz = R.DropFall(pts, kinds, i)
-  if not dz or dz >= R.JUMP_CALLOUT_YD then return true end
+  local dz, _, slope = R.DropFall(pts, kinds, i)
+  if not dz or (dz >= R.JUMP_CALLOUT_YD and not slope) then return true end
   local N = ns.Nav
   return N and N.PlainSafeDrop and dz > N.PlainSafeDrop() + 0.5 or false
 end

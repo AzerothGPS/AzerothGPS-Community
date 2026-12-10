@@ -110,8 +110,9 @@ end
 function S.Desc(r)
   if r.desc then return r.desc end
   local b = Builtin(r)
-  if b and b.sub then return L["Click for arrows or bullets. Right-click: the search, nearest first."] end
-  return L["Click: a stop at the nearest. Right-click: the search, nearest first."]
+  -- (its click and right-click lines in the tooltips' action blue, item 260)
+  return ns.TipActionText((b and b.sub and L["Click: arrows or bullets"] or L["Click: a stop at the nearest"]) .. "\n"
+    .. L["Right-click: the search, nearest first"])
 end
 function S.Icon(r)
   if r.icon then return r.icon end

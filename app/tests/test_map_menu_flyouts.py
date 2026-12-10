@@ -373,11 +373,11 @@ def _hover_lines(lua, b):
 def test_every_map_menu_button_says_right_click_in_its_tooltip(g):
     # (Kooki3z on live 2026-12-06: "Search Places is missing right click for settings tooltip"; Import and Share was too)
     lua, ns = g
-    want = str(ns.L["Right-click for its settings."])
+    want = str(ns.L["Right-click: its settings"])
     for sid in _menu_ids(ns):
         lines = _hover_lines(lua, _button(ns, sid))
         if sid == "questRoute":  # (its own right-click: the toggle icons)
-            assert str(ns.L["Right-click to choose how it routes."]) in lines
+            assert str(ns.L["Right-click: choose how it routes"]) in lines
         else:
             assert want in lines, sid
 
@@ -538,7 +538,7 @@ def test_the_map_menu_buttons_right_click_opens_map_view(g):
     _map_button_right_click_opens_map_view(lua, ns)
     # and its tooltip says so
     lines = _hover_lines(lua, ns.GPS.mapButton)
-    assert str(ns.L["Right-click for map view settings."]) in lines
+    assert str(ns.L["Right-click: map view settings"]) in lines
 
 
 def test_the_map_menu_buttons_right_click_in_world_map_mode(g):
@@ -730,7 +730,7 @@ def test_draw_a_farming_areas_right_click_stays_its_whole_zone_and_its_group_kee
       return out
     end""")
     said = list(lines(farm.button).values())
-    assert "Right-click: route every node in this zone." in said and "Right-click for its settings." not in said
+    assert "Right-click: route every node in this zone." in said and "Right-click: its settings" not in said
     _open_farm_button(lua, ns)
     _right_click(_button(ns, "gather"))
     assert G.MenuFlyoutOpen() and str(G.menuFlyout.fid) == "gather"

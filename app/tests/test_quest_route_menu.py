@@ -210,7 +210,7 @@ def test_the_tooltips_name_say_what_and_on_or_off(menu):
     try:
         b = _qr(ns)
         b._scripts.OnEnter(b)
-        assert ("line", "Right-click to choose how it routes.") in lines
+        assert ("line", "Right-click: choose how it routes") in lines
         _right_click(ns)
         for way, name, on in (("fastest", "Fastest order", True), ("turnins", "Turn-ins only", False)):
             lines.clear()

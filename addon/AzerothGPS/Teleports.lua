@@ -243,6 +243,9 @@ function T.Home()
   end
   return NamedHome(bind)
 end
+-- A place by its name (a guide's "Hearth to Freewind Post": where that hearth lands), as the bind's: { cont, x, y,
+-- name }, or nil.
+function T.Place(name) return NamedHome(name) end
 function NamedHome(bind)
   if not bind or bind == "" then return nil end
   -- the inn's building (bind locations are often an inn's own name), then a place name

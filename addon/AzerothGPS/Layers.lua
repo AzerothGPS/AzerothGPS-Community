@@ -69,6 +69,21 @@ Lay.NODE_ITEMS = {
   ["Ooze Covered Thorium Vein"] = 10620, ["Ooze Covered Rich Thorium Vein"] = 10620, ["Hakkari Thorium Vein"] = 10620,
   ["Small Obsidian Chunk"] = 22202, ["Large Obsidian Chunk"] = 22203,
 }
+-- The node variants that give the same thing at the same skill, one row in Find Herbs and Ore under the plain node's
+-- name (asked 2026-12-09, item 258: "Ooze Covered Rich Thorium Vein 275" and "Rich Thorium Vein 275" listed apart):
+-- { [variant] = plain name }. Grouped by NODE_ITEMS' item and NODE_SKILL's skill (app/tests/test_node_variants.py
+-- checks every group against them); a different skill stays its own row (Small Thorium 245, Rich Thorium 275).
+-- WoW Forever's own (not in NODE_ITEMS): Poor Copper Vein (Copper Ore, 1) and Stunted Silverleaf (Silverleaf, 1).
+-- A picked variant saved before 1.4.10 is read as its plain name's row (Lay.NodeFilter).
+Lay.NODE_VARIANTS = {
+  ["Poor Copper Vein"] = "Copper Vein", ["Stunted Silverleaf"] = "Silverleaf",
+  ["Ooze Covered Silver Vein"] = "Silver Vein", ["Ooze Covered Gold Vein"] = "Gold Vein",
+  ["Ooze Covered Mithril Deposit"] = "Mithril Deposit", ["Ooze Covered Truesilver Deposit"] = "Truesilver Deposit",
+  ["Ooze Covered Thorium Vein"] = "Small Thorium Vein", ["Ooze Covered Rich Thorium Vein"] = "Rich Thorium Vein",
+  ["Hakkari Thorium Vein"] = "Rich Thorium Vein",
+}
+-- A node's row in Find Herbs and Ore: its plain node's name for a variant, else its own.
+function Lay.NodeBase(name) return Lay.NODE_VARIANTS[name] or name end
 Lay.LOOT_AFTER_GATHER = 5 -- seconds after a gathering cast its loot window is that node's
 local function SpellName(id) return ns.SpellName and ns.SpellName(id) end -- Core.lua
 local function SpellIcon(id) return ns.SpellIcon and ns.SpellIcon(id) end
@@ -342,7 +357,7 @@ function Lay.NodesWhere(cont, inside, kinds, names, anySkill)
   local db = DB()
   local avail = not anySkill and Lay.AvailableOnly() -- (Available on: only those the character's skill gathers)
   for _, n in ipairs(db and db[cont] or {}) do
-    if (not kinds or kinds[n[4]]) and (not names or names[n[3]]) and Lay.IsNode(n)
+    if (not kinds or kinds[n[4]]) and (not names or names[n[3]] or names[Lay.NodeBase(n[3])]) and Lay.IsNode(n)
         and (not avail or Lay.CanGather(n[3], n[4])) and inside(n[1], n[2]) then
       out[#out + 1] = { x = n[1], y = n[2], cont = cont, name = n[3], tex = Lay.NodeIcon(n[4], n[3]) }
     end
@@ -538,10 +553,23 @@ end
 
 -- The herbs and veins picked in Find Herbs and Ore (asked 2026-11-06: search for particular herbs or veins, only
 -- theirs on the map): { [name] = true }, or nil when none are picked (every one shown). `gps.nodeFilter`.
+-- A variant picked before 1.4.10 (its own row then) is its plain name's row now: mapped once per filter table.
+local baseFilter -- (the nodeFilter table last mapped)
 function Lay.NodeFilter(st)
   st = st or ns.settings.gps
   local f = st and st.nodeFilter
   if type(f) ~= "table" or next(f) == nil then return nil end
+  if f ~= baseFilter then
+    local old = {}
+    for name in pairs(f) do
+      if Lay.NODE_VARIANTS[name] then old[#old + 1] = name end
+    end
+    for _, name in ipairs(old) do
+      f[Lay.NODE_VARIANTS[name]] = f[Lay.NODE_VARIANTS[name]] or f[name]
+      f[name] = nil
+    end
+    baseFilter = f
+  end
   return f
 end
 
@@ -551,7 +579,7 @@ function Lay.NodeShown(name, kind, st, kinds, filter)
   kinds = kinds or Lay.VisibleKinds(st)
   if not kinds[kind] then return false end
   filter = filter or Lay.NodeFilter(st)
-  if filter and filter[name] ~= true then return false end
+  if filter and filter[name] ~= true and filter[Lay.NodeBase(name)] ~= true then return false end
   if Lay.AvailableOnly(st) and not Lay.CanGather(name, kind) then return false end -- (Available: their skill's only)
   return true
 end
@@ -562,11 +590,12 @@ end
 function Lay.PickAvailableBut(name)
   local st = ns.settings.gps
   local f = {}
+  name = name and Lay.NodeBase(name)
   for n, kind in pairs(nodeKind) do
-    if n ~= name and Lay.CanGather(n, kind) then f[n] = true end
+    if Lay.NodeBase(n) ~= name and Lay.CanGather(n, kind) then f[Lay.NodeBase(n)] = true end
   end
   for n, kind in pairs(Learned() or {}) do
-    if n ~= name and Lay.CanGather(n, kind) then f[n] = true end
+    if Lay.NodeBase(n) ~= name and Lay.CanGather(n, kind) then f[Lay.NodeBase(n)] = true end
   end
   st.nodeFilter = f
   Lay.SetNodeFilter(nil, true) -- (drawn again, the finder and buttons refreshed)
@@ -578,7 +607,11 @@ function Lay.SetNodeFilter(name, on)
   if name == nil then
     if not on then st.nodeFilter = {} end
   else
+    name = Lay.NodeBase(name) -- (a variant: its plain node's row, every variant with it)
     st.nodeFilter[name] = on and true or nil
+    for v, base in pairs(Lay.NODE_VARIANTS) do
+      if base == name then st.nodeFilter[v] = nil end
+    end
     local kind = on and Lay.NodeKind(name)
     if kind == "herb" then st.layerHerbs = true elseif kind == "ore" then st.layerOre = true end
   end
@@ -596,6 +629,8 @@ end
 -- 2026-11-19: "auto filter the list to show what would be selected"): only those the skill gathers, each `checked`
 -- (shown on the map) unless others are picked.
 -- `onlyKind`: "herb" or "ore" for those only (the finder's round buttons, Lay.finderKind).
+-- Variants (Lay.NODE_VARIANTS) are one row under the plain name: `count` all of theirs, `variants` their names (sorted,
+-- for its tooltip), found by any of their names.
 function Lay.NodeNames(query, onlyKind)
   local q = (query or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
   local counts, kinds = {}, {}
@@ -609,13 +644,33 @@ function Lay.NodeNames(query, onlyKind)
   local filter = Lay.NodeFilter() or {}
   local avail = Lay.AvailableOnly()
   local none = next(filter) == nil
-  local out = {}
+  local rows, out = {}, {}
   for name, kind in pairs(kinds) do
+    local base = Lay.NodeBase(name)
+    if kinds[base] ~= kind then base = name end -- (a plain name of another kind: never, but its own row then)
+    local r = rows[base]
+    if not r then
+      r = { name = base, kind = kind, count = 0 }
+      rows[base] = r
+    end
+    r.count = r.count + (counts[name] or 0)
+    if base ~= name then
+      r.variants = r.variants or {}
+      r.variants[#r.variants + 1] = name
+    end
     local i = q == "" and 1 or name:lower():find(q, 1, true)
-    if i and (not onlyKind or kind == onlyKind) and (not avail or Lay.CanGather(name, kind)) then
-      local picked = filter[name] == true
-      out[#out + 1] = { name = name, kind = kind, count = counts[name] or 0, picked = picked,
-        checked = picked or (avail and none), icon = Lay.NodeIcon(kind, name), starts = i == 1 }
+    if i then
+      r.match = true
+      if i == 1 then r.starts = true end
+    end
+  end
+  for base, r in pairs(rows) do
+    local kind = r.kind
+    if r.match and (not onlyKind or kind == onlyKind) and (not avail or Lay.CanGather(base, kind)) then
+      local picked = filter[base] == true
+      if r.variants then table.sort(r.variants) end
+      out[#out + 1] = { name = base, kind = kind, count = r.count, picked = picked, variants = r.variants,
+        checked = picked or (avail and none), icon = Lay.NodeIcon(kind, base), starts = r.starts == true }
     end
   end
   -- (by the skill each needs, lowest first, asked 2026-11-19; then by name)
@@ -3873,7 +3928,18 @@ function Lay.ShowNodeFinder()
         if e.checked and not e.picked then return Lay.PickAvailableBut(e.name) end -- (Available's own tick taken off)
         Lay.SetNodeFilter(e.name, not e.picked)
       end)
-      r:SetScript("OnEnter", function(self) f.PadHighlight(offset + self.index) end)
+      r:SetScript("OnEnter", function(self)
+        f.PadHighlight(offset + self.index)
+        -- (a merged row: its variants named, item 258)
+        local e = self.entry
+        if e and e.variants then
+          GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+          GameTooltip:SetText(e.name, 1, 1, 1)
+          GameTooltip:AddLine(Format(L["Also: %s"], table.concat(e.variants, ", ")), nil, nil, nil, true)
+          GameTooltip:Show()
+        end
+      end)
+      r:SetScript("OnLeave", GameTooltip_Hide)
       rows[i] = r
     end
     local status = f:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")

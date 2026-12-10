@@ -103,12 +103,49 @@ function R.CurrentStops()
   return out
 end
 
--- The name offered: the route's last stop's ("Razor Hill"), else "Route"; " (2)" and on when it's taken.
+-- The zone's name at a stop (the game's own, in its language; else Data/Maps.lua's), or "".
+local function ZoneName(d)
+  local Ro = ns.Router
+  local id = Ro and Ro.ZoneAt and d.cont and Ro.ZoneAt(d.cont, d.x, d.y)
+  if not id or id == 0 then return "" end
+  local ok, info = pcall(function() return C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(id) end)
+  local name = ok and type(info) == "table" and info.name or (ns.Maps and ns.Maps[id] and ns.Maps[id].name)
+  return R.CleanName(name)
+end
+
+-- A route stop's place name for the name offered: its own; a leveling guide's stop is named by its step's text
+-- ("Enter the SFK Instance portal. Zone in": item 266, Kooki3z 2026-12-09), so its NPC's name, else its zone's,
+-- else "".
+function R.PlaceName(d)
+  if type(d) ~= "table" then return "" end
+  local N = ns.Nav
+  if not (N and N.IsGuideStop and N.IsGuideStop(d)) then return R.CleanName(d.name) end
+  local npc = R.CleanName(d.npcName)
+  if npc ~= "" then return npc end
+  return ZoneName(d)
+end
+
+-- The name offered in the name box: the route's last stop's place ("Razor Hill"; R.PlaceName), " (2)" and on when it's
+-- taken; "" when it has none.
+function R.SuggestedName()
+  local last
+  for _, d in ipairs(ns.Nav and ns.Nav.stops or {}) do
+    if not d.corpse and R.CleanStop(d) then last = d end
+  end
+  local base = R.PlaceName(last)
+  if base == "" then return "" end
+  return R.Unique(base)
+end
+
+-- The name a route's saved under with none typed: the one offered, else "Route" (" (2)" and on when it's taken).
 function R.DefaultName()
-  local stops = R.CurrentStops()
-  local last = stops[#stops]
-  local base = R.CleanName(last and last.name or "")
-  if base == "" then base = L["Route"] end
+  local name = R.SuggestedName()
+  if name ~= "" then return name end
+  return R.Unique(L["Route"])
+end
+
+-- `base`, or `base` " (2)" and on when it's taken.
+function R.Unique(base)
   local name, n = base, 1
   while R.Find(name) do
     n = n + 1
@@ -492,7 +529,7 @@ local function Build()
   function f.Ready()
     f.renaming = nil
     box:SetText("")
-    ph:SetText(#R.CurrentStops() > 0 and R.DefaultName() or "")
+    ph:SetText(#R.CurrentStops() > 0 and R.SuggestedName() or "")
     ph:Show()
     save:SetEnabled(true)
     Say(#R.CurrentStops() == 0 and L["Set a route to save it here."] or "")

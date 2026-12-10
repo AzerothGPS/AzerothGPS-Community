@@ -637,7 +637,14 @@ local function UpdateText(px, py, cont)
     -- item 206: the guide's route stays on, said so instead of no route)
     path, maneuvers = nil, nil
     arrow:Hide()
-    line1:SetText(L["|cff9d9d9dWaiting for the guide's next step|r"])
+    -- (its step with no place to go said as itself, a hearth's with the hearthstone's icon in the arrow's place; just
+    -- the picture, no button: nothing protected from here, item 262/263. Nav's N.GuideNoPlace)
+    local gs = N.guideStep
+    line1:SetText(gs and ("|cffffd100" .. gs.text .. "|r") or L["|cff9d9d9dWaiting for the guide's next step|r"])
+    if gs and gs.icon then
+      useIcon:SetTexture(gs.icon)
+      useIcon:Show()
+    end
     line2:SetText(N.guideWaiting)
     line3:SetText("")
     line4:SetText("")

@@ -752,8 +752,8 @@ end
 function MX.CloseTip(owner)
   GameTooltip:SetOwner(owner, "ANCHOR_TOP")
   GameTooltip:SetText(L["Height profile"], 1, 1, 1)
-  GameTooltip:AddLine(L["Click: hide it for this route."], nil, nil, nil, true)
-  GameTooltip:AddLine(L["Shift-click: turn it off (Options > Map)."], nil, nil, nil, true)
+  ns.TipAction(GameTooltip, L["Click: hide it for this route."], true)
+  ns.TipAction(GameTooltip, L["Shift-click: turn it off (Options > Map)."], true)
   GameTooltip:Show()
 end
 MX.COLORS = { up = { 0.45, 1, 0.45 }, down = { 1, 0.65, 0.25 }, flat = { 0.75, 0.85, 1 }, jump = { 1, 0.4, 0.15 } }

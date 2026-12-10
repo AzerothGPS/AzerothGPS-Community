@@ -397,7 +397,8 @@ function Sh.ButtonClick()
   Sh.OpenList()
 end
 function Sh.ButtonTip()
-  return L["Routes to the vendors for what's missing from your shopping list: food, water, ammo, reagents and anything else you keep stocked. The list and its settings: Options > Routing > Shopping list. Shown in town."] .. "\n" .. L["Shift-click: edit your list."]
+  -- (its action line in the tooltips' action blue, item 260; "Right-click: its settings" under it, G.AddRightClickTip)
+  return L["Routes to the vendors for what's missing from your shopping list: food, water, ammo, reagents and anything else you keep stocked. Shown in town."] .. "\n" .. ns.TipActionText(L["Shift-click: edit your list"])
 end
 
 ---------------------------------------------------------------------------------------------------------- the page

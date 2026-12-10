@@ -43,6 +43,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Changed
 
+- Tooltips show every click, drag and controller hint (Shift-click, Right-click, Double-click and more) in the same light blue as the map's quest tooltips.
+- Find Herbs and Ore lists node variants that give the same thing at the same skill (like Ooze Covered Rich Thorium Vein) under one name, with their counts added up.
 - Quick Find and Search Places pick the nearest service by travel time, not straight-line distance, and point out a better trainer or a vendor that also repairs close by.
 - Routes go round enemy camps far above your level, and lean a little away from camps at your level (less the more you favor shortcuts).
 - While you follow a route, the whole trip is checked again every few seconds and switches only when another way is clearly faster (a tenth of the trip left, or 30 seconds).
@@ -55,6 +57,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- Guide routes no longer stay on the last step's target for a step with no place: a hearth step says "Use your Hearthstone" (or routes home while it's on cooldown), "Fly to" goes to the flight master, and train or craft steps show their text.
 - The route line stays smooth when you zoom out on a long route: no gaps at turns, even dashes, crisp width.
 - No more "AzerothGPS tried to call the protected function" error when turning in a quest during a fight with a route to the quest giver.
 - Typing in Search Places no longer stutters the game while a route is running.
@@ -68,7 +71,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 - "Risk enemy territory?" says the real time the shortcut saves, not the route planner's weighted estimate.
 - Camp Taurajo: routes leave the tents by their doors, not through the walls.
 - Booty Bay: routes to Gringer and Krazek climb to their platform instead of ending on the floor under them.
+- Roguefeather Den (Thousand Needles): routes out follow the tunnel to its opening instead of going straight through the rock.
 - Russian, Brazilian Portuguese, Traditional Chinese, Mexican Spanish and Korean text now uses the game's own words for banker, stable master, auctioneer and innkeeper.
+- A steep hillside walked down is no longer drawn as a jump coil or called "Jump down here" (Silverpine and elsewhere).
+- Saved Routes offers the last stop's place or NPC name, not a leveling guide step's text.
 - Collectors using the AzerothGPS Collector app no longer get the upload reminder at login after the app has sent their data.
 
 ## 1.4.9.3

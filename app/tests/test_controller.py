@@ -677,7 +677,7 @@ def test_x_on_the_map_menu_button_opens_map_view(pad):
         lua.execute("GameTooltip.AddLine = AGPS_MB_ADD")
     want = str(lua.eval("function(f, a) return string.format(f, a) end")(ns.L["%s: map view settings."],
                                                                             P.ActionLabel("remove")))
-    assert want in tip and str(ns.L["Right-click for map view settings."]) not in tip, tip
+    assert want in tip and str(ns.L["Right-click: map view settings"]) not in tip, tip
 
 
 def test_x_on_the_map_menu_button_opens_map_view_in_world_map_mode(pad):

@@ -204,7 +204,7 @@ def test_available_lists_only_what_shows_ticked_and_show_all_turns_it_off(game):
     f.box.SetText(f.box, "")
     f.Refresh()
     rows = _rows(f)
-    assert sorted(n for n, _ in rows) == ["Earthroot", "Mageroyal", "Peacebloom", "Silverleaf", "Stunted Silverleaf"]
+    assert sorted(n for n, _ in rows) == ["Earthroot", "Mageroyal", "Peacebloom", "Silverleaf"]  # (Stunted Silverleaf: in Silverleaf's row, item 258)
     assert all(t for _, t in rows)  # (each shown on the map: ticked)
     assert "skill can gather" in str(f.status._text)
     assert f.showAll._enabled is not False

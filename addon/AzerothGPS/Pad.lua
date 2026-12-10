@@ -1674,24 +1674,14 @@ function Pad.RouteTip(m, h)
   local g = G()
   GameTooltip:SetOwner(m, "ANCHOR_RIGHT")
   if not h then
-    GameTooltip:SetText((ns.Format or string.format)(L["%s: %s"], Pad.ActionIcon("menu"), L["Undo"]), 0.4, 0.8, 1)
+    ns.TipActionTitle(GameTooltip, (ns.Format or string.format)(L["%s: %s"], Pad.ActionIcon("menu"), L["Undo"]))
     GameTooltip:Show()
     return
   end
   local key = Pad.Key("remove") and Pad.ActionIcon("remove") or nil
   local tip = h.kind == "jump" and g.JumpTip(h.info or g.JumpInfo(h.sg), key) or g.SwimTip(h.sg, key)
   GameTooltip:SetText(tip.title, 1, 1, 1)
-  local colors = tip.lines.colors or {}
-  for k, l in ipairs(tip.lines) do
-    local c = colors[k]
-    if k == #tip.lines then
-      GameTooltip:AddLine(l, 0.4, 0.8, 1, true)
-    elseif c then
-      GameTooltip:AddLine(l, c[1], c[2], c[3], true)
-    else
-      GameTooltip:AddLine(l, nil, nil, nil, true)
-    end
-  end
+  g.AddTipLines(GameTooltip, tip)
   GameTooltip:Show()
 end
 -- each hover look: the jump or swim under the crosshair (or none), its ring, tooltip and landing; while picking,
@@ -2085,13 +2075,7 @@ function Pad.PickTip(it)
   end
   GameTooltip:SetOwner(m, "ANCHOR_RIGHT")
   GameTooltip:SetText(string.format("%s  |cff9d9d9d%d/%d|r", tip.title, p.at, #p.list), 1, 1, 1)
-  for k, l in ipairs(tip.lines) do
-    if k == #tip.lines then
-      GameTooltip:AddLine(l, 0.7, 0.7, 0.7, true)
-    else
-      GameTooltip:AddLine(l, nil, nil, nil, true)
-    end
-  end
+  g.AddTipLines(GameTooltip, tip)
   GameTooltip:Show()
   p.tipFor = it
 end
