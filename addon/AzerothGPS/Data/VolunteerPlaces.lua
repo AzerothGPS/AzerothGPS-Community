@@ -8,7 +8,7 @@ ns.VolunteerPortals = {
   { 2991, 3088.9, 590.2, 2991, 3078.0, 428.1, 10, "teleporter", "Zephras Isle", "Zephras Isle", "teleporter", z1 = 774.5, z2 = 774.5, oneway = true, volunteer = "Portal To Rohashi Spires" },
 }
 ns.VolunteerEntrances = {
-  [22959] = { { 0, 339.5, 425.0 } },
+  [22959] = { { 0, 339.5, 425.0 }, { 0, 376.5, 524.1 } },
 }
 ns.VolunteerFlightMasters = {
 }
