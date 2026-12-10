@@ -123,6 +123,7 @@ OpenXP.lua
 FlowUp.lua
 Guidelime.lua
 Dugi.lua
+GuidePicker.lua
 KalielsTracker.lua
 WaypointUI.lua
 UIFont.lua

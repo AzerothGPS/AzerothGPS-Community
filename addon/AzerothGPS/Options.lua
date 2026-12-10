@@ -416,6 +416,7 @@ O.NEW_TAGS = {
   iconStack = "1.4.10", -- (Map icons, after Round icons: Icon stack; IconSpread.lua, item 253)
   farmRespawnMin = "1.4.10", farmLoopNodesOnly = "1.4.10", -- (Map icons, under Skip nodes reached recently: item 246)
   farmWholeLoop = "1.4.10", -- (Map icons, after Only the loop's nodes while farming: item 246)
+  guidePick = "1.4.10", -- (Routing, Leveling guides: Route follows this guide; GuidePicker.lua, issue #1157)
   -- 1.4.11
   shopButton = "1.4.11", shopBank = "1.4.11", shopAutoBuy = "1.4.11", shopSpendPct = "1.4.11", shopRepair = "1.4.11", shopReminder = "1.4.11", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
@@ -3557,6 +3558,21 @@ local function BuildWindow()
   -- (1.4.5, item 169, Kooki3z 2026-12-01: "add option for leveling guides to create stops up to 3 total"; 1 by default,
   -- item 170: the step you're on alone, as before. GuideAhead.lua)
   header(L["Leveling guides"])
+  -- (1.4.10, issue #1157: which guide the route follows, one at a time; the map menu's guide buttons are the same
+  -- choice. Per character: GuidePicker.lua. The guides loaded as the window is made, and Off)
+  Key("guidePick")
+  do
+    local GP = ns.GuidePicker
+    local opts = {}
+    for _, mod in ipairs(GP and GP.Loaded() or {}) do
+      opts[#opts + 1] = { value = mod, text = GP.NAMES[mod],
+        tip = Format(L["Each step of your %s guide becomes the route's next stop. The other guides are turned off."], GP.NAMES[mod]) }
+    end
+    opts[#opts + 1] = { value = "off", text = L["Off (no guide)"],
+      tip = L["No guide steps in the route. The guide buttons on the map menu turn one on."] }
+    Choice(L["Route follows this guide"], opts, function() return GP and GP.Get() or "off" end,
+      function(v) if GP then GP.Set(v) end end)
+  end
   Key("guideStepsAhead")
   Choice(L["Route this many guide steps ahead"], {
     { value = 1, text = L["1 (the step you're on)"] },

@@ -48,6 +48,7 @@ NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
        "arrowTilt",  # (1.4.7: Tilt the arrow for stairs and floors)
        "showCrosshair",  # (1.4.5, item 192: Show the crosshair and Confirm Route button)
        "guideStepsAhead",  # (1.4.5, item 169: Route this many guide steps ahead)
+       "guidePick",  # (1.4.10, issue #1157: Route follows this guide, GuidePicker.lua)
        "arrowStyle",  # (1.4.3: the arrow's 3D look, Arrow style)
        "showAvoided",  # (1.4.0: the guard zones a route goes around, drawn; item 63c)
        "extraWindow", "followOnMove", "arrowEase", "allowSwim", "language", "layerCity", "showRoads", "showWalls", "useWorldMap", "escClosesMap", "replaceMinimapIdle", "questAutoReroute", "quietChat",
@@ -132,7 +133,7 @@ HOME = {
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flyAllowance flightMapRing useHearthstone useTeleports teleportsPermanentOnly usePartyPortals useBoats useZeppelins useTram avoidHighZones avoidHostile avoidElites eliteOffset avoidNoGo showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
-               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf shopButton shopBank shopAutoBuy shopSpendPct shopRepair shopReminder",
+               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guidePick guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf shopButton shopBank shopAutoBuy shopSpendPct shopRepair shopReminder",
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
@@ -227,12 +228,13 @@ def test_every_setting_the_options_change_is_named_for_its_control(game):
     # `seamExploredOnly` and `style` are set through their own functions; `arrow`, the window, either of the arrow's and
     # the directions text's own (arrowShown, dirShown) on, kept so by their checks, Kooki3z 2026-11-24)
     assert set_in_code - known == {"quick", "arrow"} | NOT_MAGE  # (another class's toggles: not made for a mage)
+    # (`guidePick`: the character's guide, set through GuidePicker.lua's GP.Set, 1.4.10 issue #1157)
     assert known - set_in_code == {"style", "seamExploredOnly", "stopsAhead", "copyRoads", "copyWalls", "copyRoutes",
-                                   "copyPins", "layerCity"} - set_in_code
+                                   "copyPins", "layerCity", "guidePick"} - set_in_code
     # and every one of them is a real setting: in the defaults (or the two kept outside `gps`)
     defaults = set(ns.DEFAULTS.gps.keys())
     assert known - defaults == {"minimap.hide", "language", "width", "dirBg",  # (unset until the player sets them)
-                                "seamTerrainYd"}
+                                "seamTerrainYd", "guidePick"}  # (guidePick: per character, CharDB)
 
 
 def test_every_old_page_id_still_opens_a_page(game):
