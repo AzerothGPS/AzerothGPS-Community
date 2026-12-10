@@ -224,23 +224,22 @@ def test_the_buttons_are_the_newer_look():
     assert str(f.content.reset.agpsGoldState) == "normal"
 
 
-def test_options_help_s_what_s_new_is_1_4_9_s_and_the_popup_1_4_10_s():
-    # (1.4.9: Help's What's new list is 1.4.9's, release.yml wants the tag's, until 1.4.10's release; the What's New
-    # popup is 1.4.10's, with its own settings and picture. Help's lines are text only)
+def test_options_help_s_what_s_new_and_the_popup_are_1_4_10_s():
+    # (1.4.10: Help's What's new list is 1.4.10's, as release.yml wants for the tag; the What's New popup is 1.4.10's
+    # too, with its own picture. Help's lines are text only)
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
     assert str(W.VERSION) == "1.4.10"
-    # (the hotfix, 1.4.9.1, gives Help's list its own number for release.yml; its lines stay 1.4.9's)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.9", "1.4.9.1", "1.4.9.2", "1.4.9.3")
+    # (a hotfix, 1.4.10.1, gives Help's list its own number for release.yml; its lines stay 1.4.10's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.10", "1.4.10.1", "1.4.10.2", "1.4.10.3")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    for want in ("Arrow tattoo", "Horde or Alliance", "map menu button", "Route color", "raid icon", "Rainbow",
-                 "Draw a Farming Area", "green check", "dungeon entrance"):
+    for want in ("quest", "No-Go Areas", "Saved Routes", "Icon stack", "Route follows this guide", "stutter"):
         assert want in news, want
     assert len(lines) == 6 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.8's lines gone from Help)
-    assert "opacity" not in news and "Thunder Bluff" not in news and "zeppelin timers" not in news
-    # (no buttons in 1.4.9's list)
+    # (1.4.9's lines gone from Help; farming is held for 1.4.11)
+    assert "Arrow tattoo" not in news and "Rainbow" not in news and "farm" not in news.lower()
+    # (no buttons in 1.4.10's list)
     assert all(type(e) is str for e in O.WHATS_NEW.values())
     # (Help's lines are its own: none of them in the popup)
     W.Open()

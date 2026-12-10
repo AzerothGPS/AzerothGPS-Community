@@ -2,7 +2,7 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.10 (in progress)
+## 1.4.10
 
 For WoW Forever client 1.60.1 (interface 16001), build 71346: the map data is updated for it. This one brings new files, so restart the game fully after updating instead of just doing a /reload.
 
