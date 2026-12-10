@@ -2,33 +2,15 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.11 (planned: the Shopping List, held from 1.4.10)
-
-### New
-
-- Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.
-- Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
-- Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
-- Leaving town with your shopping list short: the directions say so, with a Shop First button.
-- Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
-- Shopping list: edit your list in its own window (Edit List in Options > Routing, Shift-click the Shopping List button, or /agps shop), with a search of what vendors sell.
-
-### Fixed
-
-- Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
-- Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
-- Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
-
 ## 1.4.10 (in progress)
 
-### Added
+For WoW Forever client 1.60.1 (interface 16001), build 71346: the map data is updated for it. This one brings new files, so restart the game fully after updating instead of just doing a /reload.
+
+### New
 
 - Right-click a quest's area or objective icon on the map for its quest text in a small panel you can scroll and move; Shift-click the area to hide it.
 - Data volunteers found 451 more enemies for the search, 2 portals, 1 dungeon way in and 49 other-faction NPCs where routes now keep off.
 - Search knows 60 more NPCs, 661 more spots of known NPCs and 62 more places found by data volunteers.
-
-### New
-
 - Draw a No-Go Area (map menu, Map Layers, Route): routes keep out of the places you draw; right-click an area's edge to remove it.
 - Without TomTom installed, guides and addons that set TomTom waypoints add stops to your route.
 - Saved Routes: save your route under a name, then load, rename or delete it from a list (Map Layers > Route, or /agps routes).
