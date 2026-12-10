@@ -9866,12 +9866,29 @@ function G.ApplyWorldMapSize()
   local size = S().worldMapSize
   if type(size) == "table" and tonumber(size[1]) and tonumber(size[2]) then G.SetWorldMapSize(size[1], size[2]) end
 end
+-- The grip sits on the window's own bottom-right corner, just right of and under the game's quest log button there
+-- (WorldMapFrame.SidePanelToggle, 32 square at the map's corner, (-2, 1) from it; the map is (-3, 2) in from the
+-- window's corner). Made on our button layer at the map's corner, it was under that button (which
+-- G.RaiseWorldMapOverlays keeps over ours) and the window couldn't be sized by its corner at all (Kooki3z 2026-12-10:
+-- "game map resizing from bottom right corner is blocked"). So it's a frame on the screen, not on the map (whose
+-- frames are clipped to the map's view), anchored to the window's corner, never over the button: its catch reaches
+-- out from the window only. In the window's strata, or the quest log's (HIGH) when that's lower, at the top level.
+-- With the OpenMap addon its own corner grips size the window: ours stands aside (G.WorldMapGripWanted).
+G.WORLD_MAP_GRIP = 16 -- (UI units square)
+-- (its top left from the window's bottom right: the button's right edge is 5 in from the window's, its bottom 3 up)
+G.WORLD_MAP_GRIP_AT = { -4, 2 }
+G.WORLD_MAP_GRIP_OUT = 6 -- (its catch: this much further out, right and down)
+function G.WorldMapGripWanted()
+  return G.WorldMapHosted() and G.WorldMapWindowed() and not G.OpenMapInstalled()
+end
 function G.WorldMapGrip()
   if G.wmGrip or not frame then return G.wmGrip end
-  local b = CreateFrame("Button", nil, G.hudLayer or frame)
-  b:SetSize(18, 18)
-  b:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
-  b:SetFrameLevel(G.HudLevel(40))
+  local wm = rawget(_G, "WorldMapFrame")
+  if not wm then return nil end
+  local b = CreateFrame("Button", nil, UIParent)
+  b:SetSize(G.WORLD_MAP_GRIP, G.WORLD_MAP_GRIP)
+  b:SetPoint("TOPLEFT", wm, "BOTTOMRIGHT", G.WORLD_MAP_GRIP_AT[1], G.WORLD_MAP_GRIP_AT[2])
+  b:SetHitRectInsets(0, -G.WORLD_MAP_GRIP_OUT, 0, -G.WORLD_MAP_GRIP_OUT)
   b:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
   b:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
   b:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
@@ -9904,6 +9921,20 @@ function G.WorldMapGrip()
   b:Hide()
   G.wmGrip = b
   return b
+end
+-- Shown while the world map holds ours (G.WorldMapGripWanted), over everything of that window's there.
+function G.SyncWorldMapGrip()
+  local want = G.WorldMapGripWanted()
+  if not (want or G.wmGrip) then return end
+  local b = G.WorldMapGrip()
+  if not b then return end
+  if want then
+    local strata = G.WorldMapStrata()
+    if (G.STRATA_RANK[strata] or 0) < G.STRATA_RANK.HIGH then strata = "HIGH" end
+    b:SetFrameStrata(strata)
+    b:SetFrameLevel(G.WORLD_MAP_TOP)
+  end
+  b:SetShown(want)
 end
 -- Not with the game's controller UI on (seen in game 2026-11-11, "worked for the first couple map opens then got the
 -- same error"): to keep the game's map on the GPS map's ground, the map is set to a zone and panned and zoomed from
@@ -15404,7 +15435,7 @@ function G.ApplySettings()
     G.frameLevelOwn, G.wmOffsets = nil, nil
   end
   if not host then G.ApplySquareLevels(panel) end
-  if host or G.wmGrip then G.WorldMapGrip():SetShown(host and G.WorldMapWindowed()) end
+  G.SyncWorldMapGrip()
   if (G.frameStrata or "BACKGROUND") ~= strata then
     G.frameStrata = strata
     frame:SetFrameStrata(strata)

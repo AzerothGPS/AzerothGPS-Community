@@ -66,6 +66,7 @@ For WoW Forever client 1.60.1 (interface 16001), build 71346: the map data is up
 - A steep hillside walked down is no longer drawn as a jump coil or called "Jump down here" (Silverpine and elsewhere).
 - Saved Routes offers the last stop's place or NPC name, not a leveling guide step's text.
 - Collectors using the AzerothGPS Collector app no longer get the upload reminder at login after the app has sent their data.
+- With the GPS map in the game's world map, that window can be resized from its bottom-right corner again (the grip no longer hides under the quest log button).
 
 ## 1.4.9.3
 
