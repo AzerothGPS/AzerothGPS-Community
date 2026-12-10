@@ -5826,6 +5826,7 @@ end
 G.loopLegs = G.clone and ns.realGPS.loopLegs or { n = 0, v = 0, legs = {} }
 G.loopL = { layer = nil, lines = {}, used = 0, state = nil } -- (no file locals: the 200-locals limit)
 function G.LoopLegsOn()
+  if not ns.FEATURE_FARMING then return false end -- (held for 1.4.11, Core.lua: the next few legs only, as in 1.4.9)
   return S().farmWholeLoop ~= false and ns.Nav.loop and #ns.Nav.stops > 1 and not G.center
     and not (G.MinimapMode and G.MinimapMode())
 end

@@ -1322,6 +1322,7 @@ L["/agps tutorial [section|exit]  (the tutorial, or one of its sections: Options
 L["Example for the tutorial"] = "Esempio per il tutorial"
 L["Check here to turn it on now."] = "Spunta qui per attivarla ora."
 L["Active!"] = "Attiva!"
+L["To save work, only the paths to the next stops are drawn (%d at a time). Every stop is still in the route: reach one for the next path to appear. Options > Performance to adjust this number."] = "Per risparmiare lavoro, vengono disegnati solo i percorsi verso le prossime tappe (%d alla volta). Tutte le tappe restano nel percorso: raggiungine una e compare il tratto successivo. Il numero si imposta in Opzioni > Prestazioni."
 L["To save work, only the paths to the next stops are worked out (%d at a time); the rest of the loop is drawn fainter. Every stop is still in the route. Options > Performance to adjust this number."] = "Per risparmiare lavoro, vengono calcolati solo i percorsi verso le prossime tappe (%d alla volta); il resto dell'anello è disegnato più tenue. Tutte le tappe restano nel percorso. Il numero si imposta in Opzioni > Prestazioni."
 L["%s and %s"] = "%s e %s"
 L["%s, and %s"] = "%s e %s"

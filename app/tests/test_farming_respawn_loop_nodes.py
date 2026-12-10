@@ -48,7 +48,7 @@ def test_the_defaults_and_their_controls():
     keys = [str(c.key) for c in O.settingControls.values()]
     for k in ("farmRespawnMin", "farmLoopNodesOnly"):
         assert keys.count(k) == 1, k
-        assert str(O.NEW_TAGS[k]) == "1.4.10"
+        assert str(O.NEW_TAGS[k]) == "1.4.11"  # (held for 1.4.11: ns.FEATURE_FARMING)
     assert keys.index("farmNodeCooldown") < keys.index("farmRespawnMin") < keys.index("farmLoopNodesOnly")
 
 

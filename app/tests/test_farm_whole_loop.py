@@ -165,4 +165,4 @@ def test_the_option_is_in_options_with_its_new_tag():
     O = ns.Options
     O.Show()
     keys = [str(c.key) for c in O.settingControls.values()]
-    assert keys.count("farmWholeLoop") == 1 and str(O.NEW_TAGS.farmWholeLoop) == "1.4.10"
+    assert keys.count("farmWholeLoop") == 1 and str(O.NEW_TAGS.farmWholeLoop) == "1.4.11"  # (held for 1.4.11: ns.FEATURE_FARMING)

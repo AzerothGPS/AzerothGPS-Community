@@ -1322,6 +1322,7 @@ L["/agps tutorial [section|exit]  (the tutorial, or one of its sections: Options
 L["Example for the tutorial"] = "教學用範例"
 L["Check here to turn it on now."] = "在此勾選即可立即開啟。"
 L["Active!"] = "使用中！"
+L["To save work, only the paths to the next stops are drawn (%d at a time). Every stop is still in the route: reach one for the next path to appear. Options > Performance to adjust this number."] = "為了節省效能，只繪製通往接下來幾個停靠點的路徑（每次%d個）。所有停靠點仍在路線中：到達一個後，下一段路徑就會出現。數量可在選項 > 效能中設定。"
 L["To save work, only the paths to the next stops are worked out (%d at a time); the rest of the loop is drawn fainter. Every stop is still in the route. Options > Performance to adjust this number."] = "為了節省效能，只計算通往接下來幾個停靠點的路徑（每次%d個）；環路的其餘部分以較淡的線條繪製。所有停靠點仍在路線中。數量可在選項 > 效能中設定。"
 L["%s and %s"] = "%s和%s"
 L["%s, and %s"] = "%s和%s"

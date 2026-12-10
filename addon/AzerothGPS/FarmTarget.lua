@@ -19,6 +19,8 @@
 -- still short (F.Extend, Nav's N.AddLoopStop). Nothing per frame: the loop is built once on the click, a look at each
 -- stop reached and each gather.
 local _, ns = ...
+-- (held for 1.4.11 behind Core.lua's ns.FEATURE_FARMING: off, none of this file loads)
+if not ns.FEATURE_FARMING then return end
 local L = ns.L
 local Format = ns.Format or string.format
 local F = ns.Farm

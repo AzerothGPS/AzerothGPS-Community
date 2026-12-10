@@ -1099,7 +1099,13 @@ function T.BuildSections()
         -- (why only some of the loop is drawn, asked 2026-11-10: the paths to the next few stops, Options >
         -- Performance's "Stops routed and drawn ahead")
         -- (1.4.10, item 246: the rest of the loop drawn too, fainter: Options > Map icons' Show the whole farming loop)
-        text = function() return L["The route visits every one you circled until you reach them."] .. " " .. Format(L["To save work, only the paths to the next stops are worked out (%d at a time); the rest of the loop is drawn fainter. Every stop is still in the route. Options > Performance to adjust this number."], S().stopsAhead or 3) end,
+        -- (held for 1.4.11 behind Core.lua's ns.FEATURE_FARMING: off, 1.4.9's words, no faint loop)
+        text = function()
+          local more = ns.FEATURE_FARMING
+            and L["To save work, only the paths to the next stops are worked out (%d at a time); the rest of the loop is drawn fainter. Every stop is still in the route. Options > Performance to adjust this number."]
+            or L["To save work, only the paths to the next stops are drawn (%d at a time). Every stop is still in the route: reach one for the next path to appear. Options > Performance to adjust this number."]
+          return L["The route visits every one you circled until you reach them."] .. " " .. Format(more, S().stopsAhead or 3)
+        end,
         enter = function()
           T.DemoNodes()
           if GPS().drawMode then GPS().StopDrawing() end
@@ -1108,7 +1114,7 @@ function T.BuildSections()
         target = T.MapFrame },
       -- (1.4.10, item 246: FarmSession.lua's bar, FarmTarget.lua's targets and the respawn time. Told: the examples
       -- are never gathered)
-      { title = L["The progress bar"],
+      { farming = true, title = L["The progress bar"],
         text = L["While you farm, a bar in the directions shows your place in the loop, the nodes you gathered and how many an hour. Click it to set how many of each item you want."],
         enter = function()
           T.DemoNodes()
@@ -1116,7 +1122,7 @@ function T.BuildSections()
           if #N.stops == 0 then T.DemoLoop() end
         end,
         target = T.MapFrame },
-      { title = L["Farm a whole zone"],
+      { farming = true, title = L["Farm a whole zone"],
         text = L["Right-click Draw a Farming Area to farm every node in the zone: pick the items and how many of each (All by default), then click Start Farming. A drawn area starts at once."],
         enter = function()
           T.DemoNodes()
@@ -1124,7 +1130,7 @@ function T.BuildSections()
         end,
         target = T.Quick("farm") },
       -- (Skip nodes reached recently is off by default: said as a choice)
-      { title = L["Respawn time"],
+      { farming = true, title = L["Respawn time"],
         text = L["Check Skip nodes reached recently in Options > Map icons and farming routes pass by nodes you reached while they respawn. Node respawn time sets how long."],
         enter = function() T.DemoNodes() end, target = T.MapFrame },
     } },
@@ -1523,6 +1529,20 @@ function T.BuildSections()
         text = L["Size, shape and lock are in Options > Map window. Your own settings come back when the tutorial ends."] },
     } },
   }
+  -- (1.4.10's farming steps, `farming`, held for 1.4.11 behind Core.lua's ns.FEATURE_FARMING: off, Herbs and ore is
+  -- 1.4.9's again, not marked updated)
+  if not ns.FEATURE_FARMING then
+    for _, sec in ipairs(T.SECTIONS) do
+      local kept, cut = {}, false
+      for _, st in ipairs(sec.steps or {}) do
+        if st.farming then cut = true else kept[#kept + 1] = st end
+      end
+      if cut then
+        sec.steps = kept
+        if sec.id == "gather" then sec.updated = nil end
+      end
+    end
+  end
   T.byId = {}
   -- (the order they're gone through and listed in, asked 2026-11-11: the minimap, a route, the quest route, the
   -- arrow, herbs and ore, custom pins, "then the rest with current order"; one not named here keeps its place after)
