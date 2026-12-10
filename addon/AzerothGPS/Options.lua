@@ -414,16 +414,20 @@ O.NEW_TAGS = {
   flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
   mapTips = "1.4.10", -- (Map, after Floor picker: Show tips when the map menu opens; item 252)
   iconStack = "1.4.10", -- (Map icons, after Round icons: Icon stack; IconSpread.lua, item 253)
-  farmRespawnMin = "1.4.10", farmLoopNodesOnly = "1.4.10", -- (Map icons, under Skip nodes reached recently: item 246)
-  farmWholeLoop = "1.4.10", -- (Map icons, after Only the loop's nodes while farming: item 246)
   guidePick = "1.4.10", -- (Routing, Leveling guides: Route follows this guide; GuidePicker.lua, issue #1157)
   -- 1.4.11
+  farmRespawnMin = "1.4.11", farmLoopNodesOnly = "1.4.11", -- (Map icons, under Skip nodes reached recently: item 246)
+  farmWholeLoop = "1.4.11", -- (Map icons, after Only the loop's nodes while farming: item 246)
   shopButton = "1.4.11", shopBank = "1.4.11", shopAutoBuy = "1.4.11", shopSpendPct = "1.4.11", shopRepair = "1.4.11", shopReminder = "1.4.11", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
 if not ns.FEATURE_SHOPPING then
   for _, k in ipairs({ "shopButton", "shopBank", "shopAutoBuy", "shopSpendPct", "shopRepair", "shopReminder" }) do O.NEW_TAGS[k] = nil end
+end
+-- (and 1.4.10's farming rows, held for 1.4.11 too: ns.FEATURE_FARMING, Core.lua)
+if not ns.FEATURE_FARMING then
+  for _, k in ipairs({ "farmRespawnMin", "farmLoopNodesOnly", "farmWholeLoop" }) do O.NEW_TAGS[k] = nil end
 end
 O.NEW_TAG_SIZE = 9 -- (the tag's font size: tiny, the game's own font for the language)
 O.NEW_TAG_COLOR = { 1, 0.93, 0.2 } -- (bright yellow, over the gold of the titles)
@@ -2899,33 +2903,36 @@ local function BuildWindow()
       GPS().farmNodeCooldown = v
       if v then ns.Nav.FarmCooldownTurnedOn() end
     end)
-  Key("farmRespawnMin")
-  local respawn = {}
-  for _, m in ipairs(ns.Nav.FARM_RESPAWN_CHOICES) do
-    respawn[#respawn + 1] = { value = m, text = Format(L["%d min"], m) }
+  -- (1.4.10's farming rows held for 1.4.11 behind Core.lua's ns.FEATURE_FARMING: none while it's off)
+  if ns.FEATURE_FARMING then
+    Key("farmRespawnMin")
+    local respawn = {}
+    for _, m in ipairs(ns.Nav.FARM_RESPAWN_CHOICES) do
+      respawn[#respawn + 1] = { value = m, text = Format(L["%d min"], m) }
+    end
+    Dropdown(L["Node respawn time"], respawn, function() return ns.Nav.FarmRespawnMin() end,
+      function(v)
+        GPS().farmRespawnMin = v
+        ns.Nav.FarmCooldownTurnedOn() -- (shorter: a node may be ready now; longer: one may be cooling again)
+      end, function() return GPS().farmNodeCooldown == true end)
+    note(L["How long a farming route passes by a node you reached, while Skip nodes reached recently is on."])
+    -- (1.4.10, item 246: while a farming loop runs, only its nodes on the map; Nav's N.LoopNodeKeys)
+    Key("farmLoopNodesOnly")
+    check(L["Only the loop's nodes while farming"], L["While a farming route runs, the map shows only the herbs and ore it visits. The others come back when it ends."],
+      function() return GPS().farmLoopNodesOnly ~= false end,
+      function(v)
+        GPS().farmLoopNodesOnly = v and true or false
+        ns.Nav.FarmLoopNodesChanged()
+      end)
+    -- (1.4.10, item 246: the legs past the next few drawn too, faintly; GPSFrame's DrawLoopLegs)
+    Key("farmWholeLoop")
+    check(L["Show the whole farming loop"], L["Draws every leg of a farming route's loop, the ones past the next few stops fainter. Legs not walked yet show as straight lines."],
+      function() return GPS().farmWholeLoop ~= false end,
+      function(v)
+        GPS().farmWholeLoop = v and true or false
+        if ns.GPS and ns.GPS.Redraw then pcall(ns.GPS.Redraw) end
+      end)
   end
-  Dropdown(L["Node respawn time"], respawn, function() return ns.Nav.FarmRespawnMin() end,
-    function(v)
-      GPS().farmRespawnMin = v
-      ns.Nav.FarmCooldownTurnedOn() -- (shorter: a node may be ready now; longer: one may be cooling again)
-    end, function() return GPS().farmNodeCooldown == true end)
-  note(L["How long a farming route passes by a node you reached, while Skip nodes reached recently is on."])
-  -- (1.4.10, item 246: while a farming loop runs, only its nodes on the map; Nav's N.LoopNodeKeys)
-  Key("farmLoopNodesOnly")
-  check(L["Only the loop's nodes while farming"], L["While a farming route runs, the map shows only the herbs and ore it visits. The others come back when it ends."],
-    function() return GPS().farmLoopNodesOnly ~= false end,
-    function(v)
-      GPS().farmLoopNodesOnly = v and true or false
-      ns.Nav.FarmLoopNodesChanged()
-    end)
-  -- (1.4.10, item 246: the legs past the next few drawn too, faintly; GPSFrame's DrawLoopLegs)
-  Key("farmWholeLoop")
-  check(L["Show the whole farming loop"], L["Draws every leg of a farming route's loop, the ones past the next few stops fainter. Legs not walked yet show as straight lines."],
-    function() return GPS().farmWholeLoop ~= false end,
-    function(v)
-      GPS().farmWholeLoop = v and true or false
-      if ns.GPS and ns.GPS.Redraw then pcall(ns.GPS.Redraw) end
-    end)
   -- (asked 2026-11-19: undo an import, GatherMate2's or a list's; asked first, O.AskRemoveUnconfirmed)
   do
     local tip = L["Removes the herbs and ore you imported (from GatherMate2 or a list) and haven't gathered yet. The ones you gathered stay. You're asked first."]

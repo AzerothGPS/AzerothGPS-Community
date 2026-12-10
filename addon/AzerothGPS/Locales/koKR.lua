@@ -1322,6 +1322,7 @@ L["/agps tutorial [section|exit]  (the tutorial, or one of its sections: Options
 L["Example for the tutorial"] = "튜토리얼용 예시"
 L["Check here to turn it on now."] = "여기서 체크하면 바로 켜집니다."
 L["Active!"] = "사용 중!"
+L["To save work, only the paths to the next stops are drawn (%d at a time). Every stop is still in the route: reach one for the next path to appear. Options > Performance to adjust this number."] = "부하를 줄이기 위해 다음 경유지들까지의 길만 그립니다(한 번에 %d곳). 모든 경유지는 경로에 그대로 있으며, 한 곳에 도착하면 다음 길이 나타납니다. 개수는 옵션 > 성능에서 바꿀 수 있습니다."
 L["To save work, only the paths to the next stops are worked out (%d at a time); the rest of the loop is drawn fainter. Every stop is still in the route. Options > Performance to adjust this number."] = "부하를 줄이기 위해 다음 경유지들까지의 길만 계산합니다(한 번에 %d곳). 나머지 순환 경로는 흐리게 그려집니다. 모든 경유지는 경로에 그대로 있습니다. 개수는 옵션 > 성능에서 바꿀 수 있습니다."
 L["%s and %s"] = "%s 및 %s"
 L["%s, and %s"] = "%s 및 %s"

@@ -2656,6 +2656,7 @@ N.FARM_COOLDOWN_SEC = 600
 -- (1.4.10, item 246: how long, the option "Node respawn time", gps.farmRespawnMin: one of these minutes, 10 by default)
 N.FARM_RESPAWN_CHOICES = { 5, 10, 15, 20, 30 }
 function N.FarmRespawnMin()
+  if not ns.FEATURE_FARMING then return N.FARM_COOLDOWN_SEC / 60 end -- (held for 1.4.11, Core.lua: 1.4.9's 10 minutes)
   local m = ns.settings and ns.settings.gps and tonumber(ns.settings.gps.farmRespawnMin)
   for _, c in ipairs(N.FARM_RESPAWN_CHOICES) do
     if m == c then return c end
@@ -2752,6 +2753,7 @@ end
 -- (Changed), never per frame, and Layers.version goes up when it differs, so the icons are gathered again.
 N.loopKeys = nil -- ({ [N.NodeKey] = true } of the loop's stops; nil: no loop)
 function N.FarmLoopNodesOnly()
+  if not ns.FEATURE_FARMING then return false end -- (held for 1.4.11, Core.lua: every node shows, as in 1.4.9)
   return not (ns.settings and ns.settings.gps and ns.settings.gps.farmLoopNodesOnly == false)
 end
 -- The loop's nodes by N.NodeKey while only they show; nil when every node shows (no loop, or the option off).

@@ -37,7 +37,7 @@ def toc_files() -> list[str]:
 
 
 def start(replace: dict | None = None, saved: str | None = None, locale: str | None = None, pre: str | None = None,
-          also: list | None = None, shopping: bool = False):
+          also: list | None = None, shopping: bool = False, farming: bool = True):
     """(lua, ns): the addon loaded and started up (ADDON_LOADED, PLAYER_LOGIN), the player in Brill
     (AGPS_POS), GetTime from AGPS_T. Router: no background warm-up, walks searched at once (the
     tests' defaults; a caller sets WARM / SYNC_WALKS for the game's way). `replace`: a toc file's text to load
@@ -48,7 +48,8 @@ def start(replace: dict | None = None, saved: str | None = None, locale: str | N
     (a Path each, its toc named as the folder) loaded after AzerothGPS, as the game does with an addon that depends on it
     (the dev addon's tests: its files load before AzerothGPS starts; a toc file not there, a generated one, is skipped).
     `shopping`: the Shopping List's feature gate (Core.lua's ns.FEATURE_SHOPPING, off for 1.4.10, item 264) turned on, its
-    files loaded and started as with the gate on."""
+    files loaded and started as with the gate on. `farming`: 1.4.10's farming route changes' gate (Core.lua's
+    ns.FEATURE_FARMING, off for 1.4.10, held for 1.4.11) turned on, the tests' default: False, the game's 1.4.10."""
     from lupa import lua51
 
     lua = lua51.LuaRuntime()
@@ -115,6 +116,10 @@ def start(replace: dict | None = None, saved: str | None = None, locale: str | N
             src = src if src is not None else (ADDON_DIR / name).read_text(encoding="utf-8")
             assert "ns.FEATURE_SHOPPING = false" in src, "Core.lua's Shopping List gate not found"
             src = src.replace("ns.FEATURE_SHOPPING = false", "ns.FEATURE_SHOPPING = true", 1)
+        if farming and name == "Core.lua":
+            src = src if src is not None else (ADDON_DIR / name).read_text(encoding="utf-8")
+            if "ns.FEATURE_FARMING = false" in src:
+                src = src.replace("ns.FEATURE_FARMING = false", "ns.FEATURE_FARMING = true", 1)
         loader(src if src is not None else (ADDON_DIR / name).read_text(encoding="utf-8"), name)("AzerothGPS", ns)
     for folder in also or []:
         folder = Path(folder)

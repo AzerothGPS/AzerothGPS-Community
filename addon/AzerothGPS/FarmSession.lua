@@ -10,6 +10,8 @@
 -- target's count over the bar, the nodes gathered, the minutes and the nodes an hour under it. Nothing per frame: the
 -- row's text is made again only when a count changes or a minute goes by (F.Row's key).
 local _, ns = ...
+-- (held for 1.4.11 behind Core.lua's ns.FEATURE_FARMING: off, none of this file loads)
+if not ns.FEATURE_FARMING then return end
 local L = ns.L
 local Format = ns.Format or string.format
 

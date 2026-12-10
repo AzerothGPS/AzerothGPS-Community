@@ -129,6 +129,16 @@ G.MENU_FLYOUTS = {
 }
 -- (the Shopping List held for 1.4.11, item 264: no button, no flyout while ns.FEATURE_SHOPPING is off, Core.lua)
 if not ns.FEATURE_SHOPPING then G.MENU_FLYOUTS.shopList = nil end
+-- (and 1.4.10's farming settings, held for 1.4.11 too: ns.FEATURE_FARMING, Core.lua; Skip nodes reached recently stays)
+if not ns.FEATURE_FARMING then
+  for _, id in ipairs({ "gather", "herbs", "ore" }) do
+    local f, keys = G.MENU_FLYOUTS[id], {}
+    for _, k in ipairs(f and f.keys or {}) do
+      if k ~= "farmRespawnMin" and k ~= "farmLoopNodesOnly" and k ~= "farmWholeLoop" then keys[#keys + 1] = k end
+    end
+    if f then f.keys = keys end
+  end
+end
 -- (buttons sharing another's flyout: the Map Style group is Map View's; the leveling guides' routes, Leveling guides)
 G.FLYOUT_ALIAS = { styles = "mapView", savedRoutes = "import", rxpRoute = "guides", zygorRoute = "guides", polestarRoute = "guides",
   questifyRoute = "guides", aprRoute = "guides", openxpRoute = "guides", flowupRoute = "guides",
