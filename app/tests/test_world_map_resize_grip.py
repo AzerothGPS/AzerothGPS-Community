@@ -90,6 +90,14 @@ WINDOW = """
   wm._level = 20
   wm.GetWidth = function() return wm._w or 705 end
   wm.GetHeight = function() return wm._h or 464 end
+  -- (sized: its map with it, 5 narrower and 4 lower as its anchors have it, and the map's OnSizeChanged, which
+  -- G.HookWorldMap hooks in the game: G.WorldMapChanged)
+  box.GetWidth = function() return wm:GetWidth() - 5 end
+  box.GetHeight = function() return wm:GetHeight() - 4 end
+  wm.SetSize = function(s, w, h)
+    s._w, s._h = w, h
+    AGPS_NS.GPS.WorldMapChanged()
+  end
   local toggle = CreateFrame("Button", nil, wm)
   toggle:SetSize(32, 32)
   toggle:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -2, 1)
@@ -102,6 +110,7 @@ WINDOW_UNDO = """
   local wm = WorldMapFrame
   if AGPS_TOGGLE then AGPS_TOGGLE:SetParent(UIParent) AGPS_TOGGLE:Hide() end
   wm.SidePanelToggle, wm.overlayFrames, wm.GetWidth, wm.GetHeight, wm.IsMaximized = nil, nil, nil, nil, nil
+  wm.SetSize, wm._w, wm._h = nil, nil, nil
   AGPS_TOGGLE = nil
 """
 
@@ -122,7 +131,9 @@ def hosted(game):
     lua.execute(WM_SETUP)
     lua.execute(WINDOW)
     was = {k: st[k] for k in ("useWorldMap", "shown", "minimized", "worldMapSize")}
-    st.shown, st.minimized, st.useWorldMap, st.worldMapSize = True, None, True, None
+    st.shown, st.minimized, st.useWorldMap = True, None, True
+    # (a size saved from an earlier drag, as Kooki3z has: put back as the map opens)
+    st.worldMapSize = lua.table_from([705, 464])
     G.ApplySettings()
     lua.globals().AzerothGPS_ToggleMap()  # (the show/hide key: the world map, ours in it)
     assert G.WorldMapHosted()
@@ -179,20 +190,51 @@ def test_the_world_map_grip_is_the_topmost_frame_at_the_windows_corner(hosted):
 
 
 def test_dragging_the_grip_sizes_the_world_map_and_keeps_its_shape(hosted):
+    """Kooki3z on #1299 (2026-12-10): "resize doesn't actually work though". Each step of the drag sized the window, its
+    map's OnSizeChanged ran G.WorldMapChanged, and that put the saved size straight back: the window never changed.
+    Mid-drag the saved size is left alone; at the mouse-up the new size is the saved one, and opening the map again
+    puts it back."""
     lua, ns = hosted
     G, st = ns.GPS, ns.settings.gps
     grip = G.wmGrip
-    lua.execute("AGPS_CX = 500 GetCursorPosition = function() return AGPS_CX, 300 end")
+    wm = lua.eval("WorldMapFrame")
+    lua.execute("""
+      AGPS_CX, AGPS_DOWN = 500, true
+      GetCursorPosition = function() return AGPS_CX, 300 end
+      IsMouseButtonDown = function() return AGPS_DOWN end
+    """)
     try:
+        assert wm.GetWidth(wm) == 705
         grip._scripts.OnMouseDown(grip, "LeftButton")
-        lua.execute("AGPS_CX = 600")
-        grip._scripts.OnUpdate(grip, 0.016)
-        wm = lua.eval("WorldMapFrame")
-        assert wm._w == pytest.approx(805) and wm._h == pytest.approx(805 * 464 / 705)
+        for cx in (550, 600):
+            lua.execute(f"AGPS_CX = {cx}")
+            grip._scripts.OnUpdate(grip, 0.016)
+            w = 705 + cx - 500
+            assert wm.GetWidth(wm) == pytest.approx(w) and wm.GetHeight(wm) == pytest.approx(w * 464 / 705), cx
+            assert tuple(G.MapSize()) == (w - 5, round(w * 464 / 705) - 4)  # (ours at the map's new size)
         grip._scripts.OnMouseUp(grip, "LeftButton")
         assert list(st.worldMapSize.values()) == [805, round(805 * 464 / 705)]
+        assert not G.WorldMapSizing()
+        # (closed and opened again: the dragged size)
+        lua.globals().ToggleWorldMap()
+        lua.execute("WorldMapFrame._w, WorldMapFrame._h = 705, 464")
+        lua.globals().ToggleWorldMap()
+        assert G.WorldMapHosted() and wm.GetWidth(wm) == 805
+        # (the button let go with no mouse-up on the grip: the drag ends there, the size kept)
+        lua.execute("AGPS_CX = 500")
+        grip._scripts.OnMouseDown(grip, "LeftButton")
+        lua.execute("AGPS_CX = 450")
+        grip._scripts.OnUpdate(grip, 0.016)
+        lua.execute("AGPS_DOWN = false")
+        grip._scripts.OnUpdate(grip, 0.016)
+        assert not G.WorldMapSizing() and list(st.worldMapSize.values())[0] == 755
+        # (the map closed mid-drag: ended too, never holding back the saved size after)
+        lua.execute("AGPS_DOWN = true")
+        grip._scripts.OnMouseDown(grip, "LeftButton")
+        grip._scripts.OnHide(grip)
+        assert not G.WorldMapSizing()
     finally:
-        lua.execute("GetCursorPosition = function() return 0, 0 end")
+        lua.execute("GetCursorPosition = function() return 0, 0 end IsMouseButtonDown = function() return false end")
 
 
 def test_the_grip_shows_only_while_the_world_map_holds_ours_and_is_windowed(hosted):
