@@ -64,10 +64,12 @@ def test_a_route_to_the_vendors_for_what_is_missing(sh):
     assert Sh.MakeRoute() is True
     stops = _stops(N)
     keys = sorted(k for _, ks in stops for k in ks)
-    assert keys == ["i:%d" % i for i in sorted((WATER, ARROW, BREAD))], stops
+    # (in Brill: its vendors only, item 250; the bread isn't sold there: a red line on its row, not a stop)
+    assert keys == ["i:%d" % i for i in sorted((WATER, ARROW))], stops
     # one vendor for both water and arrows (Mrs. Winters, Brill), not two
     assert (WINTERS, sorted(["i:%d" % ARROW, "i:%d" % WATER])) in stops
-    assert len(stops) == 2
+    assert len(stops) == 1
+    assert Sh.ElsewhereText("i:%d" % BREAD) is not None
     # every one of the player's faction or neutral, on this continent, each selling what its stop is for
     idx = ns.GPS.VendorIndex()
     for i in range(1, len(N.stops) + 1):
@@ -77,7 +79,7 @@ def test_a_route_to_the_vendors_for_what_is_missing(sh):
             sellers = idx.sellers[int(str(k)[2:])]
             assert any(str(s) == str(d.npcId) for s in sellers.values())
         assert Sh.SellerOk(d.npcId)
-    assert any("route to 2 vendors for 3 items" in m for m in _chat(lua))
+    assert any("route to 1 vendor for 2 items" in m for m in _chat(lua))
     # the quick button's on: clicked again, the vendors' stops go
     t = next(t for t in ns.GPS.QUICK.values() if str(t.id) == "shopList")
     assert t.isOn() is True
@@ -111,7 +113,7 @@ def test_another_factions_vendor_is_never_picked(sh):
     lua.execute("AGPS_NS.CharDB().faction = 'Alliance'")
     Sh.Add(WATER, 20)
     # (the vendors picked, not the route: an Alliance character's nearest is in a zone too high, asked about first)
-    picked, missing = Sh.PickVendors(Sh.Needs(), 2254.0, 293.0, 0)
+    picked, missing, _ = Sh.PickVendors(Sh.Needs(), 2254.0, 293.0, 0)
     assert len(picked) == 1 and len(missing) == 0
     npc = picked[1].spot.npcId
     assert npc != WINTERS and Sh.SellerOk(npc)  # (Mrs. Winters is Horde's)
@@ -127,9 +129,10 @@ def test_a_vendor_in_a_town_hostile_to_the_player_is_left_out(sh):
       end
     """)
     Sh.Add(WATER, 20)
-    Sh.MakeRoute()
-    d = N.stops[1]
-    assert d and (d.x - 2254) ** 2 + (d.y - 293) ** 2 >= 200 ** 2
+    # (the vendors picked over the continent, not only the town's: item 250's in-town rule left out here)
+    picked, missing, _ = Sh.PickVendors(Sh.Needs(), 2254.0, 293.0, 0)
+    s = picked[1].spot
+    assert len(missing) == 0 and (s.x - 2254) ** 2 + (s.y - 293) ** 2 >= 200 ** 2
 
 
 def test_an_item_no_vendor_sells_is_said(sh):

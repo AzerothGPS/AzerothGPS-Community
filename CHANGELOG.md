@@ -48,6 +48,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
 - Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
 - The Shopping List and other windows opened from the map now close with the map instead of jumping to the screen's corner.
+- Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
 - RestedXP Route (and the other guide routes) no longer stays on an old step when the guide also sets TomTom waypoints.
 - Elite and enemy areas stay put on the map as you move, instead of changing shape.
 - Better German wording in the herb and ore finder, and counts grouped the way your language writes them (2.155).

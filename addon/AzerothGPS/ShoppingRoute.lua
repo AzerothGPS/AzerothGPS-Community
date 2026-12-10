@@ -59,6 +59,57 @@ function Sh.SellerSpot(key, px, py, cont)
   end
   return nil
 end
+---------------------------------------------------------------------------------------------------------- the town
+-- Route to Vendors stays in the town the player is in (item 250, Kooki3z 2026-12-09: from Stormwind it flew north to
+-- another zone for one item). The town a spot is in: a key and, when known, its name. A capital (its city grid, the
+-- name from Data/Capitals.lua) or a city's own level; else a town of the player's own faction (its guards' circles,
+-- Router.HostileTownsNear, the lowest town id of those it's in); else a town of the building grid. Nil in the open
+-- world: there the vendors within NEAR_YD of the player are the town's.
+Sh.NEAR_YD = 250
+function Sh.TerrainKey(o)
+  local m = Sh.terrainKeys
+  if not m or Sh.terrainKeysFrom ~= ns.Terrain then
+    m = {}
+    for k, v in pairs(ns.Terrain or {}) do m[v] = k end
+    Sh.terrainKeys, Sh.terrainKeysFrom = m, ns.Terrain
+  end
+  return m[o]
+end
+function Sh.TownAt(cont, x, y)
+  if not (cont and x and y) then return nil end
+  local Geo, R, N, P = ns.Geo, ns.Router, ns.Nav, ns.Passability
+  local l = ns.CityLevels and ns.CityLevels[cont]
+  if l and not l.instance then return "lvl:" .. tostring(cont), l.name end
+  local base = Geo and Geo.Base and Geo.Base(cont) or cont
+  if P and P.OverlayRaw then
+    local _, o = P.OverlayRaw(base, x, y)
+    if o and o.capital == true then
+      local key = tostring(Sh.TerrainKey(o) or "?")
+      for _, c in ipairs(ns.Capitals and ns.Capitals[base] or {}) do
+        if key:sub(1, #c[2]) == c[2] then return "cap:" .. c[2], ns.L and ns.L[c[1]] or c[1] end
+      end
+      return "cap:" .. key, nil
+    end
+  end
+  local fac = N and N.Faction and N.Faction()
+  if fac and R and R.HostileTownsNear then
+    local towns = R.HostileTownsNear(base, fac == "A" and "H" or "A", x, y)
+    local best
+    for t in pairs(towns or {}) do
+      if type(t) == "number" and (not best or t < best) then best = t end
+    end
+    if best then return "own:" .. base .. ":" .. best, nil end
+  end
+  local BG = ns.BuildingGrid
+  local name = BG and BG.InTown and BG.InTown(base, x, y)
+  if name then return "bg:" .. tostring(name), tostring(name) end
+  return nil
+end
+-- Whether `spot` is in the town (`town`: Sh.TownAt's key; nil: within NEAR_YD of (px, py)).
+function Sh.InPlayersTown(spot, town, px, py)
+  if not town then return (spot.x - px) ^ 2 + (spot.y - py) ^ 2 <= Sh.NEAR_YD ^ 2 end
+  return Sh.TownAt(spot.cont, spot.x, spot.y) == town
+end
 -- Whether `spot` is somewhere the player can shop: not in a town of the other faction (its guards).
 function Sh.SpotOk(spot)
   local N, R, Geo = ns.Nav, ns.Router, ns.Geo
@@ -68,8 +119,10 @@ function Sh.SpotOk(spot)
 end
 
 -- The vendors to go to for `needs` (Sh.Needs) from (px, py) on level `cont`: { { spot, keys = { list keys } }, ... }
--- in the order picked, and the needs no vendor near enough sells ({ need, ... }).
-function Sh.PickVendors(needs, px, py, cont)
+-- in the order picked, and the needs no vendor near enough sells ({ need, ... }). With `inTown` (item 250) only the
+-- vendors in the player's town (Sh.InPlayersTown); the needs sold only elsewhere, a third: { [key] = { spot = the
+-- nearest of those elsewhere, more = how many other vendors } }, and those are in `missing` too.
+function Sh.PickVendors(needs, px, py, cont, inTown)
   local G = ns.GPS
   local idx = G and G.VendorIndex and G.VendorIndex()
   local missing, pool, cands = {}, {}, {}
@@ -78,6 +131,8 @@ function Sh.PickVendors(needs, px, py, cont)
     return {}, missing
   end
   local function dist2(s, x, y) return (s.x - x) ^ 2 + (s.y - y) ^ 2 end
+  local town = inTown and Sh.TownAt(cont, px, py) or nil
+  local far, elsewhere = {}, {}
   for _, nd in ipairs(needs) do
     local list, seen = {}, {}
     for _, item in ipairs(nd.items) do
@@ -88,12 +143,25 @@ function Sh.PickVendors(needs, px, py, cont)
           if Sh.SellerOk(key) then
             local s = Sh.SellerSpot(key, px, py, cont)
             if s and Sh.SpotOk(s) then c = { key = key, spot = s, covers = {}, d2 = dist2(s, px, py) } end
+            if c and inTown and not Sh.InPlayersTown(s, town, px, py) then
+              far[key], c = c, false
+            end
           end
           cands[key] = c
         end
         if c and not seen[key] then
           seen[key] = true
           list[#list + 1] = c
+        elseif c == false and far[key] and not seen[key] then
+          seen[key] = true
+          local e = elsewhere[nd.key]
+          if not e then
+            e = { spot = far[key].spot, d2 = far[key].d2, more = 0 }
+            elsewhere[nd.key] = e
+          else
+            e.more = e.more + 1
+            if far[key].d2 < e.d2 then e.spot, e.d2 = far[key].spot, far[key].d2 end
+          end
         end
       end
     end
@@ -104,6 +172,7 @@ function Sh.PickVendors(needs, px, py, cont)
       c.covers[nd.key] = true
     end
     if #list == 0 then missing[#missing + 1] = nd end
+    if #list > 0 then elsewhere[nd.key] = nil end
   end
   -- (in the same order every time: by key)
   table.sort(pool, function(a, b) return tostring(a.key) < tostring(b.key) end)
@@ -141,7 +210,7 @@ function Sh.PickVendors(needs, px, py, cont)
   for _, nd in ipairs(needs) do
     if open[nd.key] then missing[#missing + 1] = nd end
   end
-  return out, missing
+  return out, missing, elsewhere
 end
 
 ---------------------------------------------------------------------------------------------------------- the route
@@ -159,16 +228,65 @@ function Sh.ShopStops()
   if not px then return {}, {} end
   cont = N.PlayerLevel and N.PlayerLevel(cont) or cont
   local needs = Sh.Needs()
-  local picked, missing = Sh.PickVendors(needs, px, py, cont)
+  local picked, missing, elsewhere = Sh.PickVendors(needs, px, py, cont, true)
+  Sh.elsewhere = elsewhere or {}
   local stops = {}
-  for _, p in ipairs(picked) do
-    local s = p.spot
-    stops[#stops + 1] = { x = s.x, y = s.y, z = s.z, cont = s.cont, name = s.name, npcId = s.npcId, npcName = s.npcName,
-      tex = Sh.ICON, shop = { keys = p.keys } }
-  end
+  for _, p in ipairs(picked) do stops[#stops + 1] = Sh.ShopStop(p.spot, p.keys) end
   -- (gear worn: a vendor who repairs too, ShoppingBuy.lua)
   if Sh.AddRepairStop then stops = Sh.AddRepairStop(stops, px, py, cont) end
-  return stops, missing, needs
+  return stops, missing, needs, Sh.elsewhere
+end
+-- A vendor's stop at `s` (Sh.SellerSpot's) for the list's `keys`.
+function Sh.ShopStop(s, keys)
+  return { x = s.x, y = s.y, z = s.z, cont = s.cont, name = s.name, npcId = s.npcId, npcName = s.npcName,
+    tex = Sh.ICON, shop = { keys = keys } }
+end
+-- The town the player is in, by name: the game's subzone (or zone) there, else "this town".
+function Sh.PlayerTownName()
+  local sub = GetSubZoneText and GetSubZoneText()
+  if type(sub) == "string" and sub ~= "" then return sub end
+  local zone = GetZoneText and GetZoneText()
+  if type(zone) == "string" and zone ~= "" then return zone end
+  return L["this town"]
+end
+-- A row's red line (item 250): where its item is sold instead, not in this route; nil when it's sold here (or nowhere).
+function Sh.ElsewhereText(key)
+  local e = Sh.elsewhere and Sh.elsewhere[key]
+  if not e then return nil end
+  local s = e.spot
+  local _, town = Sh.TownAt(s.cont, s.x, s.y)
+  local who = s.npcName or s.name or "?"
+  if town and e.more > 0 then
+    return Format(L["Only sold in %s (%s) and %d more places: not in this route"], town, who, e.more)
+  elseif town then
+    return Format(L["Only sold in %s (%s): not in this route"], town, who)
+  elseif e.more > 0 then
+    return Format(L["Only sold at %s and %d more places: not in this route"], who, e.more)
+  end
+  return Format(L["Only sold at %s: not in this route"], who)
+end
+-- Route There: the nearest vendor elsewhere for row `key`, a trip of its own (the route's stops replaced).
+function Sh.RouteThere(key)
+  local e = Sh.elsewhere and Sh.elsewhere[key]
+  local N = ns.Nav
+  if not (e and N and N.SetStops) then return false end
+  local ok = N.SetStops({ Sh.ShopStop(e.spot, { key }) }, true)
+  if ok then Sh.Say(Format(L["Shopping List: route to 1 vendor for %d items."], 1)) end
+  if ns.GPS and ns.GPS.RefreshQuick then ns.GPS.RefreshQuick() end
+  return ok and true or false
+end
+-- The rows' red lines worked out again (the window opened, the list changed, at most every ELSEWHERE_EVERY s).
+Sh.ELSEWHERE_EVERY = 5
+function Sh.RefreshElsewhere()
+  local now = GetTime and GetTime() or 0
+  if Sh.elsewhereAt and Sh.elsewhereVer == Sh.version and now - Sh.elsewhereAt < Sh.ELSEWHERE_EVERY then return end
+  Sh.elsewhereAt, Sh.elsewhereVer = now, Sh.version
+  local Geo, N = ns.Geo, ns.Nav
+  local px, py, cont = Geo.PlayerWorld()
+  if not px then return end
+  cont = N.PlayerLevel and N.PlayerLevel(cont) or cont
+  local _, _, elsewhere = Sh.PickVendors(Sh.Needs(), px, py, cont, true)
+  Sh.elsewhere = elsewhere or {}
 end
 -- The names of `needs`, "a, b and c" as a list in chat.
 function Sh.NeedNames(needs)
@@ -202,14 +320,26 @@ function Sh.MakeRoute()
     Sh.OpenList()
     return false
   end
-  local stops, missing, needs = Sh.ShopStops()
-  if #missing > 0 then
-    Sh.Say(Format(L["Shopping List: no vendor on this continent sells %s."], Sh.NeedNames(missing)))
+  local stops, missing, needs, elsewhere = Sh.ShopStops()
+  local none, away = {}, 0
+  for _, nd in ipairs(missing) do
+    if elsewhere and elsewhere[nd.key] then away = away + 1 else none[#none + 1] = nd end
+  end
+  Sh.townNote = nil
+  if #none > 0 then
+    Sh.Say(Format(L["Shopping List: no vendor on this continent sells %s."], Sh.NeedNames(none)))
   end
   if (not needs or #needs == 0) and #stops == 0 then
     Sh.Say(L["Shopping List: you have everything on your list."])
     return false
   end
+  if #stops == 0 and away > 0 then
+    Sh.townNote = Format(L["Nothing on your list is sold in %s."], Sh.PlayerTownName())
+    Sh.Say(Format(L["Shopping List: nothing on your list is sold in %s."], Sh.PlayerTownName()))
+    if Sh.RefreshPage then Sh.RefreshPage() end
+    return false
+  end
+  if Sh.RefreshPage then Sh.RefreshPage() end
   if #stops == 0 then return false end
   local all = {}
   for _, d in ipairs(stops) do all[#all + 1] = d end
