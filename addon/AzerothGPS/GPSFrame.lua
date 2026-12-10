@@ -9878,6 +9878,10 @@ G.WORLD_MAP_GRIP = 16 -- (UI units square)
 -- (its top left from the window's bottom right: the button's right edge is 5 in from the window's, its bottom 3 up)
 G.WORLD_MAP_GRIP_AT = { -4, 2 }
 G.WORLD_MAP_GRIP_OUT = 6 -- (its catch: this much further out, right and down)
+-- The grip is being dragged (its size not saved yet).
+function G.WorldMapSizing()
+  return G.wmGrip ~= nil and G.wmGrip.drag ~= nil
+end
 function G.WorldMapGripWanted()
   return G.WorldMapHosted() and G.WorldMapWindowed() and not G.OpenMapInstalled()
 end
@@ -9898,15 +9902,21 @@ function G.WorldMapGrip()
     local cx = GetCursorPosition()
     self.drag = { x = cx / es, w = wm:GetWidth(), h = wm:GetHeight() }
   end)
-  b:SetScript("OnMouseUp", function(self)
+  -- (the drag's end: the size kept; also when the button's up without a mouse-up here, or the grip hid mid-drag, so a
+  -- drag never stays on and holds back the saved size, G.WorldMapSizing)
+  local function Finish(self)
     if not self.drag then return end
     self.drag = nil
     local wm = WorldMapFrame
     S().worldMapSize = { math.floor(wm:GetWidth() + 0.5), math.floor(wm:GetHeight() + 0.5) }
-  end)
+  end
+  b:SetScript("OnMouseUp", Finish)
+  b:SetScript("OnHide", Finish)
   b:SetScript("OnUpdate", function(self)
     local d = self.drag
     if not d then return end
+    local down = rawget(_G, "IsMouseButtonDown")
+    if down and not down("LeftButton") then return Finish(self) end
     local wm = WorldMapFrame
     local cx = GetCursorPosition()
     local w = d.w + (cx / (wm:GetEffectiveScale() or 1) - d.x)
@@ -10111,7 +10121,10 @@ function G.SetUpWorldMap(on, w, h)
     st.byUs, st.alpha = nil, nil
     G.WorldMapArtPins(true)
   else
-    G.ApplyWorldMapSize()
+    -- (the saved size, as it opens and after the game sized it, maximized and back; never mid-drag: each step of the
+    -- drag sizes the window, its map's OnSizeChanged comes here, and the saved size put it straight back, so a drag
+    -- did nothing, Kooki3z 2026-12-10 on #1299: "resize doesn't actually work though")
+    if not G.WorldMapSizing() then G.ApplyWorldMapSize() end
     w, h = G.WorldMapSize()
     st.w, st.h = w, h
   end
