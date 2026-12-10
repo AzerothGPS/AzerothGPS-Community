@@ -1,5 +1,6 @@
-"""What's New's pictures (`agps whatsnew-art`): 1.4.9's (`--set 1.4.9`, the default, at the end: TATTOO_SHOTS) and
-1.4.3's (`--set 1.4.3`), kept for Options' and the setup's center map cards.
+"""What's New's pictures (`agps whatsnew-art`): 1.4.10's (`--set 1.4.10`, the default, at the end: PANELS_SHOTS),
+1.4.9's (`--set 1.4.9`: TATTOO_SHOTS, no longer shipped) and 1.4.3's (`--set 1.4.3`), kept for Options' and the
+setup's center map cards.
 
 1.4.3's: Kooki3z's two screenshots of the center map over Stormwind's
 Trade District, the 3D direction arrow beside them.
@@ -208,6 +209,101 @@ def write_tattoo(media: Path, shots_dir: Path) -> list[Path]:
         canvas.save(p, compression=None)
         out.append(p)
     return out
+
+
+# 1.4.10's popup (Kooki3z 2026-12-10, from the 1.4.9-style preview: "use the Saved Routes shot instead for the whats
+# new, but use more of the screenshot to fill the space give each section a clear divide so it doesn't mesh together in
+# 1 image"): three of his screenshots as three framed panels, the quest panel across the top, No-Go Areas and Saved
+# Routes side by side under it. Each panel is a crop scaled down (never grown) to fill its cell edge to edge, framed in
+# the GPS window's dark-and-gold border, with a dark gap between the cells (no feathering: the three never blend).
+PANELS_PX = PX  # (512 x 352: as 1.4.9's, shown at its own pixels in the popup)
+PANELS_NAME = "panels1410"  # (Media/WhatsNew/panels1410.tga; WhatsNew.lua's W.IMAGE)
+# (his screenshot, the box cropped from it: left, top, right, bottom)
+PANELS_SHOTS = {
+    # the quest info panel (title, objectives, text) and the map's quest tooltip with its blue action lines
+    "quest": ("questview.png", (56, 72, 628, 262)),
+    # the no-go area and the route bending round it; the top edge under the route's coils (x ~380, y 40-122)
+    "nogo": ("nogo.png", (196, 136, 812, 556)),
+    # the Saved Routes popup: title, name box, Save Route, the saved route's row, Load / Rename / Delete
+    "saved": ("savedroutes.png", (298, 6, 722, 306)),
+}
+# (the Saved Routes button's own tooltip lay over the popup's left edge, x 280-338, y 114-204, so its last letters stood
+# in the crop: that strip is covered with the popup's own edge and empty list from just under it, x 296-340, the rows
+# PANELS_PATCH_FROM, as tall as the tooltip; no feature's pixels are changed)
+PANELS_PATCH = ("saved", (296, 112, 340, 207))
+PANELS_PATCH_FROM = (212, 276)  # (the source rows, repeated as needed: under the tooltip, above Load)
+PANELS_GAP = 3  # (the dark gap between cells and round the picture's edge)
+PANELS_TOP_H = 168  # (the top row's cell height; the bottom row takes the rest)
+PANELS_GAP_COLOR = (10, 10, 12, 255)
+PANELS_FRAME = ((96, 74, 34, 255), (200, 164, 84, 255))  # (the border's outer dark gold, inner gold line)
+
+
+def _panel_shot(shots_dir: Path, key: str) -> Image.Image:
+    file, box = PANELS_SHOTS[key]
+    with Image.open(shots_dir / file) as im:
+        assert box[0] >= 0 and box[1] >= 0 and box[2] <= im.width and box[3] <= im.height, (file, im.size, box)
+        im = im.convert("RGB")
+    if PANELS_PATCH[0] == key:
+        x0, y0, x1, y1 = PANELS_PATCH[1]
+        f0, f1 = PANELS_PATCH_FROM
+        y = y0
+        while y < y1:
+            n = min(f1 - f0, y1 - y)
+            im.paste(im.crop((x0, f0, x1, f0 + n)), (x0, y))
+            y += n
+    return im.crop(box)
+
+
+def _framed(part: Image.Image, w: int, h: int) -> Image.Image:
+    """`part` scaled to cover a w x h cell (cut to the cell's shape round its center; shrunk, never grown), with a
+    2-pixel border: dark gold outside, a gold line inside."""
+    s = max(w / part.width, h / part.height)
+    assert s <= 1.0 + 1e-9, (part.size, w, h)  # (shrunk, never grown)
+    rw, rh = max(w, round(part.width * s)), max(h, round(part.height * s))
+    im = part.resize((rw, rh), Image.LANCZOS)
+    x0, y0 = (rw - w) // 2, (rh - h) // 2
+    im = im.crop((x0, y0, x0 + w, y0 + h)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w - 1, h - 1], outline=PANELS_FRAME[0])
+    d.rectangle([1, 1, w - 2, h - 2], outline=PANELS_FRAME[1])
+    return im
+
+
+def panel_cells() -> dict[str, tuple[int, int, int, int]]:
+    """Each panel's cell in the picture (left, top, width, height): the quest panel across the top, No-Go Areas and
+    Saved Routes under it, their widths split so each crop fills its cell at about its own shape."""
+    w, h = PANELS_PX
+    g = PANELS_GAP
+    top_h = PANELS_TOP_H
+    bh = h - top_h - 3 * g
+    inner = w - 3 * g
+    # (the bottom row's split: each cell's width in proportion to its crop's shape at the row's height)
+    an = [(PANELS_SHOTS[k][1][2] - PANELS_SHOTS[k][1][0]) / (PANELS_SHOTS[k][1][3] - PANELS_SHOTS[k][1][1])
+          for k in ("nogo", "saved")]
+    nw = round(inner * an[0] / (an[0] + an[1]))
+    return {
+        "quest": (g, g, w - 2 * g, top_h),
+        "nogo": (g, 2 * g + top_h, nw, bh),
+        "saved": (2 * g + nw, 2 * g + top_h, inner - nw, bh),
+    }
+
+
+def render_panels(shots_dir: Path) -> Image.Image:
+    """1.4.10's picture, PANELS_PX: the three framed panels on a dark ground."""
+    pic = Image.new("RGBA", PANELS_PX, PANELS_GAP_COLOR)
+    for key, (x, y, cw, ch) in panel_cells().items():
+        pic.alpha_composite(_framed(_panel_shot(shots_dir, key), cw, ch), (x, y))
+    return pic
+
+
+def write_panels(media: Path, shots_dir: Path) -> list[Path]:
+    """Media/WhatsNew/panels1410.tga: the picture in the top left of its CANVAS, RGBA, 32-bit."""
+    canvas = Image.new("RGBA", CANVAS, (0, 0, 0, 0))
+    canvas.paste(render_panels(shots_dir), (0, 0))
+    p = media / "WhatsNew" / f"{PANELS_NAME}.tga"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(p, compression=None)
+    return [p]
 
 
 if __name__ == "__main__":

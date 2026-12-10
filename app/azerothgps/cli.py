@@ -457,9 +457,9 @@ def cmd_setup_art(args) -> int:
 
 
 def cmd_whatsnew_art(args) -> int:
-    from .whatsnewart import write, write_tattoo
+    from .whatsnewart import write, write_panels, write_tattoo
 
-    make = write_tattoo if args.set == "1.4.9" else write
+    make = {"1.4.10": write_panels, "1.4.9": write_tattoo}.get(args.set, write)
     for out in make(ADDON_DIR / "Media", Path(args.shots)):
         print(f"wrote {out} (a new file: a full relog)")
     return 0
@@ -2123,9 +2123,10 @@ def main(argv: list[str] | None = None) -> int:
     sp.set_defaults(fn=cmd_setup_art)
 
     sp = sub.add_parser("whatsnew-art", help="What's New's pictures from Kooki3z's screenshots (Media/WhatsNew/)")
-    sp.add_argument("--shots", required=True, help="the folder with Kooki3z's screenshots (TATTOO_SHOTS' or SHOTS' names)")
-    sp.add_argument("--set", choices=["1.4.9", "1.4.3"], default="1.4.9",
-                    help="1.4.9: the popup's tattoo pictures (default); 1.4.3: the center map pictures")
+    sp.add_argument("--shots", required=True, help="the folder with Kooki3z's screenshots (PANELS_SHOTS', TATTOO_SHOTS' or SHOTS' names)")
+    sp.add_argument("--set", choices=["1.4.10", "1.4.9", "1.4.3"], default="1.4.10",
+                    help="1.4.10: the popup's three panels (default); 1.4.9: the old tattoo pictures; "
+                         "1.4.3: the center map pictures")
     sp.set_defaults(fn=cmd_whatsnew_art)
 
     sp = sub.add_parser("padicons", help="the controller's button icons and Options > Controller's diagram (Media/Pad/)")

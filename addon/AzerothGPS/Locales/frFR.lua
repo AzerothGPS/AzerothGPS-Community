@@ -2066,7 +2066,7 @@ L["- Route color can match your raid icon, or be Pink, Black or Rainbow, and you
 L["- Farming: right-click Draw a Farming Area to route every node in the zone."] = "- Farm : clic droit sur Zone de farm pour un itinéraire passant par tous les points de la zone."
 L["- Stops keep their map icon, with a small green check in the corner."] = "- Les arrêts gardent leur icône sur la carte, avec une petite coche verte dans le coin."
 L["- Dungeon quests now route to the dungeon entrance."] = "- Les quêtes de donjon mènent désormais à l'entrée du donjon."
-L["New: tattoo the 3D arrow, color your route, and right-click any map button for its settings:"] = "Nouveau : tatouez la flèche 3D, colorez votre itinéraire et faites un clic droit sur un bouton de la carte pour ses réglages :"
+L["New: right-click a quest on the map to read it, draw No-Go Areas that routes keep out of, and save routes by name in Saved Routes:"] = "Nouveau : faites un clic droit sur une quête de la carte pour la lire, dessinez des zones interdites que les itinéraires évitent et enregistrez vos itinéraires sous un nom dans Itinéraires enregistrés :"
 L["Log out and back in to load the new art."] = "Déconnectez-vous puis reconnectez-vous pour charger le nouveau graphisme."
 L["Click: hide it for this route."] = "Clic : le masquer pour cet itinéraire."
 L["Shift-click: turn it off (Options > Map)."] = "Maj-clic : le désactiver (Options > Carte)."

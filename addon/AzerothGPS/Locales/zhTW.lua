@@ -2066,7 +2066,7 @@ L["- Route color can match your raid icon, or be Pink, Black or Rainbow, and you
 L["- Farming: right-click Draw a Farming Area to route every node in the zone."] = "- 採集：右鍵點擊「繪製採集區域」可規劃經過該區域所有資源點的路線。"
 L["- Stops keep their map icon, with a small green check in the corner."] = "- 站點保留其地圖圖示，並在角落顯示一個綠色小勾。"
 L["- Dungeon quests now route to the dungeon entrance."] = "- 地城任務現在會導航到地城入口。"
-L["New: tattoo the 3D arrow, color your route, and right-click any map button for its settings:"] = "新內容：為3D箭頭加上刺青，設定路線顏色，右鍵點擊任一地圖按鈕即可開啟它的設定："
+L["New: right-click a quest on the map to read it, draw No-Go Areas that routes keep out of, and save routes by name in Saved Routes:"] = "新內容：在地圖上右鍵點擊任務即可閱讀，繪製路線會避開的禁行區域，並在已儲存路線中依名稱儲存路線："
 L["Log out and back in to load the new art."] = "請登出並重新登入以載入新圖像。"
 L["Click: hide it for this route."] = "點擊：在此路線中隱藏。"
 L["Shift-click: turn it off (Options > Map)."] = "Shift-點擊：關閉（選項 > 地圖）。"
