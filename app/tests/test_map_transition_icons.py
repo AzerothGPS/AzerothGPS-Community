@@ -198,6 +198,8 @@ def test_icons_keep_to_their_world_spot_every_frame_of_a_flight(where):
         pt = b._pt
         a = pt[2]._pt
         ax, ay = (a[4] or 0, a[5] or 0) if a and a[1] == "CENTER" else (0, 0)
+        if b.spreadMoved:  # (moved off its spot where icons overlap, IconSpread.lua: its true spot is the one kept)
+            return ax + b.spreadX, ay + b.spreadY
         return ax + pt[4], ay + pt[5]
 
     last, worst, steps, seen = {}, 0.0, 0.0, set()

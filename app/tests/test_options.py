@@ -51,6 +51,7 @@ NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
        "extraWindow", "followOnMove", "arrowEase", "allowSwim", "language", "layerCity", "showRoads", "showWalls", "useWorldMap", "escClosesMap", "replaceMinimapIdle", "questAutoReroute", "quietChat",
        "questPickRoute", "seamTerrainYd", "seamContinentAt", "seamWorldAt", "seamTerrainBlend",
        "seamContinentBlend", "seamWorldBlend", "interiorZoomYd", "roundIcons", "interiorHoldSec", "iconSize",
+       "iconStack",  # (1.4.10, item 253: Map icons, Icon stack; also Map Layers' right-click)
        # (asked 2026-11-14: how far out each kind of icon shows, GPSFrame's G.IconShown)
        "iconYdQuests", "iconYdTaxi", "iconYdPoi", "iconYdCity", "iconYdInstances", "iconYdCaves", "iconYdHerbs",
        "iconYdOre", "iconYdPins",
@@ -123,7 +124,7 @@ HOME = {
     "Window": "locked size width lockSize freeSize navPanelWidth navPanelAlign navPanelDetached navPanelHideButtons "
               "navPanelAlpha navPanelWrap navPanelLocked windowFrame windowTint "
               "windowClose windowButtons charm charmSwing arrivalEffect",
-    "Layers": "iconSize roundIcons layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
+    "Layers": "iconSize roundIcons iconStack layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
               "layerOre oreIconOpacity farmNodeCooldown showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
               "iconYdCaves iconYdHerbs iconYdOre iconYdPins",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "

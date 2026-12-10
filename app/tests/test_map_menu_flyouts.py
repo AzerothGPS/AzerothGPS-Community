@@ -27,7 +27,7 @@ combatAlpha
 combatHideArrow combatHideMap companionsInMenu copyPins copyRoads copyRoutes copyWalls dirLocked dirShown
 dirStopsOnly dirTextScale dirTextStyle distanceUnits dungeonPathColor dungeonRoute eliteOffset escClosesMap
 expertJumper extraWindow fadeMoving fastestOrder firstStopMarker flightMapRing floorPicker flyAllowance followOnMove freeSize gentleBackground
-guideStepsAhead heightProfile herbIconOpacity hz iconSize iconYdCaves iconYdCity iconYdHerbs iconYdInstances
+guideStepsAhead heightProfile herbIconOpacity hz iconSize iconStack iconYdCaves iconYdCity iconYdHerbs iconYdInstances
 iconYdOre iconYdPins iconYdPoi iconYdQuests iconYdTaxi importKeepOrder interiorHoldSec interiorZoomYd interiors
 jumpBlessingOfProtection jumpDivineProtection jumpDivineShield jumpIceBlock keyBlockedInCombat layerCaves layerCity
 layerCityIcons layerDocks layerHerbs layerInstances layerNpcs layerOre layerQuestAreas layerQuestAreasMinimap
@@ -159,7 +159,7 @@ def test_the_flyouts_hold_the_asked_for_settings(g):
     assert keys("pauseRoute") == ["autoPauseRouting", "autoPauseSeconds", "stutterPause"]
     assert keys("import")[:3] == ["acceptWay", "acceptMapPins", "acceptShared"]
     assert keys("gather") == ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown"]
-    assert keys("mapLayers") == ["iconSize", "roundIcons"]
+    assert keys("mapLayers") == ["iconSize", "roundIcons", "iconStack"]  # (Icon stack: item 253, Kooki3z 2026-12-10)
     assert keys("mapView") == ["style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap"]
     kinds = {str(r.key): str(r.kind) for fid in ("mapLayers", "layer_quests", "gather") for r in _vals(G.FlyoutRows(fid))}
     assert kinds["iconSize"] == "choice" and kinds["herbIconOpacity"] == "slider" and kinds["layerQuests"] == "check"
@@ -862,7 +862,7 @@ def test_in_world_map_mode_a_left_click_or_the_world_map_closed_shuts_it(g):
 # specific to the setting right clicked. for example, only route related ones ... for right clicking route"). Map
 # Layers' own: what every icon shares (Icon size); each group and each layer its kind's.
 OWN_FLYOUTS = {
-    "mapLayers": ("mapLayers", ["iconSize", "roundIcons"]),
+    "mapLayers": ("mapLayers", ["iconSize", "roundIcons", "iconStack"]),
     "layersShowAll": ("mapLayers", None),
     "layersHideAll": ("mapLayers", None),
     "layers_route": ("layersRoute", ["layerRoute", "layerStops", "routeColor", "routeColorAllStops", "firstStopMarker",

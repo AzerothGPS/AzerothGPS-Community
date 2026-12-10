@@ -54,6 +54,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Smoother frames while routes, map outlines and quest areas are worked out at the same time, and less memory kept once routing is idle.
 - Trips with flights, boats and portals are worked out faster.
 - Trip planning knows the real walking distance between flight masters, docks and portals, so it picks better flights and boats.
+- New Map Layers option "Icon stack" (off by default): icons that would cover each other stack into one icon with a count in its corner (hover lists them, click zooms in), and a few close together in a town spread apart.
+- The Eastern Plaguelands towers and a few other places no longer show their map icon several times over.
 
 ### Fixed
 

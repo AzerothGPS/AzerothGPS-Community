@@ -35,7 +35,7 @@ G.MENU_FLYOUTS = {
   -- (Map Layers' own: what every icon on the map shares; each layer group and each layer has its own below. Kooki3z
   -- 2026-12-06: "some of these mini menus are the same when really they could be more specific to the setting right
   -- clicked")
-  mapLayers = { title = L["Map Layers"], keys = { "iconSize", "roundIcons" }, page = "Layers",
+  mapLayers = { title = L["Map Layers"], keys = { "iconSize", "roundIcons", "iconStack" }, page = "Layers",
     section = L["Icon size and shape"] },
   -- (Route color's two under it as in Options > Map, 1.4.9: For all stops, gray under Match raid icon; First stop's
   -- raid icon)

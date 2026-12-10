@@ -412,6 +412,7 @@ O.NEW_TAGS = {
   useBoats = "1.4.10", useZeppelins = "1.4.10", useTram = "1.4.10", -- (Routing, Ways to travel: each kind on or off; item 12)
   teleportsPermanentOnly = "1.4.10", -- (Routing, under Use class teleports and teleport items: Permanent items only)
   flyAllowance = "1.4.10", -- (Routing, under Use flight paths: Fly instead of a long walk; item 4)
+  iconStack = "1.4.10", -- (Map icons, after Round icons: Icon stack; IconSpread.lua, item 253)
   -- 1.4.11
   shopButton = "1.4.11", shopBank = "1.4.11", shopAutoBuy = "1.4.11", shopSpendPct = "1.4.11", shopRepair = "1.4.11", shopReminder = "1.4.11", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
@@ -2781,6 +2782,11 @@ local function BuildWindow()
   Key("roundIcons")
   check(L["Round icons"], L["The map's and minimap's icons are round, in a gold ring, or a class trainer's in its class's color. Off: square, as the game's."],
     function() return GPS().roundIcons ~= false end, function(v) GPS().roundIcons = v end)
+  -- (item 253, Kooki3z 2026-12-10: "add this as a toggle option off by default to map layers row called 'Icon stack'";
+  -- IconSpread.lua, also in the Map Layers button's right-click)
+  Key("iconStack")
+  check(L["Icon stack"], L["Icons close together become one icon with a number; zoom in to split them."],
+    function() return GPS().iconStack and true or false end, function(v) GPS().iconStack = v and true or false end)
   header(L["What the map shows"])
   note(L["Map style and layers: the round button at the map's bottom-left."])
   note(L["Double-click one to add it as a stop."])
