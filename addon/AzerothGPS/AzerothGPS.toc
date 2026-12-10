@@ -147,6 +147,7 @@ NoGo.lua
 Ground.lua
 Pins.lua
 Feedback.lua
+CollectorSeen.lua
 Volunteers.lua
 VolunteersComm.lua
 VolunteersPlaces.lua
