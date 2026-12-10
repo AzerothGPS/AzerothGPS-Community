@@ -344,15 +344,52 @@ do
     if who ~= addonName or not ns.db then return end
     local log = ns.db.forbiddenLog or {}
     local P, O = ns.Pad, ns.Options
+    -- (1.4.10, item 263: the game's own error window showed only the stack's last lines, ns.Timed's pcall, "UNKNOWN()":
+    -- so the timed handler running (ns.currentTimed), whether in combat, and an interact-range check under way
+    -- (ns.InteractDistance) are kept too, and the error is kept with our own (ns.KeepError) under that handler's name)
+    local stack = debugstack and debugstack(2, 12, 0) or nil
+    local okc, combat = pcall(InCombatLockdown or function() return false end)
+    local timed, probe = ns.currentTimed, ns.interactProbe
+    if probe then ns.interactBlockedAt = GetTime and GetTime() or 0 end
     log[#log + 1] = { t = time and time() or 0, event = event, func = tostring(func),
+      timed = timed, combat = okc and combat == true or nil, interact = probe or nil,
       controllerUI = ns.GPS and ns.GPS.ControllerUI and ns.GPS.ControllerUI() or false,
       padFocus = P and P.Opt and P.Opt.focus and (P.Opt.focus.GetName and P.Opt.focus:GetName() or tostring(P.Opt.focus)) or nil,
       padBound = P and P.Opt and P.Opt.bound or false, gameMenu = P and P.Opt and P.Opt.gameMenu ~= nil or false,
       buttonWindow = O and O.padButton and O.padButton:IsShown() and O.padButton.key or nil,
-      stack = debugstack and debugstack(2, 12, 0) or nil }
+      stack = stack }
     while #log > 20 do table.remove(log, 1) end
     ns.db.forbiddenLog = log
+    local what = "blocked: " .. tostring(timed or "?") .. (probe and " (interact check)" or "")
+    if ns.KeepError then pcall(ns.KeepError, what, event .. " " .. tostring(func), stack) end
+    if ns.Debug and ns.Debug.Log then
+      pcall(ns.Debug.Log, "blocked", { event = event, func = tostring(func), timed = timed, interact = probe })
+    end
   end)
+end
+-- Whether `unit` is within the game's interact distance `idx` (CheckInteractDistance): true or false, nil when it can't be
+-- asked. This client blocks the call in combat (ADDON_ACTION_BLOCKED, "UNKNOWN()", which a pcall doesn't stop: the
+-- game's error window shows it; item 263, a quest turned in with a route to its NPC, 2026-12-09, and twenty of them in
+-- forbiddenLog from Nav.NpcReached on 2026-12-06): never in combat, and after any block not for INTERACT_BLOCK_WAIT s.
+ns.INTERACT_BLOCK_WAIT = 300
+function ns.InCombat()
+  local ok, v = pcall(InCombatLockdown or function() return false end)
+  if not ok or v == true then return true end
+  if UnitAffectingCombat then
+    local ok2, c = pcall(UnitAffectingCombat, "player")
+    if not ok2 or IsSecret(c) or c then return true end
+  end
+  return false
+end
+function ns.InteractDistance(unit, idx)
+  if not CheckInteractDistance or ns.InCombat() then return nil end
+  local at = ns.interactBlockedAt
+  if at and GetTime and GetTime() - at < ns.INTERACT_BLOCK_WAIT then return nil end
+  ns.interactProbe = true
+  local ok, v = pcall(CheckInteractDistance, unit, idx)
+  ns.interactProbe = nil
+  if not ok or IsSecret(v) then return nil end
+  return v and true or false
 end
 -- AzerothGPS's own errors, kept across sessions (1.4.10, Track B): ns.db.errors, the saved variables the game writes at
 -- logout, the last ns.ERRORS_MAX kinds, oldest first. One entry a kind (ns.ErrorSig: what failed and the message with its
@@ -567,7 +604,11 @@ function ns.Timed(name, fn)
     local depth = ns.timedDepth or 0
     if depth == 0 then ns.lastKeptRaise = nil end -- (an outermost handler: each raise its own)
     ns.timedDepth = depth + 1
+    -- (the handler running, for a blocked action's report: the watcher above, item 263)
+    local outer = ns.currentTimed
+    ns.currentTimed = name
     local ok, err = pcall(fn, ...)
+    ns.currentTimed = outer
     ns.timedDepth = depth
     if t0 then ns.PerfAdd(name, math.max(0, debugprofilestop() - t0 - (ns.perfTopSum - inner))) end
     if not ok then

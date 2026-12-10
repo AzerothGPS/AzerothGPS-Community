@@ -4119,9 +4119,9 @@ function N.NpcReached(d)
   local secret = ns.IsSecret or function() return false end
   local ok, guid = pcall(UnitGUID, "target")
   if not ok or secret(guid) or N.NpcOf(guid) ~= id then return false end
-  local ok2, near = pcall(CheckInteractDistance, "target", N.NPC_INTERACT)
-  if not ok2 or secret(near) then return false end
-  return near and true or false
+  -- (ns.InteractDistance: never in combat, where the game blocks the call; it's asked every redraw and arrow update
+  -- here, so a fight by the quest giver raised the "blocked action" error; item 263)
+  return ns.InteractDistance and ns.InteractDistance("target", N.NPC_INTERACT) == true or false
 end
 -- NPC `id`'s window opened (Layers.OnNpcWindow): the route's next stop at it is reached.
 function N.OnNpcWindow(id)
@@ -4147,10 +4147,7 @@ function N.ArrivalWhy(d, px, py, cont, why, off, dz, pending)
     local ok, guid = pcall(UnitGUID, "target")
     if ok and not (ns.IsSecret and ns.IsSecret(guid)) then tid = N.NpcOf(guid) end
   end
-  if tid and CheckInteractDistance then
-    local ok, v = pcall(CheckInteractDistance, "target", N.NPC_INTERACT)
-    if ok and not (ns.IsSecret and ns.IsSecret(v)) then near = v and true or false end
-  end
+  if tid and ns.InteractDistance then near = ns.InteractDistance("target", N.NPC_INTERACT) end
   local yd = px and d.x and math.sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) or -1
   local fz = N.FollowedZ(d.cont)
   local line = string.format("arrived %s (%s): %.1f yd, stop z %s, off %s%s, roads %s, floor %s, target %s%s, npc %s",
