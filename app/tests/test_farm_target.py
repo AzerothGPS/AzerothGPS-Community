@@ -102,7 +102,7 @@ def test_the_zones_right_click_asks_first_every_item_on_all(world_map):
     assert len(shown) == len(rows)
     for b in shown:
         assert b.check.GetChecked(b.check) and b.all.IsShown(b.all) and str(b.box.GetText(b.box)) == ""
-        assert str(b.label.GetText(b.label)).endswith("|cff9d9d9d(1)|r")
+        assert str(b.label.GetText(b.label)).endswith("|cff9d9d9d(1 node)|r")  # (on All: no laps)
     assert str(w.start.GetText(w.start)) == "Start Farming" and str(w.cancel.GetText(w.cancel)) == "Cancel"
     w.start._scripts.OnClick(w.start)
     assert not _window(ns) and ns.Nav.loop
@@ -427,6 +427,64 @@ def test_a_whole_zones_loop_stays_in_the_frame_budget():
     assert len([b for b in ns.GPS.stopPins.values() if b._shown and b.stopIndex]) <= ns.GPS.LOOP_PINS
 
 
+def _label(ns, w, key):
+    b = w.rows[_row(ns, key)]
+    return str(b.label.GetText(b.label))
+
+
+def test_a_rows_label_says_nodes_and_a_count_its_laps():
+    """Kooki3z 2026-12-10, "Iron Ore (6)" set to 50: "why can I set a number higher than the ore available to farm?" The
+    gray number is the item's nodes ("6 nodes"); with a count, about how many laps it takes: what's missing over the
+    nodes times what a node gives (1 till learned), the loop going round again as they respawn."""
+    lua, ns = _game()
+    w = _pool(lua, ns, veins=6, herbs=1)
+    F = ns.Farm
+    assert _label(ns, w, COPPER).endswith("|cff9d9d9d(6 nodes)|r") and "lap" not in _label(ns, w, COPPER)
+    assert _label(ns, w, PEACE).endswith("|cff9d9d9d(1 node)|r")
+    F.SetCount(_row(ns, COPPER), "50")
+    assert _label(ns, w, COPPER).endswith("|cff9d9d9d(6 nodes)|r  |cff9d9d9dabout 9 laps|r")  # (50 / 6)
+    lua.execute(f"AGPS_BAGS[{COPPER}] = 20")
+    F.SetCount(_row(ns, COPPER), "50")
+    assert _label(ns, w, COPPER).endswith("about 5 laps|r")  # (30 still missing)
+    ns.db.farmYields = lua.table_from({COPPER: lua.table_from({"n": 5, "items": 15})})  # (3 a node, learned)
+    F.SetCount(_row(ns, COPPER), "50")
+    assert _label(ns, w, COPPER).endswith("about 2 laps|r")
+    F.SetCount(_row(ns, COPPER), "21")
+    assert _label(ns, w, COPPER).endswith("about 1 lap|r")
+    F.SetCount(_row(ns, COPPER), "")
+    assert "lap" not in _label(ns, w, COPPER)
+
+
+def test_the_window_title_says_the_zone():
+    """Kooki3z 2026-12-10: "Farming targets - The Barrens": the zone the nodes are in, its name from the game (C_Map);
+    across zones the one with the most nodes; none known: the plain title; a long name cut with "..."."""
+    lua, ns = _game()
+    F, R = ns.Farm, ns.Router
+    x, y, level = ns.Tutorial.Here()
+    z = R.ZoneAt(level, x, y)
+    name = str(lua.eval(f"C_Map.GetMapInfo({z}).name"))
+    _pool(lua, ns)
+    assert str(F.PlanTitle(F.plan.pool)) == f"Farming targets - {name}"
+    lua.globals().AGPS_TITLES = lua.table()
+    lua.execute("local w = AGPS_NS.Farm.TargetWindow() local f = w.SetWindowTitle "
+                "w.SetWindowTitle = function(self, t) table.insert(AGPS_TITLES, t) if f then f(self, t) end end")
+    F.ShowPlan(lua.table_from({"pool": F.plan.pool}))
+    assert str(lua.eval("AGPS_TITLES[#AGPS_TITLES]")) == f"Farming targets - {name}"
+    # (a drawn area across zones: the zone of the most; no zone known: plain)
+    far = next((x + dx, y + dy) for step in range(2, 80)
+               for dx, dy in ((step * 100, 0), (-step * 100, 0), (0, step * 100), (0, -step * 100))
+               if R.ZoneAt(level, x + dx, y + dy) not in (0, z))
+    z2 = R.ZoneAt(level, *far)
+    name2 = str(lua.eval(f"C_Map.GetMapInfo({z2}).name"))
+    mixed = lua.eval("{" + ", ".join([f"{{ x = {x}, y = {y}, cont = {level}, name = 'Copper Vein' }}"] +
+                                     [f"{{ x = {far[0]}, y = {far[1]}, cont = {level}, name = 'Copper Vein' }}"] * 2) + "}")
+    assert str(F.PlanTitle(mixed)) == f"Farming targets - {name2}"
+    assert str(F.PlanTitle(lua.eval("{ { x = 0, y = 0, cont = 999, name = 'Copper Vein' } }"))) == "Farming targets"
+    lua.execute(f"AGPS_NS.Maps[{z}].name = 'The Extraordinarily Long Zone Name Here'")
+    t = str(F.PlanTitle(F.plan.pool))
+    assert t == "Farming targets - The Extraordinarily Lon..." and len(t) - len("Farming targets - ") == F.TITLE_ZONE_CHARS + 2
+
+
 def test_the_new_strings_are_in_every_language():
     from azerothgps.paths import ADDON_DIR
     loc = ADDON_DIR / "Locales"
@@ -435,8 +493,9 @@ def test_the_new_strings_are_in_every_language():
             "Planning the loop...", "%s %d / %d", "|cff9d9d9dThen %d more stops round the loop (not routed yet)|r", "End Route", "Keep Going", "Item %d",
             "Farming route: a node was gone. Added %s to the loop (%d nodes).",
             "Click: set how many nodes or items to farm.",
-            "Each item is farmed in full (All), or set how many you want: the loop is sized for it and the route offers "
-            "to end when you have them all."]
+            "Each node gives a few ore or herbs, and the loop goes round again as nodes respawn. All farms every node; a "
+            "number ends the route when you have that many.", "1 node", "%d nodes", "about 1 lap", "about %d laps",
+            "Farming targets - %s"]
     for code in ("deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"):
         text = (loc / f"{code}.lua").read_text(encoding="utf-8")
         for s in keys:

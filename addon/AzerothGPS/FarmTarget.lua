@@ -370,9 +370,22 @@ end
 F.plan = nil -- { pool, rows = { key, text, icon, nodes, on, n }, pick, fx, fy, start(nodes, total), bar }
 local win
 
+-- About how many times round the loop a count takes: what's still missing (after the bags) over the row's nodes times
+-- what a node gives (F.Yield: 1 till learned), at least 1; nil on All. (Kooki3z 2026-12-10, "Iron Ore (6)" set to 50:
+-- "why can I set a number higher than the ore available to farm?" The (6) was its nodes, each giving a few ore, and the
+-- loop goes round again as they respawn)
+function F.Laps(r)
+  if not (r and r.n) then return nil end
+  local left = math.max(1, r.n - Count(r.key))
+  return math.max(1, math.ceil(left / (math.max(1, r.nodes or 1) * F.Yield(r.key))))
+end
 local function RowText(r)
   local name = r.icon and Format("|T%s:16|t %s", tostring(r.icon), r.text) or r.text
-  return Format("%s |cff9d9d9d(%d)|r", name, r.nodes)
+  local nodes = r.nodes == 1 and L["1 node"] or Format(L["%d nodes"], r.nodes or 0)
+  local text = Format("%s |cff9d9d9d(%s)|r", name, nodes)
+  local laps = F.Laps(r)
+  if laps then text = text .. "  |cff9d9d9d" .. (laps == 1 and L["about 1 lap"] or Format(L["about %d laps"], laps)) .. "|r" end
+  return text
 end
 
 local function Refresh()
@@ -454,12 +467,12 @@ end
 function F.MakePlanWindow()
   if win then return win end
   local rowH = 24
-  win = ns.Window("AzerothGPSFarmTarget", 380, 112 + F.WINDOW_ROWS * rowH, L["Farming targets"])
+  win = ns.Window("AzerothGPSFarmTarget", 460, 112 + F.WINDOW_ROWS * rowH, L["Farming targets"])
   local hint = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   hint:SetPoint("TOPLEFT", 16, win.top - 4)
   hint:SetPoint("TOPRIGHT", -16, win.top - 4)
   hint:SetJustifyH("LEFT")
-  hint:SetText(L["Each item is farmed in full (All), or set how many you want: the loop is sized for it and the route offers to end when you have them all."])
+  hint:SetText(L["Each node gives a few ore or herbs, and the loop goes round again as nodes respawn. All farms every node; a number ends the route when you have that many."])
   win.rows = {}
   for i = 1, F.WINDOW_ROWS do
     local b = CreateFrame("Button", nil, win)
@@ -500,6 +513,7 @@ function F.MakePlanWindow()
     b.label:SetPoint("LEFT", check, "RIGHT", 4, 0)
     b.label:SetPoint("RIGHT", minus, "LEFT", -6, 0)
     b.label:SetJustifyH("LEFT")
+    if b.label.SetWordWrap then b.label:SetWordWrap(false) end
     b:SetScript("OnClick", function()
       if F.plan then F.plan.pick = i end
       Refresh()
@@ -517,11 +531,39 @@ end
 
 -- The window for `plan`: { pool = the zone's (or area's) nodes, fx, fy = where the nearest are counted from, start =
 -- function(nodes, total) that starts the loop (G.FarmLoop's), bar = true from the progress bar (Set Targets) }.
+-- The zone the plan's nodes are in (a drawn area across zones: the one with the most), its name as the game gives it
+-- (C_Map, so in the player's language); nil when none is known. (Kooki3z 2026-12-10: "Farming targets - The Barrens")
+function F.PlanZoneName(pool)
+  local R, count, best = ns.Router, {}, nil
+  for _, n in ipairs(pool or {}) do
+    local z = R and R.ZoneAt and n.cont and R.ZoneAt(n.cont, n.x, n.y) or 0
+    if z ~= 0 then
+      count[z] = (count[z] or 0) + 1
+      if not best or count[z] > count[best] or (count[z] == count[best] and z < best) then best = z end
+    end
+  end
+  if not best then return nil end
+  local ok, info = pcall(function() return C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(best) end)
+  local name = ok and info and info.name
+  if not name or name == "" then name = ns.Maps and ns.Maps[best] and ns.Maps[best].name end
+  return name ~= "" and name or nil
+end
+F.TITLE_ZONE_CHARS = 24 -- (a longer zone name cut with "...": the title fits beside the close button)
+function F.PlanTitle(pool)
+  local name = F.PlanZoneName(pool)
+  if not name then return L["Farming targets"] end
+  local chars = {}
+  for ch in name:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end -- (letters, not bytes)
+  if #chars > F.TITLE_ZONE_CHARS then name = table.concat(chars, "", 1, F.TITLE_ZONE_CHARS - 1) .. "..." end
+  return Format(L["Farming targets - %s"], name)
+end
+
 function F.ShowPlan(plan)
   plan.rows = plan.rows or F.Rows(plan.pool) -- (more items than rows: the rest, the fewest nodes, on All)
   plan.pick = 1
   F.plan = plan
   F.MakePlanWindow()
+  if win.SetWindowTitle then win:SetWindowTitle(F.PlanTitle(plan.pool)) end
   Refresh()
   if ns.CenterOnMap then ns.CenterOnMap(win) end
   win:Show()
