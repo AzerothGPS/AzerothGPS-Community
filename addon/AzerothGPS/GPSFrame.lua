@@ -9852,13 +9852,21 @@ function G.WorldMapWindowed()
   end
   return true
 end
-function G.SetWorldMapSize(w, h)
+-- The window's size for (w, h): its shape kept, at least WORLD_MAP_MIN_W wide, no wider than the screen.
+function G.WorldMapSizeFor(w, h)
   local wm = rawget(_G, "WorldMapFrame")
-  if not (wm and w and h and G.WorldMapWindowed()) then return false end
+  if not (wm and w and h and w > 0) then return nil end
   local sw = (UIParent:GetWidth() or 1600) * (UIParent:GetEffectiveScale() or 1) / (wm:GetEffectiveScale() or 1)
   local k = h / w
   w = math.max(G.WORLD_MAP_MIN_W, math.min(sw, w))
-  wm:SetSize(w, w * k)
+  return w, w * k
+end
+function G.SetWorldMapSize(w, h)
+  local wm = rawget(_G, "WorldMapFrame")
+  if not (wm and w and h and G.WorldMapWindowed()) then return false end
+  w, h = G.WorldMapSizeFor(w, h)
+  if not w then return false end
+  wm:SetSize(w, h)
   if wm.OnFrameSizeChanged then pcall(wm.OnFrameSizeChanged, wm) end
   return true
 end
@@ -10091,23 +10099,74 @@ function G.UpdateEscCatcher()
   if c.SetPropagateKeyboardInput then pcall(c.SetPropagateKeyboardInput, c, true) end
   c:Show()
 end
+-- (Never inside itself: a size change made while it runs (ours, the saved size put on, or another addon's in its own
+-- OnSizeChanged) comes back here at once when something reads the window's place, as Spoken_Places' map panel does
+-- (its GetLeft in the window's OnSizeChanged): each call one deeper, the saved size and the other's put on in turn, a
+-- player's world map flipped between two sizes every frame, redrawn each time, and it ended in "C stack overflow"
+-- (2026-12-10, 1.4.9.3). One that comes in meanwhile is looked at once more after, then by the world map's tick.)
+G.WORLD_MAP_AGAIN_MAX = 2
 function G.WorldMapChanged()
   if not frame then return end
+  if G.wmChanging then
+    G.wmChangedAgain = true
+    return
+  end
+  G.wmChanging = true
+  local ok, err = pcall(G.WorldMapLook)
+  local n = 0
+  while ok and G.wmChangedAgain and n < G.WORLD_MAP_AGAIN_MAX do
+    G.wmChangedAgain, n = nil, n + 1
+    ok, err = pcall(G.WorldMapLook)
+  end
+  G.wmChanging, G.wmChangedAgain = nil, nil
+  if not ok then G.LogError("world map", err) end
+end
+function G.WorldMapLook()
   pcall(G.UpdateEscCatcher)
   local on = G.WorldMapHosted()
   local w, h = 0, 0
   if on then w, h = G.WorldMapSize() end
   local st = G.wmState
-  local same = st.seen == on and st.w == w and st.h == h
+  local windowed = on and G.WorldMapWindowed() or false
+  local same = st.seen == on and st.w == w and st.h == h and st.windowed == windowed
   if ns.Debug and not G.clone then -- (the debug log, kept from login: Debug.Keep)
     pcall(G.DebugWorldMap, "world map " .. (on and "open" or "closed") .. (same and ", nothing new" or ""),
       { flagOn = st.on and true or false })
     if not same then G.wmLogLeft = on and 10 or nil end
   end
   if same then return end
-  st.seen = on
+  -- (the saved size: as the map opens, and as it's put back from maximized, G.WorldMapSizeDue)
+  if on and windowed and (st.seen ~= on or st.windowed == false) then G.WorldMapSizeStart() end
+  st.seen, st.windowed = on, windowed
   local ok, err = pcall(G.SetUpWorldMap, on, w, h)
   if not ok then G.LogError("world map", err) end
+end
+-- The saved size (`worldMapSize`) is put on the window as it opens and as it's put back from maximized, never because
+-- its size changed: from every size change it fought whatever else sizes that window (the game or another addon) for
+-- good. For WORLD_MAP_SIZE_SECONDS after, a size put back by the game as it lays the window out is met again, at most
+-- WORLD_MAP_SIZE_TRIES times in all; then the window is left at the size it has.
+G.WORLD_MAP_SIZE_TRIES = 3
+G.WORLD_MAP_SIZE_SECONDS = 1
+function G.WorldMapSizeStart()
+  local st = G.wmState
+  st.sizeTries, st.sizeUntil = 0, GetTime() + G.WORLD_MAP_SIZE_SECONDS
+end
+function G.WorldMapSizeDue()
+  local st = G.wmState
+  if G.WorldMapSizing() or not (st.sizeUntil and st.sizeTries) then return false end
+  if GetTime() > st.sizeUntil or st.sizeTries >= G.WORLD_MAP_SIZE_TRIES then
+    st.sizeTries, st.sizeUntil = nil, nil
+    return false
+  end
+  local size = S().worldMapSize
+  if not (type(size) == "table" and tonumber(size[1]) and tonumber(size[2])) then return false end
+  local wm = rawget(_G, "WorldMapFrame")
+  local wantW, wantH = G.WorldMapSizeFor(size[1], size[2])
+  if not wantW or (math.abs((wm:GetWidth() or 0) - wantW) < 0.5 and math.abs((wm:GetHeight() or 0) - wantH) < 0.5) then
+    return false -- (at it already: no try spent)
+  end
+  st.sizeTries = st.sizeTries + 1
+  return true
 end
 function G.SetUpWorldMap(on, w, h)
   local st = G.wmState
@@ -10121,10 +10180,10 @@ function G.SetUpWorldMap(on, w, h)
     st.byUs, st.alpha = nil, nil
     G.WorldMapArtPins(true)
   else
-    -- (the saved size, as it opens and after the game sized it, maximized and back; never mid-drag: each step of the
+    -- (the saved size, as it opens and after maximized and back, G.WorldMapSizeDue; never mid-drag: each step of the
     -- drag sizes the window, its map's OnSizeChanged comes here, and the saved size put it straight back, so a drag
     -- did nothing, Kooki3z 2026-12-10 on #1299: "resize doesn't actually work though")
-    if not G.WorldMapSizing() then G.ApplyWorldMapSize() end
+    if G.WorldMapSizeDue() then G.ApplyWorldMapSize() end
     w, h = G.WorldMapSize()
     st.w, st.h = w, h
   end
@@ -10166,6 +10225,11 @@ end
 function G.WorldMapTick()
   local st = G.wmState
   if not st.on then return end
+  -- (a size change that came in while G.WorldMapChanged ran, past its looks again: picked up here, once a frame)
+  if not G.wmChanging and st.seen then
+    local w, h = G.WorldMapSize()
+    if w ~= st.w or h ~= st.h then G.WorldMapChanged() end
+  end
   local now = GetTime()
   -- (once a second: frames made since, a list opened for the first time, into their places too)
   if st.level and (not st.levelAt or now - st.levelAt >= 1) then
