@@ -35,10 +35,12 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
 NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
+       "mapTips",  # (1.4.10, item 252: Show tips when the map menu opens, MapTips.lua)
        "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly",  # (1.4.10, item 12: each kind of ride, permanent items only)
        "flyAllowance",  # (1.4.10, item 4: Fly instead of a long walk, Options > Routing)
        "shopButton", "shopBank", "shopAutoBuy", "shopSpendPct", "shopRepair", "shopReminder",  # (1.4.10, Kooki3z 2026-12-07: the shopping list, Shopping.lua)
        "farmNodeCooldown",  # (1.4.9, Kooki3z 2026-12-06: Skip nodes reached in the last 10 minutes)
+       "farmRespawnMin", "farmLoopNodesOnly", "farmWholeLoop",  # (1.4.10, item 246: Node respawn time, Only the loop's nodes while farming)
        "herbIconOpacity", "oreIconOpacity",  # (1.4.8, Kooki3z 2026-12-05: the herb and ore icons' opacity)
        "layerCityIcons", "cityIconSize", "taxiIconSize",  # (1.4.8, Kooki3z: city icons shown or not, their and the flight masters' size)
        "noMapInsides",  # (1.4.7: No Change's Show building insides, Kooki3z 2026-12-04)
@@ -115,7 +117,7 @@ HOME = {
     "Controller": "padControl padLegend",
     # (asked 2026-11-10: "4 different map pages... maybe reduce to 2": the map itself, its icons, and its window)
     "Map": "style noMapInsides seamExploredOnly seamTerrainYd seamTerrainBlend seamContinentAt seamContinentBlend seamWorldAt "
-           "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeColorAllStops firstStopMarker routeSlopeShade heightProfile floorPicker rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
+           "seamWorldBlend interiorZoomYd interiorHoldSec routeColor routeColorAllStops firstStopMarker routeSlopeShade heightProfile floorPicker mapTips rotate approachZoom reopenFollow followOnMove terrainZoomOut interiors texturedInteriors "
            "useWorldMap showCrosshair escClosesMap extraWindow centerMapSize centerMapAlpha centerMapZoom centerMapRotate centerMapOutlines centerMapArt centerMapArtOutside centerMapShape centerMapShapeAuto centerMapFade centerMapKeep centerMapUnlocked centerMapToggle centerMapToggleCombat",
     # (2026-11-19: a Minimap page again, the GPS map in its place and the game's own)
     "Minimap": "replaceMinimap replaceMinimapSize replaceMinimapCollapseOnMove replaceMinimapCollapseOnCombat "
@@ -125,7 +127,7 @@ HOME = {
               "navPanelAlpha navPanelWrap navPanelLocked windowFrame windowTint "
               "windowClose windowButtons charm charmSwing arrivalEffect",
     "Layers": "iconSize roundIcons iconStack layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
-              "layerOre oreIconOpacity farmNodeCooldown showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
+              "layerOre oreIconOpacity farmNodeCooldown farmRespawnMin farmLoopNodesOnly farmWholeLoop showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
               "iconYdCaves iconYdHerbs iconYdOre iconYdPins",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",

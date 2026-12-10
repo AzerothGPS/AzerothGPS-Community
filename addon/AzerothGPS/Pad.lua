@@ -1338,6 +1338,16 @@ function Pad.Run(acts, down)
     local r = ns.SavedRoutes.PadRun(has)
     if r ~= nil then return r end
   end
+  -- (the farming target's window up: its own controls, FarmTarget.lua's F.PadRun)
+  if down and ns.Farm and ns.Farm.PadRun then
+    local r = ns.Farm.PadRun(has)
+    if r ~= nil then return r end
+  end
+  -- (a map menu tip showing: View Controls opens its more; its popup up: B, A or View Controls closes it. MapTips.lua)
+  if down and ns.MapTips and ns.MapTips.PadRun then
+    local r = ns.MapTips.PadRun(has)
+    if r ~= nil then return r end
+  end
   if down and g0 and g0.QuestWaysPad then
     local r = g0.QuestWaysPad(has)
     if r ~= nil then return r end

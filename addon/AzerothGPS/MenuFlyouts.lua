@@ -92,13 +92,16 @@ G.MENU_FLYOUTS = {
   layersQuestsGather = { title = L["Quests and gathering"], keys = { "layerQuests", "layerQuestAreas", "layerHerbs",
     "layerOre", "herbIconOpacity", "oreIconOpacity" }, page = "Layers", section = L["What the map shows"] },
   gather = { title = L["Herbs, Ore and Farming"], keys = { "layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity",
-    "farmNodeCooldown" }, -- (1.4.9: Skip nodes reached in the last 10 minutes, Nav's N.FarmSkipCooling)
+    "farmNodeCooldown", "farmRespawnMin", "farmLoopNodesOnly" }, -- (1.4.9: Skip nodes reached recently, Nav's
+    -- N.FarmSkipCooling; 1.4.10, item 246: how long, and only the loop's nodes while farming)
     page = "Layers", section = L["What the map shows"] },
   -- (Herbs' and Ore's own buttons, each only its own: Kooki3z 2026-12-06, "right clicking for herb should just be
   -- settings for herbs, same for ores"; the group keeps both)
-  herbs = { title = L["Herbs"], keys = { "layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown" },
+  herbs = { title = L["Herbs"], keys = { "layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown", "farmRespawnMin",
+    "farmLoopNodesOnly" },
     page = "Layers", section = L["What the map shows"] },
-  ore = { title = L["Ore"], keys = { "layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown" }, page = "Layers",
+  ore = { title = L["Ore"], keys = { "layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown", "farmRespawnMin",
+    "farmLoopNodesOnly" }, page = "Layers",
     section = L["What the map shows"] },
   mapView = { title = L["Map View"], keys = { "style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap" },
     page = "Map", section = L["Map style"] },

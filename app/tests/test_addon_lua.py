@@ -5315,13 +5315,47 @@ def test_a_farming_loop_starts_at_the_node_nearest_the_player(nav_env):
     assert not bad, f"loops not starting at the nearest node: seeds {bad}"
 
 
-def test_a_farming_loop_of_too_many_nodes_takes_the_nearest(nav_env):
-    # ("the nearest 60 at most": a loop over more than MAX_LOOP_STOPS took the first 60 of the whole loop, wherever they
-    # were, and jumped back across the area from the 60th to the 1st)
+def test_a_farming_loop_takes_every_node(nav_env):
+    # (1.4.10, Kooki3z: "yes raise the cap for all nodes in the zone": a loop of 150 nodes, every one; the 60 at most
+    # before took the nearest 60)
+    lua, ns = nav_env
+    N = ns.Nav
+    pts = _scatter(150, 7, size=2000.0)
+    try:
+        N.SetLoop(_loop_nodes(lua, pts), 1000.0, 1000.0)
+        assert len(N.stops) == 150 and N.MAX_LOOP_STOPS >= 1500
+    finally:
+        N.Clear()
+
+
+def test_a_big_loops_order_is_short_and_takes_every_point(nav_env):
+    # (a zone's loop, 1,500 nodes as Arathi's herbs and ore: nearest-next over a grid, then 2-opt by each point's
+    # nearest; every point once, much shorter than the rough order round the middle and no longer than nearest-next)
+    lua, ns = nav_env
+    N = ns.Nav
+    pts = _scatter(1500, 11, size=2500.0)
+    nodes = _loop_nodes(lua, pts)
+
+    def length(o):
+        n = len(o)
+        return sum(math.dist(pts[o[k] - 1], pts[o[k % n + 1] - 1]) for k in range(1, n + 1))
+    big, rough = N.LoopOrderBig(nodes, 1250.0, 1250.0), N.LoopRough(nodes, 1250.0, 1250.0)
+    assert sorted(big[k] for k in range(1, 1501)) == list(range(1, 1501))
+    greedy = N.LoopGridGreedy(nodes, N.LoopGrid(nodes, 2), 1250.0, 1250.0)
+    assert length(big) < length(greedy) * 0.95 and length(big) < length(rough) * 0.5
+    d1 = math.dist(pts[big[1] - 1], (1250.0, 1250.0))
+    assert d1 == pytest.approx(min(math.dist(p, (1250.0, 1250.0)) for p in pts))
+
+
+def test_a_farming_loop_over_the_ceiling_takes_the_nearest(nav_env):
+    # ("the nearest at most": a loop over MAX_LOOP_STOPS took the first ones of the whole loop, wherever they were, and
+    # jumped back across the area from the last to the 1st. A ceiling only since 1.4.10: set low here)
     lua, ns = nav_env
     N = ns.Nav
     pts = _scatter(150, 7, size=2000.0)
     px, py = 1000.0, 1000.0
+    cap = N.MAX_LOOP_STOPS
+    N.MAX_LOOP_STOPS = 60
     try:
         N.SetLoop(_loop_nodes(lua, pts), px, py)
         n = len(N.stops)
@@ -5334,6 +5368,7 @@ def test_a_farming_loop_of_too_many_nodes_takes_the_nearest(nav_env):
         s1 = N.stops[1]
         assert ((s1.x - px) ** 2 + (s1.y - py) ** 2) ** 0.5 == pytest.approx(d[0])
     finally:
+        N.MAX_LOOP_STOPS = cap
         N.Clear()
 
 

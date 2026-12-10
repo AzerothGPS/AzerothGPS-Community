@@ -45,8 +45,9 @@ showCustomPins showDungeonPaths showParty showRoads showWalls shown size stepsAl
 stutterPause style svFlightOffer targetNpcButton targetNpcMarkGroup targetNpcMarkSolo taxiIconSize terrainZoomOut
 texturedInteriors useClassSpells useFlights useHearthstone usePartyPortals useQuestieData useTeleports
 useWaterWalking useWorldMap volunteerRole waypointUI waypointUIPins windowButtons windowClose windowFrame windowTint
-worldGrid zoom""".split() + ["farmNodeCooldown"] + [  # (1.4.9: Skip nodes reached in the last 10 minutes, new since)
-    "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly"]  # (1.4.10, item 12: each kind of ride, permanent items only)
+worldGrid zoom""".split() + ["farmNodeCooldown", "farmRespawnMin", "farmLoopNodesOnly", "farmWholeLoop"] + [  # (1.4.9: Skip nodes reached in the last 10 minutes, new since)
+    "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly"] + [  # (1.4.10, item 12: each kind of ride, permanent items only)
+    "mapTips"]  # (1.4.10, item 252: a tip when the map menu opens, MapTips.lua)
 
 
 @pytest.fixture(scope="module")
@@ -158,7 +159,8 @@ def test_the_flyouts_hold_the_asked_for_settings(g):
     assert keys("search") == ["searchEnemies", "useQuestieData", "searchCommonNpcs"]
     assert keys("pauseRoute") == ["autoPauseRouting", "autoPauseSeconds", "stutterPause"]
     assert keys("import")[:3] == ["acceptWay", "acceptMapPins", "acceptShared"]
-    assert keys("gather") == ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown"]
+    assert keys("gather") == ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown",
+                              "farmRespawnMin", "farmLoopNodesOnly"]
     assert keys("mapLayers") == ["iconSize", "roundIcons", "iconStack"]  # (Icon stack: item 253, Kooki3z 2026-12-10)
     assert keys("mapView") == ["style", "rotate", "approachZoom", "seamExploredOnly", "useWorldMap"]
     kinds = {str(r.key): str(r.kind) for fid in ("mapLayers", "layer_quests", "gather") for r in _vals(G.FlyoutRows(fid))}
@@ -895,12 +897,15 @@ OWN_FLYOUTS = {
     "layer_party": ("layer_party", ["showParty"]),
     "layer_quests": ("layer_quests", ["layerQuests", "iconYdQuests"]),
     "layer_questAreas": ("layer_questAreas", ["layerQuestAreas", "layerQuestAreasMinimap", "questAreaShiftClick"]),
-    "layer_herbs": ("herbs", ["layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown"]),
-    "layer_ore": ("ore", ["layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown"]),
+    "layer_herbs": ("herbs", ["layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown", "farmRespawnMin",
+                              "farmLoopNodesOnly"]),
+    "layer_ore": ("ore", ["layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown", "farmRespawnMin",
+                          "farmLoopNodesOnly"]),
     # (Herbs' and Ore's own buttons in Herbs, Ore and Farming: each only its own; the group both)
     "herbs": ("herbs", None),
     "ore": ("ore", None),
-    "gather": ("gather", ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown"]),
+    "gather": ("gather", ["layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity", "farmNodeCooldown",
+                          "farmRespawnMin", "farmLoopNodesOnly"]),
 }
 NEW_TITLES = ["%s: how far out"]
 
@@ -1076,8 +1081,10 @@ def test_herbs_and_ore_each_only_their_own(g):
     G = ns.GPS
     herb = [str(k) for k in _vals(G.MENU_FLYOUTS["herbs"]["keys"])]
     ore = [str(k) for k in _vals(G.MENU_FLYOUTS["ore"]["keys"])]
-    assert herb == ["layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown"], herb
-    assert ore == ["layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown"], ore
+    assert herb == ["layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown", "farmRespawnMin",
+                    "farmLoopNodesOnly"], herb
+    assert ore == ["layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown", "farmRespawnMin",
+                   "farmLoopNodesOnly"], ore
     for sid, fid in (("herbs", "herbs"), ("ore", "ore"), ("layer_herbs", "herbs"), ("layer_ore", "ore"),
                      ("gather", "gather"), ("farm", "gather"), ("nodeFind", "gather")):
         assert G.FlyoutFor(sid) == fid, sid

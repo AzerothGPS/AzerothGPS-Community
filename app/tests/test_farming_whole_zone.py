@@ -74,8 +74,17 @@ def _open_farm_button(lua, ns):
     return farm
 
 
+def _start_farming(ns):
+    """The zone's window (1.4.10: the items and how many, FarmTarget.lua) up: Start Farming, every item on All."""
+    w = ns.Farm.TargetWindow()
+    if w and w.IsShown(w):
+        assert len(list(ns.Nav.stops.values())) == 0  # (not before Start Farming)
+        w.start._scripts.OnClick(w.start)
+
+
 def _check_zone_loop(lua, ns, want):
     G, N = ns.GPS, ns.Nav
+    _start_farming(ns)
     assert not G.drawMode and not G.lasso
     names = sorted(str(d.name) for d in N.stops.values())
     assert names == want, names
@@ -206,7 +215,9 @@ def test_a_zone_with_no_nodes_says_none_are_known():
     assert len(list(ns.Nav.stops.values())) == 0
 
 
-def test_over_the_cap_the_nearest_60_and_how_many_of_all():
+def test_every_node_of_the_zone_past_the_old_60():
+    # (1.4.10, Kooki3z: "yes raise the cap for all nodes in the zone": 90 nodes, every one in the loop; till then the
+    # nearest 60 and "(the nearest 60 of 90)")
     lua, ns, want = _start_zone()
     x, y, level = ns.Tutorial.Here()
     zat, add = _zone_at(lua), _add(lua)
@@ -217,14 +228,13 @@ def test_over_the_cap_the_nearest_60_and_how_many_of_all():
             px, py = x + 300 + i * 15, y + 300 + j * 15
             if n < 90 and zat(level, px, py) == z0 and add(level, px, py, "Silverleaf", "herb"):
                 n += 1
-    assert n > ns.Nav.MAX_LOOP_STOPS
+    assert n > 60
     said = _prints(lua)
     farm = _open_farm_button(lua, ns)
     _click(lua, farm.button, "RightButton")
-    cap = ns.Nav.MAX_LOOP_STOPS
-    assert len(list(ns.Nav.stops.values())) == cap and ns.Nav.loop
-    assert said() == [f"farming route: {cap} nodes, round and round. Clear Route (or /agps clear) ends it. "
-                      f"(the nearest {cap} of {n})"]
+    _start_farming(ns)
+    assert len(list(ns.Nav.stops.values())) == n and ns.Nav.loop
+    assert said()[0] == f"farming route: {n} nodes, round and round. Clear Route (or /agps clear) ends it."
 
 
 def test_a_continents_view_takes_the_players_zone():

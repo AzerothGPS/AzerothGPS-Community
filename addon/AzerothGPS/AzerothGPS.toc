@@ -127,6 +127,8 @@ KalielsTracker.lua
 WaypointUI.lua
 UIFont.lua
 Layers.lua
+FarmSession.lua
+FarmTarget.lua
 QuestieData.lua
 MapExtras.lua
 CenterMap.lua
@@ -136,6 +138,7 @@ QuestPanel.lua
 NearTravel.lua
 QuestWays.lua
 MenuFlyouts.lua
+MapTips.lua
 OtherPins.lua
 Arrow.lua
 Looks.lua

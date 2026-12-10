@@ -45,6 +45,7 @@ def _drawn_loop(lua, ns):
 
 def _zone_loop(lua, ns):
     assert ns.GPS.FarmWholeZone()
+    assert ns.Farm.StartPlan()  # (the zone's window: Start Farming, every item on All)
 
 
 def _keys(ns):
@@ -252,8 +253,7 @@ def test_the_new_strings_are_in_every_language():
     loc = ADDON_DIR / "Locales"
     for code in ("deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"):
         text = (loc / f"{code}.lua").read_text(encoding="utf-8")
-        for s in ("Skip nodes reached in the last 10 minutes",
-                  "Farming routes pass by herbs and ore you reached less than 10 minutes ago, while they respawn.",
+        for s in ("Skip nodes reached recently",  # (1.4.10: how long a choice, test_farming_respawn_loop_nodes)
                   "All farming nodes were reached recently. The next one is ready in %d min."):
             assert f'L["{s}"] = "' in text, (code, s)
         assert text.count("%d") >= 1

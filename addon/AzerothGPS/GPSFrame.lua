@@ -31,6 +31,7 @@ local MIN_ZOOM, MAX_ZOOM = 60, 2500
 local BORDER = 3
 local CHROME_TITLE = 22 -- title bar height of the game-style window frame (while unlocked)
 local MAP_BUTTON = 32 -- the round map menu button (bottom-left)
+G.MAP_BUTTON, G.MAP_BUTTON_INSET = MAP_BUTTON, 3 -- (its size and its inset from the corner: MapTips.lua's tip beside it)
 local MENU_IDLE = 20 -- seconds: the map menu (and its toggles column) closes by itself
 local SEARCH_IDLE = 20 -- ... and the search panel
 local LASSO_COLOR = { 1, 0.82, 0 } -- a farming area being drawn
@@ -5797,6 +5798,181 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
   areaLayer:SetPoint("CENTER", canvas, "CENTER", ox, oy)
 end
 
+-- The whole farming loop (1.4.10, item 246 idea c; idea from Gathering Guide Forever by cjber; option farmWholeLoop,
+-- on by default). A loop routes and draws only its next few stops (Nav.PlannedStops); the rest of it is drawn faintly
+-- on a layer of its own, laid once when the loop, a leg's way, the zoom, the scale or the turn changes (or the view
+-- drifts far from where it was laid) and slid with the view between, as the quest areas are: no line touched per
+-- frame. A leg the route already worked out between two of the loop's nodes (each settled route's, G.HarvestLoopLegs,
+-- kept by the two nodes' keys till the loop ends) is drawn along its way; the others as a straight, fainter line.
+-- Nothing is searched for them. While the map turns it's laid at most every LOOP_REBUILD_GAP s, hidden between. Not on
+-- the minimap square nor the center map: their live legs only.
+G.LOOP_LEGS_ALPHA, G.LOOP_STRAIGHT_ALPHA = 0.5, 0.3
+G.LOOP_LEGS_PX = 2
+G.LOOP_LEGS_MAX = 1500 -- (lines on the layer at most)
+G.LOOP_LEG_MIN_PX = 3 -- (a leg's points closer than this on the screen: one line)
+G.LOOP_REBUILD_GAP = 0.25
+G.LOOP_COST_RATIO = 1.25 -- (the tests' frame budget: redraws with the loop's layer against without)
+G.LOOP_LAY_MS = 40 -- (... and laying it, in the harness)
+G.LOOP_CULL_SLACK = 1.5
+-- A zone's farming loop (more than Nav.LOOP_BACKGROUND_MIN nodes, up to every one in the zone, 1.4.10): only its next
+-- LOOP_PINS stops get their markers (each pin is a frame laid out on every redraw); the rest are the map's own herb and
+-- ore icons (Only the loop's nodes while farming: those alone) and the faint whole loop. `n`: the stops; how many pinned.
+G.LOOP_PINS = 12
+G.LOOP_WAYS_BIG = 60
+function G.PinnedStops(n)
+  if ns.Nav.loop and n > ns.Nav.LOOP_BACKGROUND_MIN then return math.min(n, G.LOOP_PINS) end
+  return n
+end
+G.loopLegs = G.clone and ns.realGPS.loopLegs or { n = 0, v = 0, legs = {} }
+G.loopL = { layer = nil, lines = {}, used = 0, state = nil } -- (no file locals: the 200-locals limit)
+function G.LoopLegsOn()
+  return S().farmWholeLoop ~= false and ns.Nav.loop and #ns.Nav.stops > 1 and not G.center
+    and not (G.MinimapMode and G.MinimapMode())
+end
+function G.LoopLegKey(a, b) return ns.Nav.NodeKey(a) .. ">" .. ns.Nav.NodeKey(b) end
+-- A route settled: its legs between two of the loop's stops kept (no loop: the kept ones let go).
+function G.HarvestLoopLegs(route)
+  local N, c = ns.Nav, G.loopLegs
+  if not (N.loop and #N.stops > 1) then
+    if c.n > 0 then c.legs, c.n, c.v, c.route = {}, 0, c.v + 1, nil end
+    return
+  end
+  if not route or route == c.route or route.pending or route.flying or not route.parts then return end
+  c.route = route
+  local stops, got = N.stops, {}
+  for _, part in ipairs(route.parts) do
+    local k = part.stop
+    if k and k >= 2 and stops[k] and stops[k - 1] and part.pts and #part.pts >= 4 and got[k] ~= false then
+      local g = got[k]
+      if part.unknown or (g and g.cont ~= part.cont) then
+        got[k] = false
+      else
+        if not g then
+          g = { cont = part.cont, pts = {} }
+          got[k] = g
+        end
+        for i = 1, #part.pts do g.pts[#g.pts + 1] = part.pts[i] end
+      end
+    end
+  end
+  for k, g in pairs(got) do
+    if g then
+      local key = G.LoopLegKey(stops[k - 1], stops[k])
+      if not c.legs[key] then c.n = c.n + 1 end
+      c.legs[key] = g
+      c.v = c.v + 1
+    end
+  end
+  if c.n > 2 * math.max(60, #stops) then c.legs, c.n, c.v = {}, 0, c.v + 1 end -- (never grows past two loops' worth)
+end
+function G.LoopLegsCached() return G.loopLegs.n end
+-- (the tests: the layer as laid; nil before the first)
+function G.LoopLegsState() return G.loopL.state end
+function G.HideLoopLegs()
+  local LL = G.loopL
+  for i = 1, LL.used do LL.lines[i]:Hide() end
+  LL.used = 0
+  if LL.state then LL.state.shown = false end
+  if LL.layer then LL.layer:Hide() end
+end
+function G.DrawLoopLegs(on, viewCont, cx, cy, zoom, rot, s, half)
+  local LL = G.loopL
+  local loopLayer, loopLines = LL.layer, LL.lines
+  local N = ns.Nav
+  if not (on and loopLayer) then
+    G.HideLoopLegs()
+    return
+  end
+  local c, now = G.loopLegs, GetTime()
+  local st = LL.state
+  local other = not st or not st.laid or st.cont ~= viewCont or st.zoom ~= zoom or st.s ~= s or st.ver ~= N.Version()
+    or st.cv ~= c.v or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
+  local turned = st and st.laid and math.abs(st.rot - rot) > 0.0005
+  if not other and turned and now - st.t < G.LOOP_REBUILD_GAP then -- (turning: laid again in a moment)
+    loopLayer:Hide()
+    st.shown = false
+    return
+  end
+  if other or turned then
+    local t0 = ns.PerfStart and ns.PerfStart()
+    st = { cont = viewCont, zoom = zoom, s = s, rot = rot, ver = N.Version(), cv = c.v, ax = cx, ay = cy, t = now,
+      laid = true, lays = (st and st.lays or 0) + 1, legs = 0, straight = 0, lines = 0 }
+    LL.state = st
+    local n, reach = 0, half * 2
+    local function Line(ax, ay, bx, by, col, a)
+      if n >= G.LOOP_LEGS_MAX then return end
+      if (ax > reach and bx > reach) or (ax < -reach and bx < -reach) or (ay > reach and by > reach)
+          or (ay < -reach and by < -reach) then return end
+      n = n + 1
+      local l = loopLines[n]
+      if not l then
+        l = loopLayer:CreateLine(nil, "ARTWORK")
+        l:SetThickness(G.LOOP_LEGS_PX)
+        loopLines[n] = l
+      end
+      l:SetColorTexture(col[1], col[2], col[3], a)
+      l:SetStartPoint("CENTER", loopLayer, ax, ay)
+      l:SetEndPoint("CENTER", loopLayer, bx, by)
+      l:Show()
+    end
+    local function Screen(cont, x, y)
+      local vx, vy = Geo.ToContinent(cont, x, y, viewCont)
+      if not vx then return nil end
+      local dx, dy = Geo.ScreenOffset(cx, cy, vx, vy)
+      return Geo.Rotate(dx * s, dy * s, rot)
+    end
+    local stops = N.stops
+    local count, min2 = #stops, G.LOOP_LEG_MIN_PX ^ 2
+    -- (a loop of hundreds of nodes, a zone's: a leg with both ends off the same side of the view, by their own
+    -- coordinates on the view's continent, skipped before anything else is worked out for it; laid again as the view
+    -- drifts, as ever. A kept leg's way may bow out past its ends: LOOP_CULL_SLACK of the view more)
+    local wr = reach * G.LOOP_CULL_SLACK / s
+    local x0, x1, y0, y1 = cx - wr, cx + wr, cy - wr, cy + wr
+    local function Off(a, b)
+      if a.cont ~= viewCont or b.cont ~= viewCont then return false end
+      return (a.x < x0 and b.x < x0) or (a.x > x1 and b.x > x1) or (a.y < y0 and b.y < y0) or (a.y > y1 and b.y > y1)
+    end
+    -- (a zone's loop: the kept ways only for its next LOOP_WAYS_BIG legs; the far ones straight, no key made for them)
+    local ways = count > N.LOOP_BACKGROUND_MIN and G.LOOP_WAYS_BIG or count + 1
+    for k = N.PlannedStops() + 1, count + 1 do -- (the legs past the live ones, and the one closing the loop)
+      local a, b = stops[k - 1], stops[k <= count and k or 1]
+      local leg = not Off(a, b) and (c.n > 0 and k <= ways and c.legs[G.LoopLegKey(a, b)] or nil)
+      local col = (leg ~= false) and (N.StopLegColor(b, true, 2) or G.LOOP_COLOR)
+      st.legs = st.legs + 1
+      if leg == false then
+        st.culled = (st.culled or 0) + 1
+      elseif leg then
+        local px, py
+        local pts = leg.pts
+        for i = 1, #pts - 1, 2 do
+          local sx, sy = Screen(leg.cont, pts[i], pts[i + 1])
+          if sx then
+            if not px then
+              px, py = sx, sy
+            elseif (sx - px) ^ 2 + (sy - py) ^ 2 >= min2 or i >= #pts - 1 then
+              Line(px, py, sx, sy, col, G.LOOP_LEGS_ALPHA)
+              px, py = sx, sy
+            end
+          end
+        end
+      else
+        st.straight = st.straight + 1
+        local ax, ay = Screen(a.cont, a.x, a.y)
+        local bx, by = Screen(b.cont, b.x, b.y)
+        if ax and bx then Line(ax, ay, bx, by, col, G.LOOP_STRAIGHT_ALPHA) end
+      end
+    end
+    for i = n + 1, LL.used do loopLines[i]:Hide() end
+    LL.used, st.lines = n, n
+    if t0 then ns.PerfEnd("farming loop", t0) end
+  end
+  st.shown = true
+  loopLayer:Show()
+  local dx, dy = Geo.ScreenOffset(cx, cy, st.ax, st.ay)
+  loopLayer:SetPoint("CENTER", canvas, "CENTER", Geo.Rotate(dx * s, dy * s, rot))
+end
+G.LOOP_COLOR = { 0.65, 0.8, 1 }
+
 -- Flight master knowledge for this character: set of known node IDs, and whether any
 -- flight map has been seen (otherwise we can't tell known from unlearned).
 local function TaxiKnowledge()
@@ -6865,7 +7041,7 @@ local function DrawStopPins(toScreen, viewCont)
   -- the option; a marker costs next to nothing)
   -- (Map Layers: the stops' markers with Stops and destination, the detours' and rides' with the Route line)
   local stops = G.LayerOn("stops") and ns.Nav.stops or {}
-  for i = 1, #stops do
+  for i = 1, G.PinnedStops(#stops) do
     local d = stops[i]
     pin(d, d.name or (#stops > 1 and Format(L["Stop %d"], i) or L["Destination"]), nil, i)
   end
@@ -12572,6 +12748,10 @@ function G.GlidePan()
   end
   local as = areaState
   if as and as.zoom == zoom and as.s == s and math.abs(as.rot - rot) < 0.0005 then G.GlideLayer(areaLayer, cx, cy, as.ax, as.ay, s, rot) end
+  local ls = G.loopL.state -- (the farming loop's layer: G.DrawLoopLegs)
+  if ls and ls.shown and ls.zoom == zoom and ls.s == s and math.abs(ls.rot - rot) < 0.0005 then
+    G.GlideLayer(G.loopL.layer, cx, cy, ls.ax, ls.ay, s, rot)
+  end
 end
 G.glideCenterT = {} -- (G.glideCenter's table, filled again each frame)
 -- Whether laid layer `l` (its s, half, rot as laid) is at the scale, size and turn shown: G.GlidePan slides it.
@@ -13267,7 +13447,8 @@ function G.UpdateNavPanel(px, py, cont, hidden, route, dest)
     #ns.Nav.stops > 0 and "s" or "-", tostring(ns.Nav.Version()), tostring(navClosedAt),
     G.Held() and "H" or "-", tostring(G.drawVersion), G.tpAhead or "", G.hostileNote or "", G.corpseNote or "",
     G.NavBare() and "b" or "-", G.NavFixed() and tostring(G.NavDetachedHeight()) or "-",
-    G.NavWrap() and "w" or "-" }, "|")
+    G.NavWrap() and "w" or "-",
+    tostring(ns.Farm and ns.Farm.Row and ns.Farm.Row() or false) }, "|") -- (a farming route's bar: a new row on a change)
   if psig ~= G.navPanelSig then
   G.navPanelSig = psig
   local tail = (G.tpAhead and "\n" .. G.tpAhead or "") .. (G.hostileNote and "\n" .. G.hostileNote or "")
@@ -13303,7 +13484,8 @@ function G.UpdateNavPanel(px, py, cont, hidden, route, dest)
       G.shareButton:SetPoint("RIGHT", right, "LEFT", -2, 0)
     end
   end
-  local rowsH = G.LayoutGroupRows(navPanel, steps ~= "" and stepsText or navText, status ~= nil and not collapsed and not hidden)
+  local rowsH = G.LayoutGroupRows(navPanel, steps ~= "" and stepsText or navText, status ~= nil and not collapsed and not hidden,
+    status ~= nil and not hidden)
   if G.NavFixed() then -- (detached and sized by its corner: its text kept inside it)
     G.FitNavPanel(steps, G.walkTurns and (G.walkTurns < 99 and G.walkTurns or false) or #ns.Nav.Steps(), rowsH)
   else
@@ -13973,6 +14155,10 @@ function G.Update()
   ns.Nav.Tick()
   local dest = ns.Nav.dest
   local route = not hidden and ns.Nav.Route(px, py, cont) or nil
+  -- (the whole farming loop past its live legs, on its own layer: DrawLoopLegs)
+  G.HarvestLoopLegs(route)
+  G.DrawLoopLegs(not hidden and not inst and G.LayerOn("route") and not G.Held() and G.LoopLegsOn(), viewCont, cx, cy,
+    zoom, rot, s, half)
   G.swimSegN = 0 -- (the swims drawn: none till the route's are, G.SwimAtCursor)
   G.jumpSegN = 0 -- (and the jumps, G.JumpAtCursor)
   if route and ns.Nav.RedAsking and ns.Nav.RedAsking() then route = nil end -- (asked "keep this route?": not drawn yet)
@@ -14382,8 +14568,9 @@ function G.Update()
     local under, stops = {}, {}
     -- (only the markers drawn: with Map Layers' stops or route hidden, the icons under them show, no badge)
     local stopsShown, routeShown = G.LayerOn("stops"), G.LayerOn("route")
-    for _, list in ipairs(stopsShown and { ns.Nav.stops, pending } or {}) do
-      for _, d in ipairs(list) do
+    for li, list in ipairs(stopsShown and { ns.Nav.stops, pending } or {}) do
+      for i = 1, li == 1 and G.PinnedStops(#list) or #list do -- (a zone's farming loop: the pinned ones, G.PinnedStops)
+        local d = list[i]
         local x, y = Geo.ToContinent(d.cont, d.x, d.y, viewCont)
         if x then stops[#stops + 1] = { x, y, d } end
       end
@@ -15338,6 +15525,7 @@ local function ApplyFade()
   if G.seamArt and A and A.artHost and A.artBox == canvas then A.artHost:SetAlpha(G.seamArt * fade) end
   tileLayer:SetAlpha(fade * (G.center and G.CENTER_ART_ALPHA or 1)) -- (the center map's ground art, faint)
   areaLayer:SetAlpha(fade)
+  if G.loopL.layer then G.loopL.layer:SetAlpha(fade) end
   poiLayer:SetAlpha(fade)
   topLayer:SetAlpha(fade)
   -- (No map: no dark ground of ours behind the route, the map under it shows through)
@@ -19559,8 +19747,8 @@ end
 -- A farming loop through `nodes` (those of `kinds` the Find Herbs and Ore filter shows), started as Confirm Route
 -- starts a route; none: why said. `anySkill()`: the same nodes with Available left out (Available hiding all of them
 -- said as such). `fromX`, `fromY`: where its nearest node is counted from (the player's spot when nil). G.FinishDrawing's
--- and G.FarmWholeZone's.
-function G.FarmLoop(nodes, kinds, anySkill, fromX, fromY)
+-- and G.FarmWholeZone's (its window's Start Farming, FarmTarget.lua; `total`: how many it picked from).
+function G.FarmLoop(nodes, kinds, anySkill, fromX, fromY, total)
   local px, py = Geo.PlayerWorld()
   if #nodes == 0 and ns.Layers.AvailableOnly() and #anySkill() > 0 then
     -- (nodes there, but Available hides every one: the character's skill gathers none of them. Said as such: "no known
@@ -19581,8 +19769,10 @@ function G.FarmLoop(nodes, kinds, anySkill, fromX, fromY)
   if n == 1 then
     ns.Print(L["farming route: 1 node. Clear Route (or /agps clear) ends it."]) -- (one node: the only one there)
   else
-    ns.Print(#nodes > n and Format(L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it. (the nearest %d of %d)"], n, n, #nodes)
-      or Format(L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it."], n))
+    ns.Print(Format(L["farming route: %d nodes, round and round. Clear Route (or /agps clear) ends it."], n))
+    -- (1.4.10, item 246: the area's nodes kept with the session, for targets set later from the progress bar and for
+    -- growing the loop toward them; FarmTarget.lua)
+    if ns.Farm and ns.Farm.SetPool and ns.Nav.loop then ns.Farm.SetPool(nodes, fromX or px, fromY or py) end
   end
   -- start it like Confirm Route: the tour over the route, then follow the player
   local _, _, cont = Geo.PlayerWorld()
@@ -19613,7 +19803,8 @@ function G.FarmZone()
 end
 -- Right-click on Draw a Farming Area (or Shift+right-click on the map while drawing; a controller's X on the button):
 -- no area drawn, a loop through every node in the zone that Find Herbs and Ore shows (its names, Available), the
--- nearest MAX_LOOP_STOPS from the player (or, the zone not the player's, from the map's middle), as a drawn area's.
+-- every one (Nav.MAX_LOOP_STOPS a ceiling only since 1.4.10; the nearest 60 till then), from the player (or, the zone
+-- not the player's, from the map's middle), as a drawn area's.
 function G.FarmWholeZone()
   if G.drawMode or G.lasso then G.StopDrawing() end
   if G.ToolsRefused() then return false end
@@ -19635,7 +19826,17 @@ function G.FarmWholeZone()
     local _, _, pc = Geo.PlayerWorld()
     if pc ~= cont then fx, fy = view.x, view.y end
   end
-  return G.FarmLoop(nodes, kinds, function() return ns.Layers.NodesInZone(cont, zid, kinds, names, true) end, fx, fy)
+  local function anySkill() return ns.Layers.NodesInZone(cont, zid, kinds, names, true) end
+  -- (1.4.10, Kooki3z: "I need to be able to set amount per item for the zone, then the route should be set not before":
+  -- the window first, an item a row on All or a count; its Start Farming builds the loop, FarmTarget.lua)
+  local Fa = ns.Farm
+  if #nodes >= 2 and Fa and Fa.ShowPlan then
+    Fa.ShowPlan({ pool = nodes, fx = fx, fy = fy, start = function(picked, total)
+      return G.FarmLoop(picked, kinds, anySkill, fx, fy, total)
+    end })
+    return true
+  end
+  return G.FarmLoop(nodes, kinds, anySkill, fx, fy)
 end
 
 G.ROAD_END_GLOW = "Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow" -- (the flight masters' glowing circle)
@@ -21189,7 +21390,7 @@ end
 -- The directions' rows for the quest route's group quests, under `below` in `panel`: each one kept or left out, with
 -- Leave Out or Put Back (the route's only quest isn't offered to leave out: nothing would be left). Their height.
 G.GROUP_ROW_H = 16
-function G.LayoutGroupRows(panel, below, show)
+function G.LayoutGroupRows(panel, below, show, farmShow)
   G.groupRows = G.groupRows or {}
   local quests, n = {}, 0 -- (the quests on the route now)
   for _, d in ipairs(ns.Nav.stops) do
@@ -21232,7 +21433,91 @@ function G.LayoutGroupRows(panel, below, show)
     row:Show()
   end
   for i = shown + 1, #G.groupRows do G.groupRows[i]:Hide() end
-  return shown > 0 and shown * G.GROUP_ROW_H + 4 or 0
+  -- (and a farming route's progress bar under them: FarmSession.lua's F.Row, G.LayoutFarmBar)
+  -- (`farmShow`: the bar with the steps collapsed too, where the quest rows aren't; else as `show`)
+  if farmShow == nil then farmShow = show end
+  local farmH = G.LayoutFarmBar(panel, below, farmShow, -4 - shown * G.GROUP_ROW_H)
+  if shown == 0 and farmH == 0 then return 0 end
+  return shown * G.GROUP_ROW_H + farmH + 4
+end
+-- A farming route's progress (1.4.10, item 246; idea from Gathering Guide Forever by cjber): a thin bar in the
+-- directions in the window's gold, the place in the loop (or a target's count) over it, the nodes gathered, the minutes
+-- and the nodes an hour under it. Its text is set only when FarmSession's row changes (F.Row makes a new one on a count
+-- or a minute); the rest is placing, as the other rows. The bar's height, or 0 with no farming session.
+G.FARM_BAR_H = 34 -- (the row: the top line, the bar, the bottom line)
+G.FARM_BAR_PX = 6 -- (the bar itself, its edge included)
+G.FARM_BAR_TOP = 14 -- (the bar's top under the row's)
+G.FARM_BAR_COLOR = { 1, 0.82, 0 } -- (the window's gold, as the rows' buttons' edges)
+G.FARM_DONE_COLOR = { 0.25, 1, 0.25 } -- (a target met: green)
+function G.LayoutFarmBar(panel, below, show, y)
+  local row = show and ns.Farm and ns.Farm.Row and ns.Farm.Row() or nil
+  local bar = G.farmBar
+  if not row then
+    if bar then bar:Hide() end
+    return 0
+  end
+  if not bar then
+    bar = G.MakeFarmBar(panel)
+    G.farmBar = bar
+  end
+  if bar.row ~= row then
+    bar.row = row
+    bar.top:SetText(row.top or "")
+    bar.bottom:SetText(row.bottom or "")
+    local c = row.done and G.FARM_DONE_COLOR or G.FARM_BAR_COLOR
+    bar.fill:SetColorTexture(c[1], c[2], c[3], 0.9)
+  end
+  bar:ClearAllPoints()
+  bar:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, y)
+  bar:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
+  local w = (tonumber(bar.back:GetWidth()) or 0) * row.frac
+  bar.fill:SetWidth(math.max(0.01, w))
+  bar.fill:SetShown(w >= 0.5)
+  bar:Show()
+  return G.FARM_BAR_H
+end
+function G.MakeFarmBar(panel)
+  local bar = CreateFrame("Frame", nil, panel)
+  bar:SetHeight(G.FARM_BAR_H)
+  local function Text(yOff)
+    local t = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    t:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, yOff)
+    t:SetPoint("RIGHT", bar, "RIGHT", 0, 0)
+    t:SetJustifyH("LEFT")
+    t:SetWordWrap(false)
+    return t
+  end
+  bar.top = Text(0)
+  -- (a small gold-edged box, as the rows' buttons, with the gold filling it from the left)
+  local edge = bar:CreateTexture(nil, "BACKGROUND")
+  edge:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -G.FARM_BAR_TOP)
+  edge:SetPoint("RIGHT", bar, "RIGHT", 0, 0)
+  edge:SetHeight(G.FARM_BAR_PX)
+  edge:SetColorTexture(1, 0.82, 0, 0.6)
+  local back = bar:CreateTexture(nil, "BORDER")
+  back:SetPoint("TOPLEFT", edge, "TOPLEFT", 1, -1)
+  back:SetPoint("BOTTOMRIGHT", edge, "BOTTOMRIGHT", -1, 1)
+  back:SetColorTexture(0.12, 0.07, 0.03, 1)
+  local fill = bar:CreateTexture(nil, "ARTWORK")
+  fill:SetPoint("TOPLEFT", back, "TOPLEFT", 0, 0)
+  fill:SetPoint("BOTTOMLEFT", back, "BOTTOMLEFT", 0, 0)
+  fill:SetColorTexture(G.FARM_BAR_COLOR[1], G.FARM_BAR_COLOR[2], G.FARM_BAR_COLOR[3], 0.9)
+  bar.edge, bar.back, bar.fill = edge, back, fill
+  bar.bottom = Text(-G.FARM_BAR_TOP - G.FARM_BAR_PX - 2)
+  -- (a click: the farming target's window, FarmTarget.lua; its tooltip says so)
+  bar:EnableMouse(true)
+  bar:SetScript("OnMouseUp", function()
+    if ns.Farm and ns.Farm.ShowTargetWindow then ns.Farm.ShowTargetWindow() end
+  end)
+  bar:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(L["Farming targets"], 1, 1, 1)
+    ns.TipAction(GameTooltip, L["Click: set how many nodes or items to farm."], true)
+    GameTooltip:Show()
+  end)
+  bar:SetScript("OnLeave", GameTooltip_Hide)
+  if G.navThrough and panel == navPanel then G.SetMouse(bar, false) end -- (made while it's locked: click-through too)
+  return bar
 end
 function G.MakeGroupRow(panel)
   local row = CreateFrame("Frame", nil, panel)
@@ -21698,6 +21983,7 @@ function G.PumpSearches()
   local bigger = (ns.Router.Warming and ns.Router.Warming())
     or (ns.Router.Building and ns.Router.Building()) or (ns.Nav.Fresh and ns.Nav.Fresh())
     or (ns.Nav.Landing and ns.Nav.Landing())
+    or (ns.Nav.LoopPlanning and ns.Nav.LoopPlanning()) -- (a zone's farming loop being shortened, N.SetLoop: ~4 ms a frame at 60 fps)
   -- (a reroute's bigger slice only while its own jobs run: the searches queued after it go on at 1 ms. With the slice's
   -- rest given to them, walking by Brill's buildings off the route searched about a third more a second, issue #322)
   local rerouting = not bigger and ns.Nav.Rerouting and ns.Nav.Rerouting()
@@ -22356,6 +22642,11 @@ function G.Init()
   areaLayer:SetSize(1, 1)
   areaLayer:SetFrameLevel(canvas:GetFrameLevel() + 2)
 
+  G.loopL.layer = CreateFrame("Frame", nil, canvas) -- the farming loop past its live legs (G.DrawLoopLegs), under the route
+  G.loopL.layer.agpsNoLook = true
+  G.loopL.layer:SetSize(1, 1)
+  G.loopL.layer:SetFrameLevel(canvas:GetFrameLevel() + 2)
+  G.loopL.layer:Hide()
   lineLayer = CreateFrame("Frame", nil, canvas) -- roads and routes, above the tiles, still clipped
   lineLayer.agpsNoLook = true
   lineLayer:SetAllPoints(canvas)
@@ -22522,12 +22813,15 @@ function G.Init()
   end
   menu:SetScript("OnShow", function(self)
     self.idle = 0
-    if G.FlyoutHint then G.FlyoutHint() end -- (the first time: "Right-click any button for its settings.")
+    local hinted = G.FlyoutHint and G.FlyoutHint() -- (the first time: "Right-click any button for its settings.")
+    -- (else a tip about a feature, over the bottom row: MapTips.lua, item 252)
+    if ns.MapTips then ns.MapTips.OnMenuShow(G, hinted) end
   end)
   -- (a button's settings flyout shut with the menu: its 20 seconds, a click on the map, G.CloseMapMenus)
   menu:SetScript("OnHide", function()
     if G.CloseMenuFlyout then G.CloseMenuFlyout() end
     if G.HideFlyoutHint then G.HideFlyoutHint() end
+    if ns.MapTips then ns.MapTips.OnMenuHide(G) end
   end)
   menu:SetScript("OnUpdate", function(self, dt)
     -- (kept open while the search typed in shows: Quick Search opens it with the mouse anywhere)
