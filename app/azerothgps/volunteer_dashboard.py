@@ -66,7 +66,7 @@ CONTINENTS = {0: "Eastern Kingdoms", 1: "Kalimdor"}
 # (the object kinds with a shipped list: CraftStations.lua's letters; the addon's kinds, VolunteersPlaces.lua's
 # V.OBJECT_WORDS: a cooking fire is "fire"; WoW Forever's places since 1.4.6, craftstations.CODES)
 STATION_KIND = {"anvil": "a", "forge": "f", "fire": "c", "cooking": "c", "brazier": "c", "moonwell": "m",
-                "library": "l", "barber": "b", "guildvault": "g"}
+                "library": "l", "barber": "b", "guildvault": "g", "mailbox": "p"}  # (mailboxes: 1.4.11, item 273)
 CONFIG_NOTE = "%LOCALAPPDATA%\\AzerothGPS Collector\\config.json (install, read only) and sent.json (sent ids)"
 # Each record's place is keyed by its level too (1.4.8, the 2026-12-05 audit's gap 14): `volunteers import` keys by NPC,
 # instance and map, and the review and these files by NPC and instance only, so a map with its own level mixed with the

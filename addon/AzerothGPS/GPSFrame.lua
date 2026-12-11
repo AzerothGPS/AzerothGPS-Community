@@ -2893,7 +2893,8 @@ end
 G.ICON_YD_RANGE = { 100, 6100, 100 } -- least, most (always), step
 G.ICON_YD_ALWAYS = 6100
 G.ICON_YD_KEYS = { taxi = "iconYdTaxi", poi = "iconYdPoi", quests = "iconYdQuests", city = "iconYdCity",
-  instances = "iconYdInstances", caves = "iconYdCaves", herbs = "iconYdHerbs", ore = "iconYdOre", pins = "iconYdPins" }
+  instances = "iconYdInstances", caves = "iconYdCaves", herbs = "iconYdHerbs", ore = "iconYdOre", pins = "iconYdPins",
+  mailboxes = "iconYdMailboxes" } -- (the mailboxes': 1.4.11, item 273, a zone's view as the place markers)
 function G.IconYdSetting(kind)
   local key = G.ICON_YD_KEYS[kind]
   local v = ns.settings and ns.settings.gps and ns.settings.gps[key]
@@ -2903,7 +2904,7 @@ end
 -- the slider's yards for `kind` ("stage": the world stage's on OpenMap, else always)
 -- (the place markers' "stage", points of interest, city places and caves: a zone's view since 1.4.7, G.ZoneView, in
 -- every style)
-G.PLACE_ICON_KINDS = { poi = true, city = true, caves = true }
+G.PLACE_ICON_KINDS = { poi = true, city = true, caves = true, mailboxes = true }
 function G.IconYd(kind)
   local v = G.IconYdSetting(kind)
   if v == "stage" and G.PLACE_ICON_KINDS[kind] then return math.min(G.ICON_YD_ALWAYS, G.ZONE_VIEW_ZOOM_YD) end
@@ -6233,6 +6234,9 @@ G.MAP_LAYERS = {
     tip = L["The tower icons that mark the capitals on the map. Click one to show the city."] },
   { id = "city", key = "layerCity", label = L["City locations"] },
   { id = "npcs", key = "layerNpcs", label = L["NPCs in buildings"] },
+  -- (1.4.11, item 273: the mailboxes, Layers' Lay.Mailboxes; off by default till Kooki3z says, `truthy`)
+  { id = "mailboxes", key = "layerMailboxes", truthy = true, label = L["Mailboxes"],
+    tip = L["Mailboxes on the map and the minimap. Double-click one for a stop there, or search for a mailbox to go to the nearest."] },
   { id = "pins", key = "showCustomPins", label = L["Pins"] },
   { id = "otherPins", key = "otherAddonPins", label = L["Other addons' icons"] },
   { id = "party", key = "showParty", label = L["Party members"] },
@@ -6249,7 +6253,7 @@ G.LAYER_GROUPS = {
   { id = "travel", label = L["Travel"], icon = "Interface\\Icons\\Ability_Mount_Wyvern_01",
     layers = { "taxi", "docks", "instances", "dungeonPaths", "caves" } },
   { id = "places", label = L["Places"], icon = "Interface\\Icons\\INV_Misc_Map_01",
-    layers = { "labels", "poi", "cityIcons", "city", "npcs", "pins", "otherPins", "party" } },
+    layers = { "labels", "poi", "cityIcons", "city", "npcs", "mailboxes", "pins", "otherPins", "party" } },
   { id = "questsGather", label = L["Quests and gathering"], icon = "Interface\\Icons\\Trade_Herbalism",
     layers = { "quests", "questAreas", "herbs", "ore" } },
 }
@@ -6264,7 +6268,7 @@ G.LAYER_QUICK_ICONS = {
   dungeonPaths = "Interface\\Icons\\Ability_DualWield", caves = CAVE_ICON, labels = "Interface\\Icons\\INV_Letter_15",
   poi = "Interface\\Icons\\INV_Misc_Map03", cityIcons = "Interface\\Icons\\INV_Misc_Map02",
   city = "Interface\\Icons\\INV_Helmet_03",
-  npcs = "Interface\\Icons\\INV_Misc_Head_Human_01", pins = "Interface\\Icons\\INV_Jewelry_Talisman_03",
+  npcs = "Interface\\Icons\\INV_Misc_Head_Human_01", mailboxes = "Interface\\Minimap\\Tracking\\Mailbox", pins = "Interface\\Icons\\INV_Jewelry_Talisman_03",
   otherPins = "Interface\\Icons\\Trade_Engineering", party = "atlas:classicon-priest",
   quests = "atlas:SideInProgressQuestIcon", questAreas = "atlas:SideInProgressQuestIcon",
   herbs = "Interface\\Icons\\INV_Misc_Herb_07", ore = "Interface\\Icons\\INV_Ore_Copper_01",
@@ -8116,6 +8120,7 @@ function G.UpdateMinimapIcons(force)
   local shows = table.concat({ tostring(cont), tostring(ns.Layers and ns.Layers.version), tostring(G.drawVersion),
     tostring(st.layerQuests), tostring(st.layerCity), tostring(st.layerHerbs), tostring(st.layerOre),
     tostring(st.herbIconOpacity), tostring(st.oreIconOpacity), tostring(st.showCustomPins), tostring(st.poiPoi), tostring(st.layerDocks), tostring(st.layerInstances), tostring(st.layerCaves),
+    tostring(st.layerMailboxes),
     tostring(N and N.PlayerLevel and N.PlayerLevel(cont)), tostring(Geo.PlayerMap()) }, ":")
   local g = mm.gather
   local changed = force
@@ -18549,10 +18554,11 @@ end
 -- generic word, English), kinds (the object's name, lower case), station }. Made once.
 -- (and the places WoW Forever added, 1.4.6, Kooki3z 2026-12-03: "find libraries too": a library, where its library
 -- books are turned in; a barber; a guild vault; from `agps craft-stations` with the data volunteers' accepted finds)
+-- (and the mailboxes, 1.4.11, item 273, Kooki3z 2026-12-10: "add mailbox locations": "mailbox", the nearest first)
 G.CRAFT_KINDS = { a = "anvil", f = "forge", c = "cooking fire", m = "moonwell", l = "library", b = "barber",
-  g = "guild vault" }
+  g = "guild vault", p = "mailbox" }
 G.CRAFT_LABELS = { anvil = L["Anvil"], forge = L["Forge"], ["cooking fire"] = L["Cooking Fire"], moonwell = L["Moonwell"],
-  library = L["Library"], barber = L["Barber"], ["guild vault"] = L["Guild Vault"] }
+  library = L["Library"], barber = L["Barber"], ["guild vault"] = L["Guild Vault"], mailbox = L["Mailbox"] }
 function G.CraftStationEntries()
   if G.craftEntries then return G.craftEntries end
   local out, names = {}, ns.CraftStationNames or {}
@@ -23237,6 +23243,8 @@ function G.Init()
         e.noHeight)
     elseif e.place then -- (a city place: its full name, icon and floor, as a double-click on it)
       G.AddStopAt(e.x, e.y, e.place, e.cont, e.tex, e.z)
+    elseif e.station then -- (a station or a mailbox, item 273: at its height, its floor in a building as its map icon's)
+      G.AddStopAt(e.x, e.y, e.name, e.cont, nil, e.z)
     else
       G.AddStopAt(e.x, e.y, e.name, e.cont)
     end

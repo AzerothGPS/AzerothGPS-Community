@@ -157,7 +157,8 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     for key in ("layerCityIcons", "cityIconSize", "taxiIconSize",  # (1.4.8, Map icons: city icons, their sizes)
                 "herbIconOpacity", "oreIconOpacity",  # (1.4.8, Map icons: herb and ore icon opacity)
                 "farmNodeCooldown",  # (1.4.9, Map icons: Skip nodes reached recently)
-                "iconStack", "farmRespawnMin", "farmLoopNodesOnly", "farmWholeLoop"):  # (1.4.10, item 246: Node respawn time, loop's nodes only)
+                "iconStack", "farmRespawnMin", "farmLoopNodesOnly", "farmWholeLoop",
+                "layerMailboxes", "iconYdMailboxes"):  # (1.4.11, item 273: Mailboxes and its slider)  # (1.4.10, item 246: Node respawn time, loop's nodes only)
         _hover(_control(items[key]))
     vr = next(c.control for c in O.settingControls.values() if str(c.key) == "volunteerRole")
     _hover(vr[1])  # (1.4.6, General)

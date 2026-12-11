@@ -185,10 +185,11 @@ ns.DEFAULTS = {
     layerStops = true, -- the stops' and the destination's markers
     layerDocks = true, -- boats', zeppelins' and the tram's docks (with points of interest before 1.4.2: InitDB's docks142)
     layerNpcs = true, -- the NPCs drawn in a building's inside map (GPSFrame's G.AddInteriorNpcs)
+    layerMailboxes = false, -- the mailboxes on the map and the minimap (Layers' Lay.Mailboxes; 1.4.11, item 273)
     -- how far out each kind's icons show (yards to the map's edge at the reference size; 6100 the top notch: always;
     -- "stage": gone past the seamless map's world stage, as shipped): GPSFrame's G.IconShown, asked 2026-11-14
     iconYdTaxi = 6100, iconYdPoi = "stage", iconYdQuests = 6000, iconYdCity = "stage", iconYdInstances = 6100,
-    iconYdCaves = "stage", iconYdHerbs = "stage", iconYdOre = "stage", iconYdPins = 6100,
+    iconYdCaves = "stage", iconYdHerbs = "stage", iconYdOre = "stage", iconYdPins = 6100, iconYdMailboxes = "stage",
     approachZoom = true, -- zoom in near the next stop, back out once there
     -- routing
     navCloseClears = true, -- the X on the map's route panel cancels the route (else just closes the panel)

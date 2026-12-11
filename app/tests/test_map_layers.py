@@ -25,7 +25,10 @@ DRAWN = {"taxi": 1, "poi": 2, "cityIcons": 5, "docks": 10, "instances": 6, "cave
 ZOOM = 2400
 FAR = "{ { x = 2254, y = 900, cont = 0, name = 'Far' } }"  # (a stop south of Brill: a route with a line)
 LAYERS = ["route", "stops", "heightProfile", "floorPicker", "avoided", "taxi", "docks", "instances", "dungeonPaths",
-          "caves", "labels", "poi", "cityIcons", "city", "npcs", "pins", "otherPins", "party", "quests", "questAreas", "herbs", "ore"]
+          "caves", "labels", "poi", "cityIcons", "city", "npcs", "mailboxes", "pins", "otherPins", "party", "quests",
+          "questAreas", "herbs", "ore"]
+# The layers off by default (Mailboxes, item 273: off till Kooki3z says otherwise)
+DEFAULT_OFF = {"mailboxes"}
 # The layers that are an option's setting: the Options window's own control for it (Options > Map icons, Map, Routing).
 OPTION_BACKED = set(LAYERS) - {"dungeonPaths"}
 # ... and those that are a map menu quick button's (G.QUICK's `key`): its icon the layer's button's too
@@ -331,9 +334,9 @@ def test_its_groups_and_their_toggles_are_quick_buttons_out_of_it(gps):
                 assert not _quick(G, "layer_" + str(o.layers[1])).button._shown
         grouped += [i[len("layer_"):] for i in ids if i not in extra]
     assert sorted(grouped) == sorted(LAYERS) == sorted(str(e.id) for e in G.MAP_LAYERS.values())
-    # each layer a setting of the player's, saved with the others (in the defaults, on)
+    # each layer a setting of the player's, saved with the others (in the defaults, on; DEFAULT_OFF's off)
     for e in G.MAP_LAYERS.values():
-        assert ns.DEFAULTS.gps[e.key] is True, e.key
+        assert ns.DEFAULTS.gps[e.key] is (str(e.id) not in DEFAULT_OFF), e.key
     # the group shut: its flyouts with it
     G.CloseOpenGroup()
     assert not G.OpenSubSlot() and not first._shown and not _quick(G, "layer_route").button._shown
@@ -344,6 +347,8 @@ def test_every_layer_toggle_hides_and_shows_it(gps, lid):
     lua, ns = gps
     G, st = ns.GPS, ns.settings.gps
     e = G.layerById[lid]
+    if lid in DEFAULT_OFF:
+        st[e.key] = True  # (shown first, as the others are by default)
     if DRAWN.get(lid) in ("route", "stops"):
         ns.Nav.SetStops(lua.eval(FAR), False)
     _draw(lua, G)
@@ -472,6 +477,8 @@ def test_toggles_stay_in_step_with_the_options_and_the_other_quick_buttons(gps):
     for lid in sorted(OPTION_BACKED):
         e = G.layerById[lid]
         cb = controls[str(e.key)]  # (the option's own setting: no second switch)
+        if lid in DEFAULT_OFF:
+            G.SetLayer(lid, True)  # (shown first, as the others are by default)
         t = _click_layer(lua, G, lid)
         assert cb.GetChecked(cb) is False, lid  # (hidden from the map menu: the option's box cleared)
         cb.SetChecked(cb, True)

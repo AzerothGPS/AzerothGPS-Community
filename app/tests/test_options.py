@@ -35,6 +35,7 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
 NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
+       "layerMailboxes", "iconYdMailboxes",  # (1.4.11, item 273: Map icons' Mailboxes and its slider)
        "mapTips",  # (1.4.10, item 252: Show tips when the map menu opens, MapTips.lua)
        "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly",  # (1.4.10, item 12: each kind of ride, permanent items only)
        "flyAllowance",  # (1.4.10, item 4: Fly instead of a long walk, Options > Routing)
@@ -129,7 +130,7 @@ HOME = {
               "windowClose windowButtons charm charmSwing arrivalEffect",
     "Layers": "iconSize roundIcons iconStack layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
               "layerOre oreIconOpacity farmNodeCooldown farmRespawnMin farmLoopNodesOnly farmWholeLoop showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
-              "iconYdCaves iconYdHerbs iconYdOre iconYdPins",
+              "iconYdCaves iconYdHerbs iconYdOre iconYdPins layerMailboxes iconYdMailboxes",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flyAllowance flightMapRing useHearthstone useTeleports teleportsPermanentOnly usePartyPortals useBoats useZeppelins useTram avoidHighZones avoidHostile avoidElites eliteOffset avoidNoGo showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
@@ -281,6 +282,7 @@ DEPENDENTS = [
     ("iconYdQuests", "layerQuests", False), ("iconYdTaxi", "poiTaxi", False), ("iconYdPoi", "poiPoi", False),
     ("iconYdCity", "layerCity", False), ("iconYdInstances", "layerInstances", False), ("iconYdCaves", "layerCaves", False),
     ("iconYdHerbs", "layerHerbs", False), ("iconYdOre", "layerOre", False), ("iconYdPins", "showCustomPins", False),
+    ("iconYdMailboxes", "layerMailboxes", False),  # (1.4.11, item 273)
     # (1.3.9: the detached route panel's own looks)
     ("navPanelHideButtons", "navPanelDetached", False), ("navPanelAlpha", "navPanelDetached", False),
     ("navPanelLocked", "navPanelDetached", False), ("navPanelWrap", "navPanelDetached", False),
@@ -294,7 +296,7 @@ ALL_ON = {"replaceMinimap": True, "fadeMoving": True, "combatHideMap": False, "c
           "locked": False, "lockSize": False, "windowFrame": True, "charm": "thunderfury", "fastestOrder": True,
           "layerQuests": True, "style": "seamless", "arrow": True, "arrowShown": True, "dirShown": True, "arrowSnap": True, "arrowSide": "left", "arrowStyle": "3d",
           "poiTaxi": True, "poiPoi": True, "layerCity": True, "layerInstances": True, "layerCaves": True,
-          "layerHerbs": True, "layerOre": True, "showCustomPins": True, "navPanelDetached": True,
+          "layerHerbs": True, "layerOre": True, "showCustomPins": True, "navPanelDetached": True, "layerMailboxes": True,
           "useClassSpells": True, "expertJumper": True}
 
 
@@ -973,7 +975,7 @@ def test_the_icon_distance_sliders_set_each_kinds_yards_and_reset():
     st["style"] = "seamless"
     by_key = {c.key: c.control for c in _controls(ns)}
     keys = list(G.ICON_YD_KEYS.values())
-    assert len(keys) == 9 and all(by_key[k] for k in keys)
+    assert len(keys) == 10 and all(by_key[k] for k in keys)  # (Mailboxes' since 1.4.11, item 273)
     assert tuple(G.ICON_YD_RANGE.values()) == (100, G.ICON_YD_ALWAYS, 100)
     assert tuple(by_key["iconYdPins"].slider._minmax.values()) == (100, G.ICON_YD_ALWAYS)
     O.Refresh()

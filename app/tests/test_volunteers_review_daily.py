@@ -45,8 +45,8 @@ def npc(nid, x, y, z=60.0, name="Someone", react=5, cont=0, mapid=ELWYNN, prec=5
                b36(react) if react else "", b36(20), b36(T0), b36(T0), "1", name, "Elwynn Forest", "")
 
 
-def obj(kind, x, y, z=55.0, name="Anvil", cont=0, mapid=ELWYNN):
-    return rec("o", kind, "", b36(cont), c(x), c(y), c(z), b36(5), b36(mapid), b36(T0), b36(T0), "1", name, "")
+def obj(kind, x, y, z=55.0, name="Anvil", cont=0, mapid=ELWYNN, prec=5):
+    return rec("o", kind, "", b36(cont), c(x), c(y), c(z), b36(prec), b36(mapid), b36(T0), b36(T0), "1", name, "")
 
 
 def notable(kind, nid, x, y, name, cls="rare"):
@@ -139,7 +139,7 @@ def world(tmp_path, monkeypatch):
         npc(100,-9405, 105, name="Shipped Vendor"),                 # roaming about its spot: nothing new
         npc(100, -8900, 1200, name="Shipped Vendor"),                # one more spot: ships
         obj("anvil", -9050, 450, name="Anvil"),                      # a new anvil: ships
-        obj("mailbox", -9060, 460, name="Mailbox"),                  # no shipped home: listed
+        obj("mailbox", -9060, 460, name="Mailbox", prec=60),         # a mailbox only hovered: listed (item 273)
         obj("herb", -9070, 470, name="Peacebloom"),                  # never
         notable("rare", 700, -9080, 480, "Mother Fang"),             # a look
         notable("guard", 800, -9090, 490, "Stormwind Guard", cls="normal"),  # listed
@@ -211,7 +211,8 @@ def test_ship_hold_and_never(world):
 
     stations = (world["addon"] / "Data" / "CraftStations.lua").read_text(encoding="utf-8")
     assert "a,1,-9050.0,450.0,55.0" in stations and "a,1,-9500.0,50.0,40.0" in stations
-    assert "Mailbox" not in stations and "Peacebloom" not in stations
+    # (the mailbox only hovered isn't in; the shipped ones are the seed's, data/mailboxes.tsv: item 273)
+    assert "-9060.0,460.0" not in stations and "Peacebloom" not in stations
 
     pins = (world["addon"] / "Data" / "Pins.lua").read_text(encoding="utf-8")
     assert re.search(r"ns\.SharedPins = \{(.*?)\n\}", pins, re.S).group(1).strip() == ""
