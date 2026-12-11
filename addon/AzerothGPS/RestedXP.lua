@@ -217,7 +217,8 @@ function X.Targets(s)
 end
 
 -- The spell the step casts and the item it uses (RestedXP's `.cast 3567` element: its `ids`; `.use 6948`: its
--- `activeItems`, by id): { spell, item }, or nil. Nav's N.GuideCastIcon shows a teleport's icon with the step (item 280).
+-- `activeItems`, by id; `.usespell`: its spells the same way): { spell, item }, or nil. Nav's N.GuideCastIcon shows its
+-- icon with the step (item 280).
 function X.Cast(s)
   local spell, item
   for _, f in ipairs(type(s) == "table" and type(s.elements) == "table" and s.elements or {}) do
@@ -229,6 +230,12 @@ function X.Cast(s)
         for id in pairs(f.activeItems) do
           if tonumber(id) and (not item or tonumber(id) < item) then item = tonumber(id) end -- (the lowest: the same each look)
         end
+      elseif not spell and f.tag == "usespell" and type(f.activeItems) == "table" then
+        local low
+        for id in pairs(f.activeItems) do
+          if tonumber(id) and (not low or tonumber(id) < low) then low = tonumber(id) end
+        end
+        spell = low
       end
     end
   end

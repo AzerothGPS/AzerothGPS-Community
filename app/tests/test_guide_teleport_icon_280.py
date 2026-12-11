@@ -83,13 +83,11 @@ def test_a_cast_teleport_step_shows_the_spells_icon_in_the_arrows_place():
 def test_b_a_plain_step_is_unchanged():
     lua, ns = _game()
     N = ns.Nav
-    # (a train step that names the teleport, and a cast that isn't one: text alone, as before)
+    # (a train step that names the teleport: text alone, as before. Any other cast has its icon since 2026-12-11,
+    # test_guide_step_icons_1411.py)
     lua.execute("AGPS_ON(4)")
     _tick(lua, ns)
     assert N.guideStep.text == "Train [Teleport: Orgrimmar]"
-    assert N.guideStep.icon is None
-    lua.execute("AGPS_ON(5)")
-    _tick(lua, ns)
     assert N.guideStep.icon is None
     # (the stop for a plain step with a place has no guide icon)
     lua.execute("AGPS_ON(2)")
@@ -111,7 +109,7 @@ def test_d_a_stop_whose_step_casts_a_teleport_has_its_icon_by_the_name():
     N = ns.Nav
     # (by id: RestedXP's `.cast`, Zygor's cast goal)
     assert N.GuideCastIcon(3567, None, None) == ORG_TEX
-    assert N.GuideCastIcon(818, None, None) is None  # (not a teleport)
+    assert N.GuideCastIcon(818, None, None) == 135805  # (any spell since 2026-12-11)
     # (by the text alone: Polestar's, Questify's and the other guides' steps)
     assert N.GuideCastIcon(None, None, "Cast Teleport: Orgrimmar") == ORG_TEX
     assert N.GuideCastIcon(None, None, "|cRXP_WARN_Cast|r |T135759:0|t[Teleport: Orgrimmar]") == ORG_TEX
