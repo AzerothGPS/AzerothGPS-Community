@@ -119,6 +119,40 @@ function SS.OnFineFloor(cont, x, y, z)
   return false
 end
 
+-- A stop at height z on cave `cave`'s wall (a closed cell of its grid, Data/Caves.lua: its rock at the floor's level)
+-- moved onto the cave's floor: the nearest of its open cells within CAVE_WALL_YD with a walkable surface of the world
+-- grid's within KEEP_Z of z (that surface's height). Nil: on its floor already, or none near. Item 271 (1.4.11, Kooki3z
+-- 2026-12-10, Splithoof Hold: "need to make sure we can't route through walls in caves"): a stop on the wall's edge was
+-- routed to in the rock.
+SS.CAVE_WALL_YD = 20
+SS.CAVE_WALL_STEP = 1 -- yards round each ring the cells are looked at
+function SS.OffCaveWall(cont, x, y, z, cave)
+  local P, WG = ns.Passability, ns.WorldGrid
+  if not (P and P.OverlayRaw and WG and WG.SurfacesAt) then return nil end
+  local v = P.OverlayRaw(cont, x, y)
+  if v == 0 or v == 3 then return nil end
+  local c = WG.Cont(cont)
+  if not c then return nil end
+  for r = 1, SS.CAVE_WALL_YD do
+    local best, bd
+    local n = max(8, math.ceil(2 * math.pi * r / SS.CAVE_WALL_STEP))
+    for k = 0, n - 1 do
+      local a = 2 * math.pi * k / n
+      local qx, qy = x + r * math.cos(a), y + r * math.sin(a)
+      local qv = P.OverlayRaw(cont, qx, qy)
+      if (qv == 0 or qv == 3) and WG.CaveAt(cont, qx, qy) == cave then
+        for _, s in ipairs(WG.SurfacesAt(c, qx, qy, z)) do -- (nearest z first)
+          local dz = abs(s.z - z)
+          if Walkable(s.f) and dz <= SS.KEEP_Z and (not bd or dz < bd) then best, bd = { qx, qy, s.z }, dz end
+          break
+        end
+      end
+    end
+    if best then return best[1], best[2], best[3] end
+  end
+  return nil
+end
+
 -- Where stop `d` should be: x, y, z (z nil for a stop with no height of its own), moved; or nil, left where it is.
 function SS.Spot(d)
   local WG, N, Geo = ns.WorldGrid, ns.Nav, ns.Geo
@@ -132,7 +166,9 @@ function SS.Spot(d)
   if N and N.EntrancePortalAt and N.EntrancePortalAt(cont, x, y) then return nil end -- (a dungeon's way in)
   -- (a stop in a cave with a height of its own: the cave's floor, GPSFrame's G.ClickFloorZ, already picked. Moved, 71 of
   -- the sweep's 224 caves' stops went, some up onto the hill over them, 20 to 68 yd; test_cave_sweep, #1000)
-  if d.z ~= nil and WG.CaveAt and WG.CaveAt(cont, x, y) ~= nil then return nil end
+  -- (item 271, 1.4.11: but a stop on the cave's wall, a closed cell of its grid, goes onto its floor nearby: SS.OffCaveWall)
+  local cave = d.z ~= nil and WG.CaveAt and WG.CaveAt(cont, x, y)
+  if cave then return SS.OffCaveWall(cont, x, y, d.z, cave) end
   local c = WG.Cont(cont)
   if not c then return nil end
   local npc = tonumber(d.npcId) ~= nil

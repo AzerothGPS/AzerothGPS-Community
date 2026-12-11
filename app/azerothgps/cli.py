@@ -308,6 +308,16 @@ def cmd_trip_sweep(args) -> int:
     return 0
 
 
+def cmd_cave_wall_sweep(args) -> int:
+    from .cavewalls import sweep, write_report
+
+    result = sweep(jobs=args.jobs, only=args.only, limit=args.limit, spots=args.spots)
+    out = write_report(result, Path(args.out) if args.out else DATA / "debug" / "cave-wall-sweep")
+    print(f"{result['failed_trips']} of {result['trips']} trips failed ({result['failed_caves']} of {result['caves']} "
+          f"caves): {result['counts']}; no way {result['noway']}; details: {out}")
+    return 0
+
+
 def cmd_underground_sweep(args) -> int:
     from .undergroundsweep import sweep, write_report
 
@@ -2146,6 +2156,14 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--seed", type=int, help="(random when left out)")
     sp.add_argument("--replay", help="an earlier report.json: its flagged trips run again (into replay.json)")
     sp.set_defaults(fn=cmd_trip_sweep)
+
+    sp = sub.add_parser("cave-wall-sweep", help="routes into, out of and inside every cave: none through its rock (item 271)")
+    sp.add_argument("--jobs", type=int, default=1, help="processes, each a share of the caves")
+    sp.add_argument("--only", help="caves whose name has this (or a cave's key)")
+    sp.add_argument("--limit", type=int, help="the first this many caves")
+    sp.add_argument("--spots", type=int, default=6, help="spots on each cave's floor")
+    sp.add_argument("--out", help="the report's folder (default data/debug/cave-wall-sweep)")
+    sp.set_defaults(fn=cmd_cave_wall_sweep)
 
     sp = sub.add_parser("underground-sweep", help="routes to NPCs and dungeons below the ground: no drop through a floor, in by the real way")
     sp.add_argument("--jobs", type=int, default=1, help="processes, each a share of the destinations")
