@@ -22,6 +22,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Map layouts: save two sizes and places for the map (a big one and a small one in a corner, say) and swap with Switch Map Layout: a key binding, right-click All Options in the map menu, a controller button, or /agps layout.
 - Leveling guides: a step to cast a teleport or portal (or use a teleport item) shows its icon with the step.
 - Search Places: Up and Down (or the D-pad) go on past the shown rows to further matches, nearest first; the mouse wheel scrolls the list, and "9 of 30" shows where you are.
+- Setup now starts with a choice: Minimal (the game's world map and minimap, no arrow), Default (the GPS map with directions) or Full suite (every option, one page at a time).
 
 ### Changed
 

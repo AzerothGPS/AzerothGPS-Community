@@ -57,6 +57,27 @@ def _redraw(lua, ns):
     ns.GPS.Update()
 
 
+def _full(lua, ns, game_minimap=True):
+    """1.4.11: on the first page (Choose your setup) Full suite picked and Next: the guide's pages from the minimap page
+    on. `game_minimap`: the game's minimap picked back there (Full suite picks the GPS minimap), as a fresh install's."""
+    S = ns.Setup
+    click = lua.globals().AGPS_CLICK
+    assert str(S.pages[S.at].id) == "preset"
+    click(_cards(ns)[2])
+    click(S.window.next)
+    assert str(S.window.heading._text) == "Your minimap"
+    if game_minimap:
+        click(_cards(ns)[1])
+    return S.window
+
+
+def _full_pages(ns):
+    """Full suite picked on the first page (all the guide's pages in the list), staying where it is."""
+    S = ns.Setup
+    if str(S.pages[1].id) == "preset" and S.PresetValue() != "full":
+        S.PickCard(S.pages[1], "full")
+
+
 # ---------------------------------------------------------------- shown once, to a first install
 
 def test_the_setup_shows_on_a_first_install_once():
@@ -72,8 +93,10 @@ def test_the_setup_shows_on_a_first_install_once():
     # the popup window style: ns.Window's (the map window's frame and corner logo where the client has the template;
     # test_map_redraw's test_a_popup_window_has_the_map_windows_frame_and_a_small_logo), a popup lifted over the map
     assert lua.eval("AGPS_NS.popups[AzerothGPSSetup] ~= nil") and f.SetWindowTitle is not None
-    assert [str(b.title._text) for b in _cards(ns)] == ["GPS minimap", "The game's minimap"]
-    assert str(f.step._text) == "Step 1 of 10" and str(f.heading._text) == "Your minimap"
+    # (1.4.11: the first page, the choice of three; Default lit, three steps with it)
+    assert [str(b.title._text) for b in _cards(ns)] == ["Minimal", "Default", "Full suite"]
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True, False]
+    assert str(f.step._text) == "Step 1 of 3" and str(f.heading._text) == "Choose your setup"
     assert [str(b._text) for b in (f.skip, f.back, f.next)] == ["Skip", "Back", "Next"]
     lua.globals().AGPS_CLICK(f.skip)
     assert S.Shown() is False and ns.db.setup.shown == S.VERSION
@@ -105,6 +128,11 @@ def test_a_player_updating_never_gets_it_by_itself_and_run_by_hand_it_shows_thei
     _redraw(lua, ns)
     assert S.tipPanel is None or not S.tipPanel._shown
     click = lua.globals().AGPS_CLICK
+    # (1.4.11: their settings are none of the three: Default lit, nothing changed until it's picked or left)
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True, False] and S.preset is None
+    assert st.useWorldMap is True
+    _full(lua, ns)
+    st.useWorldMap = True  # (Full suite put the map window in; theirs again, to see it lit on its page)
     click(f.next)
     assert str(f.heading._text) == "Where the map opens"
     assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True]  # (lit to what they have)
@@ -132,10 +160,11 @@ def test_a_reload_with_the_setup_open_puts_their_settings_back_and_doesnt_show_i
     S = ns.Setup
     S.Open()
     assert S.Shown() is True
-    lua.globals().AGPS_CLICK(_cards(ns)[0])  # (the GPS minimap: applied at once)
-    assert ns.settings.gps.replaceMinimap is True
+    lua.globals().AGPS_CLICK(_cards(ns)[2])  # (Full suite: the GPS minimap, applied at once)
+    assert ns.settings.gps.replaceMinimap is True and ns.settings.gps.useWorldMap is False
     lua, ns = _relog(lua)  # (a /reload: no OnHide, no Skip)
     assert ns.settings.gps.replaceMinimap is not True and ns.settings.gps.iconSize == "large"
+    assert ns.settings.gps.useWorldMap is True
     assert ns.db.setup.before is None and ns.Setup.Due() is False
 
 
@@ -189,7 +218,7 @@ def test_the_minimap_preview_is_live_and_skip_or_closing_puts_it_back():
     size = st.replaceMinimapSize
     for leave in ("skip", "close"):
         assert S.Open() is True
-        f = S.window
+        f = _full(lua, ns)
         assert st.replaceMinimap is False and G.mmState.on is False
         assert not f.sizes[1]._shown  # (the size row: with the GPS minimap only)
         gps_card, game_card = _cards(ns)
@@ -221,6 +250,7 @@ def test_finish_keeps_every_pick():
     f = S.window
     click = lua.globals().AGPS_CLICK
     assert str(f.back._text) == "Back" and f.back._enabled is False
+    _full(lua, ns, game_minimap=False)
     click(_cards(ns)[0])
     click(f.sizes[2])
     click(f.next)
@@ -228,7 +258,7 @@ def test_finish_keeps_every_pick():
     assert [str(b.title._text) for b in _cards(ns)] == ["GPS map window", "In the world map"]
     click(_cards(ns)[1])
     # (two pages since 2026-11-19: the route directions and icon size pages taken out; What's New the third, item 34)
-    assert str(f.next._text) == "Next" and str(f.step._text) == "Step 2 of 10"
+    assert str(f.next._text) == "Next" and str(f.step._text) == "Step 3 of 11"
     click(f.back)
     assert str(f.heading._text) == "Your minimap" and _cards(ns)[0].lit._shown  # (Back shows what's picked)
     assert f.sizes[2].lit._shown
@@ -236,13 +266,13 @@ def test_finish_keeps_every_pick():
     assert _cards(ns)[1].lit._shown
     for _ in range(8):  # (1.4.6: the volunteers page too; 1.4.5, items 167/172/180: the options guide's pages, the last "change all of this in Options")
         click(f.next)
-    assert str(f.next._text) == "Done" and str(f.step._text) == "Step 10 of 10" and not _cards(ns)  # (item 64: Done)
+    assert str(f.next._text) == "Done" and str(f.step._text) == "Step 11 of 11" and not _cards(ns)  # (item 64: Done)
     assert f.finalText._shown and "Options" in str(f.finalText._text)
     click(f.next)  # Finish
     assert S.Shown() is False and ns.db.setup.shown == S.VERSION and ns.db.setup.done
     assert (st.replaceMinimap, st.replaceMinimapSize, st.useWorldMap) == (True, "medium", True)
     assert G.mmState.on is True
-    assert [str(p.id) for p in S.PAGES.values()] == ["minimap", "map", "directions", "centerMap", "swimming", "jumping",
+    assert [str(p.id) for p in S.PAGES.values()] == ["preset", "minimap", "map", "directions", "centerMap", "swimming", "jumping",
                                                      "guides", "quests", "performance", "volunteers", "done"]
     assert "Setup done." in str(lua.eval("AGPS_PRINTS[#AGPS_PRINTS]"))
 
@@ -253,6 +283,7 @@ def test_a_disabled_card_cant_be_picked():
     S = ns.Setup
     lua.execute("AGPS_NS.GPS.ControllerUI = function() return true end")
     S.Open()
+    _full(lua, ns)
     S.Go(1)
     world = _cards(ns)[1]
     assert world.agpsOn is False
@@ -428,6 +459,8 @@ def test_a_card_shows_its_picture_file_and_the_drawing_without_one():
       for name, fn in pairs(S.ART) do S.ART[name] = function(a) AGPS_DRAWN[name] = true return fn(a) end end
     """)
     S.Open()
+    assert lua.eval("AGPS_DRAWN.presetMinimal and AGPS_DRAWN.presetDefault and AGPS_DRAWN.presetFull")
+    _full(lua, ns)
     assert _cards(ns)[0].art.image is None and lua.eval("AGPS_DRAWN.gpsMinimap and AGPS_DRAWN.gameMinimap")
     _close(S.window)
     lua.execute("AGPS_DRAWN = {}")
@@ -439,6 +472,7 @@ def test_a_card_shows_its_picture_file_and_the_drawing_without_one():
       for _, b in ipairs(S.window.cards) do b.drawn = nil end
     """)
     S.Open()
+    _full(lua, ns)
     a = _cards(ns)[0].art
     img = a.image
     assert img is not None and str(img._tex).endswith("Media\\Setup\\gpsMinimap")
@@ -541,11 +575,23 @@ def test_the_cards_are_picked_with_a_controller():
     binds = {str(k): str(v.button) for k, v in lua.eval("AGPS_BINDS").items()}
     assert binds["PAD1"] == "AzerothGPSSetupPad_PAD1" and binds["PADDRIGHT"] == "AzerothGPSSetupPad_PADDRIGHT"
     assert ns.Pad.bound is False  # (the map's own off meanwhile)
+    # (1.4.11: the first page's choice, the focus on Default, lit)
+    assert str(f.step._text) == "Step 1 of 3" and str(f.heading._text) == "Choose your setup"
+    assert same(S.focus, _cards(ns)[1]) and f.focus._shown
+    press("PADDRIGHT")
+    press("PAD1")
+    assert S.preset == "full" and _cards(ns)[2].lit._shown
     # (no controller page: item 172, "there is no harm in having controller support on")
-    assert str(f.step._text) == "Step 1 of 10"
-    assert same(S.focus, _cards(ns)[1]) and f.focus._shown  # (the card picked: the game's minimap)
+    assert str(f.step._text) == "Step 1 of 11"
+    assert st.replaceMinimap is True and ns.GPS.mmState.on is True  # (Full suite: the GPS minimap)
+    press("PADDDOWN")
+    assert same(S.focus, f.next)
+    press("PAD1")
+    assert str(f.heading._text) == "Your minimap"
+    assert same(S.focus, _cards(ns)[0]) and f.focus._shown  # (the card picked: the GPS minimap)
+    press("PADDRIGHT")
+    assert same(S.focus, _cards(ns)[1])
     press("PADDLEFT")
-    assert same(S.focus, _cards(ns)[0])
     press("PAD1")
     assert st.replaceMinimap is True and ns.GPS.mmState.on is True
     press("PADDDOWN")
@@ -641,6 +687,7 @@ def test_a_button_pressed_on_the_pad_counts_as_the_controller_in_use():
 
 def _page(lua, ns, pid):
     S = ns.Setup
+    _full_pages(ns)  # (1.4.11: the guide's pages with Full suite picked)
     i = next(n for n, p in enumerate(S.pages.values(), 1) if str(p.id) == pid)
     S.ShowPage(i)
     return S.window
@@ -662,7 +709,7 @@ def test_the_minimap_s_follow_up_switches_with_the_pick():
     st = ns.settings.gps
     click = lua.globals().AGPS_CLICK
     S.Open()
-    f = S.window
+    f = _full(lua, ns)
     for pick, label, key in ((0, "Logo button", "replaceMinimapLogo"), (1, "Route on your minimap", "minimapRoute"),
                              (0, "Logo button", "replaceMinimapLogo")):
         click(_cards(ns)[pick])
@@ -687,9 +734,10 @@ def test_every_page_s_choice_sets_its_option():
     st = ns.settings.gps
     click = lua.globals().AGPS_CLICK
     S.Open()
+    _full_pages(ns)
     ids = [str(p.id) for p in S.pages.values()]
-    assert ids == ["minimap", "map", "directions", "centerMap", "swimming", "jumping", "guides", "quests", "performance",
-                   "volunteers", "done"]
+    assert ids == ["preset", "minimap", "map", "directions", "centerMap", "swimming", "jumping", "guides", "quests",
+                   "performance", "volunteers", "done"]
     f = _page(lua, ns, "directions")
     for i, want in enumerate(((True, True, True), (True, True, False), (True, False, True), (False, None, None))):
         click(_cards(ns)[i])
@@ -748,7 +796,7 @@ def test_skip_puts_back_every_page_s_settings():
     S.Open()
     was = {k: st[k] for k in keys}
     char = {str(k): ns.CharDB()[k] for k in S.CHAR_KEYS.values()}
-    f = S.window
+    f = _full(lua, ns, game_minimap=False)
     while str(S.pages[S.at].id) != "done":
         for b in _cards(ns):
             if b.agpsOn is not False and not b.lit._shown:
@@ -770,8 +818,10 @@ def test_no_what_s_new_page_no_controller_page_and_the_guide_page_only_with_one(
     lua, ns = _start()
     S = ns.Setup
     S.Open()
+    _full_pages(ns)
     ids = [str(p.id) for p in S.pages.values()]
-    assert ids == ["minimap", "map", "directions", "centerMap", "swimming", "jumping", "quests", "performance", "volunteers", "done"]
+    assert ids == ["preset", "minimap", "map", "directions", "centerMap", "swimming", "jumping", "quests", "performance",
+                   "volunteers", "done"]
     assert not any("What's new" in str(p.title) for p in S.PAGES.values())
     assert not any(p.whatsNew for p in S.PAGES.values())
     S.Close(False)
@@ -780,6 +830,8 @@ def test_no_what_s_new_page_no_controller_page_and_the_guide_page_only_with_one(
 # ---------------------------------------------------------------- 1.4.5, item 172: the live pages
 
 def _go(S, pid):
+    if str(S.pages[1].id) == "preset" and S.PresetValue() != "full":  # (1.4.11: the guide's pages with Full suite)
+        S.PickCard(S.pages[1], "full")
     i = next(n for n, p in enumerate(S.pages.values(), 1) if str(p.id) == pid)
     S.ShowPage(i)
     return S.window
@@ -962,6 +1014,7 @@ def test_every_setup_button_is_gold_and_next_is_the_primary():
     assert str(f.skip.agpsGoldState) == "normal"
     assert str(f.back.agpsGoldState) == "off"  # (step 1: Back disabled, gray)
     # (the size row: the picked one primary)
+    _full(lua, ns, game_minimap=False)
     click(_cards(ns)[0])
     picked = [b for b in f.sizes.values() if b._shown and b.lit._shown]
     assert picked and all(str(b.agpsGoldState) == "primary" for b in picked)
@@ -1008,3 +1061,149 @@ def test_the_quest_route_pictures_are_big_enough_to_read():
         w = float(t.pic._w)
         assert w >= px[1] / S.REF_PPU - 0.5 or w >= float(t._w) - 8.5, (str(t.way.id), w)
     S.Close(False)
+
+
+# ---------------------------------------------------------------- 1.4.11: Minimal, Default or Full suite first
+# (Kooki3z: "rework setup popup to have a minimal, default, full suite options. Minimal is game map, no change, default
+# minimap, no directions panel or arrows. Default is GPS map on with directions. Full suite asks more options but is
+# default + minimap replace")
+
+PRESETS = {
+    # (replaceMinimap, useWorldMap, arrow, arrowShown, dirShown), the pages
+    "minimal": ((False, True, False, True, True), ["preset", "volunteers", "done"]),
+    "default": ((False, False, True, True, True), ["preset", "volunteers", "done"]),
+    "full": ((True, False, True, True, True), ["preset", "minimap", "map", "directions", "centerMap", "swimming",
+                                               "jumping", "quests", "performance", "volunteers", "done"]),
+}
+PRESET_CARD = {"minimal": 0, "default": 1, "full": 2}
+
+
+def _dir(st):
+    return (st.replaceMinimap, st.useWorldMap, st.arrow, st.arrowShown, st.dirShown)
+
+
+@pytest.mark.parametrize("preset", ["minimal", "default", "full"])
+def test_each_preset_sets_its_settings_and_its_pages_and_finish_keeps_them(preset):
+    lua, ns = _start()
+    S, G = ns.Setup, ns.GPS
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    f = S.window
+    want, pages = PRESETS[preset]
+    click(_cards(ns)[PRESET_CARD[preset]])
+    # applied at once (the live preview), the card lit, the step count as its pages are
+    assert _dir(st) == want and S.preset == preset
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [i == PRESET_CARD[preset] for i in range(3)]
+    assert [str(p.id) for p in S.pages.values()] == pages
+    assert str(f.step._text) == "Step 1 of %d" % len(pages)
+    assert G.mmState.on is (preset == "full")
+    click(f.next)
+    # (Minimal and Default: straight to the volunteers' page; Full suite: the guide's pages, set to its values)
+    assert str(S.pages[S.at].id) == ("minimap" if preset == "full" else "volunteers")
+    if preset == "full":
+        assert _cards(ns)[0].lit._shown  # (the GPS minimap)
+    while str(S.pages[S.at].id) != "done":
+        click(f.next)
+    assert "Options" in str(f.finalText._text) and "Options > Help" in str(f.finalText._text)
+    assert str(f.next._text) == "Done"
+    click(f.next)
+    assert S.Shown() is False and ns.db.setup.done and _dir(st) == want and S.preset is None
+    # (Run Setup Again: the card lit to what they have)
+    S.Open()
+    assert S.preset == preset and _cards(ns)[PRESET_CARD[preset]].lit._shown
+    S.Close(False)
+    assert _dir(st) == want
+
+
+@pytest.mark.parametrize("preset", ["minimal", "default", "full"])
+def test_skip_after_a_preset_puts_everything_back(preset):
+    # (a player's own settings, none of the three: Skip, the X and Escape put them all back)
+    lua, ns = _start(saved='AzerothGPSDB = { settings = { gps = { replaceMinimap = true, useWorldMap = true, '
+                           'arrow = true, arrowShown = true, dirShown = false } }, chars = {} }')
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    was = _dir(st)
+    assert was == (True, True, True, True, False)
+    for leave in ("skip", "close", "reload"):
+        S.Open()
+        assert S.preset is None and _cards(ns)[1].lit._shown  # (none of them: Default lit, nothing applied)
+        assert _dir(st) == was
+        click(_cards(ns)[PRESET_CARD[preset]])
+        n = 3 if preset == "minimal" else 5  # (Minimal: the arrow off, which panels were shown kept for later)
+        assert _dir(st)[:n] == PRESETS[preset][0][:n]
+        click(S.window.next)
+        if leave == "skip":
+            click(S.window.skip)
+        elif leave == "close":
+            _close(S.window)
+        else:
+            lua, ns = _relog(lua)  # (a /reload with it open: put back at the next login, S.RestoreSaved)
+            S, st = ns.Setup, ns.settings.gps
+            click = lua.globals().AGPS_CLICK
+        assert S.Shown() is False and _dir(st) == was, leave
+
+
+def test_next_on_the_first_page_with_nothing_picked_sets_default():
+    lua, ns = _start(saved=UPGRADE)
+    S = ns.Setup
+    st = ns.settings.gps
+    S.Open()
+    assert S.preset is None and st.useWorldMap is True
+    lua.globals().AGPS_CLICK(S.window.next)
+    assert S.preset == "default" and _dir(st) == PRESETS["default"][0]
+    assert str(S.pages[S.at].id) == "volunteers" and str(S.window.step._text) == "Step 2 of 3"
+    S.Close(True)
+    assert st.useWorldMap is False
+
+
+def test_minimal_with_the_game_s_controller_ui_uses_the_map_window_and_says_so():
+    # (the route can't show in the world map with the game's controller UI on: the map page's card, gray)
+    lua, ns = _start()
+    S = ns.Setup
+    st = ns.settings.gps
+    lua.execute("AGPS_NS.GPS.ControllerUI = function() return true end")
+    S.Open()
+    minimal = _cards(ns)[0]
+    assert minimal.agpsOn is not False and "controller UI" in str(minimal.text._text)
+    lua.globals().AGPS_CLICK(minimal)
+    assert _dir(st)[:3] == (False, False, False) and S.preset == "minimal"
+    S.Close(True)
+    S.Open()
+    assert S.preset == "minimal"  # (lit again: its settings with the controller UI on)
+    S.Close(False)
+    lua.execute("AGPS_NS.GPS.ControllerUI = function() return false end")
+    S.Open()
+    assert "controller UI" not in str(_cards(ns)[0].text._text) and "world map" in str(_cards(ns)[0].text._text)
+    S.Close(False)
+
+
+def test_going_back_to_the_choice_and_picking_again_switches_the_pages():
+    lua, ns = _start()
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    S.Open()
+    f = _full(lua, ns)
+    assert len(S.pages) == 11 and str(f.step._text) == "Step 2 of 11"
+    click(f.back)
+    assert str(f.heading._text) == "Choose your setup" and _cards(ns)[2].lit._shown
+    click(_cards(ns)[0])
+    assert len(S.pages) == 3 and str(f.step._text) == "Step 1 of 3" and str(f.next._text) == "Next"
+    assert _dir(st) == PRESETS["minimal"][0]
+    click(f.next)
+    assert str(f.heading._text) == "Help improve AzerothGPS"
+    S.Close(False)
+
+
+def test_the_volunteers_page_alone_has_no_choice_page():
+    lua, ns = _start(saved=UPGRADE)
+    S = ns.Setup
+    st = ns.settings.gps
+    was = _dir(st)
+    assert S.OpenVolunteers() is True
+    assert [str(p.id) for p in S.pages.values()] == ["volunteers", "done"] and S.preset is None
+    lua.globals().AGPS_CLICK(S.window.next)
+    lua.globals().AGPS_CLICK(S.window.next)
+    assert S.Shown() is False and _dir(st) == was

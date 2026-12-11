@@ -135,8 +135,62 @@ function S.SetDirMode(v)
   st.arrow = v ~= "none"
   if v ~= "none" then st.arrowShown, st.dirShown = v ~= "text", v ~= "arrow" end
 end
+-- The first page's choice (1.4.11, Kooki3z: "rework setup popup to have a minimal, default, full suite options. Minimal
+-- is game map, no change, default minimap, no directions panel or arrows. Default is GPS map on with directions. Full
+-- suite asks more options but is default + minimap replace"). Minimal and Default go from it straight to the volunteers'
+-- page and the last; Full suite walks every page after it, set to its values. Picked: applied at once, as every card.
+S.PRESETS = { "minimal", "default", "full" }
+-- The game's controller UI on: no route in the world map (as the map page's card), Minimal's in the GPS map window.
+function S.WorldMapAllowed()
+  return not (ns.GPS and ns.GPS.ControllerUI and ns.GPS.ControllerUI())
+end
+-- The settings `preset` sets: { replaceMinimap, useWorldMap, directions (S.SetDirMode) }.
+function S.PresetValues(preset)
+  if preset == "minimal" then return false, S.WorldMapAllowed(), "none" end
+  if preset == "full" then return true, false, "both" end
+  return false, false, "both"
+end
+-- The preset the settings are now (Run Setup Again: the card lit as they have it), else nil.
+function S.MatchPreset()
+  local st = GPS()
+  local rm, wm, dm = st.replaceMinimap == true, st.useWorldMap == true, S.DirMode()
+  for _, p in ipairs(S.PRESETS) do
+    local prm, pwm, pdm = S.PresetValues(p)
+    if rm == prm and wm == pwm and dm == pdm then return p end
+  end
+  return nil
+end
+-- The preset lit: the one picked, else Default (nothing applied until it's picked or the page is left: S.Go).
+function S.PresetValue() return S.preset or "default" end
+function S.SetPreset(preset)
+  local st = GPS()
+  local rm, wm, dm = S.PresetValues(preset)
+  local wasWm = st.useWorldMap == true
+  S.preset = preset
+  st.replaceMinimap, st.useWorldMap = rm, wm
+  S.SetDirMode(dm)
+  -- (the world map's own switch, as its card: G.UseWorldMapPicked)
+  if wasWm ~= wm and ns.GPS and ns.GPS.UseWorldMapPicked then pcall(ns.GPS.UseWorldMapPicked, wm) end
+  -- (the pages after it: the detail pages with Full suite only; the step count with them)
+  if S.open and not S.only then
+    S.pages = S.Pages()
+    S.StepText()
+  end
+end
 function S.BuildPages()
   S.PAGES = {
+    { id = "preset", title = L["Choose your setup"], get = S.PresetValue, set = S.SetPreset, cards = {
+      { value = "minimal", title = L["Minimal"], art = "presetMinimal",
+        text = L["The route in the game's world map (M), the game's minimap, no arrow or directions."],
+        -- (the game's controller UI on: no world map route, the GPS map window instead; said on the card)
+        textFn = function()
+          if S.WorldMapAllowed() then return nil end
+          return L["The route in the GPS map window (the game's controller UI is on), the game's minimap, no arrow or directions."]
+        end },
+      { value = "default", title = L["Default"], art = "presetDefault",
+        text = L["The GPS map window, with the arrow and turn-by-turn directions."] },
+      { value = "full", title = L["Full suite"], art = "presetFull",
+        text = L["Default plus the GPS map as your minimap, then every option one page at a time."] } } },
     { id = "minimap", title = L["Your minimap"], key = "replaceMinimap", sizes = true, cards = {
       { value = true, title = L["GPS minimap"], art = "gpsMinimap",
         text = L["The GPS map takes the minimap's corner, with the game's icons still on it."] },
@@ -244,13 +298,19 @@ function S.BuildPages()
       text = L["You can change all of this in Options, and run this setup again from Options > Help."] },
   }
 end
--- The pages shown this time (a page's `when()` false: left out).
+-- The pages shown this time (a page's `when()` false: left out). The detail pages with Full suite picked only (1.4.11):
+-- Minimal and Default have the choice, the volunteers' page and the last.
+S.SHORT_PAGES = { preset = true, volunteers = true, done = true }
 function S.Pages()
   if not S.PAGES then S.BuildPages() end
+  local full = S.PresetValue() == "full"
   local out = {}
   for _, p in ipairs(S.PAGES) do
     -- (S.only: the volunteers' page alone, and the last, for a player updating: S.OpenVolunteers)
-    if (not p.when or p.when()) and (not S.only or p.id == S.only or p.final) then out[#out + 1] = p end
+    if (not p.when or p.when()) and (not S.only or p.id == S.only or p.final)
+      and (S.only or full or S.SHORT_PAGES[p.id]) then
+      out[#out + 1] = p
+    end
   end
   return out
 end
@@ -361,6 +421,24 @@ S.ART = {
   worldMap = function(a)
     Box(a, 4, 4, 92, 52, PARCH) Box(a, 4, 4, 92, 5, DARK) Box(a, 22, 14, 56, 36, MAP)
     Box(a, 30, 32, 34, 2, ROAD)
+  end,
+  -- (1.4.11, the first page's choice: the world map and the game's minimap; the map window with the arrow and the
+  -- directions; that and the GPS minimap)
+  presetMinimal = function(a)
+    Box(a, 4, 4, 64, 52, PARCH) Box(a, 4, 4, 64, 5, DARK) Box(a, 14, 14, 44, 36, MAP) Box(a, 20, 32, 30, 2, ROAD)
+    Box(a, 74, 4, 22, 22, GAME) Box(a, 83, 13, 4, 4, WHITE)
+  end,
+  presetDefault = function(a)
+    Box(a, 4, 8, 56, 44, FRAME) Box(a, 4, 8, 56, 5, DARK) Box(a, 6, 13, 52, 37, MAP)
+    Box(a, 12, 30, 34, 2, ROAD) Box(a, 44, 20, 2, 12, ROAD)
+    Box(a, 74, 4, 22, 22, GAME) Box(a, 83, 13, 4, 4, WHITE)
+    Box(a, 70, 34, 26, 6, ROAD) Box(a, 66, 44, 30, 10, DARK)
+  end,
+  presetFull = function(a)
+    Box(a, 4, 8, 56, 44, FRAME) Box(a, 4, 8, 56, 5, DARK) Box(a, 6, 13, 52, 37, MAP)
+    Box(a, 12, 30, 34, 2, ROAD) Box(a, 44, 20, 2, 12, ROAD)
+    Box(a, 72, 4, 24, 24, FRAME) Box(a, 73, 5, 22, 22, MAP) Box(a, 76, 15, 14, 2, ROAD)
+    Box(a, 70, 34, 26, 6, ROAD) Box(a, 66, 44, 30, 10, DARK)
   end,
 }
 
@@ -579,12 +657,11 @@ function S.ShowPage(i)
   S.LeavePage()
   S.at = i
   local page = pages[i]
-  f.step:SetText(Format(L["Step %d of %d"], i, #pages))
   f.heading:SetText(page.title)
   -- (the last step's button says Done, set first; every other page's widgets hidden before this one's are laid out:
   -- item 64, Kooki3z on 1173b42f, step 3 of 3 with step 2's cards and the focus box over it and "Next")
   f.back:SetEnabled(i > 1)
-  f.next:Label(i == #pages and L["Done"] or L["Next"])
+  S.StepText()
   f.focus:Hide()
   for _, b in ipairs(f.cards) do b:Hide() end
   local n = #page.cards
@@ -631,7 +708,7 @@ function S.ShowPage(i)
         b.drawn = card
       end
       b.title:SetText(card.title)
-      b.text:SetText(card.text)
+      b.text:SetText(card.textFn and card.textFn() or card.text)
       b.agpsOn = not card.enabled or card.enabled() and true or false
       b:SetAlpha(b.agpsOn and 1 or 0.4)
       b:Show()
@@ -670,6 +747,13 @@ function S.ShowPage(i)
   S.entered = page
   S.Refresh()
   S.FocusFirst()
+end
+-- "Step 2 of 12" and Next / Done, as the page list is now (it changes with the first page's choice, S.SetPreset).
+function S.StepText()
+  local f, pages, i = S.window, S.pages, S.at
+  if not (f and pages and i) then return end
+  f.step:SetText(Format(L["Step %d of %d"], i, #pages))
+  f.next:Label(i == #pages and L["Done"] or L["Next"])
 end
 -- The page shown left (another shown, or the setup closed): its leave(), once.
 function S.LeavePage()
@@ -890,6 +974,8 @@ function S.Open()
   end
   -- (a first install has nothing new to read: What's New never shown on its own for this version, WhatsNew.lua)
   if db and ns.WhatsNew then db.whatsNewSeen = ns.WhatsNew.VERSION end
+  -- (the first page's card lit as the settings are: Run Setup Again on a player's own; none of them, Default lit)
+  S.preset = not S.only and S.MatchPreset() or nil
   S.pages = S.Pages()
   S.open = true
   local f = S.Window()
@@ -910,6 +996,7 @@ function S.Close(keep)
   if not S.open then return false end
   S.LeavePage()
   S.open = false
+  S.preset = nil
   if not keep and S.before then
     local st = GPS()
     local W = ns.WhatsNew
@@ -964,6 +1051,9 @@ function S.RestoreSaved(db)
 end
 function S.Go(dir)
   if not S.open then return false end
+  -- (left forward with no card picked on the first page: the one lit, Default, is what's set)
+  local page = S.pages[S.at or 1]
+  if dir > 0 and page and page.id == "preset" and not S.preset then S.SetPreset(S.PresetValue()) end
   local i = (S.at or 1) + dir
   if i > #S.pages then return S.Close(true) end
   if i < 1 then return false end
