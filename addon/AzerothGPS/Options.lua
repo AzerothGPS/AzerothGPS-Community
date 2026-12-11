@@ -2557,7 +2557,7 @@ local function BuildWindow()
   check(L["Zoom in near a stop"], L["Within 50 yards of your next stop, the map zooms in smoothly so you can see exactly where it is, and back out to your zoom once you're there. Zooming yourself keeps your zoom for that stop."],
     function() return GPS().approachZoom ~= false end, function(v) GPS().approachZoom = v end)
   Key("reopenFollow")
-  check(L["Reopen following me"], L["With a route set: if you hid the map while looking around it (dragged or zoomed out to the world map), it opens again centered on you, following your position. Off: it opens where you left it (the button at the bottom right brings it back to you)."],
+  check(L["Reopen following me"], L["If you hid the map while looking around it (dragged or zoomed out to the world map), it opens again centered on you, following your position. Off: it opens where you left it (the button at the bottom right brings it back to you)."],
     function() return GPS().reopenFollow end, function(v) GPS().reopenFollow = v end)
   -- (asked 2026-11-20: "add an option to auto follow on when you start moving again")
   Key("followOnMove")

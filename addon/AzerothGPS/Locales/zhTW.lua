@@ -734,7 +734,7 @@ L["Locks the map in place. Unlocked: drag the window frame's title bar (or the M
 L["Window frame"] = "視窗框"
 L["The game-style window frame around the map: title bar, logo and close button. Off: just the map."] = "地圖周圍的遊戲風格視窗框：標題列、標誌與關閉按鈕。關閉：只顯示地圖。"
 L["Reopen following me"] = "重新開啟時跟隨我"
-L["With a route set: if you hid the map while looking around it (dragged or zoomed out to the world map), it opens again centered on you, following your position. Off: it opens where you left it (the button at the bottom right brings it back to you)."] = "設有路線時：若你在瀏覽地圖時（拖曳或縮小到世界地圖）隱藏了地圖，再次開啟時會以你為中心並跟隨你的位置。關閉：會在你離開的位置開啟（右下角的按鈕可回到你身上）。"
+L["If you hid the map while looking around it (dragged or zoomed out to the world map), it opens again centered on you, following your position. Off: it opens where you left it (the button at the bottom right brings it back to you)."] = "若你在瀏覽地圖時（拖曳或縮小到世界地圖）隱藏了地圖，再次開啟時會以你為中心並跟隨你的位置。關閉：會在你離開的位置開啟（右下角的按鈕可回到你身上）。"
 L["Zoom in near a stop"] = "接近停靠點時放大"
 L["Within 50 yards of your next stop, the map zooms in smoothly so you can see exactly where it is, and back out to your zoom once you're there. Zooming yourself keeps your zoom for that stop."] = "距離下一個停靠點50碼內時，地圖會平滑放大讓你看清確切位置，抵達後再恢復你的縮放。若自行縮放，該停靠點會保留你的縮放。"
 L["Turn the map with me"] = "地圖隨我旋轉"
