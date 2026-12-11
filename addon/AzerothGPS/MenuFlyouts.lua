@@ -43,8 +43,8 @@ G.MENU_FLYOUTS = {
     "firstStopMarker", "heightProfile", "floorPicker", "showAvoided" }, page = "Map", section = L["Map style"] },
   layersTravel = { title = L["Travel"], keys = { "poiTaxi", "layerDocks", "layerInstances", "layerCaves", "useFlights" },
     page = "Layers", section = L["What the map shows"] },
-  layersPlaces = { title = L["Places"], keys = { "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "showCustomPins",
-    "showParty" }, page = "Layers", section = L["What the map shows"] },
+  layersPlaces = { title = L["Places"], keys = { "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerMailboxes",
+    "showCustomPins", "showParty" }, page = "Layers", section = L["What the map shows"] },
   -- (each layer's button its own, only that layer's settings: Kooki3z 2026-12-06, "clicked the top one for party
   -- members, got options for pins, we can continue to filter more per button, only show relevant settings for that
   -- option". Its group's button keeps them all)
@@ -78,6 +78,8 @@ G.MENU_FLYOUTS = {
   layer_city = { title = L["City locations"], keys = { "layerCity", "iconYdCity" },
     page = "Layers", section = L["What the map shows"] },
   layer_npcs = { title = L["NPCs in buildings"], keys = { "layerNpcs" },
+    page = "Layers", section = L["What the map shows"] },
+  layer_mailboxes = { title = L["Mailboxes"], keys = { "layerMailboxes", "iconYdMailboxes" },
     page = "Layers", section = L["What the map shows"] },
   layer_pins = { title = L["Pins"], keys = { "showCustomPins", "iconYdPins" },
     page = "Layers", section = L["What the map shows"] },

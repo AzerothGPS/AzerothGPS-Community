@@ -153,7 +153,8 @@ def test_the_six_files_and_whats_new(cache, data, tmp_path):
     got = {(r["kind"], r["id"], r["why_new"]) for r in finds}
     assert ("npc", 100, "new spot") in got and ("npc", 256317, "new id") in got and ("npc", 999, "new id") in got
     assert ("rare", 5000, "new id") in got and ("portal", None, "not in shipped data") in got
-    assert ("object", None, "not in shipped data") in got  # (the mailbox: no shipped list of them)
+    # (the mailbox: a shipped list of them since 1.4.11, item 273, none near it: a new spot)
+    assert any(r["kind"] == "object" and r["name"] == "Mailbox" and r["why_new"] == "new spot" for r in finds)
     assert not {i for _, i, _ in got} & {2405, 200, 300, 2748}  # (guard, mob, quest NPC, shipped encounter)
     assert len([r for r in finds if r["id"] == 100]) == 1  # (the one within 40 yd isn't)
     assert len([r for r in finds if r["kind"] == "object"]) == 1  # (the shipped anvil isn't)

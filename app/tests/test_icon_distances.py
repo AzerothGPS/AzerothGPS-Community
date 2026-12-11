@@ -35,7 +35,8 @@ def test_the_defaults_are_the_zooms_the_icons_went_at_before():
     G, D = ns.GPS, ns.DEFAULTS.gps
     assert {k: D[key] for k, key in G.ICON_YD_KEYS.items()} == {
         "taxi": G.ICON_YD_ALWAYS, "poi": "stage", "quests": G.SEAM_QUESTS_YD, "city": "stage",
-        "instances": G.ICON_YD_ALWAYS, "caves": "stage", "herbs": "stage", "ore": "stage", "pins": G.ICON_YD_ALWAYS}
+        "instances": G.ICON_YD_ALWAYS, "caves": "stage", "herbs": "stage", "ore": "stage", "pins": G.ICON_YD_ALWAYS,
+        "mailboxes": "stage"}
     assert G.ICON_YD_RANGE[1] < G.SEAM_QUESTS_YD < G.ICON_YD_RANGE[2] == G.ICON_YD_ALWAYS
     _herb_and_pin(lua, ns)
     view, herbs, pins = _shown(lua, ns, 250)  # (the terrain alone)

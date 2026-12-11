@@ -418,6 +418,7 @@ O.NEW_TAGS = {
   -- 1.4.11
   farmRespawnMin = "1.4.11", farmLoopNodesOnly = "1.4.11", -- (Map icons, under Skip nodes reached recently: item 246)
   farmWholeLoop = "1.4.11", -- (Map icons, after Only the loop's nodes while farming: item 246)
+  layerMailboxes = "1.4.11", iconYdMailboxes = "1.4.11", -- (Map icons: Mailboxes, after NPCs in buildings, and its slider; item 273)
   shopButton = "1.4.11", shopBank = "1.4.11", shopAutoBuy = "1.4.11", shopSpendPct = "1.4.11", shopRepair = "1.4.11", shopReminder = "1.4.11", -- (Shopping list: the button in town, the bank counted; Kooki3z)
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
@@ -2869,6 +2870,10 @@ local function BuildWindow()
   Key("layerNpcs")
   check(L["NPCs in buildings"], L["Trainers, vendors and other NPCs drawn in a building's inside map when you zoom in on it."],
     function() return GPS().layerNpcs ~= false end, function(v) GPS().layerNpcs = v end)
+  -- (1.4.11, item 273, Kooki3z 2026-12-10: "add mailbox locations"; Layers' Lay.Mailboxes, off by default)
+  Key("layerMailboxes")
+  check(L["Mailboxes"], L["Mailboxes on the map and the minimap. Double-click one for a stop there, or search for a mailbox to go to the nearest."],
+    function() return GPS().layerMailboxes == true end, function(v) GPS().layerMailboxes = v and true or false end)
   Key("layerInstances")
   check(L["Dungeons and raids"], L["Their entrances, on every map style. Click one for its map, with its bosses in the usual order; right-click goes back out."],
     function() return GPS().layerInstances ~= false end, function(v) GPS().layerInstances = v end)
@@ -2978,6 +2983,8 @@ local function BuildWindow()
     iconSlider("instances", L["Dungeons and raids"], function(v) GPS().iconYdInstances = v end,
       function() return GPS().layerInstances ~= false end)
     iconSlider("caves", L["Cave entrances"], function(v) GPS().iconYdCaves = v end, function() return GPS().layerCaves ~= false end)
+    iconSlider("mailboxes", L["Mailboxes"], function(v) GPS().iconYdMailboxes = v end,
+      function() return GPS().layerMailboxes == true end)
     iconSlider("herbs", L["Herbs"], function(v) GPS().iconYdHerbs = v end, function() return GPS().layerHerbs ~= false end)
     iconSlider("ore", L["Ore"], function(v) GPS().iconYdOre = v end, function() return GPS().layerOre ~= false end)
     iconSlider("pins", L["Pins"], function(v) GPS().iconYdPins = v end, function() return GPS().showCustomPins ~= false end)

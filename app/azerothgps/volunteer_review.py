@@ -10,16 +10,17 @@ finds of `agps volunteers import` went into the data by hand. The review:
    npc_known.py);
 2. sorts each accepted find (MIN_REPORTERS, `--min-reporters`) into one of:
    - **ship**: a friendly or neutral NPC (a new one, or one more spot of a shipped one) into Data/Npcs.lua, and the
-     kinds Data/CraftStations.lua holds (anvils, forges, cooking fires, moonwells, libraries, barbers, guild vaults)
-     into it. What ships is kept in overrides/volunteer_finds.json (no dates, no reporters), which `agps npcs --write`
-     and `agps craft-stations` read too, so a regeneration keeps it; the files are written by their generators' own
+     kinds Data/CraftStations.lua holds (anvils, forges, cooking fires, moonwells, libraries, barbers, guild vaults;
+     mailboxes since 1.4.11, an opened one's only: MAILBOX_PREC) into it. What ships is kept in
+     overrides/volunteer_finds.json (no dates, no reporters), which `agps npcs --write` and `agps craft-stations` read
+     too, so a regeneration keeps it; the files are written by their generators' own
      writers (npcs.lua_text, craftstations.write), sorted, so a second run changes nothing;
    - **hold for Kooki3z**: only outside players reported it and fewer than HOLD_BELOW of them; a name that fails
      `name_problem`; a spot outside its map's bounds (Data/Maps.lua) or zone; a new NPC whose reaction is unknown,
      or whose side no reporter of a known faction proved (`proven_side`: a new NPC ships "A", "H" or "B" by it).
      Rares and bosses are listed for a look (no shipped home);
    - **listed, never shipped**: guards (hostile.py's FOREVER_GUARDS are hand-made circles, not NPC spots), enemy
-     NPCs (Data/Mobs.lua is the dump's), objects with no shipped home (mailboxes, meeting stones, portals, braziers),
+     NPCs (Data/Mobs.lua is the dump's), objects with no shipped home (meeting stones, portals, braziers),
      links, and anything on a map the data has no level for. Pins, herbs and ore never ship (Data/Pins.lua stays
      empty: test_shipped_data); route flips are listed as possible floor issues; new problem reports become issues
      (`volunteers.file_reports`, deduped by its filed list).
@@ -63,7 +64,10 @@ UNDERCITY_MAP = 1458  # (Data/Maps.lua's Undercity: its NPCs' level is 10001, np
 LEVELS = (0, 1, 2991)  # (the shipped NPC levels besides Undercity's: npcspots.LEVELS)
 # the addon's object kinds (VolunteersPlaces.lua's V.OBJECT_WORDS) -> craftstations.CODES' kinds
 STATIONS = {"anvil": "anvil", "forge": "forge", "fire": "cooking fire", "moonwell": "moonwell", "library": "library",
-            "barber": "barber", "guildvault": "guild vault"}
+            "barber": "barber", "guildvault": "guild vault", "mailbox": "mailbox"}
+# (1.4.11, item 273: a mailbox ships only from one opened, at interact range; one only hovered is somewhere in a ring
+# this wide, VolunteersPlaces.lua's OBJECT_PREC: listed till one is opened there)
+MAILBOX_PREC = 10
 # an NPC line of these kinds is a place too (a librarian takes library books: craftstations.SEEDS' names)
 NOTABLE_STATIONS = {"library": "{} (library books)", "barber": "{}", "guildvault": "{}"}
 NEVER_KINDS = {"pin", "herb", "ore", "node", "vein", "treasure", "chest"}
@@ -350,7 +354,12 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
             return dict(d, cat="listed", why=["a station off the shipped maps"])
         if z is None:
             return dict(d, cat="listed", why=["no height yet"])
-        off = floor_problem(cont, x, y, z) if not approved else None
+        mailbox = STATIONS[key0[1]] == "mailbox"
+        if mailbox and prec > MAILBOX_PREC:
+            return dict(d, cat="listed", why=["a mailbox only hovered (opened: its spot within reach)"])
+        # (a mailbox down in Undercity: its height against the city's floors, not the ruins' ground over it; 2026-12-10,
+        # its volunteers' heights were the surface's)
+        off = floor_problem(level_of(cont, mapid) if mailbox else cont, x, y, z) if not approved else None
         if off:
             return dict(d, cat="listed", why=[off])
         if STATIONS[key0[1]] == "library":

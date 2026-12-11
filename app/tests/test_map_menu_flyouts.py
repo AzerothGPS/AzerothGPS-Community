@@ -28,9 +28,9 @@ combatHideArrow combatHideMap companionsInMenu copyPins copyRoads copyRoutes cop
 dirStopsOnly dirTextScale dirTextStyle distanceUnits dungeonPathColor dungeonRoute eliteOffset escClosesMap
 expertJumper extraWindow fadeMoving fastestOrder firstStopMarker flightMapRing floorPicker flyAllowance followOnMove freeSize gentleBackground
 guideStepsAhead heightProfile herbIconOpacity hz iconSize iconStack iconYdCaves iconYdCity iconYdHerbs iconYdInstances
-iconYdOre iconYdPins iconYdPoi iconYdQuests iconYdTaxi importKeepOrder interiorHoldSec interiorZoomYd interiors
+iconYdMailboxes iconYdOre iconYdPins iconYdPoi iconYdQuests iconYdTaxi importKeepOrder interiorHoldSec interiorZoomYd interiors
 jumpBlessingOfProtection jumpDivineProtection jumpDivineShield jumpIceBlock keyBlockedInCombat layerCaves layerCity
-layerCityIcons layerDocks layerHerbs layerInstances layerNpcs layerOre layerQuestAreas layerQuestAreasMinimap
+layerCityIcons layerDocks layerHerbs layerInstances layerMailboxes layerNpcs layerOre layerQuestAreas layerQuestAreasMinimap
 layerQuests layerRoute layerStops lockSize locked minimapIcons minimapRoute minimapShape movingAlpha navCloseClears
 navPanelAlign navPanelAlpha navPanelDetached navPanelHideButtons navPanelLocked navPanelWidth navPanelWrap
 noMapInsides nodeAvailable nodeFilter oreIconOpacity otherAddonPins padControl padLegend pinning poiLabels poiPoi
@@ -870,8 +870,8 @@ OWN_FLYOUTS = {
     "layers_route": ("layersRoute", ["layerRoute", "layerStops", "routeColor", "routeColorAllStops", "firstStopMarker",
                                      "heightProfile", "floorPicker", "showAvoided"]),
     "layers_travel": ("layersTravel", ["poiTaxi", "layerDocks", "layerInstances", "layerCaves", "useFlights"]),
-    "layers_places": ("layersPlaces", ["poiLabels", "poiPoi", "layerCityIcons", "layerCity", "showCustomPins",
-                                       "showParty"]),
+    "layers_places": ("layersPlaces", ["poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerMailboxes",
+                                       "showCustomPins", "showParty"]),
     "layers_questsGather": ("layersQuestsGather", ["layerQuests", "layerQuestAreas", "layerHerbs", "layerOre",
                                                    "herbIconOpacity", "oreIconOpacity"]),
     # (each layer's button: only its own settings, Kooki3z 2026-12-06: "clicked the top one for party members, got
@@ -892,6 +892,7 @@ OWN_FLYOUTS = {
     "layer_cityIcons": ("layer_cityIcons", ["layerCityIcons", "cityIconSize"]),
     "layer_city": ("layer_city", ["layerCity", "iconYdCity"]),
     "layer_npcs": ("layer_npcs", ["layerNpcs"]),
+    "layer_mailboxes": ("layer_mailboxes", ["layerMailboxes", "iconYdMailboxes"]),
     "layer_pins": ("layer_pins", ["showCustomPins", "iconYdPins"]),
     "layer_otherPins": ("layer_otherPins", ["otherAddonPins"]),
     "layer_party": ("layer_party", ["showParty"]),

@@ -1957,7 +1957,26 @@ end
 -- size, r, g, b }, ... } in `cont` coordinates. mapIDs: uiMaps to ask for quests.
 -- `level`: the player's level when the view is theirs (a city's own places, down in it,
 -- show only while on that city's level). `questsOnly`: the quests' marks alone (the seamless map's world stage).
--- `shown` (optional): { quests, city, herbs, ore = false } leaves that kind out (GPSFrame's G.IconKinds: past the zoom it
+-- The mailboxes on continent `cont` (1.4.11, item 273, Kooki3z 2026-12-10: "add mailbox locations"): Data/CraftStations.lua's
+-- "p" entries (`agps craft-stations`: the server's mailboxes the data volunteers saw too, and the volunteers' opened
+-- ones), { { x, y, z }, ... }. Read once a continent: no work per frame.
+Lay.MAILBOX_ICON = "Interface\\Minimap\\Tracking\\Mailbox" -- (the game's minimap tracking icon for one)
+Lay.mailboxes = {}
+function Lay.Mailboxes(cont)
+  local got = Lay.mailboxes[cont]
+  if got then return got end
+  got = {}
+  local packed = ns.CraftStations and ns.CraftStations[cont]
+  if packed then
+    for x, y, z in tostring(packed):gmatch("p,%d+,([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)") do
+      got[#got + 1] = { tonumber(x), tonumber(y), tonumber(z) }
+    end
+  end
+  Lay.mailboxes[cont] = got
+  return got
+end
+
+-- `shown` (optional): { quests, city, herbs, ore, mailboxes = false } leaves that kind out (GPSFrame's G.IconKinds: past the zoom it
 -- shows out to, asked 2026-11-14). `where` (optional): the map they're for, "worldmap" or "minimap" (Lay.QuestieTurnIns)
 function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   local st = ns.settings.gps
@@ -2021,6 +2040,14 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
         put(p[1], p[2], Lay.CityIcon(p[3]) or Lay.CITY_DEFAULT_ICON, Lay.PlaceLabel(p[3]), L["City location"], 16, nil, nil,
           nil, nil, true, p.cont, p.z, true)
       end
+    end
+  end
+  -- (1.4.11, item 273: the mailboxes, Map Layers' Mailboxes; each at its height, its floor where floors lie over each
+  -- other, and a stop made from it at that floor)
+  if st.layerMailboxes and shown.mailboxes ~= false then
+    local note = ns.TipActionText and ns.TipActionText(L["Double-click: a stop there"]) or nil
+    for _, m in ipairs(Lay.Mailboxes(cont)) do
+      put(m[1], m[2], Lay.MAILBOX_ICON, L["Mailbox"], note, 16, nil, nil, nil, nil, nil, nil, m[3])
     end
   end
   local kinds = Lay.VisibleKinds(st)

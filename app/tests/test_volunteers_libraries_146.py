@@ -194,7 +194,7 @@ def test_the_import_leaves_out_a_camps_stations_and_lists_the_new_kinds(game, tm
 
 def test_the_data_has_the_libraries():
     # (with the stations `agps volunteers review` shipped, overrides/volunteer_finds.json: written with the rest, 1.4.8)
-    rows = CS.merged(CS.load(CS.TSV) + CS.SEEDS + CS.shipped_volunteer_rows())
+    rows = CS.merged(CS.load(CS.TSV) + CS.SEEDS + CS.load_mailboxes() + CS.shipped_volunteer_rows())  # (1.4.11: mailboxes)
     libs = [r for r in rows if r["kind"] == "library"]
     names = {r["name"] for r in libs}
     assert {"Owen Thadd (library books)", "Garion Wendell (library books)"} <= names
