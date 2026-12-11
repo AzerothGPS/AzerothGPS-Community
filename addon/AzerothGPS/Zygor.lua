@@ -125,6 +125,21 @@ function Z.Quests(w)
   return out[1] and out or false -- (false: not a quest step, never held)
 end
 
+-- The spell the step casts and the item it uses (its goals `cast Teleport: Orgrimmar##3567`, `use Hearthstone##6948`:
+-- Zygor's castspellid, itemid): { spell, item }, or nil. Nav's N.GuideCastIcon shows a teleport's icon with the step
+-- (item 280).
+function Z.Cast(s)
+  local spell, item
+  for _, g in ipairs(type(s) == "table" and type(s.goals) == "table" and s.goals or {}) do
+    if type(g) == "table" then
+      if not spell and g.action == "cast" then spell = tonumber(rawget(g, "castspellid")) end
+      if not item and g.action == "use" then item = tonumber(rawget(g, "itemid")) end
+    end
+  end
+  if not (spell or item) then return nil end
+  return { spell = spell, item = item }
+end
+
 -- The route's Zygor stop: index, stop (or nil).
 function Z.Stop()
   for i, d in ipairs(ns.Nav and ns.Nav.stops or {}) do
@@ -164,8 +179,9 @@ function Z.Ahead(w, n)
           local x, y, cont = Z.Place(p)
           if x then
             local name, label, full = Z.Name(p)
+            local cast = Z.Cast(t)
             out[#out + 1] = { x = x, y = y, cont = cont, z = H and H(cont, x, y), name = name, guide = label,
-              npcText = full, key = Z.Key(p) }
+              npcText = full, key = Z.Key(p), castSpell = cast and cast.spell, castItem = cast and cast.item }
           end
           break
         end
@@ -203,7 +219,7 @@ function Z.NoPlace()
   local row = N.GuideNoPlace(Z, string.format("%s#%s", tostring(type(s.parentGuide) == "table" and s.parentGuide.title
     or "?"), tostring(num or "?")), t, tag, function()
       return Z.Ahead({ goal = { parentStep = s } }, 1)[1]
-    end)
+    end, Z.Cast(s))
   if row and not row.guide then row.guide = select(2, N.GuideStopName("Zygor", t, num)) end
   return row
 end
@@ -263,8 +279,10 @@ function Z.Tick()
       zygor = key, guideStep = row.step or N.GuideKeyStep(key), guideQuests = false }, 1, true)
   elseif what == "put" then
     local name, guide, full = Z.Name(w)
+    local cast = Z.Cast(w.goal.parentStep)
     N.InsertStop({ x = x, y = y, z = H and H(cont, x, y), cont = cont, name = name, guide = guide, npcText = full,
-      zygor = key, guideStep = Z.StepId(w), guideQuests = Z.Quests(w) }, 1, true)
+      zygor = key, guideStep = Z.StepId(w), guideQuests = Z.Quests(w), castSpell = cast and cast.spell,
+      castItem = cast and cast.item }, 1, true)
   end
   Z.lastKey = key
   local GA = ns.GuideAhead

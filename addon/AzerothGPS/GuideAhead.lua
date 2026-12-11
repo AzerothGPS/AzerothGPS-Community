@@ -83,7 +83,7 @@ function GA.Sync(field, want)
   end
   for k, w in ipairs(list) do
     N.InsertStop({ x = w.x, y = w.y, z = w.z, cont = w.cont, name = w.name, guide = w.guide, npcText = w.npcText,
-      npcTargets = w.npcTargets, guideAhead = field, aheadKey = w.key }, at + k, true)
+      npcTargets = w.npcTargets, castSpell = w.castSpell, castItem = w.castItem, guideAhead = field, aheadKey = w.key }, at + k, true)
   end
   return true
 end
