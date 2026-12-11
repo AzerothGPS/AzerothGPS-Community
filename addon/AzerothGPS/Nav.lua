@@ -9358,7 +9358,23 @@ N.WAIT_KICK_SECONDS = 5
 -- north-west of Astranaar pending 8 minutes, the plan's legs waiting on a search no longer there; a /reload and the same
 -- stop settled in seconds). Counted (WorldGrid.stats.orphans) and said in the debug log.
 N.ORPHAN_SECONDS = 3
+-- A route waiting (pending, or none yet with stops set and routing on) STALL_SECONDS with background work still queued
+-- the whole time: the jobs started JOB_STALL_SECONDS or more ago and not done put behind the others (Router's
+-- DemoteStalled), looked at again every STALL_SECONDS. Item 283 (1.4.11, Kooki3z 2026-12-10): Mulgore to Skywatcher
+-- Plateau and on to Hgarth, "this route wont resolve", the ride check to the first stop done and no route drawn; a
+-- /reload settled it, and offline it settles in seconds. The orphan check above never fired: the queue was never empty.
+-- Counted (N.stalls), said in the debug log (`route stalled`) and kept for `/agps debug route` (N.lastStall).
+N.STALL_SECONDS = 15
+N.JOB_STALL_SECONDS = 10
+N.stalls = 0
+N.lastStall = nil -- { at, waited, moved = { "key", ... } }
+N.stallSince = nil -- (the stall watch's: since when the route has waited with work queued)
 local waitKickAt, orphanSince
+-- Seconds the route has waited so far (pending, or none yet with stops set), or nil: `/agps debug route`'s.
+N.waitingSince = nil
+function N.RouteWaitSecs()
+  return N.waitingSince and GetTime and GetTime() - N.waitingSince or nil
+end
 local function Idle()
   local R, WG = ns.Router, ns.WorldGrid
   return not (R and R.HasWork and R.HasWork()) and not (WG and (WG.jobCount or 0) > 0)
@@ -9369,6 +9385,29 @@ local function KickWait(r)
   local now = GetTime()
   -- (no route yet counts only once the roads are built: N.warmingGraph, their build's own frames, isn't waiting)
   local waiting = (r and r.pending) or (not r and N.dest and N.warming and not N.warmingGraph)
+  -- (waiting on the background however it came to have no route: the stall watch's, below)
+  local stuck = waiting or (not r and N.dest and #N.stops > 0 and not N.paused and not N.noWayGrid
+    and not N.warmingGraph)
+  if stuck then N.waitingSince = N.waitingSince or now else N.waitingSince = nil end
+  if stuck and not Idle() then
+    N.stallSince = N.stallSince or now
+    local R = ns.Router
+    if now - N.stallSince >= N.STALL_SECONDS and R and R.DemoteStalled then
+      N.stallSince = now
+      local moved = R.DemoteStalled(N.JOB_STALL_SECONDS)
+      local keys = {}
+      for i, m in ipairs(moved) do keys[i] = m.key end
+      N.stalls = N.stalls + 1
+      N.lastStall = { at = now, waited = N.RouteWaitSecs(), moved = keys }
+      local D = ns.Debug
+      if D and D.Log then
+        pcall(D.Log, "route stalled", { waited = math.floor(N.RouteWaitSecs() or 0), moved = table.concat(keys, " "),
+          jobs = R.JobCount and R.JobCount() or nil, pending = r and r.pending or nil })
+      end
+    end
+  else
+    N.stallSince = nil
+  end
   if waiting and Idle() then
     orphanSince = orphanSince or now
     if now - orphanSince >= N.ORPHAN_SECONDS and not (waitKickAt and now - waitKickAt < N.WAIT_KICK_SECONDS) then
