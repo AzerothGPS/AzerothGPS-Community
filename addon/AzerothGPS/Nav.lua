@@ -248,7 +248,7 @@ local function Copy(d)
     guideStep = d.guideStep, -- (a guide step's own step, without its place: N.GuideStepMoved)
     guideQuests = d.guideQuests, -- (the quests the guide's step is to do there, its kill or collect: N.GuideQuestHold)
     guideMoved = d.guideMoved, -- (the quests whose area its place moved in, its guide's step the same: N.GuideStepMoved)
-    guideIcon = d.guideIcon, -- (the teleport its guide's step casts: its icon by the stop's name, N.GuideCastIcon)
+    guideIcon = d.guideIcon, -- (the spell or item its guide's step casts or uses: its icon by the stop's name, N.GuideCastIcon)
     areaFallback = d.areaFallback, -- (its own place, moved to its quest's area's edge: N.CheckQuestAreaFallback)
     questie = d.questie, -- (Questie's "Set TomTom Target", Import.QuestieTarget)
     tomtom = d.tomtom, -- (a waypoint set through the TomTom stand-in: its key, TomTomStandIn.lua)
@@ -2265,7 +2265,7 @@ function N.InsertStop(d, at, force)
   local c = Copy(d)
   local npcText = d.npcText -- (a guide step's whole text, not cut: to find its NPC by; not kept on the stop)
   if c.guideIcon == nil and N.IsGuideStop(c) and N.GuideCastIcon then
-    -- (a guide's step that casts a teleport there: its icon by the step's name, item 280)
+    -- (a guide's step that casts a spell or uses an item there: its icon by the step's name, item 280)
     c.guideIcon = N.GuideCastIcon(d.castSpell, d.castItem, npcText or c.name) or nil
   end
   -- (a guide's step at an NPC: the stop is that NPC's spot and height, Layers.GuideNpc (the one its text names, else the
@@ -11549,7 +11549,7 @@ end
 -- For every guide's route (RestedXP, Zygor, ...): `g` its module, `step` its step's id (nil: the guide has a place now,
 -- nothing said), `text` its text, `tag` its kind as the guide names it (RestedXP's element tags, Zygor's goal actions),
 -- `ahead` a function giving the guide's next step with a place (an ahead row, GuideAhead.lua's), `cast` the spell or
--- item its step names ({ spell, item }: a teleport's icon said with it, N.GuideCastIcon). Returns a row
+-- item its step names ({ spell, item }: its icon said with it, N.GuideCastIcon). Returns a row
 -- { x, y, cont, z, name, guide, npcText, key, step } to route to, or nil.
 N.guideStep = nil -- { text, icon }: the directions for a guide's step with no place to go
 N.GUIDE_HEARTH_JUMP_YD, N.GUIDE_HEARTH_HOME_YD = 300, 60
@@ -11597,69 +11597,18 @@ function N.FlightMasterNamed(name)
   return best
 end
 
--- A guide's step that casts a teleport or portal, or uses a hearthstone-type item (item 280, Kooki3z 2026-12-10:
--- RestedXP's "Cast [Teleport: Orgrimmar]" said as text alone; "should show the teleport icon if the step is to
--- teleport"): its icon, the same one the route's own teleport leg shows (GPSFrame's G.UseTexture of that spell or
--- item), or nil. `spell`, `item`: the ids the step names (RestedXP's `.cast`, `.use`; Zygor's cast and use goals),
--- taken only when they're a teleport; else a teleport the step's text says to cast ("Cast Teleport: Orgrimmar":
--- Polestar's, Questify's and the other guides' steps give text alone). Never a step that only names one ("Train
--- [Teleport: Orgrimmar]"), nor any other spell or item.
+-- A guide's step that casts a spell or uses an item (item 280, Kooki3z 2026-12-10: RestedXP's "Cast [Teleport:
+-- Orgrimmar]" said as text alone; "should show the teleport icon if the step is to teleport", and 2026-12-11: any spell
+-- or item a step casts or uses, a campfire, a quest item): its icon, the one the route's own teleport leg shows for a
+-- teleport (GPSFrame's G.UseTexture of that spell or item), or nil. `spell`, `item`: the ids the step names (RestedXP's
+-- `.cast`, `.use`, `.usespell`; Zygor's cast and use goals); else the spell or item the step's text says to cast or use
+-- (Polestar's, Questify's and the other guides' steps give text alone): N.GuideCastNamed. Never a step that only names
+-- one ("Train [Teleport: Orgrimmar]"), nor a plain step.
 N.GUIDE_CAST_VERBS = { "cast ", "use " }
-function N.GuideTeleportSpell(id)
-  id = tonumber(id)
-  local T = ns.Teleports
-  if not (id and T) then return false end
-  if T.HOME_SPELLS and T.HOME_SPELLS[id] then return true end
-  for _, list in ipairs({ T.SPELLS or {}, T.PARTY_PORTALS or {} }) do
-    for _, r in ipairs(list) do
-      if r[1] == id then return true end
-    end
-  end
-  local name = ns.SpellName and ns.SpellName(id)
-  return type(name) == "string" and (name:find("^Teleport: ") or name:find("^Portal: ")) and true or false
-end
-function N.GuideTeleportItem(id)
-  id = tonumber(id)
-  local T = ns.Teleports
-  if not (id and T) then return false end
-  for _, v in ipairs(T.HEARTHSTONE_ITEMS or {}) do
-    if v == id then return true end
-  end
-  for _, r in ipairs(T.ITEMS or {}) do
-    if r[1] == id then return true end
-  end
-  return false
-end
--- (the teleport spell the text says to cast: { spell } of Teleports.lua's lists, by the game's name or the English one)
-function N.GuideCastNamed(text)
-  local t = N.StepText(text, true, true)
-  local T = ns.Teleports
-  if not (t and T) then return nil end
-  local low = t:lower()
-  local verb = false
-  for _, v in ipairs(N.GUIDE_CAST_VERBS) do
-    if low:sub(1, #v) == v then verb = true break end
-  end
-  if not verb then return nil end
-  local function Has(name)
-    return type(name) == "string" and name ~= "" and low:find(name:lower(), 1, true) ~= nil
-  end
-  for _, r in ipairs(T.SPELLS or {}) do
-    if Has(ns.SpellName and ns.SpellName(r[1])) or Has("Teleport: " .. r[5]) then return r[1] end
-  end
-  for _, r in ipairs(T.PARTY_PORTALS or {}) do
-    if Has(ns.SpellName and ns.SpellName(r[1])) or Has("Portal: " .. r[5]) then return r[1] end
-  end
-  local recall = T.ASTRAL_RECALL
-  if recall and (Has(ns.SpellName and ns.SpellName(recall)) or Has("Astral Recall")) then return recall end
-  return nil
-end
-function N.GuideCastIcon(spell, item, text)
-  if spell and not N.GuideTeleportSpell(spell) then spell = nil end
-  if item and not N.GuideTeleportItem(item) then item = nil end
-  if not (spell or item) then spell = N.GuideCastNamed(text) end
-  if not (spell or item) then return nil end
-  local t = spell and { spell = tonumber(spell) } or { item = tonumber(item) }
+-- (a spell's or item's icon by its id: G.UseTexture's, the route's leg's; nil for the question mark: the game hasn't it)
+function N.CastTexture(spell, item)
+  local t = spell and { spell = tonumber(spell) } or item and { item = tonumber(item) }
+  if not (t and (t.spell or t.item)) then return nil end
   local G = ns.GPS
   local tex
   if G and G.UseTexture then
@@ -11670,8 +11619,74 @@ function N.GuideCastIcon(spell, item, text)
   else
     tex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(t.item)) or (GetItemIcon and GetItemIcon(t.item))
   end
-  if tex == 134400 then return nil end -- (the question mark: the game hasn't it)
+  if tex == 134400 then return nil end
   return tex
+end
+-- (a spell's or item's icon by its name, as the game knows it: a spell the character has, an item it has seen)
+function N.CastTextureNamed(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  local tex
+  if C_Spell and C_Spell.GetSpellTexture then
+    local ok, v = pcall(C_Spell.GetSpellTexture, name)
+    if ok then tex = v end
+  end
+  if tex == 134400 or tex == "" then tex = nil end
+  if not tex and GetSpellTexture then
+    local ok, v = pcall(GetSpellTexture, name)
+    if ok then tex = v end
+  end
+  if tex == 134400 or tex == "" then tex = nil end -- (the question mark: no such spell)
+  for _, info in ipairs({ C_Item and C_Item.GetItemInfo or false, GetItemInfo or false }) do
+    if tex then break end
+    if info then
+      local ok, v = pcall(function() return select(10, info(name)) end)
+      if ok then tex = v end
+    end
+  end
+  if tex == 134400 or tex == "" then return nil end
+  return tex
+end
+-- The icon of the spell or item the text says to cast or use ("Cast Teleport: Orgrimmar", "Use the [Extra-Dimensional
+-- Ghost Revealer] on ..."): a teleport of Teleports.lua's lists first (by the game's name or the English one: the
+-- route's leg's icon), else the icon the guide's own text puts by it (RestedXP's `|T135805:0|t[Basic Campfire]`), else
+-- the bracketed name's (or the words after the verb's) as the game knows it. Nil without the verb, or none known.
+function N.GuideCastNamed(text)
+  local t = N.StepText(text, true, true)
+  if not t then return nil end
+  local low = t:lower()
+  local verb
+  for _, v in ipairs(N.GUIDE_CAST_VERBS) do
+    if low:sub(1, #v) == v then verb = v break end
+  end
+  if not verb then return nil end
+  local function Has(name)
+    return type(name) == "string" and name ~= "" and low:find(name:lower(), 1, true) ~= nil
+  end
+  local T = ns.Teleports
+  if T then
+    for _, r in ipairs(T.SPELLS or {}) do
+      if Has(ns.SpellName and ns.SpellName(r[1])) or Has("Teleport: " .. r[5]) then return N.CastTexture(r[1]) end
+    end
+    for _, r in ipairs(T.PARTY_PORTALS or {}) do
+      if Has(ns.SpellName and ns.SpellName(r[1])) or Has("Portal: " .. r[5]) then return N.CastTexture(r[1]) end
+    end
+    local recall = T.ASTRAL_RECALL
+    if recall and (Has(ns.SpellName and ns.SpellName(recall)) or Has("Astral Recall")) then return N.CastTexture(recall) end
+  end
+  -- (the guide's own icon in its text: a file id or a path)
+  local own = type(text) == "string" and text:match("|T([^:|]+)[:|]")
+  if own and own ~= "" then return tonumber(own) or own end
+  local name = t:match("%[(.-)%]")
+  if not name then
+    -- (the words after the verb, up to where the step says what to do with it: "Use Hearthstone", "Cast Frost Armor")
+    name = t:sub(#verb + 1):gsub("^[Tt]he ", ""):gsub("^[Yy]our ", ""):gsub("^[Aa]n? ", "")
+    name = name:gsub(" on .*$", ""):gsub(" to .*$", ""):gsub(" at .*$", ""):gsub(" in .*$", ""):gsub(" until .*$", "")
+    name = name:gsub("[%.,!;]+.*$", ""):gsub(" +$", "")
+  end
+  return N.CastTextureNamed(name)
+end
+function N.GuideCastIcon(spell, item, text)
+  return N.CastTexture(spell, nil) or N.CastTexture(nil, item) or N.GuideCastNamed(text) or nil
 end
 
 function N.GuideNoPlace(g, step, text, tag, ahead, cast)
@@ -11740,7 +11755,7 @@ function N.GuideNoPlace(g, step, text, tag, ahead, cast)
     end
     return nil
   end
-  -- (a teleport cast, or a hearthstone-type item used: its icon in the arrow's place, as a hearth's; item 280)
+  -- (a spell cast, or an item used: its icon in the arrow's place, as a hearth's; item 280)
   N.guideStep = { text = N.StepText(t) or t,
     icon = N.GuideCastIcon(cast and cast.spell, cast and cast.item, text) or nil }
   return nil

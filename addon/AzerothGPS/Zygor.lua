@@ -126,7 +126,7 @@ function Z.Quests(w)
 end
 
 -- The spell the step casts and the item it uses (its goals `cast Teleport: Orgrimmar##3567`, `use Hearthstone##6948`:
--- Zygor's castspellid, itemid): { spell, item }, or nil. Nav's N.GuideCastIcon shows a teleport's icon with the step
+-- Zygor's castspellid, itemid): { spell, item }, or nil. Nav's N.GuideCastIcon shows its icon with the step
 -- (item 280).
 function Z.Cast(s)
   local spell, item
