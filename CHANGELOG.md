@@ -24,6 +24,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
 - Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
 - Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
+- Booty Bay: the faint line shown while a route is worked out no longer draws a swim across the town or a height strip.
 
 ## 1.4.10
 

@@ -612,6 +612,12 @@ function N.SwimSpans(part, i)
   local x1, y1, x2, y2 = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
   -- (a city grid's swim across a capital's water, CityGrid.SwimPiece (1.4.4): all of the piece, however short)
   local CG = ns.CityGrid
+  -- (world routing's straight line while it works the walk out, a direction only (`unknown`, Router.GridWaiting): no
+  -- swims. The terrain's water cells under a town's walkways read it as one: Booty Bay's stand-in from the auction
+  -- house to the inn was drawn as a wavy swim over the roofs and timed as 31 yd swum, Kooki3z 2026-12-10, 1.4.11)
+  if part.unknown then
+    x2 = nil
+  end
   if x2 and k == R.KIND_OFFROAD and CG and CG.SwimPiece and CG.SwimPiece(part.cont, x1, y1, x2, y2) then
     v = { 0, 1 }
   elseif x2 and k == R.KIND_OFFROAD then
