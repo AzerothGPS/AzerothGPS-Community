@@ -36,6 +36,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Guide steps that say to target an NPC with nothing to say (a Lazy Peon, Narm Faulk, a Deathguard or Mountaineer) now find that NPC for the Target button.
 - RestedXP steps that name an NPC to target now target that NPC, not whoever stands nearest the step (Craven Drok, not Mirket, in Orgrimmar), and use NPCs you have talked to.
 - Booty Bay: the faint line shown while a route is worked out no longer draws a swim across the town or a height strip.
+- Caves: routes no longer cut through cave walls, a route from inside a cave leaves by its entrance, and a stop on a cave wall moves onto the floor.
 - Debug log and /agps debug perf: background work now shows its time across frames, with the frame count and longest slice, so it no longer reads like a freeze.
 - A route that stayed on "Working out the route..." behind stuck background work now settles without a /reload.
 - Sharing a map pin or a stop in chat sends its zone and coordinates too, so it's never just "Map Pin Location"; AzerothGPS users can click them to add a stop.

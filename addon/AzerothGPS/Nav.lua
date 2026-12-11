@@ -5300,11 +5300,15 @@ function N.GridStart(level, px, py, ss, swimming, indoors)
     -- the ground there is 110 and the land's own surfaces 104-106.5, a few yards under the ground's sampled height, so the
     -- highest under it was the land up top, not the cave's floor at 23.5, and the route went straight up through the rock)
     local WG = ns.WorldGrid
-    local cave = gz and WG and WG.CaveAt and WG.CaveAt(level, px, py)
+    -- (item 271, Splithoof Hold: by a cave's grid too, against its wall a few yards off its edge cells, and under the
+    -- cave's own `under` first: its mesa's top lies 20 yd under the ground's samples. WorldGrid.CaveNear, CaveFloorTop)
+    local cave = gz and WG and WG.CaveNear and WG.CaveNear(level, px, py)
     local top
-    for _, under in ipairs(cave and { WG.CAVE_UNDER_YD, N.GRID_CAVE_UNDER_Z } or { N.GRID_CAVE_UNDER_Z }) do
+    local bounds = cave and { WG.CaveFloorTop(cave, gz), gz - WG.CAVE_UNDER_YD, gz - N.GRID_CAVE_UNDER_Z }
+      or { gz and gz - N.GRID_CAVE_UNDER_Z }
+    for _, bound in ipairs(bounds) do
       for _, e in ipairs(gz and ss or {}) do
-        if e.z < gz - under and (not top or e.z > top.z) then top = e end
+        if e.z < bound and (not top or e.z > top.z) then top = e end
       end
       if top then break end
     end

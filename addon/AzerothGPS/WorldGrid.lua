@@ -856,10 +856,12 @@ local function Ends(c, x, y, z, swimming, indoors, zs)
     -- CaveDown takes IsIndoors: the floor under the ground nearest it)
     -- (over a cave's grid, a floor in it first: WG.InCave's depth; the land's own surfaces a few yards under the ground's
     -- sampled height are up top, not in the cave. Item 261, Roguefeather Den)
+    -- (item 271: by a cave's grid too, a player against its wall; under its own `under` first, WG.CaveFloorTop)
     local under = {}
-    local depths = WG.CaveAt(c.cont, x, y) and { WG.CAVE_UNDER_YD, WG.CAVE_UNDER_Z } or { WG.CAVE_UNDER_Z }
-    for _, d in ipairs(depths) do
-      for _, f in ipairs(pick) do if f.z < gz - d then under[#under + 1] = f end end
+    local cave = WG.CaveNear(c.cont, x, y)
+    local tops = cave and { WG.CaveFloorTop(cave, gz), gz - WG.CAVE_UNDER_YD, gz - WG.CAVE_UNDER_Z } or { gz - WG.CAVE_UNDER_Z }
+    for _, top in ipairs(tops) do
+      for _, f in ipairs(pick) do if f.z < top then under[#under + 1] = f end end
       if under[1] then break end
     end
     if under[1] then
@@ -2855,6 +2857,7 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
       if WG.Line(c, P[a].id, P[a].key, P[a].ci, P[a].x, P[a].y, P[bb].x, P[bb].y, P[bb].id, true)
         and not (x and x.lineWalls and ns.Passability.CrossesWall(c.cont, P[a].x, P[a].y, P[bb].x, P[bb].y))
         and not (x and x.fence and ns.FinePatch.LineFenced(x.fence, P[a].x, P[a].y, P[bb].x, P[bb].y))
+        and not WG.CaveRock(c.cont, P[a].x, P[a].y, P[a].z, P[bb].x, P[bb].y, P[bb].z) -- (item 271)
         and WG.PullAllowed(x, P, a, bb) then
         best = bb
         break
@@ -3053,6 +3056,8 @@ function WG.Clear(c, x0, y0, z0, x1, y1, z1, loose)
     end
     if z and Bit(Flags(t, s), F_SWIM) and abs(Z(c, t, s) - z) > WG.SWIM_CLEAR_Z then return false end
   end
+  -- (never through a cave's rock its 2 yd passages have and the cells don't: item 271)
+  if WG.CaveRock(c.cont, x0, y0, z0, x1, y1, z1) then return false end
   return true
 end
 
@@ -4830,6 +4835,95 @@ function WG.InCave(cont, x, y, z, under)
   if g and z <= g - (under or WG.CAVE_UNDER_YD) then return cave end
   return nil
 end
+-- The cave whose grid is at (x, y) or within CAVE_NEAR_YD of it, or nil. Item 271 (1.4.11, Kooki3z 2026-12-10,
+-- Splithoof Hold): a player indoors against a cave's wall stands a few yards off its grid's edge cells (2 yd cells),
+-- and the start took the land's floor outside the wall, the route straight through it.
+WG.CAVE_NEAR_YD = 6
+function WG.CaveNear(cont, x, y)
+  local cave = WG.CaveAt(cont, x, y)
+  if cave or not (x and y) then return cave end
+  for r = 3, WG.CAVE_NEAR_YD, 3 do
+    for k = 0, 7 do
+      local a = k * math.pi / 4
+      cave = WG.CaveAt(cont, x + r * math.cos(a), y + r * math.sin(a))
+      if cave then return cave end
+    end
+  end
+  return nil
+end
+-- Whether the straight line (x0, y0, z0) to (x1, y1, z1), one end inside a cave (WG.InCave, CAVE_DOOR_Z, under the cave's
+-- `under` where it has one), runs CAVE_ROCK_RUN yards or more through a cave's rock at its floor's depth: over closed
+-- cells of a cave's grid (Data/Caves.lua), each with no open cell within CAVE_ROCK_SLACK (a line along a passage's
+-- side isn't in the rock); `deep`, and off the caves' grids CAVE_ROCK_DEEP_YD under the ground where the world grid has
+-- no floor within 4 yd of the line (the rock past a cave's grid). The world grid's 8.33 yd cells and their links don't see a cave's 2 yd passages: in
+-- Splithoof Hold a line pulled from cell to cell cut 7 yd of the rock between two of its passages (item 271, 1.4.11).
+WG.CAVE_ROCK_STEP = 0.5
+WG.CAVE_ROCK_SLACK = 1
+WG.CAVE_ROCK_RUN = 1
+local ROCK_OFF = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 0.7, 0.7 }, { 0.7, -0.7 }, { -0.7, 0.7 }, { -0.7, -0.7 } }
+local function CaveDeep(cont, x, y, z)
+  local key = WG.InCave(cont, x, y, z, WG.CAVE_DOOR_Z)
+  local t = key and ns.Terrain and ns.Terrain[key]
+  if t and t.under and z > t.under + WG.CAVE_DOOR_Z then return nil end
+  return key
+end
+WG.CAVE_ROCK_DEEP_YD = 12 -- (`deep`: off the caves' grids, this far under the ground with no floor of the grid's near)
+function WG.CaveRock(cont, x0, y0, z0, x1, y1, z1, deep)
+  local P = ns.Passability
+  if not (z0 and z1 and P and P.OverlayRaw and P.OverlayNear and P.OverlayNear(cont, x0, y0, x1, y1)) then return false end
+  if not (CaveDeep(cont, x0, y0, z0) or CaveDeep(cont, x1, y1, z1)) then return false end
+  local OR, door, slack = P.OverlayRaw, WG.CAVE_DOOR_Z, WG.CAVE_ROCK_SLACK
+  local function Closed(x, y)
+    local v, o = OR(cont, x, y)
+    return not (o and o.cave and (v == 0 or v == 3))
+  end
+  local L = Dist(x0, y0, x1, y1)
+  local n = max(1, math.ceil(L / WG.CAVE_ROCK_STEP))
+  local run = 0
+  for q = 0, n do
+    local f = q / n
+    local x, y = x0 + (x1 - x0) * f, y0 + (y1 - y0) * f
+    local v, o = OR(cont, x, y)
+    local rock = false
+    if deep and not (o and o.cave) then
+      local z = z0 + (z1 - z0) * f
+      local g = GroundZ(cont, x, y)
+      local c = g and z <= g - WG.CAVE_ROCK_DEEP_YD and WG.Cont(cont)
+      if c then
+        rock = true
+        for _, sf in ipairs(WG.SurfacesAt(c, x, y)) do
+          if abs(sf.z - z) <= 4 then rock = false break end
+        end
+      end
+    elseif v == 2 and o and o.cave then
+      local z = z0 + (z1 - z0) * f
+      local g = GroundZ(cont, x, y)
+      if g and z <= g - door and not (o.under and z > o.under + door) then
+        rock = true
+        for _, d in ipairs(ROCK_OFF) do
+          if not Closed(x + d[1] * slack, y + d[2] * slack) then rock = false break end
+        end
+      end
+    end
+    if rock then
+      run = run + L / n
+      if run >= WG.CAVE_ROCK_RUN then return true end
+    else
+      run = 0
+    end
+  end
+  return false
+end
+-- The highest a floor of cave `key` is at under ground `gz`: CAVE_UNDER_YD under it, or the cave's own `under` (its
+-- floors under walkable ground parted from the ground's: Data/Caves.lua) where that's lower. Item 271: on Splithoof
+-- Hold's mesa the land's own surfaces lie 20 yd under the ground's coarse samples (114 under 138), and an indoors
+-- start in the cave under it (-53) took the mesa's top.
+function WG.CaveFloorTop(key, gz)
+  local top = gz - WG.CAVE_UNDER_YD
+  local t = key and ns.Terrain and ns.Terrain[key]
+  if t and t.under and t.under < top then top = t.under end
+  return top
+end
 -- A leg to a stop inside a cave or mine (item 84's floor shown: the Wailing Caverns' inside, Kooki3z 2026-11-25; any
 -- cave in Data/Caves.lua). The grid's tunnels often don't join the mouth to the inner floors (section 11's known gap:
 -- its falls into the cave refused, WG.IntoGround), and searching for a floor the grid can't reach took every node of
@@ -4936,6 +5030,22 @@ function WG.CaveLeg(c, cont, sx, sy, tx, ty, opts)
   end
   local dx, dy = pts[2 * door - 1], pts[2 * door]
   local dz = hs and hs[door] or GroundZ(cont, dx, dy)
+  -- (the way in from the mouth through the cave's rock: the Router's own found no road in and went straight from a
+  -- spot outside to its road inside (the sweep's cave at -7227, 1559 in Kalimdor: 367 yd from the mouth, 227 of them in
+  -- the rock), or a road of the cave's cuts its rock: not such a leg, the grid's own walk. Item 271)
+  -- (the step from the mouth looked at past the caves' grids too (`deep`), the cave's roads over its grid only; the
+  -- last step off the road to the stop, CAVE_LINE_YD or shorter, not: a stop on a floor under the road's end, its
+  -- heights between guessed (the cave sweep's cave at -8076, 492: in by its road since 1.4.2))
+  for i = door, n - 1 do
+    local z0 = (i == door and dz) or (hs and hs[i]) or nil
+    local z1 = (i + 1 == n and opts.tz) or (hs and hs[i + 1]) or nil
+    local x0, y0, x1, y1 = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+    local last = i + 1 == n and Dist(x0, y0, x1, y1) <= WG.CAVE_LINE_YD
+    if z0 and z1 and not last and WG.CaveRock(cont, x0, y0, z0, x1, y1, z1, i == door) then
+      WG.stats.caveRock = (WG.stats.caveRock or 0) + 1
+      return nil
+    end
+  end
   local walk = WG.FineWalk(c, sx, sy, opts.z, dx, dy, dz, opts) -- (a fine patch's at a mouth on a ledge, item 146)
   if walk == "pending" or walk == nil then return "pending" end
   if not walk then
