@@ -100,6 +100,7 @@ function FP.Grid(p, breathe)
     flags = d.flags, links = {}, out = {}, first = {}, firstN = 0, nBaked = 0, place = p, building = true,
     patch = true }
   c.xmax, c.ymax = c.x0 + c.w * c.cell, c.y0 + c.h * c.cell
+  BG.AddDrops(c, d) -- (1.4.11: its drop links, griddrops.py)
   FP.CutModelWalls(c, p, breathe)
   if p.grid then return p.grid end
   p.grid = c

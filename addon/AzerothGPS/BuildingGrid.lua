@@ -52,6 +52,7 @@ BG.TOWNS = {
 }
 
 local function Dist(x1, y1, x2, y2) return sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) end
+local function CG_MaxDrop() return ns.CityGrid and ns.CityGrid.MaxDrop and ns.CityGrid.MaxDrop() or 14 end
 local function R() return ns.Router end
 
 function BG.On()
@@ -113,8 +114,11 @@ end
 -- `breathe` (Router.Breathe): decoded in a background job's slices (BG.Later's), never under a pcall.
 function BG.Decode(str, cell, zq, z0, implied, breathe)
   breathe = breathe or BG.NoBreathe
-  local head, counts, recs, zs, lks = str:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
+  local head, counts, recs, zs, lks, rest = str:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)(.*)$")
   if not head then return nil end
+  -- (1.4.11: a sixth part, the drop links, griddrops.py: its tops' surfaces' cells noted below)
+  local drops, need = BG.DecodeDrops(rest ~= "" and rest:match("^|([^|]*)$") or nil)
+  if rest ~= "" and not drops then return nil end
   local x0, y0, w, h = head:match("^(-?%d+),(-?%d+),(%d+),(%d+)$")
   x0, y0, w, h = tonumber(x0), tonumber(y0), tonumber(w), tonumber(h)
   local cnt = Tokens(counts, function() return 1 end, breathe)
@@ -196,6 +200,7 @@ function BG.Decode(str, cell, zq, z0, implied, breathe)
         end
         local zv = v - vmin
         nS = nS + 1
+        if need and need[nS - 1] == true then need[nS - 1] = ci end
         s[nS] = sub(ALPHA, floor(zv / 64) + 1, floor(zv / 64) + 1) .. sub(ALPHA, zv % 64 + 1, zv % 64 + 1)
           .. sub(r, 2, 2)
           .. sub(ALPHA, links[1] * 8 + links[2] + 1, links[1] * 8 + links[2] + 1)
@@ -206,8 +211,79 @@ function BG.Decode(str, cell, zq, z0, implied, breathe)
       end
     end
   end
+  if drops then
+    for _, q in ipairs(drops) do q[2] = need[q[1]] ~= true and need[q[1]] or nil end
+  end
   return { x0 = x0, y0 = y0, w = w, h = h, cell = cell, zmin = z0 + vmin * zq, zq = zq, offs = 8, block = BG.BLOCK,
-    n = nS, cells = table.concat(cells), s = table.concat(s), base = base, flags = table.concat(fl) }
+    n = nS, cells = table.concat(cells), s = table.concat(s), base = base, flags = table.concat(fl), drops = drops }
+end
+
+---------------------------------------------------------------------------------------------------- drops
+-- Drop links in the fine patches and the building grids (1.4.11; griddrops.py, Kooki3z 2026-12-11: spell jumps inside
+-- Blackrock Mountain and the other indoor places a patch or a building's grid routes). Before, these grids were walked
+-- only, so a leg handed to one never took a drop or a spell jump. Each drop: off one surface's edge in one of its 8
+-- directions onto the floor a fall lands on in the next cell, its fall checked clear of walls and floors by the bake (the
+-- Forgewright's Tomb lesson; WorldGrid.lua's NO_DROP_IN checked again here, CityGrid.lua's search). The part: its first
+-- character W, then per drop the top surface's index (W characters) and one for direction * 8 + the landing's place.
+-- Returns { { s (0-based), ci (filled by BG.Decode), dir (1-8), k (0-based) } }, and the tops' set; nil, nil with none.
+function BG.DecodeDrops(part)
+  if not part or part == "" then return nil, nil end
+  local W = DEC[byte(part, 1)]
+  if not W or W < 1 or (#part - 1) % (W + 1) ~= 0 then return nil, nil end
+  local out, need = {}, {}
+  for i = 2, #part, W + 1 do
+    local s = 0
+    for q = 0, W - 1 do s = s * 64 + DEC[byte(part, i + q)] end
+    local v = DEC[byte(part, i + W)]
+    out[#out + 1] = { s, nil, floor(v / 8) + 1, v % 8 }
+    need[s] = true
+  end
+  return out, need
+end
+-- Whether the player takes a grid's drops past a step down as freely as a walk (CG.Walk's first try without them is
+-- skipped): an Expert jumper, a ghost, or a fall spell ready (FallSpells: the player's spell settings).
+function BG.JumpsFreely()
+  local Rt = ns.Router
+  if Rt and Rt.ExpertJumper and Rt.ExpertJumper() then return true end
+  local FS, N = ns.FallSpells, ns.Nav
+  return (FS and FS.MaxDrop and FS.MaxDrop() > ((N and N.FALL_FREE) or 14)) and true or false
+end
+BG.DROP_CLIMB_COST = 0.5 -- (a drop link's cost: its length and each yard down this many more, the world grid's WG.CLIMB_COST)
+-- Grid `c`'s drop links (decoded `d.drops`) as the city grid's own (kind 4, `drop` its fall: CityGrid.lua's search
+-- takes one only within the player's safe drop, a fall spell's when one is ready; FallSpells' steps and cast button by
+-- Router.NoteDrop), in its frame. Returns how many.
+function BG.AddDrops(c, d)
+  local list = d and d.drops
+  if not (list and list[1]) then return 0 end
+  local CG = ns.CityGrid
+  local h, n = c.h, 0
+  for _, q in ipairs(list) do
+    local s, ci, dir, k = q[1], q[2], q[3], q[4]
+    if ci and DX[dir] then
+      local i, j = floor(ci / h), ci % h
+      local ni, nj = i + DX[dir], j + DY[dir]
+      local nci = ni * h + nj
+      if ni >= 0 and nj >= 0 and ni < c.w and nj < h and CG.Count(c, nci) > k then
+        local b = CG.First(c, nci) + k
+        local ax, ay = CG.Pt(c, s, ci)
+        local bx, by = CG.Pt(c, b, nci)
+        local az, bz = CG.Z(c, s), CG.Z(c, b)
+        local fall = az - bz
+        if fall > 0 then
+          local step = Dist(ax, ay, bx, by)
+          c.links[#c.links + 1] = { a = s, b = b, kind = 4, cost = sqrt(step * step + fall * fall) + fall * BG.DROP_CLIMB_COST,
+            pts = { { ax, ay, az }, { bx, by, bz } }, bci = nci, drop = fall, indoorDrop = true }
+          local o = c.out[s]
+          if not o then o = {} c.out[s] = o end
+          o[#o + 1] = #c.links
+          n = n + 1
+        end
+      end
+    end
+  end
+  c.nBaked = #c.links
+  c.drops = n
+  return n
 end
 
 -- The region's buildings (its folder's Buildings.lua, loaded with it: WorldGrid.lua's WG.LoadRegion): { e (the data),
@@ -294,6 +370,7 @@ function BG.Grid(p, breathe)
     w = d.w, h = d.h, zmin = d.zmin, zq = d.zq, offs = d.offs, block = d.block, n = d.n, cells = d.cells, s = d.s,
     base = d.base, flags = d.flags, links = {}, out = {}, first = {}, firstN = 0, nBaked = 0, place = p, building = true }
   c.xmax, c.ymax = c.x0 + c.w * c.cell, c.y0 + c.h * c.cell
+  BG.AddDrops(c, d)
   p.grid = c
   return c
 end
@@ -425,6 +502,13 @@ end
 function BG.DoorWalk(c, fx, fy, fz, out, ox, oy, skip)
   local p = c.place
   local key = string.format("%s:%.0f:%.0f:%.0f:%s:%.0f:%.0f", c.name, fx, fy, fz or -99999, out and "o" or "i", ox, oy)
+  -- (1.4.11: with drops (BG.AddDrops) the walk changes with the safe drop and the spells: those in the key too)
+  if c.drops and c.drops > 0 then
+    local WG = ns.WorldGrid
+    local FS = ns.FallSpells
+    key = string.format("%s|%.0f:%.0f|%s", key, math.min(CG_MaxDrop(), 9999), FS and FS.MaxDrop and FS.MaxDrop() or 0,
+      WG and WG.CostKey and WG.CostKey() or "")
+  end
   skip = skip or {}
   for _, q in ipairs(skip) do key = string.format("%s:%.0f,%.0f", key, q.x, q.y) end
   local function Left(x, y)
@@ -461,17 +545,26 @@ function BG.DoorWalk(c, fx, fy, fz, out, ox, oy, skip)
     local ends = CG.Ends(c, fx, fy, fz)
     if doors[1] and ends[1] then
       local x = { maxDrop = CG.MaxDrop() }
-      local steps
-      if out then
-        local goals = {}
-        for _, d in ipairs(doors) do goals[d.s] = d.cost end
-        local hx, hy = ToFrame(p, ox, oy) -- (toward the leg's other end: never more than a door's yards and its own)
-        steps = CG.Search(c, ends, goals, hx, hy, x)
-      else
+      local function Find()
+        if out then
+          local goals = {}
+          for _, d in ipairs(doors) do goals[d.s] = d.cost end
+          local hx, hy = ToFrame(p, ox, oy) -- (toward the leg's other end: never more than a door's yards and its own)
+          return CG.Search(c, ends, goals, hx, hy, x)
+        end
         local goals = {}
         for _, e in ipairs(ends) do goals[e.s] = e.cost end
-        steps = CG.Search(c, doors, goals, fx, fy, x)
+        return CG.Search(c, doors, goals, fx, fy, x)
       end
+      -- (1.4.11, its drops: as CityGrid's CG.Walk, the stairs walked where there are any, a drop past a step down only
+      -- where there's no walk, unless the player is an Expert jumper or has a fall spell ready)
+      local steps
+      if c.drops and c.drops > 0 and not BG.JumpsFreely() then
+        x.noDrops = true
+        steps = Find()
+        x.noDrops = nil
+      end
+      if not steps then steps = Find() end
       if steps and steps[1] then
         local dstep = out and steps[#steps] or steps[1]
         local dx, dy = CG.Pt(c, dstep.s, dstep.ci)

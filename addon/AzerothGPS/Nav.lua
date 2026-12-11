@@ -4045,6 +4045,93 @@ function N.FellSince(since)
   end
   return N.fellAt ~= nil and since ~= nil and N.fellAt >= since
 end
+-- The landing of a planned drop (1.4.11, Kooki3z 2026-12-11; an idea seen in another addon, our own code): the game
+-- gives no height (UnitPosition's z is 0), so after a fall the floor trackers guess the floor fallen to (the highest
+-- under the one followed). Where floors stack (Blackrock Mountain's rings over the Molten Span) the guess can be a
+-- floor between. When the player takes a drop the route planned (stood near its top, a fall seen since, and then on the
+-- ground within LAND_YD of its foot within its time window), the floor followed is the drop's landing at once: the
+-- world grid's (N.TrackGridZ) and the city, building and patch grids' (CityGrid.lua's CG.TrackFloor), each its surface
+-- nearest the landing's height. Only the player's floor: the stops (StopSnap) are never moved by it.
+N.LAND_TOP_YD = 8 -- yards from a drop's top the player is taken as at it (the fall may start a step or two past)
+N.LAND_YD = 5 -- yards from its foot the player has landed there
+N.LAND_WINDOW_S = 8 -- seconds from leaving the top to landing, and a second more for each FALL_SLOW_YPS of the fall
+N.FALL_SLOW_YPS = 7 -- (FallSpells.FALL_YPS: a slowed fall's yards a second; a plain fall is faster)
+N.LAND_HOLD_S = 3 -- seconds the landing's floor is given to the trackers after it
+N.LAND_FLOOR_Z = 3 -- yards: a tracker's surface this near the landing's height is its floor
+-- The drops on route r: { { cont, x, y, z (the top), lx, ly, lz (the foot), fall } }, kept on the route.
+function N.PlannedDrops(r)
+  if not (r and r.parts) then return {} end
+  if r.plannedDrops then return r.plannedDrops end
+  local R = ns.Router
+  local out = {}
+  local KD = R and R.KIND_DROP or 4
+  for _, part in ipairs(r.parts) do
+    local pts, kinds, fz = part.pts, part.kinds, part.fz
+    if pts and kinds and fz and part.cont then
+      local n = #pts / 2
+      local i = 1
+      while i < n do
+        if kinds[i] == KD then
+          local j = i
+          while j + 1 < n and kinds[j + 1] == KD do j = j + 1 end
+          local tz, lz = fz[i], fz[j + 1]
+          if tz and lz and tz > lz then
+            out[#out + 1] = { cont = part.cont, x = pts[2 * i - 1], y = pts[2 * i], z = tz, lx = pts[2 * j + 1],
+              ly = pts[2 * j + 2], lz = lz, fall = tz - lz }
+          end
+          i = j + 1
+        else
+          i = i + 1
+        end
+      end
+    end
+  end
+  r.plannedDrops = out
+  return out
+end
+N.dropArmed, N.landed = nil, nil
+-- Each status update (N.Status): a planned drop's top reached arms it; its landing reached after a fall notes it.
+function N.WatchDrops(level, px, py)
+  if not (level and px) then return end
+  local now = GetTime()
+  local falling = N.Falling()
+  -- (the one armed: landed at its foot after a fall seen since; a drop's foot may be a step from its top)
+  local a = N.dropArmed
+  if a then
+    local d = a.drop
+    if d.cont ~= level or now - a.at > N.LAND_WINDOW_S + d.fall / N.FALL_SLOW_YPS then
+      N.dropArmed, a = nil, nil
+    else
+      if falling or (N.fellAt and N.fellAt >= a.at) then a.fell = true end
+      if a.fell and not falling and (d.lx - px) ^ 2 + (d.ly - py) ^ 2 <= N.LAND_YD ^ 2 then
+        N.landed = { cont = level, x = d.lx, y = d.ly, z = d.lz, at = now }
+        N.dropArmed = nil
+        N.gridSampledAt = -math.huge -- (the world grid's floor looked at again now)
+        return
+      end
+    end
+  end
+  -- (armed again each look at a top while on it, not falling; the same drop's fall already seen kept)
+  local r = N.route
+  if r and not r.pending and not falling and not (a and a.fell) then
+    for _, d in ipairs(N.PlannedDrops(r)) do
+      if d.cont == level and (d.x - px) ^ 2 + (d.y - py) ^ 2 <= N.LAND_TOP_YD ^ 2 then
+        N.dropArmed = { drop = d, at = now }
+        break
+      end
+    end
+  end
+end
+-- The landing's height when the player has just landed from a planned drop at (px, py) on `level` (N.WatchDrops), or nil.
+function N.LandedZ(level, px, py)
+  local t = N.landed
+  if not (t and level == t.cont and px) then return nil end
+  local now = GetTime()
+  if now < t.at or now - t.at > N.LAND_HOLD_S or (t.x - px) ^ 2 + (t.y - py) ^ 2 > (N.LAND_YD + 3) ^ 2 then return nil end
+  return t.z
+end
+function N.ResetLanding() N.dropArmed, N.landed = nil, nil end -- (the tests)
+
 -- Whether (px, py) on `level` is at a lift or a teleporter, where the floor changes with no walk: a teleporter's end
 -- (Data/Transports.lua), a lift's road (Router.HeightsNear's `lift`) or a city grid's lift (CityGrid.LiftNear) within
 -- LIFT_EVIDENCE_YD.
@@ -5408,6 +5495,16 @@ function N.TrackGridZ(level, px, py, decodedOnly)
     end
   end
   cands = cands or N.GridStart(level, px, py, ss, swimming, indoors)
+  -- (1.4.11: just landed from a planned drop, N.LandedZ: its landing's floor, the surface here nearest it)
+  local lz = N.LandedZ(level, px, py)
+  if lz then
+    local best, bd = lz, nil
+    for _, e in ipairs(ss) do
+      local dz = math.abs(e.z - lz)
+      if dz <= N.LAND_FLOOR_Z and (not bd or dz < bd) then best, bd = e.z, dz end
+    end
+    cands = { { z = best, x = px, y = py } }
+  end
   -- (the band, when it leaves any of them)
   if HB and stacked and #cands > 1 then
     local keep = HB.Keep(HB.Here(level, px, py), cands, "z")
@@ -12406,6 +12503,7 @@ end
 
 function N.Status(px, py, cont)
   cont = N.PlayerLevel(cont)
+  N.WatchDrops(cont, px, py) -- (1.4.11: a planned drop taken, its landing's floor for the trackers)
   N.TrackCityZ(cont, px, py) -- (down in a city with floors: the player's floor followed as they move)
   N.CheckOffGridBlocks(px, py, cont) -- (out of a canal: the walks left out from it put back)
   N.CheckSwimLand() -- (a form, a speed ability or a mount on or off: the swims weighed again)

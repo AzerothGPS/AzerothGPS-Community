@@ -992,6 +992,24 @@ function CG.SwimPiece(cont, x1, y1, x2, y2)
   return PtSeg2(x1, y1, p[1], p[2], p[3], p[4]) <= 0.25
 end
 
+-- Whether a fine patch's or a building's drop link L (BG.AddDrops: in the placement's frame) is never taken: its
+-- landing in WorldGrid.lua's NO_DROP_IN (Forgewright's Tomb), or its top by a jump avoided on this trip (Nav.AvoidJump),
+-- both in the world's frame.
+function CG.IndoorDropBanned(c, L, WGd, ToWorld, jumpBanned)
+  local p = c.place
+  if not (p and ToWorld) then return false end
+  local a, b = L.pts[1], L.pts[#L.pts]
+  if WGd and WGd.NoDropAt then
+    local bx, by = ToWorld(p, b[1], b[2])
+    if WGd.NoDropAt(c.cont, bx, by, b[3] + p.z) then return true end
+  end
+  if jumpBanned then
+    local ax, ay = ToWorld(p, a[1], a[2])
+    if jumpBanned(c.cont, ax, ay, a[3] + p.z) then return true end
+  end
+  return false
+end
+
 function CG.Search(c, starts, goals, tx, ty, x)
   local Rt = R()
   local maxDrop = x and x.maxDrop or CG.MaxDrop()
@@ -1006,6 +1024,12 @@ function CG.Search(c, starts, goals, tx, ty, x)
   local FS = ns.FallSpells
   local castDrop = Rt.ExpertJumper and Rt.ExpertJumper() and FS and FS.MaxDrop and FS.MaxDrop() > FREE_FALL
     and FS.MaxDrop() or nil
+  -- (1.4.11: a fine patch's or a building's drops (BuildingGrid.lua's BG.AddDrops) as the world grid's: with a fall spell
+  -- ready (the player's spell settings: FallSpells) a drop within its reach is a cast one, Expert jumper or not)
+  local place = c.place
+  if place and not castDrop and FS and FS.MaxDrop and FS.MaxDrop() > FREE_FALL then castDrop = FS.MaxDrop() end
+  local WGd = place and ns.WorldGrid
+  local ToWorld = place and ns.BuildingGrid and ns.BuildingGrid.ToWorld
   -- (a ghost: no fall hurts, any drop as a cast one; item 126)
   if Rt.Ghost and Rt.Ghost() then castDrop = math.huge end
   -- (a spell jump with a lift near for the same climb: Router.LiftFirstYards; nil, none to weigh)
@@ -1103,14 +1127,16 @@ function CG.Search(c, starts, goals, tx, ty, x)
         for _, li in ipairs(out) do
           local L = c.links[li]
           -- (a drop only within the player's safe drop: the costs' maxDrop, CG.Walk's; FallSpells; none past a step down
-          -- on the walk's first try without Expert jumper, CG.Walk)
+          -- on the walk's first try without Expert jumper, CG.Walk; a baked indoor drop none at all on it, BG.DoorWalk: a
+          -- zeppelin tower's spiral walked, not dropped from turn to turn)
           -- (and a step down right after another, a ledge in two: walked round as the open world's chains are)
           -- (and none from within reach of a jump avoided on this trip, Nav.AvoidJump)
           local chain = L.drop and x and x.noDrops and via[s] and via[s] > 0 and c.links[via[s]].drop
           if not closed[L.b] and L.bci and not chain
-              and not (L.drop and (L.drop > maxDrop or (x and x.noDrops and L.drop > stepDown)))
+              and not (L.drop and (L.drop > maxDrop or (x and x.noDrops and (L.drop > stepDown or L.indoorDrop))))
               and not (L.drop and L.drop > stepDown and noDropIn and CG.NoDropAt(c.name, L.pts[#L.pts][1], L.pts[#L.pts][2]))
-              and not (jumpBanned and (L.drop or L.kind == 9) and jumpBanned(c.lv, L.pts[1][1], L.pts[1][2])) then
+              and not (jumpBanned and (L.drop or L.kind == 9) and not place and jumpBanned(c.lv, L.pts[1][1], L.pts[1][2]))
+              and not (L.indoorDrop and CG.IndoorDropBanned(c, L, WGd, ToWorld, jumpBanned)) then
             local cost = gs + L.cost + (L.kind == 5 and CG.LiftYards(c, L) or 0)
             -- (a drop past the free one dearer by the yard: the hurt fall taken only where it saves a long way round.
             -- Orgrimmar's 26 yd ledge saves about 90 yd; Darnassus's 34 yd fall into the Enclave's hollow saved 64 yd on
@@ -1324,7 +1350,12 @@ function CG.Pull(c, steps, sx, sy, tx, ty)
       elseif L.kind == 9 then kind = Rt.KIND_JUMP or 8 -- (a running jump across a gap: navfeatures)
       elseif L.kind == 5 then kind = (L.pts[#L.pts][3] > L.pts[1][3]) and (Rt.KIND_LIFT_UP or 6) or (Rt.KIND_LIFT_DOWN or 5) end
       -- (a drop's fall noted by its top, the point its first piece starts at: FallSpells' steps)
-      if L.drop and Rt.NoteDrop and #pts >= 2 then Rt.NoteDrop(pts[#pts - 1], pts[#pts], L.drop) end
+      if L.drop and Rt.NoteDrop and #pts >= 2 then
+        local nx, ny = pts[#pts - 1], pts[#pts]
+        -- (a fine patch's or a building's: its frame's point, noted in the world's, BG.InWorld's)
+        if c.place and ns.BuildingGrid then nx, ny = ns.BuildingGrid.ToWorld(c.place, nx, ny) end
+        Rt.NoteDrop(nx, ny, L.drop)
+      end
       local k0 = #kinds
       for _, p in ipairs(L.pts) do Put(p[1], p[2], p[3], kind) end
       -- (a swim: its wet piece noted, drawn and said as one, Nav.SwimSpans)
@@ -1607,6 +1638,10 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
       -- walkable way at all; an Expert jumper (option expertJumper) hops, within the safe drop)
       local Rt = R()
       local expert = Rt.ExpertJumper and Rt.ExpertJumper()
+      -- (1.4.11: in a fine patch or a building, a fall spell ready is enough, as the world grid's drops: BG.AddDrops)
+      if not expert and c.place and ns.BuildingGrid and ns.BuildingGrid.JumpsFreely then
+        expert = ns.BuildingGrid.JumpsFreely()
+      end
       local steps
       if not expert then
         x.noDrops = true
@@ -2371,6 +2406,19 @@ function CG.TrackFloor(level, px, py, navZ)
     if InBand(band, h.z, 1) then heldIn[s] = h else cut = true end
   end
   if next(inBand) or next(heldIn) then set, held = inBand, heldIn else cut = false end
+  -- (1.4.11: just landed from a planned drop, Nav.LandedZ: its landing's floor, the surface here nearest it)
+  local landZ = N and N.LandedZ and N.LandedZ(level, px, py)
+  if landZ then
+    local ls, lci, ld
+    for _, f in ipairs(here) do
+      local dz = abs(Z(c, f.s) - landZ)
+      if dz <= ((N and N.LAND_FLOOR_Z) or 3) and (not ld or dz < ld) then ls, lci, ld = f.s, f.ci, dz end
+    end
+    if ls then
+      set, held, cut = { [ls] = lci }, {}, false
+      roots[ls] = roots[ls] or ls
+    end
+  end
   local n, only = 0, nil
   for s in pairs(set) do n, only = n + 1, s end
   local z
