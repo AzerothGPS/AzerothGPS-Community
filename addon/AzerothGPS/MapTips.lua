@@ -9,7 +9,9 @@
 -- (Options > Map, "Show tips when the map menu opens") turns them back on. A left-click on the tip opens a popup centered
 -- on the map (ns.CenterOnMap; the popup window style, ns.Window) with a few sentences more about that feature and where
 -- to find it; it closes with the map (ns.MAP_POPUPS). With a controller, the View Controls button (RB unless changed)
--- opens it while the tip shows, and B or A closes it (MT.PadRun, ahead of Pad.Run's own controls).
+-- opens it while the tip shows, and B closes it (MT.PadRun, ahead of Pad.Run's own controls). Its Open Settings button
+-- (a tip with a `setting` or `section`, item 274) opens Options there and closes the popup; A presses it (A closes a
+-- popup without one).
 --
 -- The strip sits at the button layer's own level, as the height profile strip (item 134): every map menu button (the
 -- column, the bottom row, a group's flyout) is over it, drawn over it and taking the mouse where they overlap (Kooki3z's
@@ -36,14 +38,20 @@ MT.CLOSE_SIZE = 14 -- (the X, as the height strip's: MapExtras' CLOSE_SIZE)
 MT.CLOSE_ALPHA, MT.CLOSE_LIT_ALPHA = 0.6, 1
 MT.POPUP = "AzerothGPSMapTip"
 MT.POPUP_W = 360
+MT.OPEN_W = 130 -- (the popup's Open Settings button, item 274: its width, wider for a longer label)
+MT.OPEN_ROOM = 10 -- (and the popup that much taller with it)
 MT.PAD_ACTION = "viewControls" -- (the controller's button for the popup: View Controls, a no-op in the open menu)
 
 -- The tips: `title` (the popup's), `text` (the strip's one line) and `more` (the popup's few sentences, where to find
--- it last).
+-- it last). A tip about something set in Options names no path there: its popup has an Open Settings button instead
+-- (item 274, Kooki3z 2026-12-10, "instead of telling them where the setting is in options provide a button that goes
+-- there for them"), to `setting` (a setting's key: Options at its page's section, O.SettingSpec) or `section` ({ page
+-- id, section title }, O.ShowSettingsAt). A tip with neither has no button.
 MT.TIPS = {
   { id = "questHide", title = L["Hide a quest's area"],
     text = L["Shift-click a quest's area on the map to hide it."],
-    more = L["Shift-click a quest's area on the map, or one of its objective icons, to hide that quest's area. Shift-click the objective icon again to show it. Other quests' areas stay as they are.\n\nTurn it on or off in Options > Map icons."] },
+    more = L["Shift-click a quest's area on the map, or one of its objective icons, to hide that quest's area. Shift-click the objective icon again to show it. Other quests' areas stay as they are."],
+    setting = "questAreaShiftClick" },
   { id = "questText", title = L["Quest details"],
     text = L["Right-click a quest's area or objective icon for its quest text."],
     more = L["A small panel shows the quest's title and level, its objectives with your progress, and its description. Scroll it with the mouse wheel, drag it where you like, and close it with its X, Escape, or another right-click on the same quest.\n\nOn the GPS map and in the game's world map."] },
@@ -64,7 +72,8 @@ MT.TIPS = {
     more = L["In Report a Problem, click Mark the Map to drop up to 20 marks on the map (a road missing, a wall here, and more). They go with your report, so we see the exact spot.\n\nIn the map menu: Report a Problem."] },
   { id = "shopping", feature = "FEATURE_SHOPPING", title = L["Shopping list"],
     text = L["Keep a shopping list of food, water, ammo and reagents: /agps shop."],
-    more = L["Add the items you keep stocked and how many of each. In town, AzerothGPS can route you to the fewest, nearest vendors that sell what's missing, and the directions say so when you leave town short.\n\nThe list and its settings: Options > Routing > Shopping list (Edit List), or /agps shop."] },
+    more = L["Add the items you keep stocked and how many of each. In town, AzerothGPS can route you to the fewest, nearest vendors that sell what's missing, and the directions say so when you leave town short.\n\nAlso /agps shop."],
+    section = { "Routing", L["Shopping list"] } },
   { id = "party", title = L["Route to a party member"],
     text = L["Right-click a party member's icon on the map to route to them."],
     more = L["Right-click or double-click a party member's icon on the map: the route follows them as they move.\n\nAlso /agps routeto and their name."] },
@@ -76,16 +85,20 @@ MT.TIPS = {
     more = L["Click Draw a Farming Area and drag a loop around the nodes you want: the route visits every known node inside, round and round. Right-click it instead to route every node in the zone.\n\nIn the map menu: Herbs, Ore and Farming."] },
   { id = "jumps", title = L["Jumps and swims"],
     text = L["Hover a jump on the route to see where it lands."],
-    more = L["Hover a planned jump on the map: a ring shows where it lands and how far you drop. Right-click a jump or a swim on the route to avoid them for this stop.\n\nJumping settings: Options > Routing > Jumping."] },
+    more = L["Hover a planned jump on the map: a ring shows where it lands and how far you drop. Right-click a jump or a swim on the route to avoid them for this stop."],
+    section = { "Routing", L["Jumping"] } },
   { id = "rides", title = L["Boats, zeppelins and the tram"],
     text = L["Right-click a boat, zeppelin or tram icon so routes don't use it."],
-    more = L["Right-click a dock's icon on the map and routes no longer use that ride. Turn it back on, or turn all boats, zeppelins or the Deeprun Tram off at once, in Options > Routing."] },
+    more = L["Right-click a dock's icon on the map and routes no longer use that ride. Turn it back on, or turn all boats, zeppelins or the Deeprun Tram off at once, in the settings."],
+    section = { "Routing", L["Zeppelins, boats and the tram"] } },
   { id = "centerMap", title = L["Center map"],
     text = L["Hold the Center map key for a see-through map in the middle of your screen."],
-    more = L["While you hold its key, a see-through map with the route, stops and icons shows in the middle of the screen, turning with you; let go and it's gone. It works in combat too.\n\nSet its key in Options > Map > Center map."] },
+    more = L["While you hold its key, a see-through map with the route, stops and icons shows in the middle of the screen, turning with you; let go and it's gone. It works in combat too."],
+    section = { "Map", L["Center map"] } },
   { id = "extraWindow", title = L["Extra map window"],
     text = L["A second GPS map window can stay open on another monitor."],
-    more = L["Tick Extra map window for a second GPS map window you can leave open. Escape never closes it, and the route, stops and settings are the same in both.\n\nOptions > Map."] },
+    more = L["Tick Extra map window for a second GPS map window you can leave open. Escape never closes it, and the route, stops and settings are the same in both."],
+    setting = "extraWindow" },
   { id = "logo", title = L["Minimize the map"],
     text = L["Double-click the AzerothGPS logo to shrink the map to just the logo."],
     more = L["Double-click the logo on the map window's corner to minimize the map to the logo; double-click it again to bring the map back. Right-click the logo for the options."] },
@@ -103,22 +116,27 @@ MT.TIPS = {
     more = L["Paste TomTom /way lines to make them the route's stops, or copy or send your route to someone else. Copy your map data (herbs, ore, NPCs, pins, roads, walls) for other players, and import theirs.\n\nIn the map menu: Import and Share."] },
   { id = "questRoute", title = L["Quest Route"],
     text = L["Quest Route takes you through your quests; right-click it to choose how."],
-    more = L["Click Quest Route in the map menu for one trip through your quests' objectives and turn-ins. Right-click it to choose how it routes.\n\nMore in Options > Routing > Quest Route."] },
+    more = L["Click Quest Route in the map menu for one trip through your quests' objectives and turn-ins. Right-click it to choose how it routes."],
+    section = { "Routing", L["Quest Route"] } },
   { id = "pause", title = L["Pause Routing"],
     text = L["Pause Routing keeps your stops while you aren't following the route."],
     more = L["Pause Routing stops working out and drawing the route, the stops kept: less work while you aren't following it. Click it again to resume, worked out from where you are.\n\nIn the map menu, or /agps pause."] },
   { id = "routeColor", title = L["Route color"],
     text = L["Pick your route's color and your first stop's raid icon."],
-    more = L["The route can match each stop's raid icon, or be pink, black or rainbow for the first stop or all of them. You can also choose which raid icon your first stop gets.\n\nOptions > Map > Map style."] },
+    more = L["The route can match each stop's raid icon, or be pink, black or rainbow for the first stop or all of them. You can also choose which raid icon your first stop gets."],
+    setting = "routeColor" },
   { id = "tattoo", title = L["Arrow tattoo"],
     text = L["Ink a Horde or Alliance emblem on the 3D arrow."],
-    more = L["Pick a tattoo for the 3D direction arrow: the Horde's or the Alliance's emblem in faded ink.\n\nOptions > Directions > Arrow tattoo."] },
+    more = L["Pick a tattoo for the 3D direction arrow: the Horde's or the Alliance's emblem in faded ink."],
+    setting = "arrowTattoo" },
   { id = "controller", title = L["Controller"],
     text = L["Playing with a controller? AzerothGPS works with one too."],
-    more = L["Pan, zoom, set stops and open the map menu without the mouse. Options > Controller shows each button on a drawing: click one to choose what it does. View Controls shows them all over the screen."] },
+    more = L["Pan, zoom, set stops and open the map menu without the mouse. The controller settings show each button on a drawing: click one to choose what it does. View Controls shows them all over the screen."],
+    section = { "Controller", L["Buttons"] } },
   { id = "fly", title = L["Fly instead of a long walk"],
     text = L["Let a flight win over a long walk in Options > Routing."],
-    more = L["Fly instead of a long walk lets a flight win when it's only a few minutes slower than walking. Set how many minutes in Options > Routing, under Use flight paths."] },
+    more = L["Fly instead of a long walk lets a flight win when it's only a few minutes slower than walking. Set how many minutes in the settings, under Use flight paths."],
+    setting = "flyAllowance" },
 }
 -- (a tip about a feature held back, its ns.FEATURE_* flag off (Core.lua): left out, the Shopping list until 1.4.11)
 for i = #MT.TIPS, 1, -1 do
@@ -342,10 +360,45 @@ local function Popup()
   local foot = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 18, 14)
   f.foot = foot
+  -- (Open Settings: the tip's setting in Options, item 274; the controller's A presses it, MT.PadRun)
+  local ok, open = pcall(CreateFrame, "Button", nil, f, "UIPanelButtonTemplate")
+  if not ok then open = CreateFrame("Button", nil, f) end
+  open:SetSize(MT.OPEN_W, 22)
+  open:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 10)
+  open:SetText(L["Open Settings"])
+  if ns.Import and ns.Import.FitButton then ns.Import.FitButton(open, MT.OPEN_W) end
+  open:SetScript("OnClick", function() MT.OpenSettings() end)
+  open:Hide()
+  f.open = open
   popup = f
   return f
 end
 function MT.Popup() return popup end
+-- Where tip `tip`'s Open Settings goes: its built-in Options page's id and section title (nil: the page's top), or nil
+-- without one. A `setting` is read off its control where Options made it (the window made if it isn't yet: only on the
+-- click, never as the popup opens).
+function MT.Target(tip)
+  if not tip then return nil end
+  if tip.section then return tip.section[1], tip.section[2] end
+  local O = ns.Options
+  if tip.setting and O and O.SettingSpec then
+    local c = O.SettingSpec(tip.setting)
+    if c and c.page then return c.page, c.section end
+  end
+  return nil
+end
+function MT.HasTarget(tip) return tip ~= nil and (tip.setting ~= nil or tip.section ~= nil) end
+-- The popup's Open Settings: the popup shut, Options opened at the tip's section (O.ShowSettingsAt). True when shown.
+function MT.OpenSettings(tip)
+  tip = tip or (popup and popup.index and MT.TIPS[popup.index])
+  if not MT.HasTarget(tip) then return false end
+  if popup then popup:Hide() end
+  if GameTooltip_Hide then GameTooltip_Hide() end
+  local O = ns.Options
+  local page, section = MT.Target(tip)
+  if not (page and O and O.ShowSettingsAt) then return false end
+  return O.ShowSettingsAt(page, section) and true or false
+end
 -- Opens the popup for the tip map G's strip shows (or tip `i`), over everything, centered on the map. The popup.
 function MT.OpenMore(G, i)
   local f0 = G and G.tips
@@ -356,8 +409,10 @@ function MT.OpenMore(G, i)
   f:SetWindowTitle(tip.title)
   f.body:SetText(tip.more)
   f.foot:SetText(Format(L["Tip %d of %d"], i, #MT.TIPS))
+  local btn = MT.HasTarget(tip)
+  f.open:SetShown(btn)
   local h = Num(f.body:GetStringHeight()) or 60
-  f:SetHeight(math.floor(-f.top + 10 + h + 44 + 0.5))
+  f:SetHeight(math.floor(-f.top + 10 + h + 44 + (btn and MT.OPEN_ROOM or 0) + 0.5))
   f.index = i
   if f0 then f0:Hide() end
   if GameTooltip_Hide then GameTooltip_Hide() end
@@ -367,10 +422,14 @@ function MT.OpenMore(G, i)
   return f
 end
 
--- The controller (Pad.Run asks first): the popup up, B, A or the View Controls button closes it; else the tip showing,
--- the View Controls button opens its popup. nil: not ours.
+-- The controller (Pad.Run asks first): the popup up, A presses its Open Settings (none: closes it), B or the View
+-- Controls button closes it; else the tip showing, the View Controls button opens its popup. nil: not ours.
 function MT.PadRun(has)
   if popup and popup:IsShown() then
+    if (has.select or has.yes) and popup.open:IsShown() then
+      MT.OpenSettings()
+      return true
+    end
     if has.back or has.select or has.yes or has[MT.PAD_ACTION] then
       popup:Hide()
       return true

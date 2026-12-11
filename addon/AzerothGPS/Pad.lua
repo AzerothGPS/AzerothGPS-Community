@@ -782,6 +782,12 @@ function Pad.HintTargets()
     return out
   end
   if not (Pad.bound and Pad.marksOn) or (InCombatLockdown and InCombatLockdown()) then return out end
+  -- (a map tip's popup up with its Open Settings button, MapTips.lua, item 274: A's icon over the button)
+  local tp = ns.MapTips and ns.MapTips.Popup and ns.MapTips.Popup()
+  if tp and tp:IsShown() and tp.open then
+    add(tp.open, Pad.Key("yes") and "yes" or "select")
+    return out
+  end
   local q = Pad.Question()
   -- (asked on the map with the map closed: the "?" by the minimap's logo, item 54, Menu's icon over it)
   if q and q.IsVisible and not q:IsVisible() then
@@ -1346,7 +1352,8 @@ function Pad.Run(acts, down)
     local r = ns.Farm.PadRun(has)
     if r ~= nil then return r end
   end
-  -- (a map menu tip showing: View Controls opens its more; its popup up: B, A or View Controls closes it. MapTips.lua)
+  -- (a map menu tip showing: View Controls opens its more; its popup up: A its Open Settings, B or View Controls closes
+  -- it. MapTips.lua)
   if down and ns.MapTips and ns.MapTips.PadRun then
     local r = ns.MapTips.PadRun(has)
     if r ~= nil then return r end

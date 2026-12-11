@@ -17,6 +17,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Farming routes: the map draws the whole loop, not just the next few stops (Show the whole farming loop, in Map icons).
 - Farming routes: farming a whole zone (right-click Draw a Farming Area) first lets you pick the items and how many of each, All by default (every node in the zone, no 60 cap); the loop is sized for them, grows when nodes are gone, and offers to end when you have them.
 - The tutorial (Options > Help) covers farming: the progress bar, farming a whole zone and the respawn time.
+- Map tips: a tip's more popup has an Open Settings button that takes you to that setting in Options.
 - Map layouts: save two sizes and places for the map (a big one and a small one in a corner, say) and swap with Switch Map Layout: a key binding, right-click All Options in the map menu, a controller button, or /agps layout.
 - Leveling guides: a step to cast a teleport or portal (or use a teleport item) shows its icon with the step.
 - Search Places: Up and Down (or the D-pad) go on past the shown rows to further matches, nearest first; the mouse wheel scrolls the list, and "9 of 30" shows where you are.
