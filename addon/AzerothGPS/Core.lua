@@ -2554,6 +2554,49 @@ function ns.SaveNow()
   return true
 end
 
+-- "Hide in combat" with a fade (item 276, 1.4.11, a player's suggestion): a share `k` of a window's opacity, 1 shown,
+-- 0 gone, eased over ns.COMBAT_FADE_SEC on a small frame of its own (the faded window's own OnUpdate stops as it
+-- hides). Only opacity changes while it runs, `onStep(k)` each frame, never a layout; `onDone(hidden)` once at its
+-- end (the window hidden then). Secure buttons don't wait for it: they hide themselves as combat starts
+-- (PLAYER_REGEN_DISABLED, before the lockdown), as alpha 0 would still leave them clickable.
+ns.COMBAT_FADE_SEC = 0.3
+function ns.NewCombatFade(onStep, onDone)
+  local fd = { k = 1 }
+  local driver
+  local function Stop()
+    if driver then driver:SetScript("OnUpdate", nil) end
+    fd.running = nil
+  end
+  local function Step(_, dt)
+    local to = fd.hide and 0 or 1
+    local d = (tonumber(dt) or 0) / ns.COMBAT_FADE_SEC
+    if fd.k < to then fd.k = math.min(to, fd.k + d) else fd.k = math.max(to, fd.k - d) end
+    if onStep then pcall(onStep, fd.k) end
+    if fd.k == to then
+      Stop()
+      if onDone then pcall(onDone, fd.hide) end
+    end
+  end
+  -- `hide`: wanted hidden now; `shown`: the window's on the screen now (not shown: hidden at once, nothing to fade)
+  function fd.Want(hide, shown)
+    hide = hide and true or false
+    if fd.hide == hide then return end
+    local first = fd.hide == nil -- (the first look, a login or /reload mid-fight: as it is, no fade)
+    fd.hide = hide
+    if first or (hide and not shown) or not CreateFrame then
+      Stop()
+      fd.k = hide and 0 or 1
+      return
+    end
+    driver = driver or CreateFrame("Frame")
+    fd.driver, fd.running = driver, true
+    driver:SetScript("OnUpdate", Step)
+  end
+  -- Hidden: faded all the way out (while it fades out it's still shown)
+  function fd.Hidden() return fd.hide == true and fd.k <= 0 end
+  return fd
+end
+
 local function CombatChanged(inCombat)
   ns.inCombat = inCombat
   if ns.GPS and ns.GPS.ApplySettings then pcall(ns.GPS.ApplySettings) end

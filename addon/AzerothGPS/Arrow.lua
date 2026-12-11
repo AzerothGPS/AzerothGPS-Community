@@ -44,8 +44,9 @@ A.OLD_COLUMN = 74
 
 local function S() return ns.settings.gps end
 -- opacity: full, or the combat setting in combat
+-- (and Hide the direction arrow in combat's fade, item 276: A.CombatFade's share)
 local function Alpha()
-  return ns.inCombat and (S().arrowCombatAlpha or 1) or 1
+  return (ns.inCombat and (S().arrowCombatAlpha or 1) or 1) * (A.combatFade and A.combatFade.k or 1)
 end
 local function Px() return math.max(A.ARROW_PX_MIN, math.min(A.ARROW_PX_MAX, S().arrowPx or A.ARROW_PX)) end
 local function K(n) return n * Px() / A.ARROW_PX end -- (a size in the arrow panel at the default arrow, scaled)
@@ -1249,6 +1250,7 @@ local function Update(dt)
     local through = (st.clickThroughCombat and ns.inCombat) or (st.clickThroughMoving and moving)
     for _, f in ipairs({ frame, dir }) do
       local on = f == dir and show or f == frame and arrowShow
+      A.alphaOn[f] = on and true or nil -- (A.CombatFade's steps between these looks)
       f:SetAlpha(on and Alpha() or 0)
       f:EnableMouse(on and not through and not A.Locked(f))
     end
@@ -1399,6 +1401,23 @@ local function Layout()
   end
 end
 
+-- Hide the direction arrow in combat (`combatHideArrow`), faded as the map is (item 276, 1.4.11; Core.lua's
+-- ns.NewCombatFade): the arrow and the directions eased out as the fight starts, then hidden; shown after it and eased
+-- back in. Each frame of it only sets their opacity (the update's own look may be a few frames apart, arrowHz).
+A.alphaOn = {}
+function A.CombatFade()
+  if not A.combatFade then
+    A.combatFade = ns.NewCombatFade(function()
+      for _, f in ipairs({ frame, dir }) do
+        if f then f:SetAlpha(A.alphaOn[f] and Alpha() or 0) end
+      end
+    end, function(hide)
+      if hide then A.Apply() end -- (faded out: hidden now)
+    end)
+  end
+  return A.combatFade
+end
+
 function A.Apply()
   if not frame then return end
   local st = S()
@@ -1426,7 +1445,9 @@ function A.Apply()
   end
   grip:SetShown(not st.dirLocked)
   -- (none in a battleground or an arena: asked 2026-11-10, GPSFrame.lua's ns.InBattleground)
-  local on = st.arrow and not (ns.inCombat and st.combatHideArrow) and not (ns.InBattleground and ns.InBattleground())
+  local cf = A.CombatFade()
+  cf.Want(ns.inCombat and st.combatHideArrow, frame:IsShown())
+  local on = st.arrow and not cf.Hidden() and not (ns.InBattleground and ns.InBattleground())
   frame:SetShown(on)
   dir:SetShown(on and st.dirShown ~= false)
   A.ApplyStyle() -- (Arrow style: classic or 3D)

@@ -19,6 +19,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 - The tutorial (Options > Help) covers farming: the progress bar, farming a whole zone and the respawn time.
 - Search Places: Up and Down (or the D-pad) go on past the shown rows to further matches, nearest first; the mouse wheel scrolls the list, and "9 of 30" shows where you are.
 
+### Changed
+
+- Hide the map and Hide the direction arrow in combat fade them out as a fight starts and back in after it, instead of a sudden blink.
+
 ### Fixed
 
 - Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
