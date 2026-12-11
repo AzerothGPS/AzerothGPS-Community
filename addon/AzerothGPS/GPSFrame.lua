@@ -15445,6 +15445,21 @@ function G.SyncPopupsOver()
   ns.SetPopupsOver(shown and (G.frameStrata or "BACKGROUND") ~= "BACKGROUND" and not G.squareInPanel or false)
 end
 
+-- Hide the map in combat (`combatHideMap`), faded (item 276, 1.4.11): the map's opacity eased down to 0 as the fight
+-- starts, then hidden (G.ApplySettings once more), and shown at 0 eased back up to its usual opacity after it. Only
+-- the window's alpha changes each frame. Its secure buttons (the use and Target buttons) are the UI's children and
+-- hide themselves at once as combat starts. The same in world-map mode's own window for a fight; this map's own.
+function G.CombatFade()
+  if not G.combatFade then
+    G.combatFade = ns.NewCombatFade(function(k)
+      if frame then frame:SetAlpha((G.combatFadeAlpha or 1) * k) end
+    end, function(hide)
+      if hide then G.ApplySettings() end -- (faded out: hidden now, with all that goes with it)
+    end)
+  end
+  return G.combatFade
+end
+
 function G.ApplySettings()
   G.redrawHzAt = nil -- (G.RedrawHz: the map's size looked at again)
   G.ApplySeamPlayer() -- (the OpenMap stages the player set, Options > Map)
@@ -15524,10 +15539,14 @@ function G.ApplySettings()
   if not m.tween then frame:SetSize(mw, mh) end -- (growing or shrinking: G.MinimapTween sizes it)
   G.LayoutTitle() -- (companions' slots on the title bar: as wide as it is now, shown with it)
   if G.sizeGrip then G.sizeGrip:SetShown(G.Resizable() and not G.clickThrough and not mmSide and not host) end
-  local hidden = ns.inCombat and st.combatHideMap and not mmOn and not host
+  -- (Hide the map in combat: faded out as the fight starts, hidden after, faded back in after it, G.CombatFade)
+  local cf = G.CombatFade()
+  cf.Want(ns.inCombat and st.combatHideMap and not mmOn and not host and not G.center, frame:IsShown())
+  local hidden = cf.Hidden()
   -- (in the world map: that window's own fade, as its child; the square solid, but grown out of it into the window
   -- the map's opacity again: asked 2026-11-14, "map opacity setting doesn't work when gps minimap is on for the pop out")
-  frame:SetAlpha((mmSide or host) and 1 or (ns.inCombat and (st.combatAlpha or st.alpha) or st.alpha))
+  G.combatFadeAlpha = (mmSide or host) and 1 or (ns.inCombat and (st.combatAlpha or st.alpha) or st.alpha)
+  frame:SetAlpha(G.combatFadeAlpha * cf.k)
   if G.RefreshHearthButton then G.RefreshHearthButton() end -- the option may have changed
   -- (grown out of the square: over every other window, the quest log, the world map, bags; and the map in its own
   -- window the same since 1.3.14, Kooki3z: "make the GPS map outside of minimap pop out also go over UI elements like
