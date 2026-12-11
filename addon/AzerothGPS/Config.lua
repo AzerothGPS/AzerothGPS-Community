@@ -57,6 +57,8 @@ end
 ns.COMMANDS, ns.COMMAND_HELP = {}, {}
 -- (debug: the fall spell's cast buttons as they are now, the map panel's and the arrow window's; FallSpells.DebugButtons)
 ns.COMMANDS.castbutton = function() if ns.FallSpells and ns.FallSpells.DebugButtons then ns.FallSpells.DebugButtons() end end
+-- (debug: the target's range checks by item id, owned or not; HeightBand.DebugProbe, item 5 of 1.4.11)
+ns.COMMANDS.rangeprobe = function() if ns.HeightBand and ns.HeightBand.DebugProbe then ns.HeightBand.DebugProbe() end end
 
 local function OnOff(v, cur)
   if v == "on" then return true elseif v == "off" then return false end
