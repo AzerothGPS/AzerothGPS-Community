@@ -2697,3 +2697,4 @@ L["- Saved Routes: save a route by name and load it again later."] = "- 저장�
 L["- Icon stack (Map Layers): icons close together become one icon with a number."] = "- 아이콘 묶기 (지도 레이어): 가까이 있는 아이콘이 숫자가 붙은 하나의 아이콘으로 묶입니다."
 L["- Options > Routing: Route follows this guide picks which installed guide the route follows."] = "- 옵션 > 경로: \"경로가 따를 가이드\"에서 경로가 따를 설치된 가이드를 고릅니다."
 L["- Smoother play: no stutter at login, when routes start, entering capitals or opening the map."] = "- 더 부드럽게: 접속할 때, 경로를 시작할 때, 수도에 들어갈 때, 지도를 열 때 끊김이 없습니다."
+L["%s of %s"] = "%s/%s"

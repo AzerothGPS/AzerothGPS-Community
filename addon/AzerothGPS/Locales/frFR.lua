@@ -2697,3 +2697,4 @@ L["- Saved Routes: save a route by name and load it again later."] = "- Itinéra
 L["- Icon stack (Map Layers): icons close together become one icon with a number."] = "- Pile d'icônes (Calques de la carte) : les icônes proches deviennent une seule icône avec un nombre."
 L["- Options > Routing: Route follows this guide picks which installed guide the route follows."] = "- Options > Itinéraires : « L'itinéraire suit ce guide » choisit quel guide installé l'itinéraire suit."
 L["- Smoother play: no stutter at login, when routes start, entering capitals or opening the map."] = "- Plus fluide : plus de saccades à la connexion, au départ des itinéraires, en entrant dans les capitales ou en ouvrant la carte."
+L["%s of %s"] = "%s sur %s"

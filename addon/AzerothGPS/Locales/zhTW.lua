@@ -2697,3 +2697,4 @@ L["- Saved Routes: save a route by name and load it again later."] = "- 已儲�
 L["- Icon stack (Map Layers): icons close together become one icon with a number."] = "- 圖示堆疊（地圖圖層）：靠得很近的圖示會合併為一個帶數字的圖示。"
 L["- Options > Routing: Route follows this guide picks which installed guide the route follows."] = "- 選項 > 路線：「路線跟隨此指南」可選擇路線跟隨哪個已安裝的指南。"
 L["- Smoother play: no stutter at login, when routes start, entering capitals or opening the map."] = "- 更流暢：登入、開始路線、進入主城或開啟地圖時不再卡頓。"
+L["%s of %s"] = "%s/%s"

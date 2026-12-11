@@ -2697,3 +2697,4 @@ L["- Saved Routes: save a route by name and load it again later."] = "- Gespeich
 L["- Icon stack (Map Layers): icons close together become one icon with a number."] = "- Symbolstapel (Kartenebenen): Nah beieinanderliegende Symbole werden zu einem Symbol mit einer Zahl."
 L["- Options > Routing: Route follows this guide picks which installed guide the route follows."] = "- Optionen > Routenplanung: \"Route folgt diesem Guide\" wählt, welchem installierten Guide die Route folgt."
 L["- Smoother play: no stutter at login, when routes start, entering capitals or opening the map."] = "- Flüssiger: kein Ruckeln mehr beim Einloggen, beim Routenstart, in Hauptstädten oder beim Öffnen der Karte."
+L["%s of %s"] = "%s von %s"

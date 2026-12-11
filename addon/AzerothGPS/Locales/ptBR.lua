@@ -2697,3 +2697,4 @@ L["- Saved Routes: save a route by name and load it again later."] = "- Rotas Sa
 L["- Icon stack (Map Layers): icons close together become one icon with a number."] = "- Empilhar ícones (Camadas do mapa): ícones próximos viram um só ícone com um número."
 L["- Options > Routing: Route follows this guide picks which installed guide the route follows."] = "- Opções > Rotas: \"A rota segue este guia\" escolhe qual guia instalado a rota segue."
 L["- Smoother play: no stutter at login, when routes start, entering capitals or opening the map."] = "- Mais suave: sem travadas ao entrar no jogo, ao iniciar rotas, ao entrar nas capitais ou ao abrir o mapa."
+L["%s of %s"] = "%s de %s"

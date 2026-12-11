@@ -19136,6 +19136,10 @@ end
 -- rest's results to those there, by their place's or zone's name (a shipped NPC at its spawn there); those first,
 -- then what the whole text finds. The place names: the map's town and place labels, its zones and cities.
 G.SEARCH_PLACE_MIN = 3 -- letters: a place word typed shorter than this isn't taken as one
+-- The search list (item 270): G.SEARCH_ROWS rows shown, scrolled by Up and Down past them and by the mouse wheel
+-- (G.SEARCH_WHEEL_ROWS a notch); G.SEARCH_FIRST results found for a text, twice as many each time the list nears the
+-- end of those, in the background. G.SEARCH_HINT_H: the height of the "N of M" line under the rows.
+G.SEARCH_ROWS, G.SEARCH_FIRST, G.SEARCH_WHEEL_ROWS, G.SEARCH_HINT_H = 8, 16, 1, 14
 G.SEARCH_DEBOUNCE = 0.2 -- seconds: keys typed faster than this run one search, this long after the last (item 239)
 G.SEARCH_BREATHE = 64 -- entries looked at between looks at the clock, in the search panel's background job
 -- (a pause of the search when the frame's slice of background work is used up: only inside a Router background
@@ -19244,7 +19248,9 @@ function G.SearchPlaces(text, max)
   -- (the whole text's own results first worked out, kept for after: each search sets the shared entries' spot and
   -- grey text, and the place's search after it sets them for its own)
   local plain = {}
-  for _, e in ipairs(G.SearchPlacesPlain(text, max)) do plain[#plain + 1] = { e, e.cont, e.x, e.y, e.z, e.sub } end
+  local plainList = G.SearchPlacesPlain(text, max)
+  local total = G.searchPlainTotal
+  for _, e in ipairs(plainList) do plain[#plain + 1] = { e, e.cont, e.x, e.y, e.z, e.sub } end
   if #words > 1 then
     for k = #words - 1, 1, -1 do -- (the longest place first: "tarren mill", then "mill")
       for _, atEnd in ipairs({ true, false }) do
@@ -19261,6 +19267,7 @@ function G.SearchPlaces(text, max)
               if e.shipped or e.sells then e.sub = G.SearchSub(e) end
             end
           end
+          if #out > 0 then total = nil end -- (what and where typed: how many in all isn't known, item 270)
         end
       end
     end
@@ -19272,6 +19279,7 @@ function G.SearchPlaces(text, max)
       e.cont, e.x, e.y, e.z, e.sub = p[2], p[3], p[4], p[5], p[6]
     end
   end
+  G.searchTotal = total -- (how many match in all, nil when not known: the search list's "N of M", item 270)
   return out
 end
 -- The `n` first of `list` by `less`, in order (as table.sort's first `n`): the search wants 8 of hundreds found, and
@@ -19282,7 +19290,7 @@ function G.TopN(list, n, less)
   if n < 1 then return top end
   if n > G.TOP_N_INSERT then -- (many wanted: a sort, insertion would cost n times the list)
     for k, e in ipairs(list) do top[k] = e end
-    table.sort(top, less)
+    G.SortBreathing(top, less) -- (a search list scrolled far down asks for hundreds: item 270)
     for k = #top, n + 1, -1 do top[k] = nil end
     return top
   end
@@ -19298,6 +19306,35 @@ function G.TopN(list, n, less)
     end
   end
   return top
+end
+-- `t` sorted by `less` in place (a merge sort, so ties keep their order), pausing by the clock in a background job
+-- (SearchBreathe): table.sort can't pause, and a search list scrolled far down sorts thousands (item 270).
+function G.SortBreathing(t, less)
+  local n = #t
+  if n < 2 then return t end
+  local src, dst, c, width = t, {}, 0, 1
+  while width < n do
+    local i = 1
+    while i <= n do
+      local mid, hi = math.min(i + width, n + 1), math.min(i + 2 * width, n + 1)
+      local a, b, k = i, mid, i
+      while a < mid and b < hi do
+        c = c + 1
+        SearchBreathe(c)
+        if less(src[b], src[a]) then dst[k], b = src[b], b + 1 else dst[k], a = src[a], a + 1 end
+        k = k + 1
+      end
+      while a < mid do dst[k], a, k = src[a], a + 1, k + 1 end
+      while b < hi do dst[k], b, k = src[b], b + 1, k + 1 end
+      i = hi
+    end
+    src, dst = dst, src
+    width = width * 2
+  end
+  if src ~= t then
+    for k = 1, n do t[k] = src[k] end
+  end
+  return t
 end
 function G.SearchPlacesPlain(text, max)
   local q = G.SearchLower(text):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
@@ -19442,8 +19479,10 @@ function G.SearchPlacesPlain(text, max)
     e.yd = (t and not e.mob and px and e.cont and Geo.Base(e.cont) == base)
       and math.sqrt((e.x - px) ^ 2 + (e.y - py) ^ 2) or nil
   end
+  local mobTotal = #mobs -- (how many mobs match in all, for the list's "N of M": item 270)
   if mobIndex and #words == 1 then
     local ks, tiers = G.MobsMatching(mobIndex, q)
+    mobTotal = #ks
     local shown = mobIndex.shown
     -- (only the best `max` made into entries: by how well, then by name, as `better` below orders them)
     ks = G.TopN(ks, max or 8, function(a, b)
@@ -19452,7 +19491,8 @@ function G.SearchPlacesPlain(text, max)
       if #x ~= #y then return #x < #y end
       return x < y
     end)
-    for _, k in ipairs(ks) do
+    for j, k in ipairs(ks) do
+      SearchBreathe(j)
       local e = G.MobEntry(mobIndex, k)
       e.sub, e.sells, e.yd = enemyWord, nil, nil
       tier[e] = tiers[k]
@@ -19472,7 +19512,9 @@ function G.SearchPlacesPlain(text, max)
   -- (the mobs: their camps read only for the best `max` by name, "de" finds hundreds; those placed at the camp nearest
   -- the player, "Enemy, Elwynn Forest", and ordered by it with the rest)
   mobs = G.TopN(mobs, max or 8, better)
+  local placed = #mobs
   for k = 1, #mobs do
+    SearchBreathe(k)
     local e = mobs[k]
     G.PlaceMob(e, px, py, pc)
     e.yd = (px and e.cont and Geo.Base(e.cont) == base) and math.sqrt((e.x - px) ^ 2 + (e.y - py) ^ 2) or nil
@@ -19524,9 +19566,13 @@ function G.SearchPlacesPlain(text, max)
     return order(a, b)
   end)
   -- (a shipped NPC shown: its title and where it is, "Armorer, Brill", as one talked to; "Sells Sharp Arrow, Orgrimmar")
-  for _, e in ipairs(out) do
+  for k, e in ipairs(out) do
+    SearchBreathe(k)
     if e.shipped or e.sells then e.sub = G.SearchSub(e) end
   end
+  -- (and how many match in all, for the list's "N of M" (item 270): those found and the mobs not placed. Questie's are
+  -- `max` at most. Kept aside, not a second value: callers take the list alone)
+  G.searchPlainTotal = #found + math.max(0, mobTotal - placed)
   return out
 end
 
@@ -23130,32 +23176,58 @@ function G.Init()
   -- (the search itself a background job, item 239: a pass over every place and NPC in the frame was 25-150 ms a
   -- key with a route running. One job at a time; it searches the text the box has when it starts, and what it
   -- finds is shown only if the box still says that, else it searches again. Tests (SYNC_WALKS): at once)
+  -- (`again` "more": the same text with more results, the list scrolled near its end: item 270. Any other: a new text,
+  -- G.SEARCH_FIRST results asked for, the list at its top)
   Refresh = function(again)
+    if not again then panel.max, panel.reset = G.SEARCH_FIRST, true end
     local R = ns.Router
     if R and R.Background and not R.SYNC_WALKS then
       R.Background("search", function()
-        local t = box:GetText()
-        return { t, G.SearchPlaces(t, 8) }
+        local t, max = box:GetText(), panel.max or G.SEARCH_FIRST
+        local found = G.SearchPlaces(t, max)
+        return { t, max, found, G.searchTotal } -- (read at once: no pause between)
       end, function(res)
         if not (res and panel:IsShown()) then return end
         if box:GetText() ~= res[1] then -- (typed on since: searched again, unless a search after the last key is due)
           if not panel.pending then Refresh() end
           return
         end
-        Show(again, res[1], res[2])
+        Show(again, res[1], res[3], res[4], res[2])
+        -- (more asked for while this one ran: asked again now, the job's name was taken)
+        if panel.max and panel.max > res[2] then Refresh("more") end
       end, true, nil, function()
         -- (dropped unfinished, a new trip's R.Reset or the like: searched again at the panel's next frame)
         panel.pending, panel.keyAt = true, 0
       end)
       return
     end
-    local text = box:GetText()
-    Show(again, text, G.SearchPlaces(text, 8))
+    local text, max = box:GetText(), panel.max or G.SEARCH_FIRST
+    local found = G.SearchPlaces(text, max)
+    Show(again, text, found, G.searchTotal, max)
   end
-  Show = function(again, text, found)
-    local selected = again and panel.sel and results[panel.sel] or nil
-    results = found
+  -- The rows shown: the results from the one after `panel.off` on, G.SEARCH_ROWS at most (item 270), and the "N of M"
+  -- under them when there are more than fit.
+  local Fill
+  -- (whether more than those found may match: as many found as were asked for, and not all of them known to be in)
+  local function MayHaveMore()
+    return (panel.asked or 0) > 0 and #results >= panel.asked and (panel.total == nil or panel.total > #results)
+  end
+  -- (more asked for, in the background, once the list is within a window's rows of its end: twice as many each time)
+  local function FetchMore()
+    if not MayHaveMore() or (panel.max or 0) > (panel.asked or 0) then return false end
+    panel.max = panel.asked * 2
+    Refresh("more")
+    return true
+  end
+  G.SearchFetchMore = FetchMore
+  Show = function(again, text, found, total, asked)
+    local reset = panel.reset or not again
+    panel.reset = nil
+    local was, wasSel = results, panel.sel
+    local selected = not reset and wasSel and was[wasSel] or nil
+    results, panel.total, panel.asked = found, total, asked
     panel.sel = nil -- (the text changed: no row highlighted till an arrow key or the mouse picks one)
+    if reset then panel.off, panel.stepTo = 0, nil end
     local NT = ns.NearTravel
     if NT then
       -- (a better one close by among the rows: in the row's tooltip; and said when it's picked)
@@ -23164,8 +23236,33 @@ function G.Init()
         if panel:IsShown() and box:GetText() == text then Refresh(true) end
       end)
     end
+    Fill()
+    local extra = (#results == 0 and #(box:GetText() or "") >= 2) and 18 or 0
+    local hint = (#results > G.SEARCH_ROWS or MayHaveMore()) and G.SEARCH_HINT_H or 0
+    panel:SetHeight(36 + math.min(#results, G.SEARCH_ROWS) * 18 + extra + hint)
+    panel.none:SetShown(extra > 0)
+    G.PlaceSearchLevels() -- (rows made just now: over the panel too)
+    -- (the same text again: the same result highlighted, by itself, else at the same place; more found, the step down
+    -- waiting on them taken)
+    local back
+    if selected then
+      for i, e in ipairs(results) do
+        if e == selected then back = i break end
+      end
+      back = back or (wasSel <= #results and wasSel) or nil
+    end
+    local step = panel.stepTo
+    panel.stepTo = nil
+    if step and step <= #results then back = step end
+    if back then G.SetSearchHighlight(back, true) else G.SearchShowHint() end
+  end
+  Fill = function()
+    local n = #results
+    panel.off = math.max(0, math.min(panel.off or 0, n - G.SEARCH_ROWS))
+    local off = panel.off
     local eff = panel.GetEffectiveScale and panel:GetEffectiveScale() or 1
-    for i, e in ipairs(results) do
+    for i = 1, math.min(G.SEARCH_ROWS, n - off) do
+      local e = results[off + i]
       local r = rows[i]
       if not r then
         r = CreateFrame("Button", nil, panel)
@@ -23186,7 +23283,7 @@ function G.Init()
         r:SetScript("OnClick", RowClick)
         r:SetScript("OnEnter", function(self)
           panel.idle = 0
-          G.SetSearchHighlight(self.index)
+          G.SetSearchHighlight(self.index + (panel.off or 0))
           local shift = G.SearchHint(self.entry)
           local better = self.entry and self.entry.better -- (NearTravel: a better one close by, 1.4.10 item 7)
           -- (no tooltip, as before, unless another addon says what a Shift-click does, or a better one is close by)
@@ -23211,7 +23308,7 @@ function G.Init()
         pin:SetScript("OnClick", PinClick)
         pin:SetScript("OnEnter", function(self)
           panel.idle = 0
-          G.SetSearchHighlight(self:GetParent().index)
+          G.SetSearchHighlight(self:GetParent().index + (panel.off or 0))
           G.SetSearchPinArt(self, true)
           GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
           GameTooltip:SetText(L["Pin"], 1, 1, 1)
@@ -23234,16 +23331,31 @@ function G.Init()
       r.text:SetText(G.SearchRowText(e))
       r:Show()
     end
-    for i = #results + 1, #rows do rows[i]:Hide() end
-    local extra = (#results == 0 and #(box:GetText() or "") >= 2) and 18 or 0
-    panel:SetHeight(36 + #results * 18 + extra)
-    panel.none:SetShown(extra > 0)
-    G.PlaceSearchLevels() -- (rows made just now: over the panel too)
-    if selected then
-      for i, e in ipairs(results) do
-        if e == selected then G.SetSearchHighlight(i) break end
-      end
+    for i = math.max(0, math.min(G.SEARCH_ROWS, n - off)) + 1, #rows do
+      rows[i].entry = nil
+      rows[i]:Hide()
     end
+  end
+  -- The "N of M" under the rows when there are more than fit (item 270): the highlighted one's place, else the rows
+  -- shown ("1-8 of 23"); M with a "+" while more may be found.
+  panel.more = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  panel.more:SetPoint("BOTTOMRIGHT", -14, 5)
+  panel.more:SetJustifyH("RIGHT")
+  panel.more:Hide()
+  function G.SearchShowHint()
+    local n = #results
+    if not (n > G.SEARCH_ROWS or MayHaveMore()) then
+      panel.more:Hide()
+      return nil
+    end
+    local off = panel.off or 0
+    local at = panel.sel and tostring(panel.sel)
+      or string.format("%d-%d", off + 1, math.min(n, off + G.SEARCH_ROWS))
+    local of = tostring(math.max(n, panel.total or 0)) .. (MayHaveMore() and (panel.total or 0) <= n and "+" or "")
+    local text = Format(L["%s of %s"], at, of)
+    panel.more:SetText(text)
+    panel.more:Show()
+    return text
   end
   -- The box, the rows and their Pin buttons over the panel itself, by level: each set to the panel's own + 1 (+ 2 for a
   -- Pin), not left to follow it. (A player on 1.4.8: "I can't click on the search result ... the only thing that
@@ -23365,20 +23477,57 @@ function G.Init()
   if ns.TimeScript then ns.TimeScript(panel, "OnUpdate", "map buttons") end
   -- Up and Down move the highlight through the rows (asked 2026-11-19), stopping at the ends; the first Down the first
   -- row. The box keeps the keys for typing; Left and Right still move its cursor.
-  function G.SetSearchHighlight(i)
+  -- (`i`: the result's number in the whole list; the rows scrolled to show it, item 270. Within a window's rows of the
+  -- end, more asked for in the background, unless `noMore`)
+  function G.SetSearchHighlight(i, noMore)
     if i and (i < 1 or i > #results) then i = nil end
     panel.sel = i
-    for k, r in ipairs(rows) do r.hl:SetShown(k == i and r:IsShown()) end
+    local off = panel.off or 0
+    if i and i <= off then off = i - 1 end
+    if i and i > off + G.SEARCH_ROWS then off = i - G.SEARCH_ROWS end
+    if off ~= (panel.off or 0) then
+      panel.off = off
+      Fill()
+    end
+    for k, r in ipairs(rows) do r.hl:SetShown(i ~= nil and k + off == i and r:IsShown()) end
+    G.SearchShowHint()
+    if i and not noMore and #results - i < G.SEARCH_ROWS then FetchMore() end
   end
+  -- The list scrolled `delta` rows (the mouse wheel's: up is back to the top), the highlight left where it is.
+  function G.SearchScroll(delta)
+    local n = #results
+    local off = math.max(0, math.min((panel.off or 0) + delta, n - G.SEARCH_ROWS))
+    panel.idle = 0
+    if off ~= (panel.off or 0) then
+      panel.off = off
+      Fill()
+      for k, r in ipairs(rows) do r.hl:SetShown(panel.sel ~= nil and k + off == panel.sel and r:IsShown()) end
+      G.SearchShowHint()
+    end
+    if n - (off + G.SEARCH_ROWS) < G.SEARCH_ROWS then FetchMore() end
+    return off
+  end
+  panel:EnableMouseWheel(true)
+  panel:SetScript("OnMouseWheel", function(_, delta) G.SearchScroll(-delta * G.SEARCH_WHEEL_ROWS) end)
+  -- Up and Down past the rows shown scroll the list on through what else matches, nearest first (item 270, Kooki3z
+  -- 2026-12-10: "continue down the list here and not be limited to just these closest results"): Down on the last
+  -- one found waits for the next ones to be found, in the background, and goes on to it then.
   function G.SearchArrow(key)
     G.SearchFlush()
     local n = #results
     if n == 0 or (key ~= "UP" and key ~= "DOWN") then return false end
     local i = panel.sel
-    if key == "DOWN" then i = i and math.min(n, i + 1) or 1
+    panel.idle = 0
+    if key == "DOWN" and i == n then
+      if MayHaveMore() then
+        panel.stepTo = n + 1
+        FetchMore()
+      end
+      return true
+    end
+    if key == "DOWN" then i = i and math.min(n, i + 1) or (panel.off or 0) + 1
     elseif i then i = math.max(1, i - 1) end
     G.SetSearchHighlight(i)
-    panel.idle = 0
     return true
   end
   -- (the controller's, Pad.lua: the D-pad's up and down as Up and Down, its Select as Enter; Kooki3z 2026-11-20, "When
@@ -23393,7 +23542,12 @@ function G.Init()
   -- Enter: the highlighted row, as a click on it (a Shift-click too); none highlighted, the first, as before
   function G.SearchPick()
     if G.SearchFlush() then panel.sel = nil end -- (the text's own first row, not a stale one's)
-    local r = panel.sel and rows[panel.sel]
+    -- (the highlighted one scrolled out of sight with the mouse wheel: still that one, item 270)
+    local off = panel.off or 0
+    if panel.sel and results[panel.sel] and (panel.sel <= off or panel.sel > off + G.SEARCH_ROWS) then
+      G.SetSearchHighlight(panel.sel, true) -- (scrolled back to it: its row's click, a Shift-click too)
+    end
+    local r = panel.sel and rows[panel.sel - (panel.off or 0)]
     if r and r:IsShown() and r.entry then
       local click = r:GetScript("OnClick")
       if click then click(r, "LeftButton") end
@@ -23445,7 +23599,9 @@ function G.Init()
   -- (the controller's legend and on-screen keyboard on it, PadKeys.lua's "target": Kooki3z 2026-11-20)
   panel.PadCount, panel.PadArrow, panel.PadHighlight = G.SearchCount, G.SearchArrow, G.SetSearchHighlight
   panel.PadPick, panel.PadSetText = G.SearchPick, G.SearchSetText
-  function panel.PadEnterList() if #results > 0 then G.SetSearchHighlight(#results) end end -- (the row nearest the keys)
+  function panel.PadEnterList() -- (the row nearest the keys: the last one shown)
+    if #results > 0 then G.SetSearchHighlight(math.min(#results, (panel.off or 0) + G.SEARCH_ROWS)) end
+  end
   function panel.PadClose() panel:Hide() end
   -- (opened with a place's name typed, Quick Find's right-click: its results the D-pad's, no keyboard over them)
   function panel.PadPrefilled() return panel.prefilled and true or false end

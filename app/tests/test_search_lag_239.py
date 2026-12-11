@@ -155,7 +155,7 @@ def test_what_shows_is_the_last_text_typed(routed):
         step(2)
     step(FPS)
     _settle(lua, ns, step)
-    want = len(G.SearchPlaces("inn", 8))
+    want = len(G.SearchPlaces("inn", G.SEARCH_FIRST))  # (the panel finds a window and a half: item 270)
     assert want > 0 and G.SearchCount() == want and not G.SearchPending()
 
 
