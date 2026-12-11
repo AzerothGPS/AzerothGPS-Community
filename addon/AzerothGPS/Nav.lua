@@ -710,6 +710,7 @@ N.SWIM_WAIT = "wait"
 N.SWIM_FRAME_MS = 2 -- (a frame's own look at the grid's water, N.GridWaterSpans; past it, in a job)
 N.swimFrameMs = 0
 N.swimWaits = 0
+N.swimLooks = 0 -- (the grid's water looked at, in a job: the slice's clock looked at every 4, N.GridWaterSpans)
 -- Whether this runs in a background job (a coroutine of the Router's), not in the frame. (Lua 5.1: nil on the main
 -- thread; 5.2 and later: the main thread and true)
 function N.InJob()
@@ -800,7 +801,11 @@ function N.GridWaterSpans(part, i)
   for s = 0, n - 1 do
     -- (in a background job, a look at the slice's clock: a long straight piece is hundreds of samples; on the slow
     -- client a route's swims were 45-80 ms in one slice. Item 108)
-    if s % 32 == 31 and R and R.SliceOver and R.SliceOver() then coroutine.yield() end
+    -- (counted across pieces, N.swimLooks: a city grid route's pieces are a few yards each, under 32 samples, and the
+    -- count started again on each never reached a look. A new route's swims job then ran 70-95 ms in one slice walking
+    -- in Orgrimmar, item 281)
+    N.swimLooks = N.swimLooks + 1
+    if N.swimLooks % 4 == 0 and R and R.SliceOver and R.SliceOver() then coroutine.yield() end
     local t = (s + 0.5) / n
     local z = fz[i] + (fz[i + 1] - fz[i]) * t
     local ss = WG.SurfacesAt(c, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, z)
@@ -3998,9 +4003,8 @@ function N.AtLift(level, px, py)
     end
   end
   local R = ns.Router
-  for _, h in ipairs(R and R.HeightsNear and R.HeightsNear(level, px, py, N.LIFT_EVIDENCE_YD) or {}) do
-    if h.lift then return true end
-  end
+  -- (the lifts' roads alone, Router.LiftRoadNear: not every road's height near, item 281)
+  if R and R.LiftRoadNear and R.LiftRoadNear(level, px, py, N.LIFT_EVIDENCE_YD) then return true end
   local CG = ns.CityGrid
   return (CG and CG.LiftNear and CG.LiftNear(level, px, py, N.LIFT_EVIDENCE_YD)) and true or false
 end
@@ -4873,8 +4877,12 @@ function N.CityGridFloorAt(level, px, py, z)
     local d = math.abs(f.z - z)
     -- (never the land under a floor with no way out, CG.Buried: 1.4.9, the land under the Cleft of Shadow's floor held
     -- the floor followed, and no route came from it)
-    if f.ci == ci and d <= N.TRACK_STEP and (not bd or d < bd) and not (CG.Buried and CG.Buried(c, f.s, f.ci)) then
-      best, bd = f.z, d
+    if f.ci == ci and d <= N.TRACK_STEP and (not bd or d < bd) then
+      -- (its flood not worked out yet, in a frame of the game's: in a background job first, CG.SealedLater, and no grid
+      -- floor meanwhile, as CG.TrackFloor's own fresh pick. In the frame it was up to 45 ms on the slow client's clock
+      -- walking onto a new patch of Orgrimmar's grid, item 281)
+      if CG.SealedLater and CG.SealedLater(c, { f }, name) then return nil end
+      if not (CG.Buried and CG.Buried(c, f.s, f.ci)) then best, bd = f.z, d end
     end
   end
   return best

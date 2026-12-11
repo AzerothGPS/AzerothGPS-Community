@@ -21,6 +21,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Fixed
 
 - "Reopen following me" works without a route: a map you panned or browsed reopens following you.
+- Walking a route in a capital (Orgrimmar and the others with the city grid) no longer stutters every second or so.
 - Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
 - Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
 - Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.

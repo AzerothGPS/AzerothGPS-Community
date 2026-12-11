@@ -5112,10 +5112,11 @@ end
 local SEG_BUCKET = 50
 local function SegIndex(g)
   if g.segIndex then return g.segIndex end
-  local idx = {}
+  local idx, lifts = {}, {}
   for ei, e in ipairs(g.e) do
     Breathe(ei, 200)
     if g.drops and g.drops[ei] then e = { 0, 0, 0, 0 } end -- (not a road to get on or off at)
+    if e[4] == R.SOURCE_LIFT then lifts[#lifts + 1] = ei end -- (the lifts' roads, R.LiftRoadNear's)
     local along = 0
     for i = 5, #e - 3, 2 do
       local ax, ay, bx, by = e[i], e[i + 1], e[i + 2], e[i + 3]
@@ -5134,6 +5135,7 @@ local function SegIndex(g)
       along = along + Dist(ax, ay, bx, by)
     end
   end
+  g.liftEdges = g.liftEdges or lifts
   g.segIndex = g.segIndex or idx
   return g.segIndex
 end
@@ -5232,6 +5234,45 @@ function R.HeightsNear(cont, x, y, r)
   end
   table.sort(out, function(a, c) return a.d < c.d end)
   return out
+end
+-- Whether a lift's road (source SOURCE_LIFT) with a height is within `r` of (x, y) on `cont`: R.HeightsNear's `lift`
+-- answer without the heights of every other road near (Nav.AtLift, asked by the city grid's floor following on each
+-- step). Walking in Orgrimmar it was HeightsNear's whole look, 2-4 ms of each of a few looks a second on the slow
+-- client's clock, item 281 (Kooki3z 2026-12-10, "heavy stuttering" walking a route there).
+function R.LiftRoadNear(cont, x, y, r)
+  local g = GraphQuery(cont, x, y)
+  if not (g and (g.z or g.nz)) then return false end
+  if not g.segIndex and R.WARM and not R.SYNC_WALKS and not CanYield() then
+    R.Background("segIndex:" .. tostring(cont), function() SegIndex(g) end)
+    return false
+  end
+  SegIndex(g)
+  local lifts = g.liftEdges
+  if not lifts then -- (an index made before the lifts' list was kept with it)
+    lifts = {}
+    for ei, e in ipairs(g.e) do
+      if e[4] == R.SOURCE_LIFT and not (g.drops and g.drops[ei]) then lifts[#lifts + 1] = ei end
+    end
+    g.liftEdges = lifts
+  end
+  local r2 = r * r
+  for _, ei in ipairs(lifts) do
+    local e = g.e[ei]
+    local along = 0
+    for i = 5, #e - 3, 2 do
+      local ax, ay, cx, cy = e[i], e[i + 1], e[i + 2], e[i + 3]
+      local d2, t = SegDist2(x, y, ax, ay, cx, cy)
+      local len = Dist(ax, ay, cx, cy)
+      if d2 <= r2 then
+        local at = along + len * t
+        local z
+        if g.z then z = R.EdgeZ(g, ei, at) else z = R.RoadFloor(g, { edge = ei, along = at }) end
+        if z then return true end
+      end
+      along = along + len
+    end
+  end
+  return false
 end
 
 -- The roads joined to road `ei` of `cont`'s graph within `reach` yards along the roads from its ends: { [edge] = true },
@@ -6188,20 +6229,34 @@ end
 function R.StairAt(cont, x1, y1, x2, y2)
   local g = GraphQuery(cont, x1, y1)
   if not (g and g.nz) then return nil end
+  -- (each piece's answer kept with its graph (a graph built again starts over): the arrow's stairs ahead on each new
+  -- path and the map's stairs icons on each icon refresh asked the same pieces again, every 2 yd of each, walking in
+  -- Orgrimmar a few times a second, item 281)
+  local memo = g.stairMemo
+  if not memo or g.stairMemoN > R.STAIR_MEMO_MAX then
+    memo = {}
+    g.stairMemo, g.stairMemoN = memo, 0
+  end
+  local key = string.format("%.3f:%.3f:%.3f:%.3f", x1, y1, x2, y2)
+  local v = memo[key]
+  if v ~= nil then return v or nil end
   local C = R.STAIR_CELL
   R.StairIndex(g)
   local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
   local list = g.stairs[Key(math.floor(mx / C), math.floor(my / C))]
-  if not list then return nil end
   local best, bestD = nil, R.STAIR_REACH * R.STAIR_REACH
-  for _, s in ipairs(list) do
+  for _, s in ipairs(list or {}) do
     local d = SegDist2(mx, my, s[1], s[2], s[3], s[4])
     if d <= bestD then best, bestD = s, d end
   end
-  if not best then return nil end
-  local along = (x2 - x1) * (best[3] - best[1]) + (y2 - y1) * (best[4] - best[2]) >= 0
-  return along == best[5] and 1 or -1
+  if best then
+    local along = (x2 - x1) * (best[3] - best[1]) + (y2 - y1) * (best[4] - best[2]) >= 0
+    v = along == best[5] and 1 or -1
+  end
+  memo[key], g.stairMemoN = v or false, g.stairMemoN + 1
+  return v
 end
+R.STAIR_MEMO_MAX = 20000
 
 -- Nearest point on the road network to (x, y) (see NearestEdges).
 function R.Nearest(cont, x, y)

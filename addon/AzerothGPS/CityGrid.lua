@@ -276,7 +276,12 @@ end
 
 -- Whether the walk (x1, y1)-(x2, y2) goes up (1) or down (-1) stairs the city's mesh has (its middle on them, the way by
 -- the stairs' own, bottom to top), else nil. As Router.StairAt for its stairs roads.
-function CG.StairAt(cont, x1, y1, x2, y2, z)
+-- (each piece's answer kept, CG.stairMemo, while the grids' data is the same table: the arrow's stairs ahead on each
+-- new path and the map's stairs icons on each icon refresh asked the same pieces again, each a city lookup three
+-- times over, walking in Orgrimmar a few times a second, item 281)
+CG.STAIR_MEMO_MAX = 20000
+CG.stairMemo, CG.stairMemoN, CG.stairMemoData = {}, 0, nil
+local function StairAtNow(cont, x1, y1, x2, y2, z)
   local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
   local F = CG.FeatureAt(cont, 1, mx, my, z)
   if not F then return nil end
@@ -286,6 +291,19 @@ function CG.StairAt(cont, x1, y1, x2, y2, z)
   -- (along its line: the way of the walk against its first and last points)
   local a, b = F.pts[1], F.pts[#F.pts]
   return ((x2 - x1) * (b[1] - a[1]) + (y2 - y1) * (b[2] - a[2]) >= 0) and 1 or -1
+end
+function CG.StairAt(cont, x1, y1, x2, y2, z)
+  if not CG.On() then return nil end -- (as CG.FeatureAt's own: nothing kept)
+  if CG.stairMemoData ~= ns.CityGridData or CG.stairMemoN > CG.STAIR_MEMO_MAX then
+    CG.stairMemo, CG.stairMemoN, CG.stairMemoData = {}, 0, ns.CityGridData
+  end
+  local key = string.format("%s:%.3f:%.3f:%.3f:%.3f:%s", tostring(cont), x1, y1, x2, y2, z and string.format("%.3f", z) or "-")
+  local v = CG.stairMemo[key]
+  if v == nil then
+    v = StairAtNow(cont, x1, y1, x2, y2, z) or false
+    CG.stairMemo[key], CG.stairMemoN = v, CG.stairMemoN + 1
+  end
+  return v or nil
 end
 
 -- Whether (x, y) is on a bridge or walkway deck the city's mesh has.
@@ -2238,40 +2256,68 @@ function CG.TrackFloor(level, px, py, navZ)
     local far = moved
     for _, h in pairs(t.held or {}) do far = max(far, Dist(h.x, h.y, px, py)) end
     local reach = far * CG.TRACK_REACH + 2 * c.cell + 1
-    local dist, root, open = {}, {}, {}
+    -- (item 281, Kooki3z 2026-12-10, "heavy stuttering" walking a route in Orgrimmar: this walk runs on each step the
+    -- floor is followed, a few times a second, and with a floor held its reach grew to some 400 surfaces, 26 ms on the
+    -- slow client's clock. The same walk in the same order, cheaper: a surface's four link bytes read at once, not a
+    -- call a direction (Link), and the queue in two lists, not a table a surface)
+    local dist, root, openS, openC, nOpen = {}, {}, {}, {}, 0
     local tr = t.roots or {}
-    for s, ci in pairs(t.set) do dist[s] = 0 root[s] = tr[s] or s open[#open + 1] = { s, ci } end
+    for s, ci in pairs(t.set) do
+      dist[s] = 0 root[s] = tr[s] or s
+      nOpen = nOpen + 1
+      openS[nOpen], openC[nOpen] = s, ci
+    end
     for s, h in pairs(t.held or {}) do
-      if not dist[s] then dist[s] = 0 root[s] = h.root open[#open + 1] = { s, h.ci } end
+      if not dist[s] then
+        dist[s] = 0 root[s] = h.root
+        nOpen = nOpen + 1
+        openS[nOpen], openC[nOpen] = s, h.ci
+      end
     end
     local stepped = {} -- (the roots with a way here)
     local qi = 1
-    while open[qi] do
-      local s, ci = open[qi][1], open[qi][2]
+    local str, ch, cell, diag, links, outs = c.s, c.h, c.cell, c.cell * 1.4142, c.links, c.out
+    local kks = {}
+    while qi <= nOpen do
+      local s, ci = openS[qi], openC[qi]
       qi = qi + 1
       if want[s] then
         set[s], roots[s] = ci, root[s]
         stepped[root[s]] = true
       end
-      local i, j = floor(ci / c.h), ci % c.h
+      local i, j = floor(ci / ch), ci % ch
+      local p = s * SURF
+      local b1, b2, b3, b4 = byte(str, p + 4, p + 7)
+      local v1, v2, v3, v4 = DEC[b1], DEC[b2], DEC[b3], DEC[b4]
+      kks[1], kks[2], kks[3], kks[4] = floor(v1 / 8), v1 % 8, floor(v2 / 8), v2 % 8
+      kks[5], kks[6], kks[7], kks[8] = floor(v3 / 8), v3 % 8, floor(v4 / 8), v4 % 8
+      local ds, rs = dist[s], root[s]
       for d = 1, 8 do
-        local kk = Link(c, s, d)
+        local kk = kks[d]
         if kk > 0 then
-          local nci = (i + DX[d]) * c.h + j + DY[d]
-          local s2 = First(c, nci) + kk - 1
-          local nd = dist[s] + (d > 4 and c.cell * 1.4142 or c.cell)
-          if nd <= reach and (not dist[s2] or nd < dist[s2]) then
-            dist[s2], root[s2] = nd, root[s]
-            open[#open + 1] = { s2, nci }
+          local nd = ds + (d > 4 and diag or cell)
+          if nd <= reach then
+            local nci = (i + DX[d]) * ch + j + DY[d]
+            local s2 = First(c, nci) + kk - 1
+            local d2 = dist[s2]
+            if not d2 or nd < d2 then
+              dist[s2], root[s2] = nd, rs
+              nOpen = nOpen + 1
+              openS[nOpen], openC[nOpen] = s2, nci
+            end
           end
         end
       end
-      for _, li in ipairs(c.out[s] or {}) do
-        local L = c.links[li]
-        local nd = dist[s] + L.cost
-        if L.bci and nd <= reach and (not dist[L.b] or nd < dist[L.b]) then
-          dist[L.b], root[L.b] = nd, root[s]
-          open[#open + 1] = { L.b, L.bci }
+      local o = outs[s]
+      if o then
+        for k = 1, #o do
+          local L = links[o[k]]
+          local nd = ds + L.cost
+          if L.bci and nd <= reach and (not dist[L.b] or nd < dist[L.b]) then
+            dist[L.b], root[L.b] = nd, rs
+            nOpen = nOpen + 1
+            openS[nOpen], openC[nOpen] = L.b, L.bci
+          end
         end
       end
       if qi > 5000 then break end
