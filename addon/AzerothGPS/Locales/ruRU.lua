@@ -2697,3 +2697,4 @@ L["- Saved Routes: save a route by name and load it again later."] = "- «Сох
 L["- Icon stack (Map Layers): icons close together become one icon with a number."] = "- «Стопка значков» («Слои карты»): близкие значки собираются в один значок с числом."
 L["- Options > Routing: Route follows this guide picks which installed guide the route follows."] = "- Настройки > Маршруты: «Маршрут следует этому гайду» выбирает, какому установленному гайду следует маршрут."
 L["- Smoother play: no stutter at login, when routes start, entering capitals or opening the map."] = "- Плавнее: без подтормаживаний при входе, запуске маршрута, входе в столицы и открытии карты."
+L["%s of %s"] = "%s из %s"

@@ -2697,3 +2697,4 @@ L["- Saved Routes: save a route by name and load it again later."] = "- Percorsi
 L["- Icon stack (Map Layers): icons close together become one icon with a number."] = "- Pila di icone (Livelli della mappa): le icone vicine diventano un'unica icona con un numero."
 L["- Options > Routing: Route follows this guide picks which installed guide the route follows."] = "- Opzioni > Percorsi: \"Il percorso segue questa guida\" sceglie quale guida installata segue il percorso."
 L["- Smoother play: no stutter at login, when routes start, entering capitals or opening the map."] = "- Più fluido: niente scatti all'accesso, all'avvio dei percorsi, entrando nelle capitali o aprendo la mappa."
+L["%s of %s"] = "%s di %s"
