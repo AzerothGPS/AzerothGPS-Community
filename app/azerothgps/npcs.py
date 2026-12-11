@@ -229,6 +229,7 @@ def build(data_dir: Path, ft: dict[int, dict] | None = None, undercity=None):
             n["spawns"].append((level, x, y, z))
             report["kept"] += 1
     _add_server(npcs, report, ft, alliance, horde, undercity=undercity)
+    _add_guide(npcs, report, ft, alliance, horde, undercity=undercity)
     _add_logged(npcs, report)
     _add_volunteers(npcs, report)
     _add_standin(npcs, report)
@@ -368,6 +369,166 @@ def _add_server(npcs, report, ft, alliance, horde, rows=None, undercity=None):
             continue
         n["spawns"].append((level, x, y, z))
         report["kept"] += 1
+
+
+# ---- The NPCs the guides target that the rules above leave out (item 279, 1.4.11) ----------------------------------
+# RestedXP's steps name their NPC (`.target Lazy Peon`, read by Layers.GuideTargetNpc from these spawns), but many of
+# those NPCs offer nothing to talk about (a quest's peon, a soldier to salute, a corpse) or are guards or patrols:
+# _left_out keeps them out of the search's data, so the step's Target button had no spot or id for them. GUIDE_FILE
+# has their spawns from the same world database as SERVER_FILE (GUIDE_SQL: the guides' target names neither
+# Data/Npcs.lua nor Data/Mobs.lua has), only those near the steps that target them (pick_guide_rows: within
+# GUIDE_YD of a step's point, a patrol by its path's nearest point; its spawn point ships). Read by the same rules but
+# GUIDE_KEEP: never a hostile one. Marked `"from": "server"` as the snapshot's. `agps npcs --guide-spawns FILE`
+# picks them from GUIDE_SQL's output, `--patch` puts them in Data/Npcs.lua without the dump.
+GUIDE_FILE = Path(__file__).parent / "data" / "guide_npcs.tsv"
+GUIDE_YD = 100.0
+GUIDE_KEEP = ("nothing to talk about", "guard", "patrol")  # (_left_out's reasons a guide's NPC ships anyway)
+# Spawns the grids can't stand them on (test_grid_data_checks, test_world_coverage): the database's spot isn't on any
+# floor the walk grids have there, so the step's stop would lead nowhere. Left out (the Target button still targets
+# them by name, Layers.GuideTargetNpc's fallback), by guid with why.
+GUIDE_OFF_GRID = {
+    "291": "Ironforge Mountaineer, Dun Morogh: z 388.0, 4.5 yd over the terrain, no floor of the grid within 6 yd",
+    "7011406": "Bryaes Galechaser, Zephras Isle: z 1031.8, 11.2 yd under the platform's floors (1043-1046.5)",
+}
+GUIDE_COLS = ("guid", "id", "map", "x", "y", "z", "movement", "name", "subname", "faction", "npcflag", "type",
+              "unit_flags", "flags_extra", "event")  # (SERVER_FILE's; GUIDE_SQL adds `path`)
+GUIDE_SQL = ("SET SESSION group_concat_max_len = 1000000; "
+             "SELECT c.guid AS guid, c.id AS id, c.map AS map, c.position_x AS x, c.position_y AS y, "
+             "c.position_z AS z, c.MovementType AS movement, t.name AS name, IFNULL(t.subname, '') AS subname, "
+             "t.faction AS faction, IF(c.npcflag <> 0, c.npcflag, t.npcflag) AS npcflag, t.type AS type, "
+             "t.unit_flags AS unit_flags, t.flags_extra AS flags_extra, "
+             "IFNULL((SELECT MAX(e.eventEntry) FROM game_event_creature e WHERE e.guid = c.guid), 0) AS event, "
+             "IFNULL((SELECT GROUP_CONCAT(CONCAT(ROUND(n.PositionX, 1), ',', ROUND(n.PositionY, 1)) "
+             "ORDER BY n.NodeId SEPARATOR ';') FROM creature_addon a JOIN waypoint_path_node n "
+             "ON n.PathId = a.path_id WHERE a.guid = c.guid), '') AS path "
+             "FROM creature c JOIN creature_template t ON t.entry = c.id "
+             "WHERE t.name IN ({names}) ORDER BY t.name, c.map, c.guid")
+
+
+def guide_targets(steps, maps: dict) -> dict[str, list[tuple]]:
+    """The guides' steps (rxpfloors.guide_steps; `maps` cityplaces.map_bounds', a point's continent) by target name:
+    {name: [(cont, x, y), ...]}, its steps' points. "Name::id" and "+Name" are the name."""
+    out: dict[str, list] = defaultdict(list)
+    for st in steps:
+        pts = [(maps[ui][0], round(x, 1), round(y, 1)) for ui, x, y in st["gotos"]]
+        for t in st["targets"]:
+            nm = re.sub(r"::\d+$", "", t.split("<<")[0]).strip().lstrip("+").strip()
+            if nm and not nm.isdigit():
+                out[nm] += [p for p in pts if p not in out[nm]]
+    return dict(out)
+
+
+def guide_sql(names) -> str:
+    """GUIDE_SQL for these names."""
+    return GUIDE_SQL.format(names=", ".join("'" + n.replace("\\", "\\\\").replace("'", "''") + "'"
+                                            for n in sorted(names)))
+
+
+def pick_guide_rows(rows: list[dict], targets: dict[str, list[tuple]], max_yd: float = GUIDE_YD):
+    """(rows kept, notes): of GUIDE_SQL's `rows`, for each point of a step that targets the NPC (`targets`,
+    guide_targets'), the spawn nearest it on its continent (a patrol: by its path's nearest node too) when within
+    `max_yd`. Notes [(name, kind, detail)]: "far" (none that near: the nearest's yards), "elsewhere" (no spawn on the
+    point's continent: an instance's), "patrol" (kept by its path), "no point" (its steps have none), "off the grid"
+    (GUIDE_OFF_GRID's, left out)."""
+    by = defaultdict(list)
+    notes = []
+    for r in rows:
+        if r["guid"] in GUIDE_OFF_GRID:
+            notes.append((r["name"], "off the grid", GUIDE_OFF_GRID[r["guid"]]))
+            continue
+        by[r["name"]].append(r)
+    keep = {}
+    for name in sorted(by):
+        pts = targets.get(name, [])
+        spawns = by[name]
+        if not pts:
+            notes.append((name, "no point", "no step that targets it has a point"))
+        for cont, x, y in pts:
+            best = None
+            for r in spawns:
+                if int(r["map"]) != (0 if cont == UNDERCITY else cont):
+                    continue
+                d = math.hypot(float(r["x"]) - x, float(r["y"]) - y)
+                dp = d
+                for node in (r.get("path") or "").split(";"):
+                    if node and node != "NULL":
+                        px, py = map(float, node.split(","))
+                        dp = min(dp, math.hypot(px - x, py - y))
+                if best is None or dp < best[0]:
+                    best = (dp, d, r)
+            if best is None:
+                notes.append((name, "elsewhere", "map " + ",".join(sorted({r["map"] for r in spawns}))))
+            elif best[0] > max_yd:
+                notes.append((name, "far", f"{best[0]:.0f} yd from ({x:.1f}, {y:.1f})"))
+            else:
+                if best[1] > max_yd:
+                    notes.append((name, "patrol", f"spawn {best[1]:.0f} yd, its path {best[0]:.0f} yd"))
+                keep[best[2]["guid"]] = best[2]
+    kept = sorted(keep.values(), key=lambda r: (r["name"], int(r["map"]), int(r["guid"])))
+    return kept, sorted(set(notes))
+
+
+def write_guide_rows(rows: list[dict], path: Path = GUIDE_FILE) -> None:
+    lines = ["\t".join(GUIDE_COLS)] + ["\t".join(str(r[k]) for k in GUIDE_COLS) for r in rows]
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def _add_guide(npcs, report, ft, alliance, horde, rows=None, undercity=None):
+    """GUIDE_FILE's NPCs into `npcs` (`"from": "server"`), by _left_out's rules but GUIDE_KEEP; an NPC already in
+    `npcs` is skipped whole (shipped already: the search's rules have it)."""
+    rows = rows if rows is not None else (server_rows(GUIDE_FILE) if GUIDE_FILE.exists() else [])
+    town = [(sl, sx, sy, n["side"]) for n in npcs.values() for sl, sx, sy, _ in n["spawns"]]
+    have = set(npcs)
+    for r in rows:
+        i = int(r["id"])
+        if r["guid"] in GUIDE_OFF_GRID:
+            report["guide: off the grid"] += 1
+            continue
+        if i in have:
+            report["guide: shipped already"] += 1
+            continue
+        m = int(r["map"])
+        f = ft.get(int(r["faction"]))
+        extra = int(r["flags_extra"])
+        t = {"Entry": r["id"], "Name": r["name"], "SubName": r["subname"] or "NULL", "NpcFlags": r["npcflag"],
+             "CreatureType": r["type"], "UnitFlags": r["unit_flags"],
+             "ExtraFlags": str((GUARD_FLAG if extra & SERVER_GUARD_FLAG else 0) | (extra & INVISIBLE))}
+        why = _left_out(t, f, {"guid": r["guid"], "MovementType": r["movement"]},
+                        {r["guid"]: int(r.get("event") or 0)}, alliance, horde)
+        if why and why not in GUIDE_KEEP:
+            report["guide: " + why] += 1
+            continue
+        x, y, z = (round(float(r[k]), 1) for k in ("x", "y", "z"))
+        level = UNDERCITY if m == 0 and z < UNDER_Z and undercity and undercity(x, y, z) else m
+        n = npcs.get(i)
+        if n is None:
+            flags = int(r["npcflag"])
+            svc = server_services(flags)
+            if "innkeeper" not in (r["name"] + " " + r["subname"]).lower():
+                svc = svc.replace("i", "")
+            n = npcs[i] = {"name": r["name"], "sub": r["subname"], "svc": svc,
+                           "trainer": server_trainer_kind(flags, r["subname"]), "side": side(f, alliance, horde),
+                           "spawns": [], "from": "server"}
+            if n["side"] == "B" and m != ISLE:
+                n["side"] = _town_side(town, level, x, y)
+        _moves(n, r["movement"])
+        if any(sl == level and math.hypot(sx - x, sy - y) <= SAME_YD for sl, sx, sy, _ in n["spawns"]):
+            report["same spot"] += 1
+            continue
+        n["spawns"].append((level, x, y, z))
+        report["guide"] += 1
+
+
+def patch_guide(text: str, ft: dict[int, dict] | None = None, rows=None, undercity=None) -> tuple[str, dict]:
+    """Data/Npcs.lua's `text` with GUIDE_FILE's NPCs added (_add_guide), without the dump: (text, report)."""
+    from .npcspots import parse_lua
+
+    ft = ft if ft is not None else faction_templates()
+    _, npcs = parse_lua(text)
+    report: dict[str, int] = defaultdict(int)
+    _add_guide(npcs, report, ft, ft[ALLIANCE_FT], ft[HORDE_FT], rows=rows,
+               undercity=undercity if undercity is not None else _undercity())
+    return lua_text(npcs), dict(report)
 
 
 def _left_out(t, f, s, events, alliance, horde) -> str | None:

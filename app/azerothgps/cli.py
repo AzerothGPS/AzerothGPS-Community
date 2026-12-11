@@ -1467,6 +1467,8 @@ def cmd_npcs(args) -> int:
 
     from . import npcspots
 
+    if args.guide_sql or args.guide_spawns or args.patch:
+        return _npcs_guide(args)
     npcs, rep = build(data_dir())
     spawns = sum(len(n["spawns"]) for n in npcs.values())
     print(f"{len(npcs)} NPCs, {spawns} spawns; left out: " +
@@ -1479,6 +1481,41 @@ def cmd_npcs(args) -> int:
     if args.write:
         FILE.write_text(lua_text(npcs), encoding="utf-8", newline="\n")
         print(f"wrote {FILE} ({FILE.stat().st_size // 1024} KB)")
+    return 0
+
+
+def _npcs_guide(args) -> int:
+    """`agps npcs --guide-sql / --guide-spawns FILE / --patch`: the NPCs RestedXP's steps target that the search's data
+    leaves out (npcs.py's GUIDE_FILE, item 279)."""
+    from . import npcs as NP
+    from .cityplaces import map_bounds
+    from .rxpfloors import DEFAULT_RXP, guide_steps
+
+    rxp = Path(args.rxp) if args.rxp else DEFAULT_RXP
+    maps = map_bounds()
+    targets = NP.guide_targets(guide_steps(rxp, maps), maps)
+    if args.guide_sql:  # (the targets neither Data/Npcs.lua nor Data/Mobs.lua names)
+        known = set()
+        for f in (NP.FILE, NP.FILE.parent / "Mobs.lua"):
+            known |= {m.group(1).lower() for m in re.finditer(r"^\d+\|([^|]+)\|", f.read_text(encoding="utf-8"),
+                                                              re.M)}
+        print(NP.guide_sql(n for n in targets if n.lower() not in known))
+        return 0
+    if args.guide_spawns:
+        rows = NP.server_rows(Path(args.guide_spawns))
+        kept, notes = NP.pick_guide_rows(rows, targets)
+        asked = set(args.names or ())
+        for name, kind, detail in notes:
+            print(f"{kind}: {name}" + (f" ({detail})" if detail else ""))
+        if asked:
+            for name in sorted(asked - {r["name"] for r in rows}):
+                print(f"no spawn in the database: {name}")
+        NP.write_guide_rows(kept)
+        print(f"{len(kept)} spawn(s) of {len({r['id'] for r in kept})} NPC(s) into {NP.GUIDE_FILE}")
+    if args.patch:
+        text, rep = NP.patch_guide(NP.FILE.read_text(encoding="utf-8"))
+        NP.FILE.write_text(text, encoding="utf-8", newline="\n")
+        print(", ".join(f"{v} {k}" for k, v in sorted(rep.items())) + f"; wrote {NP.FILE}")
     return 0
 
 
@@ -2490,6 +2527,13 @@ def main(argv: list[str] | None = None) -> int:
 
     sp = sub.add_parser("npcs", help="every friendly NPC, for the search (Data/Npcs.lua)")
     sp.add_argument("--write", action="store_true")
+    sp.add_argument("--guide-sql", action="store_true", help="print the query for the NPCs RestedXP's steps target "
+                    "that the data lacks (run it read-only on the world database; its output for --guide-spawns)")
+    sp.add_argument("--guide-spawns", metavar="TSV", help="pick those near the steps into app/azerothgps/data/"
+                    "guide_npcs.tsv (the query's tab-separated output)")
+    sp.add_argument("--names", nargs="*", help="--guide-spawns: the names asked for (those the database lacks listed)")
+    sp.add_argument("--patch", action="store_true", help="put guide_npcs.tsv's NPCs in Data/Npcs.lua (no dump needed)")
+    sp.add_argument("--rxp", help="the RestedXP addon folder (default the WoW Forever client's)")
     sp.set_defaults(fn=cmd_npcs)
 
     sp = sub.add_parser("mobs", help="every enemy mob, for the search (Data/Mobs.lua), and the elite areas routes avoid "

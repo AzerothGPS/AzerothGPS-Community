@@ -23,6 +23,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
 - Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
 - Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
+- Guide steps that say to target an NPC with nothing to say (a Lazy Peon, Narm Faulk, a Deathguard or Mountaineer) now find that NPC for the Target button.
 - RestedXP steps that name an NPC to target now target that NPC, not whoever stands nearest the step (Craven Drok, not Mirket, in Orgrimmar), and use NPCs you have talked to.
 - Booty Bay: the faint line shown while a route is worked out no longer draws a swim across the town or a height strip.
 - Sharing a map pin or a stop in chat sends its zone and coordinates too, so it's never just "Map Pin Location"; AzerothGPS users can click them to add a stop.
