@@ -228,6 +228,39 @@ def station_items(items: list[dict]) -> list[dict]:
     return out
 
 
+def guide_npcs(subs: list[dict]) -> list[dict]:
+    """The guides' NPCs our data misses (1.4.11, item 279: the addon's "g" records), one row per name and continent:
+    {name, cont, kind ("seen" once a volunteer targeted or talked to it, else "far" or "missing"), id, x, y (the
+    guide's point), nx, ny, nz, prec (its real spot, the most precise), map, sub, guide, count, uploads}. Listed for the
+    NPC data to be filled in (a backfill from the server's world database for the ones never seen), never shipped:
+    a seen one's spot ships from its own sighting ("n")."""
+    rows: dict[tuple, dict] = {}
+    for s in subs:
+        for r in s["typed"].get("g", []):
+            name = (r.get("name") or "").strip()
+            if not name:
+                continue
+            k = (name.lower(), r.get("cont"))
+            row = rows.setdefault(k, {"name": name, "cont": r.get("cont"), "kind": r.get("kind"), "id": None,
+                                      "x": r.get("x"), "y": r.get("y"), "nx": None, "ny": None, "nz": None,
+                                      "prec": None, "map": r.get("map"), "sub": r.get("sub"), "guide": r.get("guide"),
+                                      "count": 0, "uploads": 0})
+            row["count"] += r.get("n") or 1
+            row["uploads"] += 1
+            if r.get("id") and not row["id"]:
+                row["id"] = r["id"]
+            if r.get("nx") is not None and (row["prec"] is None or (r.get("prec") or 100) < row["prec"]):
+                row.update(nx=r["nx"], ny=r.get("ny"), nz=r.get("nz"), prec=r.get("prec") or 100, kind="seen",
+                           id=r.get("id") or row["id"])
+            elif row["kind"] != "seen" and r.get("kind") == "far":
+                row["kind"] = "far"
+            for f in ("map", "sub", "guide"):
+                if row[f] is None and r.get(f) is not None:
+                    row[f] = r[f]
+    order = {"missing": 0, "far": 1, "seen": 2}
+    return sorted(rows.values(), key=lambda r: (order.get(r["kind"], 3), -r["count"], r["name"].lower()))
+
+
 def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> dict:
     """One find: {cat: ship_npc|ship_station|held|look|listed|never|pending, why: [...], ident, payload}."""
     cont = g[0]["cont"]
@@ -873,7 +906,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
            "need": need, "finds": finds, "flips": flip_rows, "known": len(known_groups),
            "known_records": sum(len(g) for g in known_groups), "reports": new_reports, "issues": issues,
            "shipped": shipped_now, "shipped_homes": homes_now, "changed": changed, "bullet": bullet, "notes": notes,
-           "added": added, "vendors_note": vendors_note}
+           "added": added, "vendors_note": vendors_note, "guide_npcs": guide_npcs(subs)}
     res["text"] = summary(res)
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -1004,6 +1037,24 @@ def summary(res: dict) -> str:
         L.append("Nothing new.")
     if len(res["flips"]) > len(new_flips):
         L += ["", f"Seen before: {len(res['flips']) - len(new_flips)}."]
+    L.append("")
+
+    gn = res.get("guide_npcs") or []
+    L += ["## Guide NPCs our data misses", ""]
+    if gn:
+        L.append("Guide steps that named an NPC our data has nowhere near (missing) or farther off (far); seen: a "
+                 "volunteer then targeted or talked to it. Fill these in (a backfill from the server's world database "
+                 "for the missing ones).")
+        L.append("")
+        for g in gn:
+            where = f"{g['cont']}, {g['x']:.1f}, {g['y']:.1f}" + (f", {g['sub']}" if g.get("sub") else "")
+            real = (f"; seen at {g['nx']:.1f}, {g['ny']:.1f} (within {g['prec']} yd)"
+                    if g.get("nx") is not None and g.get("ny") is not None else "")
+            ident = f" ({g['id']})" if g.get("id") else ""
+            L.append(f"- {g['kind']}: {g['name']}{ident}, guide point {where}{real}, {g['count']}x in "
+                     f"{g['uploads']} upload(s)")
+    else:
+        L.append("Nothing new.")
     L.append("")
 
     L += ["## Problem reports", ""]

@@ -213,7 +213,7 @@ end
 -- record of that length still reads (an older addon's), and a Collector that didn't say it reads the new ones
 -- (V.FORMAT in its announcement) is handed the old form of "n" and no "i" or "v".
 V.HEADER, V.HEADER2 = "AGPSC1\n", "AGPSC2\n"
-V.FORMAT = 2
+V.FORMAT = 3 -- (3: reads the guide NPCs' "g", 1.4.11)
 V.LIST_MAX = 160
 V.TYPES = {
   -- an NPC's sighting (Volunteers.lua's V.Sight, 1.4.6's spots, Kooki3z 2026-12-02): as the plain records above with
@@ -244,8 +244,16 @@ V.TYPES = {
     "qo:q?", "qt:q?", "lmin:l?", "lmax:l?", "ctype:s?", "first:n", "last:n", "n:n" } },
   -- what a vendor sells, one per id (1.4.8: the merchant window's items, VENDOR_MAX)
   v = { tbl = "vendors", since = 2, fields = { "id:n", "name:s", "items:q", "first:n", "last:n", "n:n" } },
+  -- a guide's NPC our data misses (1.4.11, item 279: Nav.lua's N.GuideTargetMiss, Volunteers.lua's V.GuideMiss): the
+  -- name the guide said to target, "missing" (none of that name near its point) or "far" (ours farther than its
+  -- point), "seen" once the player targeted or talked to it here; the guide's point and map, its creature id when
+  -- known, and its real spot (nx, ny, nz) with that sighting's precision; the guide ("rxp"), the subzone. Never the
+  -- player's own anything. For the review's list of NPCs to fill in, never shipped as it is (the spot ships from the
+  -- sighting, "n")
+  g = { tbl = "guidenpcs", since = 3, fields = { "kind:k", "id:n?", "cont:i", "x:c", "y:c", "map:n?", "nx:c?", "ny:c?",
+    "nz:c?", "prec:p?", "first:n", "last:n", "n:n", "name:s", "guide:k?", "sub:s?" } },
 }
-V.TYPE_ORDER = { "o", "u", "l", "f", "i", "v" }
+V.TYPE_ORDER = { "o", "u", "l", "f", "i", "v", "g" }
 for _, t in pairs(V.TYPES) do
   t.spec = {}
   for i, f in ipairs(t.fields) do
@@ -357,6 +365,9 @@ function V.KeyOf(t, r)
   local C = V.CELL_YD
   if t == "n" then return V.SightKey(r.id, r.cont, r.x, r.y, r.level) end
   if t == "i" or t == "v" then return tostring(r.id) end -- (one per NPC)
+  if t == "g" then -- (one per name and the guide point's cell)
+    return string.format("%s:%s:%s:%s", Clean(r.name):lower(), tostring(r.cont), Cell(r.x, C), Cell(r.y, C))
+  end
   if t == "o" then
     return string.format("%s:%s:%s:%s", r.kind, tostring(r.cont), r.x and Cell(r.x, C) or Clean(r.name), Cell(r.y, C))
   elseif t == "u" then
@@ -467,6 +478,22 @@ V.MERGE.i = function(have, r)
   if (r.first or math.huge) < (have.first or math.huge) then have.first = r.first end
   if changed and (r.last or 0) > (have.last or 0) then have.last = r.last end
   have.n = math.max(have.n or 1, r.n or 1)
+  return changed
+end
+-- A guide's NPC: counted, and its real spot the most precise seen (then "seen", its id with it). True when it changed.
+V.MERGE.g = function(have, r)
+  local changed = false
+  if (r.first or math.huge) < (have.first or math.huge) then have.first = r.first end
+  if (r.last or 0) > (have.last or 0) then have.last = r.last end
+  have.n = math.max(have.n or 1, r.n or 1)
+  if r.nx and r.ny and (have.nx == nil or (r.prec or 100) < (have.prec or 100)) then
+    have.nx, have.ny, have.nz, have.prec, have.kind, changed = r.nx, r.ny, r.nz, r.prec, "seen", true
+  end
+  if r.id and have.id ~= r.id then have.id, changed = r.id, true end
+  if have.kind ~= "seen" and r.kind and have.kind ~= r.kind then have.kind, changed = r.kind, true end
+  for _, k in ipairs({ "map", "guide", "sub" }) do
+    if have[k] == nil and r[k] ~= nil then have[k] = r[k] end
+  end
   return changed
 end
 -- A vendor's stock: the newer list wins. True when it changed.
@@ -1016,7 +1043,8 @@ function V.HandOff(to)
   local store = V.Store()
   local tag, c = V.Tag(to), V.collectors[to]
   local up = c and c.u or false
-  local legacy = not (c and (c.f or 1) >= 2) -- (a 1.4.7 Collector: the old "n", no "i" or "v")
+  local fmt = c and c.f or 1
+  local legacy = fmt < 2 -- (a 1.4.7 Collector: the old "n", no "i" or "v")
   local now = GetTime()
   local hour = math.floor(now / 3600)
   local sh = sentHour[to]
@@ -1025,7 +1053,7 @@ function V.HandOff(to)
   if most <= 0 then return nil end
   -- (nothing changed since it last had nothing for this one: not looked through again)
   local e = emptyAt[to]
-  if e and e.v == V.changed and e.up == up and e.role == V.Role() and e.legacy == legacy then return nil end
+  if e and e.v == V.changed and e.up == up and e.role == V.Role() and e.fmt == fmt then return nil end
   local me = V.MyTag()
   -- (the NPC records, then the typed ones: objects, NPCs worth their own line, links, flips)
   local tables = { { "records", store.records } }
@@ -1037,7 +1065,7 @@ function V.HandOff(to)
   local bytes, full = 0, false
   for _, tt in ipairs(tables) do
     local newType = tt[3] and V.TYPES[tt[3]].since
-    if not (legacy and newType) then
+    if not (newType and fmt < newType) then -- (a type newer than the Collector reads: kept for another)
       for k, r in pairs(tt[2]) do
         if V.ShareOk(r, tt[3], tag, up) and not V.SkipRecord(r, tt[3]) then -- (the player's own and, a Collector's, what it merged; 1.4.7: never a skipped NPC's)
           if tt[3] then r.t = r.t or tt[3] end
@@ -1055,7 +1083,7 @@ function V.HandOff(to)
   end
   if c then c.last = now end
   if not list[1] then
-    emptyAt[to] = { v = V.changed, up = up, role = V.Role(), legacy = legacy }
+    emptyAt[to] = { v = V.changed, up = up, role = V.Role(), fmt = fmt }
     return nil
   end
   sh.count = sh.count + #list

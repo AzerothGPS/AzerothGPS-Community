@@ -184,6 +184,38 @@ function X.StepText(e)
   return str(s.text)
 end
 
+-- Whom the step says to target (RestedXP's `.target Craven Drok`: its elements' `targets`, names or creature ids), else
+-- the friendly NPCs its text names in RestedXP's own color tag ("|cRXP_FRIENDLY_Craven|r"): { name or id, ... }, or
+-- nil. Nav's N.InsertStop puts the step at that NPC only, never the nearest other (item 279).
+function X.Targets(s)
+  local out, seen = {}, {}
+  local function add(v)
+    if type(v) == "number" then v = tostring(v) end
+    if type(v) ~= "string" then return end
+    v = v:gsub("^%s+", ""):gsub("%s+$", "")
+    if v ~= "" and not seen[v:lower()] and #out < 8 then seen[v:lower()], out[#out + 1] = true, v end
+  end
+  local els = type(s) == "table" and type(s.elements) == "table" and s.elements or {}
+  for _, f in ipairs(els) do
+    if type(f) == "table" and f.tag == "target" then
+      for _, v in ipairs(type(f.targets) == "table" and f.targets or type(f.unitlist) == "table" and f.unitlist or {}) do
+        add(v)
+      end
+    end
+  end
+  if out[1] then return out end
+  for _, f in ipairs(els) do
+    if type(f) == "table" then
+      for _, t in ipairs({ f.text, f.rawtext, f.tooltipText }) do
+        if type(t) == "string" then
+          for nm in t:gmatch("|cRXP_FRIENDLY_(.-)|r") do add(nm) end
+        end
+      end
+    end
+  end
+  return out[1] and out or nil
+end
+
 -- The stop's name: the step's text (Nav's N.StepText: its markup taken out, cut), else "RestedXP: Step n"; the guide's
 -- line ("RestedXP, step 89"); the whole text (to find its NPC by).
 function X.Name(e)
@@ -227,7 +259,7 @@ function X.Ahead(e, n)
           local cont = X.Cont(p)
           local name, label, full = X.Name(p)
           out[#out + 1] = { x = p.wy, y = p.wx, cont = cont, z = X.Height(p, cont), name = name, guide = label,
-            npcText = full, key = X.Key(p) }
+            npcText = full, npcTargets = X.Targets(t), key = X.Key(p) }
           break
         end
       end
@@ -330,7 +362,7 @@ function X.Tick()
     local cont = X.Cont(e)
     local name, guide, full = X.Name(e)
     N.InsertStop({ x = e.wy, y = e.wx, z = X.Height(e, cont), cont = cont, name = name, guide = guide, npcText = full,
-      rxp = key, guideStep = X.StepId(e), guideQuests = X.Quests(e) }, 1, true)
+      npcTargets = X.Targets(e.step), rxp = key, guideStep = X.StepId(e), guideQuests = X.Quests(e) }, 1, true)
   end
   X.lastKey = key
   local GA = ns.GuideAhead

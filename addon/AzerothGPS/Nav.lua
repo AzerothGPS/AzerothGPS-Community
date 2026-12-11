@@ -256,6 +256,7 @@ local function Copy(d)
     noHeight = d.noHeight, -- (a spot of Questie's data, no height of its own: its height guessed, QuestieData.lua)
     shop = d.shop, -- (a Shopping List vendor's: the list's items it's for, ShoppingRoute.lua)
     npcId = d.npcId, npcName = d.npcName, -- (an NPC's from the search or its pin: its creature id and name, the Target button's)
+    npcTarget = d.npcTarget, -- (a guide's NPC by its name alone, none of our lists having it: N.InsertStop)
     listed = d.listed, -- (a trip in its listed order's, N.keepOrder)
     avoidJumps = d.avoidJumps, -- (its leg's jumps avoided: "spell" or "all", N.AvoidLegJumps)
     avoidSwim = d.avoidSwim, -- (its leg's swimming avoided, N.AvoidLegSwim)
@@ -2228,6 +2229,35 @@ end
 
 -- Put a stop in at place `at` (1: the next one; RestedXP.lua's step). Not asked about zones too high (a guide's step).
 N.GUIDE_NPC_Z = 5 -- (a guide step's NPC: within this of the step's own height, when it has one)
+-- A guide step's named NPC (`targets`, RestedXP's `.target`) our data has nowhere near its point (`t` nil: none of that
+-- name within Layers.GUIDE_TARGET_YD) or not at it (`t` farther than GUIDE_NPC_YD: our spot is off, or it walks about):
+-- kept for this session (`N.guideMisses`, by name: the debug report's) and handed to the data volunteers
+-- (Volunteers.lua's V.GuideMiss: only while volunteering, the opt-in), so the real spot, once the player targets or
+-- talks to it, goes in with the next upload and the review ships it (item 279, Kooki3z 2026-12-10: "make sure we are
+-- getting NPC info for these out in updates so targeting and routing to them ends up correcting itself over time").
+N.guideMisses = {}
+function N.GuideTargetMiss(c, targets, t)
+  local Lay = ns.Layers
+  if t and t.d <= (Lay and Lay.GUIDE_NPC_YD or 10) then return nil end
+  local name = (t and t.name) or c.npcName
+  if type(name) ~= "string" or name == "" then
+    local first = targets and targets[1]
+    name = first ~= nil and tostring(first) or nil
+  end
+  if not name then return nil end
+  local kind = t and "far" or "missing"
+  local key = name:lower()
+  local m = N.guideMisses[key]
+  if not m then
+    m = { name = name, n = 0 }
+    N.guideMisses[key] = m
+  end
+  m.kind, m.id, m.cont, m.x, m.y, m.n = kind, t and t.id or m.id, c.cont, c.x, c.y, m.n + 1
+  if ns.Volunteers and ns.Volunteers.GuideMiss then
+    pcall(ns.Volunteers.GuideMiss, kind, name, t and t.id, c.cont, c.x, c.y, c.rxp and "rxp" or nil)
+  end
+  return m
+end
 function N.InsertStop(d, at, force)
   if Locked(force) then return false end
   if #N.stops >= N.MAX_STOPS then return false end
@@ -2239,11 +2269,34 @@ function N.InsertStop(d, at, force)
   -- that NPC's, for the Target button; Layers.AttachNpc)
   if (c.rxp or c.zygor or c.polestar or c.questify or c.apr or c.openxp or c.flowup or c.guidelime or c.dugi or c.guideAhead) and ns.Layers and ns.Layers.AttachNpc then
     local Lay = ns.Layers
-    local n = Lay.GuideNpc and c.x and c.cont and Lay.GuideNpc(c.cont, c.x, c.y, npcText or c.name)
+    local targets = type(d.npcTargets) == "table" and d.npcTargets[1] and d.npcTargets or nil -- (not kept on the stop)
+    local n
+    if targets and Lay.GuideTargetNpc then
+      -- (the guide says whom to target, RestedXP's `.target`: only that NPC, never the nearest other; item 279,
+      -- Layers.GuideTargetNpc. Not found near: the step's own point, the Target button by the name alone, and the
+      -- miss noted for the data volunteers' review, N.GuideTargetMiss)
+      local t = c.x and c.cont and Lay.GuideTargetNpc(c.cont, c.x, c.y, targets)
+      if t and t.d <= Lay.GUIDE_NPC_YD then
+        n = t
+      elseif t then
+        c.npcId, c.npcName = t.id, t.name
+      else
+        local first = targets[1]
+        c.npcName = type(first) == "string" and not first:find("^%d+$") and first or nil
+        c.npcTarget = c.npcName and true or nil -- (GPSFrame's Target button: by its name, no creature id known)
+      end
+      N.GuideTargetMiss(c, targets, t)
+    else
+      n = Lay.GuideNpc and c.x and c.cont and Lay.GuideNpc(c.cont, c.x, c.y, npcText or c.name)
+    end
     -- (not one on another floor than the step's own known height: a guard on the walk over Undercity's Royal Quarter)
-    if n and n.z and not (c.z and math.abs(n.z - c.z) > N.GUIDE_NPC_Z) then
+    if targets and not n then
+      -- (its NPC set above, or none known: nothing else looked for)
+    elseif n and n.z and not (c.z and math.abs(n.z - c.z) > N.GUIDE_NPC_Z) then
       c.x, c.y, c.z, c.npcId, c.npcName = n.x, n.y, n.z, n.id, n.name
       if Geo.Base(n.cont) == Geo.Base(c.cont) then c.cont = n.cont end -- (down in Undercity: its level)
+    elseif targets then
+      c.npcId, c.npcName = n.id, n.name -- (the guide's NPC on another floor, or its height unknown: the point stays)
     else
       Lay.AttachNpc(c, npcText or c.name, true)
     end

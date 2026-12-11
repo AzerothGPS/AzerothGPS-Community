@@ -2516,6 +2516,69 @@ function Lay.GuideNpc(level, x, y, text)
   if hasText and Lay.TextNamesNpc(level, text) then return nil end
   return Lay.NpcNear(level, x, y, Lay.GUIDE_NPC_YD, nil, true)
 end
+-- A guide step that says whom to target (1.4.11, item 279, Kooki3z 2026-12-10 in Orgrimmar: RestedXP's "Talk to
+-- Craven" step, `.target Craven Drok`, put the Target button on Mirket, the NPC nearest its point, 1.5 yd away; Craven
+-- patrols the Cleft of Shadow 23 yd off): `targets` the names (or creature ids) the guide gives. Only an NPC of one of
+-- them is that step's, never the nearest other: the one nearest the step's point within GUIDE_TARGET_YD on its
+-- continent, from every NPC list we have, the same ones the search reads: the shipped spawns (Data/Npcs.lua, the
+-- volunteers' finds merged in each update), every spot the player talked to one at (ns.db.npcs, a shipped NPC's
+-- too: where it really stands now), and the volunteer sightings kept this install (AzerothGPS_Collected, only while
+-- volunteering). A name matches whole ("Craven Drok") or as its first words ("Craven"). { id, name, cont, x, y, z,
+-- d (yards from the point), src ("shipped", "talked", "seen") } or nil (none of them known: the step keeps its point,
+-- the Target button targets the name).
+Lay.GUIDE_TARGET_YD = 150
+function Lay.GuideTargetNpc(level, x, y, targets)
+  if not (level and x and y and type(targets) == "table" and targets[1]) then return nil end
+  local base = Geo.Base(level)
+  local names, ids = {}, {}
+  for _, t in ipairs(targets) do
+    if type(t) == "number" then ids[t] = true
+    elseif type(t) == "string" and t ~= "" then
+      if t:find("^%d+$") then ids[tonumber(t)] = true else names[#names + 1] = t:lower() end
+    end
+  end
+  local function wanted(id, nm)
+    if id and ids[id] then return true end
+    if type(nm) ~= "string" then return false end
+    nm = nm:lower()
+    for _, w in ipairs(names) do
+      if nm == w or nm:sub(1, #w + 1) == w .. " " then return true end
+    end
+    return false
+  end
+  local best
+  local function try(id, nm, lv, sx, sy, sz, src)
+    if not (lv and sx and sy) or Geo.Base(lv) ~= base then return end
+    local d = math.sqrt((sx - x) ^ 2 + (sy - y) ^ 2)
+    if d > Lay.GUIDE_TARGET_YD or (best and best.d <= d) then return end
+    best = { id = id, name = nm, cont = lv, x = sx, y = sy, z = sz, d = d, src = src }
+  end
+  local list, byId = Lay.ShippedNpcs()
+  for _, n in ipairs(list) do
+    local nm = ns.NpcName and ns.NpcName(n.id, n.name) or n.name
+    if wanted(n.id, nm) or wanted(n.id, n.name) then
+      local sp = n.spawns
+      for i = 1, #sp - 3, 4 do try(n.id, nm, sp[i], sp[i + 1], sp[i + 2], sp[i + 3], "shipped") end
+    end
+  end
+  for id, n in pairs(NpcDB() or {}) do
+    if type(id) == "number" and type(n) == "table" and not n.imported and wanted(id, n.name) then
+      local nm = byId[id] and (ns.NpcName and ns.NpcName(id, byId[id].name) or byId[id].name) or n.name
+      try(id, nm, n.cont, n.x, n.y, n.z, "talked")
+      for _, s in ipairs(n.spots or {}) do try(id, nm, s.cont, s.x, s.y, s.z, "talked") end
+    end
+  end
+  local col = rawget(_G, "AzerothGPS_Collected")
+  local recs = type(col) == "table" and type(col.records) == "table" and col.records
+  if recs and ns.Volunteers and ns.Volunteers.On and ns.Volunteers.On() then
+    for _, r in pairs(recs) do
+      if type(r) == "table" and (r.t == nil or r.t == "n") and tonumber(r.id) and wanted(tonumber(r.id), r.name) then
+        try(tonumber(r.id), r.name, r.cont, r.x, r.y, r.z, "seen")
+      end
+    end
+  end
+  return best
+end
 -- True when `text` names an NPC on `level`'s continent (a shipped one's or one talked to's name, as a whole word or
 -- words in it: "Go to Executor Zygand"; names under TEXT_NPC_MIN_LEN letters never count, "Al" in "Alliance").
 Lay.TEXT_NPC_MIN_LEN = 3

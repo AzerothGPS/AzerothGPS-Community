@@ -127,6 +127,12 @@ TYPES = {
                       "lmax:l?", "ctype:s?", "first:n", "last:n", "n:n"]),
     # what a vendor sells, one per id (1.4.8: the merchant window's item ids)
     "v": ("vendors", ["id:n", "name:s", "items:q", "first:n", "last:n", "n:n"]),
+    # a guide's NPC our data misses (1.4.11, item 279): "missing" (none of that name near the guide's point), "far"
+    # (ours farther off) or "seen" (the player then targeted or talked to it: its real spot nx, ny, nz within prec);
+    # the guide's point and map, its creature id when known, the guide ("rxp"), the subzone. Listed by the review for
+    # the NPC data to be filled in; never shipped as it is (the spot ships from its sighting, "n")
+    "g": ("guidenpcs", ["kind:k", "id:n?", "cont:i", "x:c", "y:c", "map:n?", "nx:c?", "ny:c?", "nz:c?", "prec:p?",
+                        "first:n", "last:n", "n:n", "name:s", "guide:k?", "sub:s?"]),
 }
 # A type's field count before 1.4.8 (an older addon's record of that length still reads, the newer fields empty):
 # "n" gained fg (the NPC's faction) and pf (the reporter's), the audit's C2.
@@ -227,7 +233,7 @@ def read_typed(path: Path) -> tuple[str, dict[str, list[dict]]]:
 # exactly one tag: then that tag is its reporter's (a volunteer's own record gets their tag as it's handed on, while
 # their own app may have uploaded it untagged before), so one player isn't counted twice, by install and by tag.
 _SIG_FIELDS = {"n": ("id",), "o": ("kind",), "u": ("kind", "id"), "l": ("kind", "c1", "c2"), "f": (), "i": ("id",),
-               "v": ("id",)}
+               "v": ("id",), "g": ("name",)}
 
 
 def _sig(t: str, r: dict) -> tuple:
