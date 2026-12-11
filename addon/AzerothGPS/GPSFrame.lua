@@ -13229,6 +13229,7 @@ function G.ApplyNavMouse()
   local through = G.NavLocked()
   navPanel:EnableMouse(G.navDetached == true and not through) -- (on the map it takes no mouse: the map under it drags)
   if through and navPanel.EnableMouseWheel then navPanel:EnableMouseWheel(false) end
+  G.ApplyStepsWheel()
   if through == (G.navThrough == true) then return end
   G.navThrough = through or nil
   -- (unlocked on the map while the map's click-through is on: left to that, which gives them back when it ends)
@@ -13562,6 +13563,115 @@ function G.WorkingDotsTick()
   end
 end
 
+-- A long list of steps scrolls (1.4.11, Kooki3z: "make the window scrollable if past this spot on expanded list like
+-- the quest preview does"): the panel on the map ends a little above the map's bottom controls (Clear Route, the
+-- height profile strip, the bottom row of map buttons), detached above the screen's bottom (a panel sized by its corner
+-- keeps its own fit, G.FitNavPanel). Past that, the steps show as many whole lines as fit and the wheel over the panel
+-- scrolls them (STEPS_WHEEL_LINES a notch, about the quest panel's QP.WHEEL_STEP), never zooming the map. Opened, and
+-- each time a stop is reached (the list one shorter), it starts at the top: step 1 is the stop being driven to. A list
+-- that fits is laid out as before.
+G.STEPS_FLOOR_GAP = 6 -- (UI units: above the bottom controls)
+G.STEPS_WHEEL_LINES = 3
+G.STEPS_MIN_LINES = 3 -- (the fewest shown, however little room is left)
+-- A shown frame's top (`hidden`: hidden or not), in screen units; nil when it's hidden or not laid out.
+function G.ScreenTop(f, hidden)
+  if not (f and f.GetTop and (hidden or (f.IsShown and f:IsShown()))) then return nil end
+  local t = f:GetTop()
+  if type(t) ~= "number" then return nil end
+  return t * (f.GetEffectiveScale and f:GetEffectiveScale() or 1)
+end
+-- How tall the panel may be (its own units) down to the bottom controls (detached: the screen's bottom), or nil while
+-- it isn't laid out.
+function G.NavRoomDown()
+  if not navPanel then return nil end
+  local top = G.ScreenTop(navPanel)
+  if not top then return nil end
+  local es = navPanel:GetEffectiveScale() or 1
+  if es <= 0 then es = 1 end
+  local floor = 0
+  if not G.navDetached then
+    local home = G.navHome
+    local hb = home and home.GetBottom and home:GetBottom()
+    local hs = home and home.GetEffectiveScale and home:GetEffectiveScale() or 1
+    if type(hb) == "number" then
+      floor = hb * hs
+      local row = G.BottomRowTop and G.BottomRowTop()
+      if row then floor = math.max(floor, (hb + row) * hs) end
+    end
+    -- (Clear Route's spot even while it's hidden, following the player: the list doesn't jump as it comes and goes)
+    for i, f in ipairs({ G.routeButton or false, G.mx and G.mx.strip or false }) do
+      local t = f and G.ScreenTop(f, i == 1)
+      if t and t < top then floor = math.max(floor, t) end
+    end
+  end
+  return (top - floor) / es - G.STEPS_FLOOR_GAP
+end
+-- The steps' text `steps` laid out on the panel (not sized by its corner), the quest rows `rowsH` under them: past the
+-- room (G.NavRoomDown), a window of whole lines (G.stepsAllText, G.stepsFit, scrolled by G.stepsScroll) and the
+-- height it takes; else nil, the text as it is.
+function G.FitScrollSteps(steps, rowsH)
+  local was = G.stepsAllText ~= nil
+  G.stepsAllText, G.stepsFit = nil, nil
+  local room = steps ~= "" and G.NavRoomDown()
+  local lines = room and G.SplitLines(steps) or {}
+  local sl, sp = G.NavLineH(stepsText), G.NAV_STEPS_SPACING
+  local stepRoom = room and (room - (tonumber(navText:GetStringHeight()) or 0) - G.NAV_PAD_H - G.NAV_STEPS_GAP - rowsH)
+  local need = #lines * (sl + sp) - sp
+  local measured = tonumber(stepsText:GetStringHeight()) or 0
+  if not room or math.max(need, measured) <= stepRoom or #lines <= G.STEPS_MIN_LINES then
+    if was then G.stepsScroll = 0 end
+    return nil
+  end
+  local fit = math.max(G.STEPS_MIN_LINES, math.floor((stepRoom + sp) / (sl + sp)))
+  if fit >= #lines then return nil end
+  if not was or #lines ~= G.stepsScrollN then G.stepsScroll = 0 end -- (opened, or a stop reached: from the top)
+  G.stepsScrollN = #lines
+  G.stepsAllText, G.stepsFit = lines, fit
+  G.ShowStepsWindow()
+  -- (lines wrapped in a narrow panel: fewer, by the client's own measure once settled)
+  local settled = G.NavLayoutSettled()
+  while settled and fit > G.STEPS_MIN_LINES do
+    local mh = tonumber(stepsText:GetStringHeight()) or 0
+    if mh <= stepRoom or mh > fit * (sl + sp) * 4 then break end
+    fit = fit - 1
+    G.stepsFit = fit
+    G.ShowStepsWindow()
+  end
+  local h = fit * (sl + sp) - sp
+  local mh = settled and tonumber(stepsText:GetStringHeight()) or 0
+  if mh > h and mh <= h * G.NAV_MEASURE_TRUST then h = mh end
+  return h
+end
+-- The window of the steps' lines at G.stepsScroll (kept between the top and the last line shown at the bottom).
+function G.ShowStepsWindow()
+  local lines, fit = G.stepsAllText, G.stepsFit
+  if not (lines and fit) then return end
+  G.stepsScroll = math.max(0, math.min(#lines - fit, G.stepsScroll or 0))
+  local out = {}
+  for i = 1, fit do out[i] = lines[G.stepsScroll + i] end
+  stepsText:SetText(table.concat(out, "\n"))
+end
+-- The steps scrolled `n` lines (down positive). False when the list isn't scrolling.
+function G.ScrollSteps(n)
+  if not (G.stepsAllText and navPanel and navPanel:IsShown() and stepsText:IsShown()) then return false end
+  G.stepsScroll = (G.stepsScroll or 0) + n
+  G.ShowStepsWindow()
+  return true
+end
+-- The wheel (`delta`) over the panel with its steps scrolling: scrolled, true (the map isn't zoomed).
+function G.StepsWheel(delta)
+  if not (G.stepsAllText and navPanel and navPanel:IsMouseOver()) then return false end
+  return G.ScrollSteps(-delta * G.STEPS_WHEEL_LINES)
+end
+-- Detached, the panel takes the wheel itself while its steps scroll (else the wheel is the game's, as before).
+function G.ApplyStepsWheel()
+  if not (navPanel and navPanel.EnableMouseWheel) then return end
+  local on = G.navDetached == true and G.stepsAllText ~= nil and not G.NavLocked()
+  if not on and not G.navWheelOn then return end -- (never had it: left as it is)
+  G.navWheelOn = on or nil
+  navPanel:EnableMouseWheel(on)
+end
+
 function G.UpdateNavPanel(px, py, cont, hidden, route, dest)
   local st = S()
   local status
@@ -13603,6 +13713,8 @@ function G.UpdateNavPanel(px, py, cont, hidden, route, dest)
     G.Held() and "H" or "-", tostring(G.drawVersion), G.tpAhead or "", G.hostileNote or "", G.corpseNote or "",
     G.NavBare() and "b" or "-", G.NavFixed() and tostring(G.NavDetachedHeight()) or "-",
     G.NavWrap() and "w" or "-",
+    -- (its room down to the map's bottom controls: G.FitScrollSteps)
+    (steps ~= "" and not G.NavFixed()) and tostring(math.floor(G.NavRoomDown() or -1)) or "-",
     tostring(ns.Farm and ns.Farm.Row and ns.Farm.Row() or false) }, "|") -- (a farming route's bar: a new row on a change)
   if psig ~= G.navPanelSig then
   G.navPanelSig = psig
@@ -13645,8 +13757,12 @@ function G.UpdateNavPanel(px, py, cont, hidden, route, dest)
     G.FitNavPanel(steps, G.walkTurns and (G.walkTurns < 99 and G.walkTurns or false) or #ns.Nav.Steps(), rowsH)
   else
     G.navMore = 0
-    navPanel:SetHeight(navText:GetStringHeight() + 12 + (steps ~= "" and stepsText:GetStringHeight() + 4 or 0) + rowsH)
+    G.navStepsH = G.FitScrollSteps(steps, rowsH) -- (a long list: a window of it that scrolls)
+    navPanel:SetHeight(navText:GetStringHeight() + 12
+      + (steps ~= "" and (G.navStepsH or stepsText:GetStringHeight()) + 4 or 0) + rowsH)
   end
+  if G.NavFixed() then G.stepsAllText = nil end -- (sized by its corner: its own fit, "... N more steps")
+  G.ApplyStepsWheel()
   -- closed with its X: hidden until the route changes (unless the X clears the route)
   navPanel:SetShown(status ~= nil and navClosedAt ~= ns.Nav.Version() and not G.Held() and not ns.InBattleground())
   elseif collapsed then
@@ -22775,6 +22891,7 @@ function G.Init()
       QP.Scroll(-delta * QP.WHEEL_STEP)
       return
     end
+    if G.StepsWheel(delta) then return end -- (over the route panel with a long list of steps: scrolled, 1.4.11)
     if G.NoMapPanBlocked() then return end -- (No Change on the game's own map: the wheel is its, G.NoMapPass)
     if G.NoteMapUse then G.NoteMapUse() end
     if G.MapToolWheel and G.MapToolWheel(delta) then return end -- (the map editor's: the floor edited, the eraser's size)
@@ -25210,6 +25327,7 @@ function G.Init()
     G.NavHover(false)
     GameTooltip_Hide()
   end)
+  navPanel:SetScript("OnMouseWheel", function(_, delta) G.StepsWheel(delta) end) -- (detached: G.ApplyStepsWheel)
   navPanel:EnableMouse(false)
   navText = navPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   navText:SetPoint("TOPLEFT", 6, -6)
