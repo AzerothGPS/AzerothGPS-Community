@@ -3932,13 +3932,93 @@ def test_shift_click_on_a_stop_shares_it_as_a_pin_link():
     try:
         assert G.ShareStopPin(lua.eval("{ stopIndex = 1 }"))
         text = str(lua.eval("AGPS_LINKED"))
-        assert text.startswith("|cffffff00|Hworldmap:1411:") and text.endswith("|h[Map Pin Location]|h|r"), text
+        # (item 282: the link's text as the game's own, the pin icon first; the spot in words after it)
+        assert text.startswith("|cffffff00|Hworldmap:1411:"), text
+        assert "|h[|A:Waypoint-MapPin-ChatIcon:13:13:0:0|a Map Pin Location]|h|r (Durotar 52.3, 41.8)" in text, text
         assert "AzerothGPS" not in text
         _, u, v = text.split("|h")[0].split(":")[1:4]
         assert int(u) == pytest.approx(5230, abs=2) and int(v) == pytest.approx(4180, abs=2)
         assert not G.ShareStopPin(lua.eval("{ stopIndex = 1, ride = {} }"))  # (a ride's pin: no stop to share)
     finally:
         lua.execute("AGPS_NS.Import.InsertLink = AGPS_REAL_INSERT")
+
+
+def _as_sent_without_links(text):
+    # What a chat line looks like when the client or server drops its links: their codes gone, the text left.
+    import re
+    text = re.sub(r"\|c[0-9a-fA-F]{8}", "", text)
+    text = re.sub(r"\|H[^|]*\|h", "", text)
+    text = re.sub(r"\|A[^|]*\|a ?", "", text)
+    return text.replace("|h", "").replace("|r", "").replace("[", "").replace("]", "")
+
+
+def test_a_shared_pin_carries_its_spot_not_only_map_pin_location():
+    # (item 282, Kooki3z 2026-12-10, 1.4.10.1 in Thousand Needles: a shared pin arrived in party chat as
+    # plain "Map Pin Location", no link and no spot) Shift-click on the map pin or a stop: the game's map pin link with
+    # its icon text, then "(Zone x, y)"; with the link dropped on the way the spot is still there, and AzerothGPS on
+    # the other end makes it a map pin link again, a stop where it was shared
+    from azerothgps.gameharness import start
+
+    lua, ns = start()
+    I, G, N = ns.Import, ns.GPS, ns.Nav
+    lua.execute("AGPS_LINKED = nil; AGPS_REAL_INSERT = AGPS_NS.Import.InsertLink; "
+                "AGPS_NS.Import.InsertLink = function(t) AGPS_LINKED = t return t ~= nil end")
+    try:
+        # the map pin (Ctrl-click on the map), shared with Shift-click
+        pin = I.ParseMapPin("worldmap:1441:4600:5000")
+        assert I.SetMapPin(pin.cont, pin.x, pin.y)
+        assert I.LinkMapPin()
+        text = str(lua.eval("AGPS_LINKED"))
+        assert "|Hworldmap:1441:" in text and "|A:Waypoint-MapPin-ChatIcon:13:13:0:0|a Map Pin Location]" in text, text
+        assert text.endswith(" (Thousand Needles 46.0, 50.0)"), text
+        plain = _as_sent_without_links(text)
+        assert plain.strip() != "Map Pin Location" and "Thousand Needles 46.0, 50.0" in plain, plain
+        # the game's own link for its waypoint, when it has one: still with the spot in words after it
+        lua.execute("""C_Map = C_Map or {}
+          AGPS_CMAP = { C_Map.HasUserWaypoint, C_Map.GetUserWaypointHyperlink }
+          C_Map.HasUserWaypoint = function() return true end
+          C_Map.GetUserWaypointHyperlink = function()
+            return "|cffffff00|Hworldmap:1441:4600:5000|h[|A:Waypoint-MapPin-ChatIcon:13:13:0:0|a Map Pin Location]|h|r"
+          end""")
+        try:
+            assert I.LinkMapPin()
+            text = str(lua.eval("AGPS_LINKED"))
+            assert text.startswith("|cffffff00|Hworldmap:1441:4600:5000|h") and text.endswith(" (Thousand Needles 46.0, 50.0)")
+        finally:
+            lua.execute("C_Map.HasUserWaypoint, C_Map.GetUserWaypointHyperlink = AGPS_CMAP[1], AGPS_CMAP[2]")
+        # a stop, shared with Shift-click
+        stops, _ = I.Parse("/way Durotar 52.3 41.8 Razor Hill", 1411)
+        I.Apply(stops, False)
+        assert G.ShareStopPin(lua.eval("{ stopIndex = 1 }"))
+        text = str(lua.eval("AGPS_LINKED"))
+        assert "|Hworldmap:1411:" in text and text.endswith(" (Durotar 52.3, 41.8)"), text
+        plain = _as_sent_without_links(text)
+        assert plain.strip() != "Map Pin Location" and "Durotar 52.3, 41.8" in plain, plain
+    finally:
+        lua.execute("AGPS_NS.Import.InsertLink = AGPS_REAL_INSERT")
+    # the receiving end: the line as it arrived, the spot in words made a map pin link; a click on it is a stop there
+    shown = str(I.LinkifyMapPins("Map Pin Location (Thousand Needles 46.0, 50.0)"))
+    assert shown.startswith("Map Pin Location |cffffff00|Hworldmap:1441:4600:5000|h[(Thousand Needles 46.0, 50.0)]|h|r"), shown
+    link = shown.split("|H")[1].split("|h")[0]
+    got = I.ParseMapPin(link)
+    assert got.x == pytest.approx(pin.x, abs=1) and got.y == pytest.approx(pin.y, abs=1)
+    shown = str(I.LinkifyMapPins("go (#1411 52.3, 41.8)"))
+    assert shown.startswith("go |cffffff00|Hworldmap:1411:5230:4180|h"), shown
+    ns.Print = lua.eval("function() end")
+    N.Clear()
+    assert I.OnMapPinLink(shown.split("|H")[1].split("|h")[0]) and len(N.stops) == 1
+    # left alone: a line whose link got through, a name that isn't a zone's whole name, coordinates off the map,
+    # and with "Map pin links add stops" off
+    whole = "|cffffff00|Hworldmap:1441:4600:5000|h[x]|h|r (Thousand Needles 46.0, 50.0)"
+    assert I.LinkifyMapPins(whole) == whole
+    for line in ("brb (a 1, 2)", "(Thousand 46.0, 50.0)", "(Thousand Needles 146.0, 50.0)", "no spot here"):
+        assert I.LinkifyMapPins(line) == line
+    old = ns.settings
+    ns.settings = lua.eval("{ gps = { acceptMapPins = false } }")
+    try:
+        assert I.LinkifyMapPins("(Durotar 52.3, 41.8)") == "(Durotar 52.3, 41.8)"
+    finally:
+        ns.settings = old
 
 
 def test_pasted_way_lines_run_together(importer):
