@@ -6949,12 +6949,12 @@ function G.StopPin(d)
   return { level = d.cont, x = d.x, y = d.y, z = d.z, down = d.down, name = d.name or L["Destination"] }
 end
 -- (asked 2026-11-16: "should share as a normal map pin location, not a azerothGPS share": the game's own map pin link,
--- "[Map Pin Location]", that anyone can click, AzerothGPS or not)
+-- "[Map Pin Location]", that anyone can click, AzerothGPS or not; with "(Zone x, y)" after it, item 282)
 function G.ShareStopPin(b)
   local d = G.PinStop(b)
   local I = ns.Import
   if not (d and d.x and d.y and I and I.PointLink) then return false end
-  return I.InsertLink(I.PointLink(d.cont, d.x, d.y))
+  return I.InsertLink(I.PointShare(d.cont, d.x, d.y)) -- (the link, then the spot in words: item 282)
 end
 -- Ctrl + left-click on a stop (asked 2026-11-09): its TomTom /way line, in a box to copy (Import.ShowCopyLine).
 function G.CopyStopWay(b)

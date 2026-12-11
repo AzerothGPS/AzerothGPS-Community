@@ -25,6 +25,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
 - RestedXP steps that name an NPC to target now target that NPC, not whoever stands nearest the step (Craven Drok, not Mirket, in Orgrimmar), and use NPCs you have talked to.
 - Booty Bay: the faint line shown while a route is worked out no longer draws a swim across the town or a height strip.
+- Sharing a map pin or a stop in chat sends its zone and coordinates too, so it's never just "Map Pin Location"; AzerothGPS users can click them to add a stop.
 
 ## 1.4.10.1
 

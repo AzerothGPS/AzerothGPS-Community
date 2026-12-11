@@ -128,10 +128,19 @@ function I.MapPinLink()
     local ok, has = pcall(C_Map.HasUserWaypoint)
     if ok and has then
       local okL, link = pcall(C_Map.GetUserWaypointHyperlink)
-      if okL and link then return link end
+      if okL and type(link) == "string" and link:find("|Hworldmap:", 1, true) then return link end
     end
   end
   return I.PointLink(p.cont, p.x, p.y)
+end
+-- The map pin link's text, as the game's own (its MAP_PIN_HYPERLINK: the pin icon, then "Map Pin Location"). The
+-- client checks a link's text before it sends it: a worldmap link without the icon arrived as plain "Map Pin
+-- Location" (item 282, Kooki3z 2026-12-10, 1.4.10.1).
+I.MAP_PIN_ICON = "|A:Waypoint-MapPin-ChatIcon:13:13:0:0|a"
+function I.MapPinText()
+  local game = rawget(_G, "MAP_PIN_HYPERLINK")
+  if type(game) == "string" and game ~= "" then return game end
+  return I.MAP_PIN_ICON .. " " .. L["Map Pin Location"]
 end
 -- The game's map pin link ("[Map Pin Location]", worldmap:<uiMapID>:<x>:<y>) for a spot: the zone map it's on, as
 -- the game makes them; nil off any zone map (a dungeon's).
@@ -139,12 +148,55 @@ function I.PointLink(cont, x, y)
   local mapID, u, v = MapPoint(cont, x, y)
   if not mapID then return nil end
   return string.format("|cffffff00|Hworldmap:%d:%d:%d|h[%s]|h|r", mapID,
-    math.floor(u * 10000 + 0.5), math.floor(v * 10000 + 0.5), L["Map Pin Location"])
+    math.floor(u * 10000 + 0.5), math.floor(v * 10000 + 0.5), I.MapPinText())
+end
+-- The spot in words, "(Thousand Needles 68.7, 26.3)": the zone (by "#mapID" when its name would find another
+-- map) and the map's coordinates, as /way and the game's readout give them. Sent after the link, so the place
+-- arrives even where the link doesn't (item 282); AzerothGPS makes it a map pin link again (I.LinkifyMapPins).
+function I.PointText(cont, x, y)
+  local mapID, u, v = MapPoint(cont, x, y)
+  if not mapID then return nil end
+  local m = ns.Maps and ns.Maps[mapID]
+  local name = m and m.name
+  local shown = name and ns.ZoneName and ns.ZoneName(mapID, name)
+  if type(shown) ~= "string" or shown == "" then shown = name end
+  local zone = (shown and I.FindMap(shown) == mapID) and shown or ("#" .. mapID)
+  return string.format("(%s %.1f, %.1f)", zone, u * 100, v * 100)
+end
+-- A spot shared in chat: its map pin link, then the spot in words. nil off any zone map.
+function I.PointShare(cont, x, y, link)
+  link = link or I.PointLink(cont, x, y)
+  local words = I.PointText(cont, x, y)
+  if not (link and words) then return link or words end
+  return link .. " " .. words
+end
+-- "(Zone x, y)" in a chat line (I.PointText's) as a map pin link: a click makes it a stop (I.OnMapPinLink), as
+-- the game's own link does. Not where the line has a map pin link already (it got through), nor a zone not found.
+function I.LinkifyMapPins(msg)
+  if type(msg) ~= "string" or not msg:find("(", 1, true) or msg:find("|Hworldmap:", 1, true) then return msg end
+  local st = ns.settings and ns.settings.gps
+  if st and st.acceptMapPins == false then return msg end
+  return (msg:gsub("%(([^()|]-) (%d+%.?%d*), (%d+%.?%d*)%)", function(zone, xs, ys)
+    local x, y = tonumber(xs), tonumber(ys)
+    local mapID = zone:match("^#(%d+)$")
+    mapID = mapID and tonumber(mapID) or I.FindMap(zone)
+    local m = mapID and ns.Maps and ns.Maps[mapID]
+    if m and not zone:find("^#") then -- (the zone's whole name only: not "(a 1, 2)" taken as the one map starting so)
+      local shown = ns.ZoneName and ns.ZoneName(mapID, m.name)
+      local want = zone:lower()
+      if not ((m.name and m.name:lower() == want) or (type(shown) == "string" and shown:lower() == want)) then m = nil end
+    end
+    if not (m and m.bounds and x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100) then return nil end
+    return string.format("|cffffff00|Hworldmap:%d:%d:%d|h[(%s %s, %s)]|h|r", mapID, math.floor(x * 100 + 0.5),
+      math.floor(y * 100 + 0.5), zone, xs, ys)
+  end))
 end
 
--- Shift + left-click on the pin: its link in the chat box being typed in, else a chat box opened with it.
+-- Shift + left-click on the pin: its link and spot in the chat box being typed in, else a chat box opened with it.
 function I.LinkMapPin()
-  return I.InsertLink(I.MapPinLink())
+  local p = I.MapPin()
+  if not p then return false end
+  return I.InsertLink(I.PointShare(p.cont, p.x, p.y, I.MapPinLink()))
 end
 -- A link in the chat box being typed in, else a chat box opened with it.
 function I.InsertLink(link)
@@ -1623,7 +1675,7 @@ function I.Init()
   if addFilter then
     local function Filter(_, event, msg, author, ...)
       if event == "CHAT_MSG_WHISPER_INFORM" or event == "CHAT_MSG_BN_WHISPER_INFORM" then author = FullName("player") end
-      local out = I.LinkifyRoutes(msg, author)
+      local out = I.LinkifyMapPins(I.LinkifyRoutes(msg, author)) -- (a spot shared in words: a map pin link)
       if out ~= msg then return false, out, author, ... end
     end
     for _, e in ipairs(I.LINK_EVENTS) do addFilter(e, Filter) end
