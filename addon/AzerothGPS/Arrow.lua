@@ -1251,6 +1251,7 @@ local function Update(dt)
     -- locked: always click-through (nothing to click on it then; unlocked it's dragged). Each by its own lock (asked
     -- 2026-11-18: the directions text locked apart from the arrow)
     local through = (st.clickThroughCombat and ns.inCombat) or (st.clickThroughMoving and moving)
+      or (A.combatFade and A.combatFade.hide) -- (Hide the arrow in combat: no clicks while it fades out either)
     for _, f in ipairs({ frame, dir }) do
       local on = f == dir and show or f == frame and arrowShow
       A.alphaOn[f] = on and true or nil -- (A.CombatFade's steps between these looks)
@@ -1450,6 +1451,10 @@ function A.Apply()
   -- (none in a battleground or an arena: asked 2026-11-10, GPSFrame.lua's ns.InBattleground)
   local cf = A.CombatFade()
   cf.Want(ns.inCombat and st.combatHideArrow, frame:IsShown())
+  if cf.hide then -- (no clicks from the fight's start, not after the fade: asked 2026-12-11; the update gives them back)
+    frame:EnableMouse(false)
+    dir:EnableMouse(false)
+  end
   local on = st.arrow and not cf.Hidden() and not (ns.InBattleground and ns.InBattleground())
   frame:SetShown(on)
   dir:SetShown(on and st.dirShown ~= false)

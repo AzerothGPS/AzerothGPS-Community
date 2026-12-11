@@ -23,7 +23,8 @@ def game():
 def map_on(game):
     lua, ns = game
     st = ns.settings.gps
-    keys = ["shown", "minimized", "combatHideMap", "combatHideArrow", "alpha", "combatAlpha", "useWorldMap", "arrow"]
+    keys = ["shown", "minimized", "combatHideMap", "combatHideArrow", "alpha", "combatAlpha", "useWorldMap", "arrow",
+            "clickThroughCombat", "clickThroughMoving", "arrowLocked"]
     was = {k: st[k] for k in keys}
     st.shown, st.minimized, st.alpha, st.combatAlpha = True, False, 0.8, None
     ns.inCombat = False
@@ -38,6 +39,7 @@ def map_on(game):
     for fd in (ns.GPS.CombatFade(), ns.Arrow.CombatFade()):
         while fd.running:
             fd.driver._scripts.OnUpdate(fd.driver, 1)
+    ns.GPS.UpdateFade(0.1)  # (the map's mouse back as the settings have it)
 
 
 def _combat(lua, ns, on):
@@ -146,3 +148,86 @@ def test_secure_buttons_still_hide_at_once(game):
     body = src[i:src.index("function G.MakeUseButton", i)]
     assert 'e == "PLAYER_REGEN_DISABLED"' in body and "b:Hide()" in body
     assert "CombatFade" not in body
+
+
+def _record_mouse(lua):
+    """The stand-in's widgets remember EnableMouse (the game's do): each taking the mouse to start with."""
+    lua.execute("""
+      for _, w in pairs(AGPS_WIDGETS) do
+        if rawget(w, 'EnableMouse') == nil then
+          w._mouse = true
+          w.EnableMouse = function(s, v) s._mouse = v and true or false end
+          w.IsMouseEnabled = function(s) return s._mouse == true end
+        end
+      end""")
+
+
+def _takes_mouse(lua, frame):
+    """The map's frames that take the mouse now (it and every frame in it)."""
+    count = lua.eval("""function(f)
+      local n = 0
+      local function walk(x)
+        if x._mouse then n = n + 1 end
+        for _, c in ipairs({ x:GetChildren() }) do walk(c) end
+      end
+      walk(f)
+      return n
+    end""")
+    return count(frame)
+
+
+def test_the_map_takes_no_clicks_from_the_fights_start(map_on):
+    """Kooki3z, 2026-12-11: nothing on the map clicked once combat starts, not only after the 0.3 s fade."""
+    lua, ns, st = map_on
+    G = ns.GPS
+    frame = lua.globals().AzerothGPSFrame
+    st.combatHideMap, st.clickThroughCombat, st.clickThroughMoving = True, False, False
+    _record_mouse(lua)
+    G.ApplySettings()  # (the frames that set their own mouse, set as they would: the nav panel's lock)
+    G.UpdateFade(0)
+    before = _takes_mouse(lua, frame)
+    assert before > 0
+    _combat(lua, ns, True)
+    assert frame._shown and G.CombatFade().running, "still fading"
+    assert _takes_mouse(lua, frame) == 0, "click-through at once"
+    G.UpdateFade(0.1)  # (the map's own checks mid-fade keep it so)
+    assert _takes_mouse(lua, frame) == 0
+    _steps(G.CombatFade(), frame)
+    _combat(lua, ns, False)
+    _steps(G.CombatFade(), frame)
+    G.UpdateFade(0.1)
+    assert _takes_mouse(lua, frame) == before, "clicks again after the fight"
+
+
+def test_without_the_hide_it_takes_clicks_in_combat_as_before(map_on):
+    lua, ns, st = map_on
+    G = ns.GPS
+    frame = lua.globals().AzerothGPSFrame
+    st.combatHideMap, st.clickThroughCombat, st.clickThroughMoving = False, False, False
+    _record_mouse(lua)
+    G.ApplySettings()  # (the frames that set their own mouse, set as they would: the nav panel's lock)
+    G.UpdateFade(0)
+    before = _takes_mouse(lua, frame)
+    _combat(lua, ns, True)
+    G.UpdateFade(0.1)
+    assert _takes_mouse(lua, frame) == before > 0
+
+
+def test_the_arrow_takes_no_clicks_from_the_fights_start(map_on):
+    lua, ns, st = map_on
+    A = ns.Arrow
+    st.arrow, st.combatHideArrow, st.clickThroughCombat, st.arrowLocked = True, True, False, False
+    A.Apply()
+    A.alphaOn[A.frame] = True
+    _record_mouse(lua)
+    assert A.frame._mouse
+    _combat(lua, ns, True)
+    assert A.frame._shown and not A.frame._mouse
+
+
+def test_minimap_and_world_map_modes_are_left_as_they_were():
+    """Kooki3z, 2026-12-11: the game's world map keeps the map as it was (no hide, no fade); the minimap square too."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "GPSFrame.lua").read_text(encoding="utf-8")
+    want = src[src.index("cf.Want("):].split("\n", 1)[0]
+    assert "not mmOn" in want and "not host" in want
