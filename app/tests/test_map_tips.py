@@ -369,3 +369,95 @@ def test_with_a_controller_view_controls_opens_it_and_b_closes_it(g):
     finally:
         P.used = was
         lua.execute("AGPS_NS.Pad.Key = AGPS_PAD_KEY_WAS or AGPS_NS.Pad.Key")
+
+
+# Item 274 (1.4.11, Kooki3z 2026-12-10): "instead of telling them where the setting is in options provide a button that
+# goes there for them". The tips that named an Options path, by id: each now has an Open Settings button to it.
+SETTING_TIPS = {"questHide", "shopping", "jumps", "rides", "centerMap", "extraWindow", "questRoute", "routeColor",
+                "tattoo", "controller", "fly"}
+
+
+def _tip(ns, tid):
+    for i, t in ns.MapTips.TIPS.items():
+        if str(t.id) == tid:
+            return int(i), t
+    raise KeyError(tid)
+
+
+def test_no_tips_more_names_an_options_path_and_each_that_did_has_a_target_that_exists(g):
+    lua, ns = g
+    MT, O = ns.MapTips, ns.Options
+    O.EnsureBuilt()
+    have = set()
+    for t in MT.TIPS.values():
+        tid, more = str(t.id), str(t.more)
+        assert "Options >" not in more and "in Options" not in more.replace("all of them in Options", ""), tid
+        if MT.HasTarget(t):
+            have.add(tid)
+            page, section = MT.Target(t)
+            assert page is not None and O.pages[page] is not None, tid
+            if section is not None:
+                assert O.HasSection(page, section), (tid, page, section)
+    # (the Shopping list's tip is held with its feature, ns.FEATURE_SHOPPING: in the list only when that's on)
+    held = set() if ns.FEATURE_SHOPPING else {"shopping"}
+    assert have == SETTING_TIPS - held
+    # (and the held one's target, as MapTips.lua names it, is the section Shopping.lua makes on Routing)
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS"
+    src = (root / "MapTips.lua").read_text(encoding="utf-8")
+    assert 'section = { "Routing", L["Shopping list"] }' in src
+    assert 'feature = "FEATURE_SHOPPING"' in src
+    assert 'header(L["Shopping list"]' in (root / "Shopping.lua").read_text(encoding="utf-8")
+
+
+def test_open_settings_opens_options_there_and_closes_the_popup(g):
+    lua, ns = g
+    MT, O = ns.MapTips, ns.Options
+    for tid in sorted(SETTING_TIPS):
+        try:
+            i, t = _tip(ns, tid)
+        except KeyError:
+            continue  # (held)
+        p = MT.OpenMore(ns.GPS, i)
+        assert p._shown and p.open._shown, tid
+        assert str(p.open.GetText(p.open)) == "Open Settings"
+        O.Toggle() if O.IsShown() else None
+        p.open._scripts.OnClick(p.open, "LeftButton")
+        assert not p._shown and O.IsShown(), tid
+        page, _ = MT.Target(t)
+        assert O.CurrentPage() == O.pages[page].index, tid
+        O.Toggle()
+    # (a tip with no setting: no button)
+    i, t = _tip(ns, "stops")
+    p = MT.OpenMore(ns.GPS, i)
+    assert p._shown and not p.open._shown
+    p.Hide(p)
+
+
+def test_with_a_controller_a_presses_open_settings(g):
+    lua, ns = g
+    P, MT, O = ns.Pad, ns.MapTips, ns.Options
+    i, t = _tip(ns, "jumps")
+    p = MT.OpenMore(ns.GPS, i)
+    if O.IsShown():
+        O.Toggle()
+    assert P.Run(lua.table_from(["select"]), True) is True
+    assert not p._shown and O.IsShown()
+    assert O.CurrentPage() == O.pages["Routing"].index
+    O.Toggle()
+    # (no button: A closes it, as before)
+    i, t = _tip(ns, "stops")
+    p = MT.OpenMore(ns.GPS, i)
+    assert P.Run(lua.table_from(["select"]), True) is True
+    assert not p._shown and not O.IsShown()
+    # (the pad's hint: A's icon over the button while it shows)
+    i, t = _tip(ns, "jumps")
+    p = MT.OpenMore(ns.GPS, i)
+    was = (P.bound, P.marksOn)
+    try:
+        P.bound, P.marksOn = True, True
+        hints = P.HintTargets()
+        assert len(hints) == 1 and lua.eval("rawequal")(hints[1][1], p.open)
+    finally:
+        P.bound, P.marksOn = was
+        p.Hide(p)
