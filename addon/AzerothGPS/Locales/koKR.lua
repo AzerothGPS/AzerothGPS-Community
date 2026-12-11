@@ -734,7 +734,7 @@ L["Locks the map in place. Unlocked: drag the window frame's title bar (or the M
 L["Window frame"] = "창 테두리"
 L["The game-style window frame around the map: title bar, logo and close button. Off: just the map."] = "지도 주위의 게임 스타일 창 테두리: 제목 표시줄, 로고, 닫기 버튼. 끄면 지도만 표시됩니다."
 L["Reopen following me"] = "다시 열 때 내 위치 따라가기"
-L["With a route set: if you hid the map while looking around it (dragged or zoomed out to the world map), it opens again centered on you, following your position. Off: it opens where you left it (the button at the bottom right brings it back to you)."] = "경로가 설정된 상태에서: 지도를 둘러보던 중(드래그하거나 세계 지도까지 축소) 숨겼다면, 다시 열 때 내 위치를 중심으로 따라가며 열립니다. 끄면 마지막으로 보던 곳에서 열립니다 (오른쪽 아래 버튼으로 내 위치로 돌아옴)."
+L["If you hid the map while looking around it (dragged or zoomed out to the world map), it opens again centered on you, following your position. Off: it opens where you left it (the button at the bottom right brings it back to you)."] = "지도를 둘러보던 중(드래그하거나 세계 지도까지 축소) 숨겼다면, 다시 열 때 내 위치를 중심으로 따라가며 열립니다. 끄면 마지막으로 보던 곳에서 열립니다 (오른쪽 아래 버튼으로 내 위치로 돌아옴)."
 L["Zoom in near a stop"] = "경유지 근처에서 확대"
 L["Within 50 yards of your next stop, the map zooms in smoothly so you can see exactly where it is, and back out to your zoom once you're there. Zooming yourself keeps your zoom for that stop."] = "다음 경유지까지 50야드 이내가 되면 정확한 위치가 보이도록 지도가 부드럽게 확대되고, 도착하면 원래 배율로 돌아갑니다. 직접 확대/축소하면 그 경유지에서는 내 배율을 유지합니다."
 L["Turn the map with me"] = "지도를 나와 함께 회전"

@@ -25263,8 +25263,10 @@ function G.Init()
       local keep = ns.Nav.keepOrder and #ns.Nav.stops > 0 -- (an import's listed order: the new stops after it)
       ns.Nav.SetStops(stops, S().fastestOrder and not keep, nil, keep)
     end
-    -- (option) with a route, a map looked around in reopens following the player too
-    local reopenFollow = S().reopenFollow and ns.Nav.dest and (free or browse)
+    -- (option) a map looked around in reopens following the player too: with a route or without one (it asked for a
+    -- route set, so with none the map opened where it was left; Kooki3z 2026-12-10: "I reopen the map and it doesn't
+    -- start following"). A zoom alone isn't looking around: it stays.
+    local reopenFollow = S().reopenFollow and (free or browse)
     if had or G.appended or tour or reopenFollow then G.Follow() end
     return had
   end
