@@ -26,7 +26,7 @@ V.CELL_YD = 20 -- (one record per NPC per cell this size)
 V.THROTTLE = 5 -- (seconds between looks at the same NPC)
 V.MAX_RECORDS = 5000
 -- (the typed records' tables, each capped on its own: VolunteersComm.lua's V.TYPES)
-V.CAPS = { objects = 2000, notable = 3000, links = 500, flips = 300, npcinfo = 3000, vendors = 1000 }
+V.CAPS = { objects = 2000, notable = 3000, links = 500, flips = 300, npcinfo = 3000, vendors = 1000, guidenpcs = 300 }
 -- (yards the NPC was within at most: CheckInteractDistance's 3 and 4, else a nameplate's reach)
 -- (yards: `window` a window open with the NPC, the game's own ~5 yd to talk; the rest the client's range checks, the
 -- tightest first: V.Precision. VolunteersRange.lua's rings, walked past, do better still)
@@ -345,12 +345,61 @@ function V.Note(unit, window)
   local level = Safe(UnitLevel, unit)
   local react = Safe(UnitReaction, unit, "player")
   local prec = V.Precision(unit, window)
+  -- (a guide's NPC our data missed, item 279: its real spot with the guide's note, and never skipped)
+  if V.GuideWanted(name) then
+    pcall(V.GuideSeen, id, name, w, prec)
+    skip = false
+  end
   if not skip then pcall(V.NoteInfo, unit, id, level, name) end
   if V.NoteNotable then pcall(V.NoteNotable, unit, id, name, level, prec) end -- (a rare, a boss...: VolunteersPlaces)
   if skip then return true end
   V.Sight(id, name, level, react, prec, w, w.x, w.y,
     { pvp = Safe(UnitIsPVP, unit) and true or nil, cls = Safe(UnitClassification, unit), fg = V.Faction(unit) })
   return true
+end
+
+-- A guide's NPC our data misses (1.4.11, item 279, Kooki3z 2026-12-10: "make sure we are getting NPC info for these
+-- out in updates so targeting and routing to them ends up correcting itself over time"). Nav.lua's N.GuideTargetMiss:
+-- a guide step said to target `name` and our lists had none of it near the step's point (`kind` "missing") or only
+-- farther than its point (`kind` "far", `id` that one's). Kept (`guidenpcs`, type "g", VolunteersComm.lua's V.TYPES)
+-- with the guide's point (level `cont`, x, y), the map and subzone, `guide` the guide's word ("rxp"); one per name and
+-- cell, counted. The name is wanted this session (V.guideWanted): when the player then targets it, has it under the
+-- mouse or talks to it (V.Note), its real spot goes in with it (V.GuideSeen: "seen") and its sighting is never skipped.
+-- Only while volunteering (the opt-in: Neither, the default, keeps and sends nothing); the NPC's name and spots only.
+V.guideWanted = {}
+function V.GuideWanted(name)
+  return type(name) == "string" and V.guideWanted[name:lower()] ~= nil
+end
+function V.GuideMiss(kind, name, id, cont, x, y, guide)
+  if not V.On() or type(name) ~= "string" or name == "" or not (cont and x and y) or not V.MergeTyped then return nil end
+  local stamp = time and time() or 0
+  local _, sub, map = V.ZoneNow()
+  local r = { t = "g", kind = kind == "far" and "far" or "missing", id = tonumber(id), cont = cont, x = x, y = y,
+    map = map, first = stamp, last = stamp, n = 1, name = name, guide = guide, sub = sub }
+  local have = V.MergeTyped(r)
+  local list = V.guideWanted[name:lower()] or {}
+  list[V.KeyOf("g", r)] = true
+  V.guideWanted[name:lower()] = list
+  return have
+end
+-- NPC `id` called `name`, wanted by a guide (V.GuideWanted), seen at `w` (V.Here's) within `prec` yd: its spot and id
+-- into each of its "g" records this session (V.MERGE.g keeps the most precise).
+function V.GuideSeen(id, name, w, prec)
+  local list = type(name) == "string" and V.guideWanted[name:lower()]
+  local store = list and V.Store()
+  local tbl = store and type(store.guidenpcs) == "table" and store.guidenpcs
+  if not tbl then return 0 end
+  local stamp, n = time and time() or 0, 0
+  for key in pairs(list) do
+    local g = tbl[key]
+    if type(g) == "table" then
+      V.MergeTyped({ t = "g", kind = "seen", id = tonumber(id), cont = g.cont, x = g.x, y = g.y, name = g.name,
+        nx = w.x, ny = w.y, nz = w.z, prec = math.max(1, math.min(100, math.floor((prec or 40) + 0.5))),
+        first = stamp, last = stamp, n = 1 })
+      n = n + 1
+    end
+  end
+  return n
 end
 
 -- At most MAX_RECORDS: the oldest handed on or submitted ones go first, then the oldest. Counted first, nothing made
@@ -417,7 +466,7 @@ V.KEEP_DAYS = 14
 V.SWEEP_EVERY = 300 -- (seconds between passes)
 V.SWEEP_TICK = 0.5 -- (seconds between slices of a pass)
 V.SWEEP_SLICE = 40 -- (records looked at a tick, at most)
-V.SWEPT = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors" }
+V.SWEPT = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors", "guidenpcs" }
 local sweep = { tbl = 0, key = nil, nextAt = 0 }
 
 -- The Collector app's last upload (1.4.10, item 267, Kooki3z 2026-12-09: the reminder nagged app users, as the addon
@@ -551,7 +600,7 @@ function V.SweepStart()
 end
 
 -- The counts for Options: { seen (records of every kind), sent (handed on or submitted) }.
-V.COUNTED = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors" }
+V.COUNTED = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors", "guidenpcs" }
 function V.Counts()
   local t = rawget(_G, "AzerothGPS_Collected")
   local seen, sent = 0, 0

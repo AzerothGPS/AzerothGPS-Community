@@ -100,7 +100,7 @@ def test_the_volunteer_protocol_still_works(game):
     V.Refresh()
     _clear(lua)
     lua.execute("AGPS_T = AGPS_T + 1000 AGPS_NS.Volunteers.Tick()")
-    assert ("GUILD", None, "C\t1420\t\t2") in _sent(lua)  # (1.4.8: the record format it reads)
+    assert ("GUILD", None, "C\t1420\t\t3") in _sent(lua)  # (the record format it reads: 3 since 1.4.11's "g")
     # (a Collector takes a hand-off and answers)
     _clear(lua)
     rec = lua.eval("{ id = 31839, cont = 0, x = 5803.4, y = 652.1, z = 640.5, prec = 28, n = 3, name = 'Guard',"

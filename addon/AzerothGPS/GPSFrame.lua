@@ -20854,15 +20854,16 @@ G.TARGET_NPC_EVERY = 0.25 -- seconds between looks (the map closed too: its key 
 -- (px, py on level `cont`) near it (`shown`: within the farther LEAVE_YD); else nil.
 -- (only the stop not reached yet: once it's arrived at the button goes, the next stop's showing if that's an NPC's;
 -- Kooki3z 2026-11-22, "after destination to the NPC is reached, hide the 'target npc' button")
+-- (a guide's step naming an NPC none of our lists has, `npcTarget`: by its name alone, item 279)
 function G.TargetNpcCandidate()
   local d = ns.Nav.dest
-  return d and d.npcId and d or nil
+  return d and (d.npcId or (d.npcTarget and d.npcName)) and d or nil
 end
 function G.TargetNpcStop(px, py, cont, shown)
   if S().targetNpcButton == false then return nil end
   local N = ns.Nav
   local d = G.TargetNpcCandidate()
-  if not (d and d.npcId and px and d.x) or N.PlayerLevel(cont) ~= d.cont then return nil end
+  if not (d and px and d.x) or N.PlayerLevel(cont) ~= d.cont then return nil end
   local dd = math.sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
   if dd > (shown and G.TARGET_NPC_LEAVE_YD or G.TARGET_NPC_YD) then return nil end
   return d
@@ -20902,9 +20903,16 @@ function G.TargetNpcMarkOk()
   if not ok or ns.IsSecret(lead) or ns.IsSecret(assist) then return false end
   return (lead or assist) and true or false
 end
--- Whether the player's target is NPC `id` (its creature id in the target's GUID; a hidden GUID: not known, no).
-function G.TargetIsNpc(id)
-  if not (id and UnitGUID) then return false end
+-- Whether the player's target is NPC `id` (its creature id in the target's GUID; a hidden GUID: not known, no). With
+-- no id (a guide's NPC known by name only, `name`): the target's name is that (a secret one: no).
+function G.TargetIsNpc(id, name)
+  if not id then
+    if not (name and UnitName and UnitExists) then return false end
+    local ok, there, tn = pcall(function() return UnitExists("target"), UnitName("target") end)
+    if not ok or not there or type(tn) ~= "string" or (ns.IsSecret and ns.IsSecret(tn)) then return false end
+    return tn:lower() == name:lower()
+  end
+  if not UnitGUID then return false end
   local ok, guid = pcall(UnitGUID, "target")
   return ok and ns.CreatureId(guid) == id or false
 end
@@ -21039,7 +21047,8 @@ function G.UpdateTargetButton()
   local panel = G.TargetNpcHost(b)
   -- (in a directions panel while one shows (the arrow's, else the map's), not with that NPC targeted already. Its key
   -- works with them closed too)
-  local show = macro and panel and not G.TargetIsNpc(d.npcId) and true or false
+  local show = macro and panel and not G.TargetIsNpc(d.npcId, not d.npcId and G.TargetNpcName(d) or nil) and true
+    or false
   if not show then
     if b:IsShown() then b:Hide() end
     if ns.Arrow and ns.Arrow.ReserveCorner then ns.Arrow.ReserveCorner() end -- (the arrow's first line its width back)
