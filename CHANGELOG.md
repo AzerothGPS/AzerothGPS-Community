@@ -28,6 +28,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Changed
 
 - Hide the map and Hide the direction arrow in combat fade them out as a fight starts and back in after it, instead of a sudden blink.
+- Long stop lists scroll with the mouse wheel instead of running off the map.
 
 ### Fixed
 
