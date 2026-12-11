@@ -191,8 +191,7 @@ function D.Text()
     GetFramerate and GetFramerate() or 0))
   for _, k in ipairs(names) do
     local p = ns.perf[k]
-    add(string.format("  %s: %.2f ms/s, avg %.2f ms, max %.1f ms, %.1f runs/s, %d over 16 ms", k, p.total / span,
-      p.total / math.max(1, p.n), p.max, p.n / span, p.slow))
+    add("  " .. ns.PerfLine(k, p, span)) -- (frame time, or wall time across frames: Core.lua's ns.PerfRunLabel)
   end
   local errors = ns.db and ns.db.errors or {}
   add(string.format("errors (%d):", #errors))
