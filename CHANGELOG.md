@@ -23,7 +23,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Leveling guides: a step to cast a teleport or portal (or use a teleport item) shows its icon with the step.
 - Leveling guides: steps to cast any spell or use any item (a campfire, a quest item) show its icon too.
 - Search Places: Up and Down (or the D-pad) go on past the shown rows to further matches, nearest first; the mouse wheel scrolls the list, and "9 of 30" shows where you are.
-- Setup now starts with a choice: Minimal (the game's world map and minimap, no arrow), Default (the GPS map with directions) or Full suite (every option, one page at a time).
+- Setup now starts with a choice: Minimal or Recommended.
 
 ### Changed
 
