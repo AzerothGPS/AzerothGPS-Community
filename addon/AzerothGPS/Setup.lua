@@ -52,7 +52,12 @@ S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "
   -- (item 172: the arrow's and directions' locks, the center map's page, the Quest Route page)
   "arrowLocked", "dirLocked", "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapFade", "centerMapShape",
   "centerMapUnlocked", "questTrackedOnly", "questTurninsOnly", "questObjectivesOnly", "questLevelOrder",
-  "questAutoReroute", "centerMapRotate", "volunteerRole" }
+  "questAutoReroute", "centerMapRotate", "volunteerRole",
+  -- (1.4.11: the map's layers Minimal turns off, and the two it keeps on: S.MINIMAL_OFF)
+  "layerRoute", "layerStops", "heightProfile", "floorPicker", "showAvoided", "poiTaxi", "layerDocks", "layerInstances",
+  "showDungeonPaths", "layerCaves", "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerNpcs", "layerMailboxes",
+  "showCustomPins", "otherAddonPins", "showParty", "layerQuests", "layerQuestAreas", "layerHerbs", "layerOre",
+  "showCrosshair" }
 -- (and the character's: the leveling guides' follow switches, CharDB)
 S.CHAR_KEYS = { "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow",
   "dugiFollow", "guidePick" }
@@ -137,18 +142,55 @@ function S.SetDirMode(v)
 end
 -- The first page's choice (1.4.11, Kooki3z: "rework setup popup to have a minimal, default, full suite options. Minimal
 -- is game map, no change, default minimap, no directions panel or arrows. Default is GPS map on with directions. Full
--- suite asks more options but is default + minimap replace"). Minimal and Default go from it straight to the volunteers'
--- page and the last; Full suite walks every page after it, set to its values. Picked: applied at once, as every card.
-S.PRESETS = { "minimal", "default", "full" }
+-- suite asks more options but is default + minimap replace"); then: "change setup to just have Minimal and Recommended
+-- with minimal the way it is now and Recommended being the way full suite is now". Minimal goes from it straight to the
+-- volunteers' page and the last; Recommended walks every page after it, set to its values. Picked: applied at once, as
+-- every card.
+S.PRESETS = { "minimal", "recommended" }
 -- The game's controller UI on: no route in the world map (as the map page's card), Minimal's in the GPS map window.
 function S.WorldMapAllowed()
   return not (ns.GPS and ns.GPS.ControllerUI and ns.GPS.ControllerUI())
 end
 -- The settings `preset` sets: { replaceMinimap, useWorldMap, directions (S.SetDirMode) }.
+-- (Kooki3z on 1.4.11's setup: "on minimal, only map layers on is route lines and the stop/destination icons": every
+-- one of Map Layers' layers, GPSFrame's G.MAP_LAYERS, off but these two; their settings, kept the same as that list's)
+S.MINIMAL_ON = { "layerRoute", "layerStops" }
+S.MINIMAL_OFF = { "heightProfile", "floorPicker", "showAvoided", "poiTaxi", "layerDocks", "layerInstances",
+  "showDungeonPaths", "layerCaves", "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerNpcs", "layerMailboxes",
+  "showCustomPins", "otherAddonPins", "showParty", "layerQuests", "layerQuestAreas", "layerHerbs", "layerOre" }
+-- (and Options > Map's "Show the crosshair and Confirm Route button" off, Kooki3z the same day)
+S.MINIMAL_ALSO_OFF = { "showCrosshair" }
+-- Minimal's layers: on (only the route and the stops) or, `false`, as they were when the setup opened (S.before).
+function S.SetMinimalLayers(on)
+  local st = GPS()
+  if on then
+    for _, k in ipairs(S.MINIMAL_ON) do st[k] = true end
+    for _, k in ipairs(S.MINIMAL_OFF) do st[k] = false end
+    for _, k in ipairs(S.MINIMAL_ALSO_OFF) do st[k] = false end
+  elseif S.before then
+    for _, list in ipairs({ S.MINIMAL_ON, S.MINIMAL_OFF, S.MINIMAL_ALSO_OFF }) do
+      for _, k in ipairs(list) do if S.before[k] then st[k] = S.before[k].v end end
+    end
+  end
+  local G = ns.GPS
+  if G and G.LayersChanged then pcall(G.LayersChanged) end
+end
+-- Whether the layers are Minimal's: the route and the stops drawn, nothing else (as the map reads them: G.LayerSet), and
+-- no crosshair.
+function S.MinimalLayers()
+  local st = GPS()
+  for _, k in ipairs(S.MINIMAL_ALSO_OFF) do if st[k] ~= false then return false end end
+  local G = ns.GPS
+  if not (G and G.MAP_LAYERS and G.LayerSet) then return true end
+  for _, e in ipairs(G.MAP_LAYERS) do
+    local want = e.id == "route" or e.id == "stops"
+    if G.LayerSet(e.id) ~= want then return false end
+  end
+  return true
+end
 function S.PresetValues(preset)
   if preset == "minimal" then return false, S.WorldMapAllowed(), "none" end
-  if preset == "full" then return true, false, "both" end
-  return false, false, "both"
+  return true, false, "both" -- (Recommended: the GPS map window and minimap, the arrow and the directions)
 end
 -- The preset the settings are now (Run Setup Again: the card lit as they have it), else nil.
 function S.MatchPreset()
@@ -156,22 +198,25 @@ function S.MatchPreset()
   local rm, wm, dm = st.replaceMinimap == true, st.useWorldMap == true, S.DirMode()
   for _, p in ipairs(S.PRESETS) do
     local prm, pwm, pdm = S.PresetValues(p)
-    if rm == prm and wm == pwm and dm == pdm then return p end
+    if rm == prm and wm == pwm and dm == pdm and (p ~= "minimal" or S.MinimalLayers()) then return p end
   end
   return nil
 end
--- The preset lit: the one picked, else Default (nothing applied until it's picked or the page is left: S.Go).
-function S.PresetValue() return S.preset or "default" end
+-- The preset lit: the one picked, else Recommended (nothing applied until it's picked or the page is left: S.Go).
+function S.PresetValue() return S.preset or "recommended" end
 function S.SetPreset(preset)
   local st = GPS()
   local rm, wm, dm = S.PresetValues(preset)
   local wasWm = st.useWorldMap == true
+  local was = S.preset
   S.preset = preset
+  -- (Minimal: only the route and the stops on the map; another picked after it: the layers back as they were)
+  if preset == "minimal" then S.SetMinimalLayers(true) elseif was == "minimal" then S.SetMinimalLayers(false) end
   st.replaceMinimap, st.useWorldMap = rm, wm
   S.SetDirMode(dm)
   -- (the world map's own switch, as its card: G.UseWorldMapPicked)
   if wasWm ~= wm and ns.GPS and ns.GPS.UseWorldMapPicked then pcall(ns.GPS.UseWorldMapPicked, wm) end
-  -- (the pages after it: the detail pages with Full suite only; the step count with them)
+  -- (the pages after it: the detail pages with Recommended only; the step count with them)
   if S.open and not S.only then
     S.pages = S.Pages()
     S.StepText()
@@ -181,16 +226,14 @@ function S.BuildPages()
   S.PAGES = {
     { id = "preset", title = L["Choose your setup"], get = S.PresetValue, set = S.SetPreset, cards = {
       { value = "minimal", title = L["Minimal"], art = "presetMinimal",
-        text = L["The route in the game's world map (M), the game's minimap, no arrow or directions."],
+        text = L["Only the route and stops, in the game's world map (M). No arrow or directions."],
         -- (the game's controller UI on: no world map route, the GPS map window instead; said on the card)
         textFn = function()
           if S.WorldMapAllowed() then return nil end
-          return L["The route in the GPS map window (the game's controller UI is on), the game's minimap, no arrow or directions."]
+          return L["Only the route and stops, in the GPS map window (controller UI on). No arrow or directions."]
         end },
-      { value = "default", title = L["Default"], art = "presetDefault",
-        text = L["The GPS map window, with the arrow and turn-by-turn directions."] },
-      { value = "full", title = L["Full suite"], art = "presetFull",
-        text = L["Default plus the GPS map as your minimap, then every option one page at a time."] } } },
+      { value = "recommended", title = L["Recommended"], art = "presetRecommended",
+        text = L["The GPS map window and minimap, the arrow and directions, then every option one page at a time."] } } },
     { id = "minimap", title = L["Your minimap"], key = "replaceMinimap", sizes = true, cards = {
       { value = true, title = L["GPS minimap"], art = "gpsMinimap",
         text = L["The GPS map takes the minimap's corner, with the game's icons still on it."] },
@@ -298,12 +341,12 @@ function S.BuildPages()
       text = L["You can change all of this in Options, and run this setup again from Options > Help."] },
   }
 end
--- The pages shown this time (a page's `when()` false: left out). The detail pages with Full suite picked only (1.4.11):
--- Minimal and Default have the choice, the volunteers' page and the last.
+-- The pages shown this time (a page's `when()` false: left out). The detail pages with Recommended picked only (1.4.11):
+-- Minimal has the choice, the volunteers' page and the last.
 S.SHORT_PAGES = { preset = true, volunteers = true, done = true }
 function S.Pages()
   if not S.PAGES then S.BuildPages() end
-  local full = S.PresetValue() == "full"
+  local full = S.PresetValue() == "recommended"
   local out = {}
   for _, p in ipairs(S.PAGES) do
     -- (S.only: the volunteers' page alone, and the last, for a player updating: S.OpenVolunteers)
@@ -422,19 +465,13 @@ S.ART = {
     Box(a, 4, 4, 92, 52, PARCH) Box(a, 4, 4, 92, 5, DARK) Box(a, 22, 14, 56, 36, MAP)
     Box(a, 30, 32, 34, 2, ROAD)
   end,
-  -- (1.4.11, the first page's choice: the world map and the game's minimap; the map window with the arrow and the
-  -- directions; that and the GPS minimap)
+  -- (1.4.11, the first page's choice: the world map and the game's minimap; the map window and the GPS minimap with
+  -- the arrow and the directions)
   presetMinimal = function(a)
     Box(a, 4, 4, 64, 52, PARCH) Box(a, 4, 4, 64, 5, DARK) Box(a, 14, 14, 44, 36, MAP) Box(a, 20, 32, 30, 2, ROAD)
     Box(a, 74, 4, 22, 22, GAME) Box(a, 83, 13, 4, 4, WHITE)
   end,
-  presetDefault = function(a)
-    Box(a, 4, 8, 56, 44, FRAME) Box(a, 4, 8, 56, 5, DARK) Box(a, 6, 13, 52, 37, MAP)
-    Box(a, 12, 30, 34, 2, ROAD) Box(a, 44, 20, 2, 12, ROAD)
-    Box(a, 74, 4, 22, 22, GAME) Box(a, 83, 13, 4, 4, WHITE)
-    Box(a, 70, 34, 26, 6, ROAD) Box(a, 66, 44, 30, 10, DARK)
-  end,
-  presetFull = function(a)
+  presetRecommended = function(a)
     Box(a, 4, 8, 56, 44, FRAME) Box(a, 4, 8, 56, 5, DARK) Box(a, 6, 13, 52, 37, MAP)
     Box(a, 12, 30, 34, 2, ROAD) Box(a, 44, 20, 2, 12, ROAD)
     Box(a, 72, 4, 24, 24, FRAME) Box(a, 73, 5, 22, 22, MAP) Box(a, 76, 15, 14, 2, ROAD)
@@ -974,7 +1011,7 @@ function S.Open()
   end
   -- (a first install has nothing new to read: What's New never shown on its own for this version, WhatsNew.lua)
   if db and ns.WhatsNew then db.whatsNewSeen = ns.WhatsNew.VERSION end
-  -- (the first page's card lit as the settings are: Run Setup Again on a player's own; none of them, Default lit)
+  -- (the first page's card lit as the settings are: Run Setup Again on a player's own; none of them, Recommended lit)
   S.preset = not S.only and S.MatchPreset() or nil
   S.pages = S.Pages()
   S.open = true
@@ -1005,6 +1042,8 @@ function S.Close(keep)
       st[k] = was.v
       if changed and W and W.Applied then W.Applied(k) end -- (the grids on or off again, rerouted: WhatsNew.lua)
     end
+    local G = ns.GPS
+    if G and G.LayersChanged then pcall(G.LayersChanged) end -- (the map's layers as they were: Minimal's put back)
     local c = CDB()
     if c and S.beforeChar then
       for k, was in pairs(S.beforeChar) do c[k] = was.v end
@@ -1051,7 +1090,7 @@ function S.RestoreSaved(db)
 end
 function S.Go(dir)
   if not S.open then return false end
-  -- (left forward with no card picked on the first page: the one lit, Default, is what's set)
+  -- (left forward with no card picked on the first page: the one lit, Recommended, is what's set)
   local page = S.pages[S.at or 1]
   if dir > 0 and page and page.id == "preset" and not S.preset then S.SetPreset(S.PresetValue()) end
   local i = (S.at or 1) + dir

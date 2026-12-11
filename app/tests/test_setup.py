@@ -58,12 +58,12 @@ def _redraw(lua, ns):
 
 
 def _full(lua, ns, game_minimap=True):
-    """1.4.11: on the first page (Choose your setup) Full suite picked and Next: the guide's pages from the minimap page
-    on. `game_minimap`: the game's minimap picked back there (Full suite picks the GPS minimap), as a fresh install's."""
+    """1.4.11: on the first page (Choose your setup) Recommended picked and Next: the guide's pages from the minimap page
+    on. `game_minimap`: the game's minimap picked back there (Recommended picks the GPS minimap), as a fresh install's."""
     S = ns.Setup
     click = lua.globals().AGPS_CLICK
     assert str(S.pages[S.at].id) == "preset"
-    click(_cards(ns)[2])
+    click(_cards(ns)[1])
     click(S.window.next)
     assert str(S.window.heading._text) == "Your minimap"
     if game_minimap:
@@ -72,10 +72,10 @@ def _full(lua, ns, game_minimap=True):
 
 
 def _full_pages(ns):
-    """Full suite picked on the first page (all the guide's pages in the list), staying where it is."""
+    """Recommended picked on the first page (all the guide's pages in the list), staying where it is."""
     S = ns.Setup
-    if str(S.pages[1].id) == "preset" and S.PresetValue() != "full":
-        S.PickCard(S.pages[1], "full")
+    if str(S.pages[1].id) == "preset" and S.PresetValue() != "recommended" or S.preset is None:
+        S.PickCard(S.pages[1], "recommended")
 
 
 # ---------------------------------------------------------------- shown once, to a first install
@@ -93,10 +93,10 @@ def test_the_setup_shows_on_a_first_install_once():
     # the popup window style: ns.Window's (the map window's frame and corner logo where the client has the template;
     # test_map_redraw's test_a_popup_window_has_the_map_windows_frame_and_a_small_logo), a popup lifted over the map
     assert lua.eval("AGPS_NS.popups[AzerothGPSSetup] ~= nil") and f.SetWindowTitle is not None
-    # (1.4.11: the first page, the choice of three; Default lit, three steps with it)
-    assert [str(b.title._text) for b in _cards(ns)] == ["Minimal", "Default", "Full suite"]
-    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True, False]
-    assert str(f.step._text) == "Step 1 of 3" and str(f.heading._text) == "Choose your setup"
+    # (1.4.11: the first page, the choice of two; Recommended lit, every page with it)
+    assert [str(b.title._text) for b in _cards(ns)] == ["Minimal", "Recommended"]
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True]
+    assert str(f.step._text) == "Step 1 of 11" and str(f.heading._text) == "Choose your setup"
     assert [str(b._text) for b in (f.skip, f.back, f.next)] == ["Skip", "Back", "Next"]
     lua.globals().AGPS_CLICK(f.skip)
     assert S.Shown() is False and ns.db.setup.shown == S.VERSION
@@ -128,11 +128,11 @@ def test_a_player_updating_never_gets_it_by_itself_and_run_by_hand_it_shows_thei
     _redraw(lua, ns)
     assert S.tipPanel is None or not S.tipPanel._shown
     click = lua.globals().AGPS_CLICK
-    # (1.4.11: their settings are none of the three: Default lit, nothing changed until it's picked or left)
-    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True, False] and S.preset is None
+    # (1.4.11: their settings are neither: Recommended lit, nothing changed until it's picked or left)
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True] and S.preset is None
     assert st.useWorldMap is True
     _full(lua, ns)
-    st.useWorldMap = True  # (Full suite put the map window in; theirs again, to see it lit on its page)
+    st.useWorldMap = True  # (Recommended put the map window in; theirs again, to see it lit on its page)
     click(f.next)
     assert str(f.heading._text) == "Where the map opens"
     assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True]  # (lit to what they have)
@@ -160,7 +160,7 @@ def test_a_reload_with_the_setup_open_puts_their_settings_back_and_doesnt_show_i
     S = ns.Setup
     S.Open()
     assert S.Shown() is True
-    lua.globals().AGPS_CLICK(_cards(ns)[2])  # (Full suite: the GPS minimap, applied at once)
+    lua.globals().AGPS_CLICK(_cards(ns)[1])  # (Recommended: the GPS minimap, applied at once)
     assert ns.settings.gps.replaceMinimap is True and ns.settings.gps.useWorldMap is False
     lua, ns = _relog(lua)  # (a /reload: no OnHide, no Skip)
     assert ns.settings.gps.replaceMinimap is not True and ns.settings.gps.iconSize == "large"
@@ -459,7 +459,7 @@ def test_a_card_shows_its_picture_file_and_the_drawing_without_one():
       for name, fn in pairs(S.ART) do S.ART[name] = function(a) AGPS_DRAWN[name] = true return fn(a) end end
     """)
     S.Open()
-    assert lua.eval("AGPS_DRAWN.presetMinimal and AGPS_DRAWN.presetDefault and AGPS_DRAWN.presetFull")
+    assert lua.eval("AGPS_DRAWN.presetMinimal and AGPS_DRAWN.presetRecommended")
     _full(lua, ns)
     assert _cards(ns)[0].art.image is None and lua.eval("AGPS_DRAWN.gpsMinimap and AGPS_DRAWN.gameMinimap")
     _close(S.window)
@@ -575,15 +575,17 @@ def test_the_cards_are_picked_with_a_controller():
     binds = {str(k): str(v.button) for k, v in lua.eval("AGPS_BINDS").items()}
     assert binds["PAD1"] == "AzerothGPSSetupPad_PAD1" and binds["PADDRIGHT"] == "AzerothGPSSetupPad_PADDRIGHT"
     assert ns.Pad.bound is False  # (the map's own off meanwhile)
-    # (1.4.11: the first page's choice, the focus on Default, lit)
-    assert str(f.step._text) == "Step 1 of 3" and str(f.heading._text) == "Choose your setup"
+    # (1.4.11: the first page's choice, the focus on Recommended, lit)
+    assert str(f.step._text) == "Step 1 of 11" and str(f.heading._text) == "Choose your setup"
     assert same(S.focus, _cards(ns)[1]) and f.focus._shown
+    press("PADDLEFT")
+    assert same(S.focus, _cards(ns)[0])
     press("PADDRIGHT")
     press("PAD1")
-    assert S.preset == "full" and _cards(ns)[2].lit._shown
+    assert S.preset == "recommended" and _cards(ns)[1].lit._shown
     # (no controller page: item 172, "there is no harm in having controller support on")
     assert str(f.step._text) == "Step 1 of 11"
-    assert st.replaceMinimap is True and ns.GPS.mmState.on is True  # (Full suite: the GPS minimap)
+    assert st.replaceMinimap is True and ns.GPS.mmState.on is True  # (Recommended: the GPS minimap)
     press("PADDDOWN")
     assert same(S.focus, f.next)
     press("PAD1")
@@ -687,7 +689,7 @@ def test_a_button_pressed_on_the_pad_counts_as_the_controller_in_use():
 
 def _page(lua, ns, pid):
     S = ns.Setup
-    _full_pages(ns)  # (1.4.11: the guide's pages with Full suite picked)
+    _full_pages(ns)  # (1.4.11: the guide's pages with Recommended picked)
     i = next(n for n, p in enumerate(S.pages.values(), 1) if str(p.id) == pid)
     S.ShowPage(i)
     return S.window
@@ -830,8 +832,8 @@ def test_no_what_s_new_page_no_controller_page_and_the_guide_page_only_with_one(
 # ---------------------------------------------------------------- 1.4.5, item 172: the live pages
 
 def _go(S, pid):
-    if str(S.pages[1].id) == "preset" and S.PresetValue() != "full":  # (1.4.11: the guide's pages with Full suite)
-        S.PickCard(S.pages[1], "full")
+    if str(S.pages[1].id) == "preset" and S.preset != "recommended":  # (1.4.11: the guide's pages, Recommended)
+        S.PickCard(S.pages[1], "recommended")
     i = next(n for n, p in enumerate(S.pages.values(), 1) if str(p.id) == pid)
     S.ShowPage(i)
     return S.window
@@ -1063,26 +1065,25 @@ def test_the_quest_route_pictures_are_big_enough_to_read():
     S.Close(False)
 
 
-# ---------------------------------------------------------------- 1.4.11: Minimal, Default or Full suite first
+# ---------------------------------------------------------------- 1.4.11: Minimal or Recommended first
 # (Kooki3z: "rework setup popup to have a minimal, default, full suite options. Minimal is game map, no change, default
-# minimap, no directions panel or arrows. Default is GPS map on with directions. Full suite asks more options but is
-# default + minimap replace")
+# minimap, no directions panel or arrows ..."; then "change setup to just have Minimal and Recommended with minimal the
+# way it is now and Recommended being the way full suite is now")
 
 PRESETS = {
     # (replaceMinimap, useWorldMap, arrow, arrowShown, dirShown), the pages
     "minimal": ((False, True, False, True, True), ["preset", "volunteers", "done"]),
-    "default": ((False, False, True, True, True), ["preset", "volunteers", "done"]),
-    "full": ((True, False, True, True, True), ["preset", "minimap", "map", "directions", "centerMap", "swimming",
-                                               "jumping", "quests", "performance", "volunteers", "done"]),
+    "recommended": ((True, False, True, True, True), ["preset", "minimap", "map", "directions", "centerMap", "swimming",
+                                                      "jumping", "quests", "performance", "volunteers", "done"]),
 }
-PRESET_CARD = {"minimal": 0, "default": 1, "full": 2}
+PRESET_CARD = {"minimal": 0, "recommended": 1}
 
 
 def _dir(st):
     return (st.replaceMinimap, st.useWorldMap, st.arrow, st.arrowShown, st.dirShown)
 
 
-@pytest.mark.parametrize("preset", ["minimal", "default", "full"])
+@pytest.mark.parametrize("preset", ["minimal", "recommended"])
 def test_each_preset_sets_its_settings_and_its_pages_and_finish_keeps_them(preset):
     lua, ns = _start()
     S, G = ns.Setup, ns.GPS
@@ -1094,14 +1095,14 @@ def test_each_preset_sets_its_settings_and_its_pages_and_finish_keeps_them(prese
     click(_cards(ns)[PRESET_CARD[preset]])
     # applied at once (the live preview), the card lit, the step count as its pages are
     assert _dir(st) == want and S.preset == preset
-    assert [bool(b.lit._shown) for b in _cards(ns)] == [i == PRESET_CARD[preset] for i in range(3)]
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [i == PRESET_CARD[preset] for i in range(2)]
     assert [str(p.id) for p in S.pages.values()] == pages
     assert str(f.step._text) == "Step 1 of %d" % len(pages)
-    assert G.mmState.on is (preset == "full")
+    assert G.mmState.on is (preset == "recommended")
     click(f.next)
-    # (Minimal and Default: straight to the volunteers' page; Full suite: the guide's pages, set to its values)
-    assert str(S.pages[S.at].id) == ("minimap" if preset == "full" else "volunteers")
-    if preset == "full":
+    # (Minimal: straight to the volunteers' page; Recommended: the guide's pages, set to its values)
+    assert str(S.pages[S.at].id) == ("minimap" if preset == "recommended" else "volunteers")
+    if preset == "recommended":
         assert _cards(ns)[0].lit._shown  # (the GPS minimap)
     while str(S.pages[S.at].id) != "done":
         click(f.next)
@@ -1116,9 +1117,9 @@ def test_each_preset_sets_its_settings_and_its_pages_and_finish_keeps_them(prese
     assert _dir(st) == want
 
 
-@pytest.mark.parametrize("preset", ["minimal", "default", "full"])
+@pytest.mark.parametrize("preset", ["minimal", "recommended"])
 def test_skip_after_a_preset_puts_everything_back(preset):
-    # (a player's own settings, none of the three: Skip, the X and Escape put them all back)
+    # (a player's own settings, neither preset's: Skip, the X and Escape put them all back)
     lua, ns = _start(saved='AzerothGPSDB = { settings = { gps = { replaceMinimap = true, useWorldMap = true, '
                            'arrow = true, arrowShown = true, dirShown = false } }, chars = {} }')
     S = ns.Setup
@@ -1128,7 +1129,7 @@ def test_skip_after_a_preset_puts_everything_back(preset):
     assert was == (True, True, True, True, False)
     for leave in ("skip", "close", "reload"):
         S.Open()
-        assert S.preset is None and _cards(ns)[1].lit._shown  # (none of them: Default lit, nothing applied)
+        assert S.preset is None and _cards(ns)[1].lit._shown  # (neither: Recommended lit, nothing applied)
         assert _dir(st) == was
         click(_cards(ns)[PRESET_CARD[preset]])
         n = 3 if preset == "minimal" else 5  # (Minimal: the arrow off, which panels were shown kept for later)
@@ -1145,17 +1146,17 @@ def test_skip_after_a_preset_puts_everything_back(preset):
         assert S.Shown() is False and _dir(st) == was, leave
 
 
-def test_next_on_the_first_page_with_nothing_picked_sets_default():
+def test_next_on_the_first_page_with_nothing_picked_sets_recommended():
     lua, ns = _start(saved=UPGRADE)
     S = ns.Setup
     st = ns.settings.gps
     S.Open()
-    assert S.preset is None and st.useWorldMap is True
+    assert S.preset is None and st.useWorldMap is True and st.replaceMinimap is not True  # (nothing changed yet)
     lua.globals().AGPS_CLICK(S.window.next)
-    assert S.preset == "default" and _dir(st) == PRESETS["default"][0]
-    assert str(S.pages[S.at].id) == "volunteers" and str(S.window.step._text) == "Step 2 of 3"
+    assert S.preset == "recommended" and _dir(st) == PRESETS["recommended"][0]
+    assert str(S.pages[S.at].id) == "minimap" and str(S.window.step._text) == "Step 2 of 11"
     S.Close(True)
-    assert st.useWorldMap is False
+    assert st.useWorldMap is False and st.replaceMinimap is True
 
 
 def test_minimal_with_the_game_s_controller_ui_uses_the_map_window_and_says_so():
@@ -1188,7 +1189,7 @@ def test_going_back_to_the_choice_and_picking_again_switches_the_pages():
     f = _full(lua, ns)
     assert len(S.pages) == 11 and str(f.step._text) == "Step 2 of 11"
     click(f.back)
-    assert str(f.heading._text) == "Choose your setup" and _cards(ns)[2].lit._shown
+    assert str(f.heading._text) == "Choose your setup" and _cards(ns)[1].lit._shown
     click(_cards(ns)[0])
     assert len(S.pages) == 3 and str(f.step._text) == "Step 1 of 3" and str(f.next._text) == "Next"
     assert _dir(st) == PRESETS["minimal"][0]
@@ -1207,3 +1208,86 @@ def test_the_volunteers_page_alone_has_no_choice_page():
     lua.globals().AGPS_CLICK(S.window.next)
     lua.globals().AGPS_CLICK(S.window.next)
     assert S.Shown() is False and _dir(st) == was
+
+
+# ---------------------------------------------------------------- 1.4.11: Minimal's map layers
+# (Kooki3z on #1342: "on minimal, only map layers on is route lines and the stop/destination icons")
+
+def _layers(ns):
+    """The map's layers as drawn, and the crosshair (Options > Map's "Show the crosshair and Confirm Route button")."""
+    G = ns.GPS
+    out = {str(e.id): bool(G.LayerSet(e.id)) for e in G.MAP_LAYERS.values()}
+    out["crosshair"] = ns.settings.gps.showCrosshair is not False
+    return out
+
+
+def test_minimal_s_layer_keys_are_every_map_layer_and_skip_puts_them_back():
+    lua, ns = _start()
+    S, G = ns.Setup, ns.GPS
+    keys = [str(e.key) for e in G.MAP_LAYERS.values()]
+    mine = [str(k) for k in S.MINIMAL_ON.values()] + [str(k) for k in S.MINIMAL_OFF.values()]
+    assert sorted(keys) == sorted(mine) and len(mine) == len(set(mine))  # (every layer, kept the same as Map Layers')
+    assert set(mine) | {"showCrosshair"} <= {str(k) for k in S.KEYS.values()}  # (put back by Skip, X, Escape, /reload)
+    assert [str(k) for k in S.MINIMAL_ALSO_OFF.values()] == ["showCrosshair"]
+
+
+def test_minimal_leaves_only_the_route_and_stops_and_the_minimap_route():
+    lua, ns = _start()
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    before = _layers(ns)
+    assert before["herbs"] and before["taxi"] and before["labels"] and before["crosshair"]  # (a fresh install's: shown)
+    S.Open()
+    click(_cards(ns)[0])
+    on = _layers(ns)
+    assert {k for k, v in on.items() if v} == {"route", "stops"}
+    assert st.minimapRoute is not False and st.layerMailboxes is False  # (the game's minimap keeps its route line)
+    assert st.showCrosshair is False  # (no crosshair or Confirm Route button while looking around the map)
+    assert S.MatchPreset() == "minimal"
+    # (switched back during the same setup: the layers as they were when it opened, not all on)
+    click(_cards(ns)[1])
+    assert _layers(ns) == before and S.preset == "recommended"
+    click(_cards(ns)[0])
+    S.Close(True)
+    assert {k for k, v in _layers(ns).items() if v} == {"route", "stops"}
+    # (Run Setup Again: Minimal lit only with its layers off)
+    S.Open()
+    assert S.preset == "minimal"
+    S.Close(False)
+    st.layerHerbs = True
+    S.Open()
+    assert S.preset is None and _cards(ns)[1].lit._shown
+    S.Close(False)
+    st.layerHerbs, st.showCrosshair = False, True  # (the crosshair back on: not Minimal's either)
+    S.Open()
+    assert S.preset is None
+    S.Close(False)
+
+
+def test_switching_back_from_minimal_keeps_a_player_s_own_layers():
+    # (a player's own layers, some off: back as they were, not all on)
+    lua, ns = _start(saved='AzerothGPSDB = { settings = { gps = { layerHerbs = false, poiLabels = false, '
+                           'layerMailboxes = true, showCrosshair = false } }, chars = {} }')
+    S = ns.Setup
+    click = lua.globals().AGPS_CLICK
+    before = _layers(ns)
+    assert before["herbs"] is False and before["labels"] is False and before["mailboxes"] is True
+    assert before["crosshair"] is False
+    for leave in ("recommended", "skip", "close", "reload"):
+        S.Open()
+        click(_cards(ns)[0])
+        assert {k for k, v in _layers(ns).items() if v} == {"route", "stops"}
+        if leave == "recommended":
+            click(_cards(ns)[1])
+            assert _layers(ns) == before
+            S.Close(False)
+        elif leave == "skip":
+            click(S.window.skip)
+        elif leave == "close":
+            _close(S.window)
+        else:
+            lua, ns = _relog(lua)
+            S = ns.Setup
+            click = lua.globals().AGPS_CLICK
+        assert S.Shown() is False and _layers(ns) == before, leave
