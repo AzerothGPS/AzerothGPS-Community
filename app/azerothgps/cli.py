@@ -1944,6 +1944,18 @@ def cmd_probes(args) -> int:
     return 0
 
 
+def perf_wall_label(r: dict) -> str:
+    """A snapshot row's runs across frames, as the addon's ns.PerfRunLabel says them (wall time, not a frame's)."""
+    def t(ms: float) -> str:
+        return f"{ms / 1000:.1f} s" if ms >= 1000 else f"{ms:.1f} ms"
+    wn = int(r.get("wn") or 0)
+    s = (f"{wn} run{'' if wn == 1 else 's'}, longest {t(r.get('wmax') or 0)} wall time over "
+         f"{int(r.get('wframes') or 0)}{'+' if r.get('wmore') else ''} frames")
+    if r.get("wslice") is not None:
+        s += f", worst slice {t(r['wslice'])}"
+    return s
+
+
 def cmd_perf(args) -> int:
     """Print the /agps debug perf snapshots saved in SavedVariables (newest last)."""
     from .savedvars.parser import load_savedvariables
@@ -1968,11 +1980,15 @@ def cmd_perf(args) -> int:
             rows = snap.get("rows") or []
             if isinstance(rows, dict):
                 rows = list(rows.values())
+            # (max ms: one frame's time; a background job's run across frames is wall time, listed after its row)
             print(f"   {'part':40} {'ms/s':>7} {'avg ms':>7} {'max ms':>7} {'runs/s':>7} {'>16ms':>6}")
             for r in sorted(rows, key=lambda r: r.get("name", "")):
-                n = r.get("n") or 1
-                print(f"   {r.get('name', '?'):40} {r.get('total', 0) / span:7.2f} {r.get('total', 0) / n:7.2f}"
+                n = r.get("n") or 0
+                frame_ms = r.get("total", 0) - (r.get("wwork") or 0)
+                print(f"   {r.get('name', '?'):40} {r.get('total', 0) / span:7.2f} {frame_ms / max(1, n):7.2f}"
                       f" {r.get('max', 0):7.1f} {n / span:7.1f} {r.get('slow', 0):6d}")
+                if r.get("wn"):
+                    print(f"      across frames: {perf_wall_label(r)}")
     return 0
 
 

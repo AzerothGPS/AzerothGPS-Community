@@ -4445,7 +4445,10 @@ function R.Pump(deadline, now, keepOn, plain)
     -- first included; its own time summed, R.WarmProgress)
     local t0 = j.warm and now()
     if t0 then R.warmSliceAt = GetTime() end
+    -- (its slice this frame, for a timing inside it across frames: "worst slice", Core.lua's ns.PerfEnd)
+    if ns.PerfSliceStart then ns.PerfSliceStart(j.co) end
     local ok, c, path = coroutine.resume(j.co)
+    if ns.PerfSliceEnd then ns.PerfSliceEnd(j.co) end
     if t0 then j.ms = j.ms + now() - t0 end
     lowJob = wasLow
     slice.stop, slice.now = nil, nil

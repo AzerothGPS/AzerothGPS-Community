@@ -216,6 +216,26 @@ function X.Targets(s)
   return out[1] and out or nil
 end
 
+-- The spell the step casts and the item it uses (RestedXP's `.cast 3567` element: its `ids`; `.use 6948`: its
+-- `activeItems`, by id): { spell, item }, or nil. Nav's N.GuideCastIcon shows a teleport's icon with the step (item 280).
+function X.Cast(s)
+  local spell, item
+  for _, f in ipairs(type(s) == "table" and type(s.elements) == "table" and s.elements or {}) do
+    if type(f) == "table" then
+      if not spell and f.tag == "cast" and type(f.ids) == "table" then
+        local id = tonumber(f.ids[1])
+        if id and id > 0 then spell = id end
+      elseif not item and f.tag == "use" and type(f.activeItems) == "table" then
+        for id in pairs(f.activeItems) do
+          if tonumber(id) and (not item or tonumber(id) < item) then item = tonumber(id) end -- (the lowest: the same each look)
+        end
+      end
+    end
+  end
+  if not (spell or item) then return nil end
+  return { spell = spell, item = item }
+end
+
 -- The stop's name: the step's text (Nav's N.StepText: its markup taken out, cut), else "RestedXP: Step n"; the guide's
 -- line ("RestedXP, step 89"); the whole text (to find its NPC by).
 function X.Name(e)
@@ -258,8 +278,10 @@ function X.Ahead(e, n)
           local p = { wx = f.wx, wy = f.wy, instance = f.instance, zone = f.zone, title = f.title, step = t }
           local cont = X.Cont(p)
           local name, label, full = X.Name(p)
+          local cast = X.Cast(t)
           out[#out + 1] = { x = p.wy, y = p.wx, cont = cont, z = X.Height(p, cont), name = name, guide = label,
-            npcText = full, npcTargets = X.Targets(t), key = X.Key(p) }
+            npcText = full, npcTargets = X.Targets(t), key = X.Key(p), castSpell = cast and cast.spell,
+            castItem = cast and cast.item }
           break
         end
       end
@@ -305,7 +327,7 @@ function X.NoPlace(s, n)
   local idx = s.index or n
   local row = N.GuideNoPlace(X, tostring(idx), t, tag, function()
     return X.Ahead({ step = s.index and s or setmetatable({ index = n }, { __index = s }) }, 1)[1]
-  end)
+  end, X.Cast(s))
   if row and not row.guide then row.guide = select(2, N.GuideStopName("RestedXP", t, idx)) end
   return row
 end
@@ -361,8 +383,10 @@ function X.Tick()
   elseif what == "put" then
     local cont = X.Cont(e)
     local name, guide, full = X.Name(e)
+    local cast = X.Cast(e.step)
     N.InsertStop({ x = e.wy, y = e.wx, z = X.Height(e, cont), cont = cont, name = name, guide = guide, npcText = full,
-      npcTargets = X.Targets(e.step), rxp = key, guideStep = X.StepId(e), guideQuests = X.Quests(e) }, 1, true)
+      npcTargets = X.Targets(e.step), rxp = key, guideStep = X.StepId(e), guideQuests = X.Quests(e),
+      castSpell = cast and cast.spell, castItem = cast and cast.item }, 1, true)
   end
   X.lastKey = key
   local GA = ns.GuideAhead

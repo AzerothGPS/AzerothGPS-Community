@@ -1158,7 +1158,8 @@ function V.Capture()
   local span = math.max(0.001, now - (ns.perfSince or 0))
   local top = {}
   for i = 1, math.min(V.CAPTURE_PERF, #names) do
-    top[i] = string.format("%s %.2f ms/s max %.1f ms", names[i], ns.perf[names[i]].total / span, ns.perf[names[i]].max)
+    local p = ns.perf[names[i]]
+    top[i] = string.format("%s %.2f ms/s %s", names[i], p.total / span, ns.PerfMaxText(p))
   end
   add(string.format("performance (%d fps): %s", GetFramerate and GetFramerate() or 0,
     #top > 0 and table.concat(top, ", ") or "none"))

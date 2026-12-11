@@ -667,20 +667,155 @@ function ns.PerfTotal()
   end
   return sum
 end
+-- Timings across frames (1.4.11, item 272: "build roads 44.7 s" and "next stop 13 s" in a debug log read like stalls,
+-- but were a background job's wall time, sliced a few ms a frame by the pump): a timing that ended frames after it
+-- began is kept apart from the one-frame ones, with its frames and its worst frame's slice. The bookkeeping: one
+-- number a frame (when each began, ns.PerfFrameTick) and two a background job's frame (ns.PerfSliceStart/End).
+ns.PERF_FRAME_RING = 4096 -- (frames remembered: a timing across more says "4096+ frames")
+ns.PERF_SLICE_RING = 1024 -- (a job's frames remembered, for its worst slice)
+local frameAt, frameN = {}, 0
+function ns.PerfFrameTick()
+  frameN = frameN + 1
+  frameAt[frameN % ns.PERF_FRAME_RING] = debugprofilestop and debugprofilestop() or 0
+end
+function ns.PerfFrameNo() return frameN end
+if CreateFrame then
+  local tick = CreateFrame("Frame")
+  tick:SetScript("OnUpdate", ns.PerfFrameTick)
+end
+-- (the frames a timing from t0 to now ran in: 1 when none began since; and whether it's more than the ring holds)
+local function FramesSince(t0, now)
+  local ring = ns.PERF_FRAME_RING
+  local n, i, stop = 1, frameN, math.max(0, frameN - ring)
+  while i > stop do
+    local at = frameAt[i % ring]
+    if at <= t0 then return n, false end
+    if at <= now then n = n + 1 end -- (a clock set back, the tests': not a frame of this timing)
+    i = i - 1
+  end
+  return n, stop > 0
+end
+-- A coroutine's slices, each frame's run of it as one ([co] = { n, a = starts, b = ends, cur, frame }).
+local sliceLog = setmetatable({}, { __mode = "k" })
+function ns.PerfSliceStart(co)
+  if not co or not debugprofilestop then return end
+  local s = sliceLog[co]
+  if not s then
+    s = { n = 0, a = {}, b = {} }
+    sliceLog[co] = s
+  end
+  if s.frame == frameN and s.n > 0 then -- (run again in the same frame: the same slice)
+    s.cur = s.a[s.n % ns.PERF_SLICE_RING]
+    s.n = s.n - 1
+  else
+    s.cur = debugprofilestop()
+  end
+  s.frame = frameN
+end
+function ns.PerfSliceEnd(co)
+  local s = co and sliceLog[co]
+  if not s or not s.cur then return end
+  local n = s.n + 1
+  local k = n % ns.PERF_SLICE_RING
+  s.n, s.a[k], s.b[k], s.cur = n, s.cur, debugprofilestop(), nil
+end
+-- (a timing in `co` from t0 to now: its worst frame's slice and all its slices' time; nil when `co` isn't sliced)
+local function Slices(co, t0, now)
+  local s = sliceLog[co]
+  if not s then return nil end
+  local worst, sum = 0, 0
+  if s.cur then
+    local d = now - math.max(s.cur, t0)
+    if d > 0 then worst, sum = d, d end
+  end
+  local ring = ns.PERF_SLICE_RING
+  for i = s.n, math.max(1, s.n - ring + 1), -1 do
+    local k = i % ring
+    local a, b = s.a[k], s.b[k]
+    if b <= t0 then break end
+    local d = math.min(b, now) - math.max(a, t0)
+    if d > 0 then
+      sum = sum + d
+      if d > worst then worst = d end
+    end
+  end
+  return worst, sum
+end
 function ns.PerfEnd(name, t0)
   if not t0 then return end
-  ns.PerfAdd(name, debugprofilestop() - t0)
+  local now = debugprofilestop()
+  -- (only a coroutine's timing can span frames, and a frame began since t0 at least)
+  if frameN > 0 and frameAt[frameN % ns.PERF_FRAME_RING] > t0 then
+    local co, main = coroutine.running()
+    if co and not main then
+      local frames, more = FramesSince(t0, now)
+      if frames > 1 then
+        local worst, work = Slices(co, t0, now)
+        return ns.PerfAddFrames(name, now - t0, frames, more, worst, work)
+      end
+    end
+  end
+  ns.PerfAdd(name, now - t0)
 end
--- One run of `name` that took `ms` (a run timed in pieces: their sum).
-function ns.PerfAdd(name, ms)
+local function Row(name)
   local p = ns.perf[name]
   if not p then
     p = { last = 0, max = 0, n = 0, slow = 0, total = 0 }
     ns.perf[name] = p
   end
+  return p
+end
+-- One run of `name` that took `ms` (a run timed in pieces: their sum).
+function ns.PerfAdd(name, ms)
+  local p = Row(name)
   p.last, p.max, p.n, p.total = ms, math.max(p.max, ms), p.n + 1, p.total + ms
   if ms > 16 then p.slow = p.slow + 1 end -- longer than a 60 fps frame
   if ns.perfTopSet[name] then ns.perfTopSum = ns.perfTopSum + ms end
+end
+-- One run of `name` across `frames` frames, `ms` of wall time (`more`: more frames than counted): not a frame's stall.
+-- `worst`: its worst frame's slice, `work`: its slices' sum (the time it took: in p.total, its ms/s), when known. The
+-- longest kept: p.wmax, p.wframes, p.wmore, p.wslice; p.wn runs, p.wwork their slices' time.
+function ns.PerfAddFrames(name, ms, frames, more, worst, work)
+  local p = Row(name)
+  p.wn = (p.wn or 0) + 1
+  if ms >= (p.wmax or 0) then p.wmax, p.wframes, p.wmore, p.wslice = ms, frames, more or nil, worst end
+  if work then p.wwork, p.total = (p.wwork or 0) + work, p.total + work end
+end
+-- A time as text: "5.0 ms", or "44.7 s" from a second on.
+function ns.PerfTimeText(ms)
+  if ms >= 1000 then return string.format("%.1f s", ms / 1000) end
+  return string.format("%.1f ms", ms)
+end
+-- A run's time, labeled: "12.0 ms frame time" (one frame's), or "44.7 s wall time over 512 frames, worst slice 5.0 ms"
+-- (a background job's across frames; the worst slice where known).
+function ns.PerfRunLabel(ms, frames, worst, more)
+  if not frames or frames <= 1 then return ns.PerfTimeText(ms) .. " frame time" end
+  local s = string.format("%s wall time over %d%s frames", ns.PerfTimeText(ms), frames, more and "+" or "")
+  if worst then s = s .. ", worst slice " .. ns.PerfTimeText(worst) end
+  return s
+end
+-- A timing's line (/agps debug perf, the debug log): its one-frame runs ("max ... frame time"), then its runs across
+-- frames, if any ("across frames: N runs, longest ... wall time over ...").
+function ns.PerfLine(k, p, span)
+  local parts = {}
+  if p.n > 0 then
+    parts[1] = string.format("%.2f ms/s, avg %.2f ms, max %s, %.1f runs/s, %d over 16 ms", p.total / span,
+      (p.total - (p.wwork or 0)) / p.n, ns.PerfRunLabel(p.max, 1), p.n / span, p.slow)
+  else
+    parts[1] = string.format("%.2f ms/s", p.total / span)
+  end
+  if p.wn then
+    parts[2] = string.format("across frames: %d run%s, longest %s", p.wn, p.wn == 1 and "" or "s",
+      ns.PerfRunLabel(p.wmax, p.wframes, p.wslice, p.wmore))
+  end
+  return k .. ": " .. table.concat(parts, "; ")
+end
+-- A timing's longest run, short (the volunteers' capture): "max 2.0 ms frame time", or the longest across frames.
+function ns.PerfMaxText(p)
+  if p.wn and (p.n == 0 or p.wmax > p.max) then
+    return "longest " .. ns.PerfRunLabel(p.wmax, p.wframes, p.wslice, p.wmore)
+  end
+  return "max " .. ns.PerfRunLabel(p.max, 1)
 end
 -- The report since the last one (then starts over): chat lines, and a snapshot saved in
 -- AzerothGPSDB.perf (written to disk on /reload or logout; read with `agps perf`).
@@ -694,9 +829,9 @@ function ns.PerfReport()
   out[1] = string.format("over %.0f s (10 ms/s = 1%% of a CPU core):", span)
   for _, k in ipairs(names) do
     local p = ns.perf[k]
-    out[#out + 1] = string.format("%s: %.2f ms/s, avg %.2f ms, max %.1f ms, %.1f runs/s, %d over 16 ms",
-      k, p.total / span, p.total / p.n, p.max, p.n / span, p.slow)
-    rows[#rows + 1] = { name = k, total = p.total, n = p.n, max = p.max, slow = p.slow }
+    out[#out + 1] = ns.PerfLine(k, p, span)
+    rows[#rows + 1] = { name = k, total = p.total, n = p.n, max = p.max, slow = p.slow,
+      wn = p.wn, wmax = p.wmax, wframes = p.wframes, wmore = p.wmore, wslice = p.wslice, wwork = p.wwork }
   end
   if ns.db and #rows > 0 then
     ns.db.perf = ns.db.perf or {}

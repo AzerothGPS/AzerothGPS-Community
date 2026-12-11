@@ -130,9 +130,12 @@ end
 
 local function StopLabel(d, count)
   local icon = string.format("|T%s:%d|t ", ns.Nav.StopIcon(d), IconPx(14))
+  -- (a guide's step that casts a teleport there: the teleport's icon by its name too, item 280; Nav's N.GuideCastIcon)
+  if d.guideIcon then icon = icon .. string.format("|T%s:%d|t ", tostring(d.guideIcon), IconPx(14)) end
   if d.name then return icon .. d.name end
   return icon .. (count > 1 and string.format(L["stop %d"], 1) or L["destination"])
 end
+A.StopLabel = StopLabel -- (the tests)
 
 local function Colored(l)
   if type(l) == "string" then return l end
