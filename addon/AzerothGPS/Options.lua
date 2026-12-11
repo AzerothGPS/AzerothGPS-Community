@@ -4941,6 +4941,42 @@ local function BuildWindow()
     end
     return true
   end
+  -- Setting `key`'s row on its built-in page (its control the row's own or one of its extras): the page's search info,
+  -- O.pages' entry and the row, or nil.
+  function O.SettingRow(key)
+    for _, c in ipairs(O.settingControls) do
+      if c.key == key and not c.mirror and c.page then
+        local pg = O.pages[c.page]
+        local p = pg and search.pages[pg.index]
+        if p then
+          for _, row in ipairs(p.rows) do
+            local hit = row.w == c.control
+            for _, x in ipairs(row.extras or {}) do hit = hit or x == c.control end
+            if hit then return p, pg, row, c end
+          end
+        end
+      end
+    end
+    return nil
+  end
+  -- The options at setting `key`'s section (O.ShowSection), scrolled to show its row, and the row lit a moment
+  -- (O.GlowRow): a map tip's Open Settings (MapTips.lua, item 274, Kooki3z 2026-12-11). False with no such row.
+  function O.ShowSettingRow(key)
+    local p, pg, row, c = O.SettingRow(key)
+    if not row then return false end
+    O.ShowSection(c.page, c.section)
+    local y = -(row.w.padY or row.y)
+    if pg.scroll.SetVerticalScroll and pg.scroll.GetVerticalScroll then
+      local view = pg.scroll:GetHeight() or 0
+      local at = pg.scroll:GetVerticalScroll() or 0
+      if y < at or y + (row.h or 26) > at + view then -- (out of view: a third of the way down)
+        local range = math.max(0, (p.child:GetHeight() or 0) - view)
+        pg.scroll:SetVerticalScroll(math.max(0, math.min(range, y - view / 3)))
+      end
+    end
+    O.GlowRow(p.child, row)
+    return true
+  end
   -- Whether built-in page `id` has a section titled `title` (the map menu's flyouts' "All settings for this..." links,
   -- MenuFlyouts.lua: the tests check each one lands on a real section).
   function O.HasSection(id, title)
@@ -5186,6 +5222,44 @@ function O.ShowSettingsAt(id, title)
   window = window or BuildWindow()
   window:Show()
   return O.ShowSection(id, title)
+end
+-- Open the options at setting `key`'s own row, lit a moment (O.ShowSettingRow). False with no such setting.
+function O.ShowSettingAt(key)
+  window = window or BuildWindow()
+  window:Show()
+  return O.ShowSettingRow(key)
+end
+-- A row lit (a soft gold band behind it) and faded in and out O.GLOW_PULSES times over O.GLOW_SECONDS, then hidden. One
+-- band, moved to the row each time; while it shows, only its alpha changes each frame (no layout).
+O.GLOW_SECONDS, O.GLOW_PULSES, O.GLOW_ALPHA = 1.5, 2, 0.35
+function O.GlowRow(child, row)
+  local g = O.rowGlow
+  if not g then
+    g = CreateFrame("Frame", nil, child)
+    g.tex = g:CreateTexture(nil, "BACKGROUND")
+    g.tex:SetAllPoints(g)
+    g.tex:SetColorTexture(1, 0.82, 0, 1)
+    g:EnableMouse(false)
+    g:SetScript("OnUpdate", function(self, dt)
+      self.t = (self.t or 0) + (dt or 0)
+      if self.t >= O.GLOW_SECONDS then
+        self:Hide()
+        return
+      end
+      local ph = (self.t / O.GLOW_SECONDS) * O.GLOW_PULSES % 1 -- (each pulse: up then down)
+      self:SetAlpha(O.GLOW_ALPHA * (ph < 0.5 and ph * 2 or (1 - ph) * 2))
+    end)
+    O.rowGlow = g
+  end
+  if g:GetParent() ~= child then g:SetParent(child) end
+  g:ClearAllPoints()
+  g:SetPoint("TOPLEFT", child, "TOPLEFT", 8, (row.w.padY or row.y) + 3)
+  g:SetSize((O.PAGE_W or 520) - 50, (row.h or 26) + 2)
+  g:SetFrameLevel(child:GetFrameLevel() or 1) -- (the page's own level: under its controls)
+  g.row, g.t = row, 0
+  g:SetAlpha(0)
+  g:Show()
+  return g
 end
 
 -- Every option back to its default (the window's Reset to defaults, once its question is answered Yes).
