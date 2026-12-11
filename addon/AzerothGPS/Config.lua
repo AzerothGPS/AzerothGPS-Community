@@ -8,6 +8,7 @@ local HELP = {
   L["/agps opacity <0-100>"],
   L["/agps size <px>          (the map's height, default 450)"],
   L["/agps zoom <yards>       (center to edge; or mouse wheel over the frame)"],
+  L["/agps layout [1/2]       (switch the map between its two saved layouts: size, place and zoom)"],
   L["/agps rotate on|off      (heading-up / north-up)"],
   L["/agps lookat <continent> <x> <y> [zoom]  (the map's view on a spot) | follow  (back on you)"],
   L["/agps style openmap|terrain|nochange (OpenMap / the ground alone / No Change: the world map left as it is, in the world map)"],
@@ -249,6 +250,9 @@ Command = function(msg)
     elseif ns.GPS.QuestRoute then
       ns.GPS.QuestRoute()
     end
+  elseif a == "layout" then -- (the map's two saved layouts, 1.4.11: GPSFrame's G.SwitchMapLayout)
+    if ns.GPS.SwitchMapLayout then ns.GPS.SwitchMapLayout(tonumber(b)) end
+    return
   elseif a == "pause" then -- (routing paused or resumed, the stops kept: Nav.SetPaused)
     if not ns.Nav.dest then
       ns.Print(L["No route to pause."])

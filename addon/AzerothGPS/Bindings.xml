@@ -15,4 +15,8 @@
   <Binding name="AZEROTHGPS_CENTERMAP" category="ADDONS" runOnUp="true">
     AzerothGPS_CenterMap(keystate)
   </Binding>
+  <!-- Switch Map Layout (1.4.11): the map's two saved layouts, size, place and zoom (GPSFrame's G.SwitchMapLayout). -->
+  <Binding name="AZEROTHGPS_LAYOUT" category="ADDONS">
+    AzerothGPS_SwitchMapLayout()
+  </Binding>
 </Bindings>
