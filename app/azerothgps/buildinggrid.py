@@ -743,11 +743,13 @@ def _unrle(part: str, width) -> list:
 
 
 def decode(s: str) -> dict:
-    """{x0, y0, w, h, cells: {(a, b): [(z, flags, ox, oy, links[8])]}} of an encoded variant (frame yards; a, b the
-    cell in the box; links: the neighbor cell's surface 1-7, 0 none)."""
+    """{x0, y0, w, h, cells: {(a, b): [(z, flags, ox, oy, links[8])]}, drops} of an encoded variant (frame yards; a, b
+    the cell in the box; links: the neighbor cell's surface 1-7, 0 none; drops: griddrops.decode_part's)."""
     from .worldbake import ZESC
     A = CGP.ALPHA
-    head, counts, recs, zs, lks = s.split("|")
+    parts = s.split("|")
+    head, counts, recs, zs, lks = parts[:5]
+    drops = parts[5] if len(parts) > 5 else ""  # (1.4.11: the drop links, griddrops.py)
     x0, y0, w, h = (int(v) for v in head.split(","))
     cnt = [A.index(t) for t in _unrle(counts, lambda p, i: 1)]
     rec = _unrle(recs, lambda p, i: 2)
@@ -800,7 +802,8 @@ def decode(s: str) -> dict:
                     links = [(im[d] + diff[d]) % 8 for d in range(8)]
                 cells.setdefault((a, b), []).append((Z0 + v * ZQ, f, o // 8, o % 8, links))
                 pos += 1
-    return {"x0": x0, "y0": y0, "w": w, "h": h, "cells": cells}
+    from .griddrops import decode_part
+    return {"x0": x0, "y0": y0, "w": w, "h": h, "cells": cells, "drops": decode_part(drops)}
 
 
 # --- the bake and the files -------------------------------------------------------------------------------------------

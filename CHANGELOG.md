@@ -25,6 +25,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Search Places: Up and Down (or the D-pad) go on past the shown rows to further matches, nearest first; the mouse wheel scrolls the list, and "9 of 30" shows where you are.
 - Setup now starts with a choice: Minimal or Recommended.
 
+- Spell jumps work inside the small walk grids too: towns like Thorium Point, Dalaran and Shadowglen, and building interiors, take a ledge with Slow Fall or Levitate instead of the long way round.
+
 ### Changed
 
 - Hide the map and Hide the direction arrow in combat fade them out as a fight starts and back in after it, instead of a sudden blink.
@@ -42,6 +44,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Caves: routes no longer cut through cave walls, a route from inside a cave leaves by its entrance, and a stop on a cave wall moves onto the floor.
 - Debug log and /agps debug perf: background work now shows its time across frames, with the frame count and longest slice, so it no longer reads like a freeze.
 - A route that stayed on "Working out the route..." behind stuck background work now settles without a /reload.
+- After a jump the route planned, your floor is the one you landed on right away (Blackrock Mountain's floors over floors), no more guessing a floor in between.
 - Sharing a map pin or a stop in chat sends its zone and coordinates too, so it's never just "Map Pin Location"; AzerothGPS users can click them to add a stop.
 
 ## 1.4.10.1

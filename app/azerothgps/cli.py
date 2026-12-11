@@ -877,6 +877,22 @@ def cmd_fine_patch(args) -> int:
     return 0
 
 
+def cmd_grid_drops(args) -> int:
+    """Drop links in the shipped fine patches and building grids (griddrops.py, 1.4.11): their surfaces kept, the drops
+    part added from their triangles; --write rewrites the files."""
+    import json as _json
+
+    from . import griddrops
+
+    only = {int(v) for v in args.only} if args.only else None
+    st = griddrops.run(patches=not args.buildings_only, buildings=not args.patches_only, write=args.write, only=only,
+                       tris_dirs=args.tris or ())
+    for k in ("patches", "buildings"):
+        if k in st:
+            print(k, _json.dumps({q: v for q, v in st[k].items() if q != "by"}))
+    return 0
+
+
 def cmd_world_grid(args) -> int:
     """The open world's layered walk grid (worldmesh.py, worldgrid.py, worldbake.py; 1.4.0's world routing, being
     tested): `mesh` builds every map tile's Recast mesh, `grid` each tile's cells, then the bake (`--write`:
@@ -2365,6 +2381,14 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--write", action="store_true", help="bake: write the files")
     client_args(sp)
     sp.set_defaults(fn=cmd_fine_patch)
+    sp = sub.add_parser("grid-drops", help="drop links in the shipped fine patches and building grids (1.4.11; their "
+                                          "triangles: run where the bakes' data is; --write: the files)")
+    sp.add_argument("--only", nargs="+", help="only these patch or variant ids")
+    sp.add_argument("--tris", nargs="+", help="more folders with the patches' <id>.npz triangles")
+    sp.add_argument("--patches-only", action="store_true")
+    sp.add_argument("--buildings-only", action="store_true")
+    sp.add_argument("--write", action="store_true", help="rewrite the files")
+    sp.set_defaults(fn=cmd_grid_drops)
     sp = sub.add_parser("world-grid", help="the open world's layered walk grid from our own navmeshes (1.4.0's world "
                                           "routing, being tested; --write: Data/WorldGrid<cont>.lua)")
     sp.add_argument("what", nargs="?", default="bake", choices=["mesh", "models", "model-walls", "grid", "bake", "zones", "check",
