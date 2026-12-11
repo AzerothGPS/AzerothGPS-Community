@@ -347,6 +347,22 @@ Command = function(msg)
       db.avoidHostile, db.avoidHighZones = ns.settings.gps.avoidHostile, ns.settings.gps.avoidHighZones
       db.avoidElites, db.eliteOffset = ns.settings.gps.avoidElites, ns.settings.gps.eliteOffset
       db.rides = N.RideDebug and N.RideDebug() or nil
+      -- (and what the route waits on: item 283, Kooki3z 2026-12-10, a route that never came till a /reload, and this
+      -- said nothing of why. Routing paused or not, how long it has waited, the background jobs in the queue (each
+      -- one's age since it started, put behind for stalling), the grid's searches, the stall watch's last look)
+      local R = ns.Router
+      db.paused, db.warming, db.noWayGrid = N.paused, N.warming and true or nil, N.noWayGrid and true or nil
+      db.hasDest, db.degraded = N.dest ~= nil, N.degraded and true or nil
+      db.waitedSecs = N.RouteWaitSecs and N.RouteWaitSecs() or nil
+      db.wait = N.WaitReport and N.WaitReport() or nil
+      local jobs = {}
+      for i, j in ipairs(R and R.JobList and R.JobList() or {}) do
+        if i > 40 then break end
+        jobs[i] = string.format("%s%s%s%s%s", j.key, j.started and " started" or "", j.low and " low" or "",
+          j.secs and string.format(" %.0fs", j.secs) or "", j.stalled and (" stalled x" .. j.stalled) or "")
+      end
+      db.jobs, db.jobCount = jobs, R and R.JobCount and R.JobCount() or nil
+      db.stalls, db.lastStall = N.stalls, N.lastStall
       ns.Print(string.format("route saved for the bug report (%s stops, %d points): /reload to write it out",
         #stops, #pts / 2))
       return

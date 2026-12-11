@@ -4427,10 +4427,17 @@ function R.Pump(deadline, now, keepOn, plain)
       for i = 2, #walkJobs do
         if not walkJobs[i].low then ji = i break end
       end
+      -- (all of them low: one put behind for stalling (R.DemoteStalled) after the others, item 283)
+      if ji == 1 and walkJobs[1].stalled then
+        for i = 2, #walkJobs do
+          if not walkJobs[i].stalled then ji = i break end
+        end
+      end
     end
     local j = walkJobs[ji]
     if R.CLOCK_PAUSES then slice.stop, slice.now = deadline, now end
     local wasBuilding = building[j.co]
+    if not j.started then j.startedAt = GetTime and GetTime() or 0 end -- (R.DemoteStalled's and R.JobList's age)
     j.started = true
     local wasLow = lowJob
     lowJob = j.low and j.bg or nil
@@ -4483,8 +4490,47 @@ function R.JobList()
   local out = {}
   for i, j in ipairs(walkJobs) do
     out[i] = { key = tostring(j.key), started = j.started or false, low = j.low or false, bg = j.bg or false,
-      status = j.co and coroutine.status(j.co) or "-" }
+      status = j.co and coroutine.status(j.co) or "-", warm = j.warm and true or false,
+      secs = j.startedAt and GetTime and GetTime() - j.startedAt or nil, stalled = j.stalled or nil }
   end
+  return out
+end
+-- Background jobs (R.Background's) started `secs` or more ago and still not done: put behind the
+-- others (`low`, at the queue's end), so a job that never finishes can't hold every slice from the route's own. Item
+-- 283 (1.4.11, Kooki3z 2026-12-10): after a session's stutter and several installs, Mulgore to Skywatcher Plateau
+-- stayed "Working out the route..." with ride checks done and no route; a /reload settled it. Nav's KickWait asks
+-- this once a route has waited N.STALL_SECONDS. Each one moved is counted (R.stats.stalled) and returned:
+-- { key, secs } each.
+function R.DemoteStalled(secs)
+  local now = GetTime and GetTime() or 0
+  -- (never while a road network is built or warmed up: the jobs behind it wait on it)
+  if R.Building() or (R.Warming and R.Warming()) then return {} end
+  local moved, kept = {}, {}
+  for _, j in ipairs(walkJobs) do
+    -- (R.Background's jobs only, and never the route's own (its plan, a way back on) nor the world grid's searches: the
+    -- route waits on those, the searches have their own give-up (WorldGrid.WaitedTooLong), and on a slow client a
+    -- route's job runs minutes. Put behind, test_frame_budget's slow client ran the route's next step, 123 ms, in a
+    -- slice of its own)
+    local key = tostring(j.key)
+    local own = key:find("^worldgrid:") or key:find("^route:") or key:find("^rejoin:")
+    if j.bg and not own and j.started and j.startedAt and not j.warm and not building[j.co]
+        and now - j.startedAt >= secs and coroutine.status(j.co) ~= "dead" then
+      moved[#moved + 1] = j
+    else
+      kept[#kept + 1] = j
+    end
+  end
+  if not moved[1] then return moved end
+  local out = {}
+  for _, j in ipairs(moved) do
+    j.low, j.stalled = true, (j.stalled or 0) + 1
+    j.startedAt = now -- (looked at again only after as long again: the others get their turn meanwhile)
+    kept[#kept + 1] = j
+    out[#out + 1] = { key = tostring(j.key), secs = secs }
+  end
+  walkJobs = kept
+  R.stats = R.stats or {}
+  R.stats.stalled = (R.stats.stalled or 0) + #out
   return out
 end
 -- Whether the background job `key` (R.Background's) is queued or running: Nav.Rerouting's (it asked for this before it
