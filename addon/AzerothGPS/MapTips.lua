@@ -388,13 +388,16 @@ function MT.Target(tip)
   return nil
 end
 function MT.HasTarget(tip) return tip ~= nil and (tip.setting ~= nil or tip.section ~= nil) end
--- The popup's Open Settings: the popup shut, Options opened at the tip's section (O.ShowSettingsAt). True when shown.
+-- The popup's Open Settings: the popup shut, Options opened at the tip's setting, its row lit (O.ShowSettingAt), or its
+-- section (O.ShowSettingsAt). True when shown.
 function MT.OpenSettings(tip)
   tip = tip or (popup and popup.index and MT.TIPS[popup.index])
   if not MT.HasTarget(tip) then return false end
   if popup then popup:Hide() end
   if GameTooltip_Hide then GameTooltip_Hide() end
   local O = ns.Options
+  -- (a tip's own setting: its row too, lit a moment so it's seen; Kooki3z 2026-12-11. A section alone: its title)
+  if tip.setting and O and O.ShowSettingAt and O.ShowSettingAt(tip.setting) then return true end
   local page, section = MT.Target(tip)
   if not (page and O and O.ShowSettingsAt) then return false end
   return O.ShowSettingsAt(page, section) and true or false

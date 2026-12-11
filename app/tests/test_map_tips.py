@@ -461,3 +461,57 @@ def test_with_a_controller_a_presses_open_settings(g):
     finally:
         P.bound, P.marksOn = was
         p.Hide(p)
+
+
+# Kooki3z 2026-12-11: "briefly glow or highlight the setting's own row so the player sees which one it is". A tip with a
+# `setting`: its row in view and lit, faded in and out about 1.5 s (alpha only), then gone; a `section` alone: no glow.
+def test_open_settings_lights_the_settings_own_row_a_moment(g):
+    lua, ns = g
+    P, MT, O = ns.Pad, ns.MapTips, ns.Options
+    same = lua.eval("rawequal")
+    O.EnsureBuilt()
+    # (the pages as tall as laid out: the stand-in's heights are all 400)
+    lua.execute("for _, pg in pairs(AGPS_NS.Options.pages) do pg.child.GetHeight = function(s) return s._h or 400 end end")
+    for tid in ("routeColor", "tattoo", "extraWindow", "fly", "questHide"):
+        i, t = _tip(ns, tid)
+        p = MT.OpenMore(ns.GPS, i)
+        if O.IsShown():
+            O.Toggle()
+        if tid == "fly":  # (the controller's A, the same way)
+            assert P.Run(lua.table_from(["select"]), True) is True
+        else:
+            p.open._scripts.OnClick(p.open, "LeftButton")
+        assert O.IsShown() and not p._shown, tid
+        pp, pg, row, c = O.SettingRow(t.setting)
+        assert row is not None, tid
+        assert O.CurrentPage() == pg.index, tid
+        glow = O.rowGlow
+        assert glow is not None and glow._shown, tid
+        assert same(glow.row, row) and same(glow._parent, pp.child), tid
+        # (its row in view: between the scroll's top and its bottom)
+        y = -(row.w.padY or row.y)
+        at = pg.scroll.GetVerticalScroll(pg.scroll) or 0
+        view = pg.scroll.GetHeight(pg.scroll) or 0
+        if view:
+            assert at <= y <= at + view, (tid, at, y, view)
+        # (pulses: alpha only, then hidden by 1.5 s)
+        alphas = []
+        pt = glow._pts["TOPLEFT"]
+        for _ in range(20):
+            glow._scripts.OnUpdate(glow, 0.05)
+            alphas.append(glow._alpha)
+        assert max(alphas) > 0.2 and glow._shown
+        assert same(glow._pts["TOPLEFT"], pt)  # (no relayout while it pulses)
+        for _ in range(20):
+            glow._scripts.OnUpdate(glow, 0.05)
+        assert not glow._shown, tid
+        O.Toggle()
+    # (a section alone: no glow)
+    i, t = _tip(ns, "jumps")
+    p = MT.OpenMore(ns.GPS, i)
+    if O.IsShown():
+        O.Toggle()
+    p.open._scripts.OnClick(p.open, "LeftButton")
+    assert O.IsShown()
+    assert O.rowGlow is None or not O.rowGlow._shown
+    O.Toggle()
