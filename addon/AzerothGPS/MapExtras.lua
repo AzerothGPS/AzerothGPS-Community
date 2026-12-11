@@ -323,6 +323,9 @@ function MX.StripWanted(G, r)
   if G.square or G.center or S().heightProfile == false or (G.MinimapMode and G.MinimapMode()) then return nil end
   if MX.ClosedForRoute() then return nil end -- (its X clicked, item 122)
   local part, at = MX.ProfilePart(r)
+  -- (not world routing's straight line while it works the walk out, a direction only: its heights are the ground under
+  -- a guess. Booty Bay's said "Up 19 yd, down 5 yd" for a line across the town, Kooki3z 2026-12-10, 1.4.11)
+  if part and part.unknown then return nil end
   local p = part and MX.Profile(part)
   if not p then return nil end
   return p, at
