@@ -1,5 +1,5 @@
 {
- "next": "1.4.10",
+ "next": "1.4.11",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -121,6 +121,10 @@
    "default": true
   },
   "avoidHostile": {
+   "control": true,
+   "default": true
+  },
+  "avoidNoGo": {
    "control": true,
    "default": true
   },
@@ -330,9 +334,22 @@
    "control": true,
    "default": true
   },
+  "farmLoopNodesOnly": {
+   "control": true,
+   "default": true
+  },
   "farmNodeCooldown": {
    "control": true,
    "default": false
+  },
+  "farmRespawnMin": {
+   "choices": "5|10|15|20|30",
+   "control": true,
+   "default": 10
+  },
+  "farmWholeLoop": {
+   "control": true,
+   "default": true
   },
   "fastestOrder": {
    "control": true,
@@ -351,6 +368,12 @@
    "control": true,
    "default": true
   },
+  "flyAllowance": {
+   "control": true,
+   "default": 2,
+   "max": 10,
+   "min": 0
+  },
   "followOnMove": {
    "control": true,
    "default": false
@@ -362,6 +385,10 @@
   "gentleBackground": {
    "control": true,
    "default": false
+  },
+  "guidePick": {
+   "choices": "off",
+   "control": true
   },
   "guideStepsAhead": {
    "choices": "1|2|3",
@@ -387,6 +414,10 @@
    "choices": "small|medium|large|xlarge",
    "control": true,
    "default": "medium"
+  },
+  "iconStack": {
+   "control": true,
+   "default": false
   },
   "iconYdCaves": {
    "control": true,
@@ -542,6 +573,10 @@
   "locked": {
    "control": true,
    "default": false
+  },
+  "mapTips": {
+   "control": true,
+   "default": true
   },
   "minimap.hide": {
    "control": true
@@ -837,6 +872,24 @@
    "control": true,
    "default": true
   },
+  "shopAutoBuy": {
+   "default": false
+  },
+  "shopBank": {
+   "default": false
+  },
+  "shopButton": {
+   "default": true
+  },
+  "shopReminder": {
+   "default": true
+  },
+  "shopRepair": {
+   "default": false
+  },
+  "shopSpendPct": {
+   "default": 50
+  },
   "showAvoided": {
    "control": true,
    "default": true
@@ -920,11 +973,19 @@
    "max": 200,
    "min": 50
   },
+  "teleportsPermanentOnly": {
+   "control": true,
+   "default": false
+  },
   "terrainZoomOut": {
    "control": true,
    "default": true
   },
   "texturedInteriors": {
+   "control": true,
+   "default": true
+  },
+  "useBoats": {
    "control": true,
    "default": true
   },
@@ -952,6 +1013,10 @@
    "control": true,
    "default": true
   },
+  "useTram": {
+   "control": true,
+   "default": true
+  },
   "useWaterWalking": {
    "control": true,
    "default": true
@@ -959,6 +1024,10 @@
   "useWorldMap": {
    "control": true,
    "default": false
+  },
+  "useZeppelins": {
+   "control": true,
+   "default": true
   },
   "volunteerRole": {
    "choices": "none|scanner|collector",
@@ -1004,5 +1073,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.9"
+ "release": "1.4.10"
 }

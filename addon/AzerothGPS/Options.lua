@@ -618,7 +618,7 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.10"
+O.WHATS_NEW_VERSION = "1.4.10.1"
 O.WHATS_NEW = {
   -- (1.4.10: the What's New popup is 1.4.10's too, WhatsNew.lua; these lines are text only)
   L["- Right-click a quest's area or icon on the map to read its quest text."],
