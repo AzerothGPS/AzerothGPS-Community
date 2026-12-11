@@ -195,6 +195,8 @@ ns.DEFAULTS = {
     -- the map's route panel (1.3.9, GPSFrame's G.PlaceNavPanel): its width, a share of the map's (30-100; 100 the whole
     -- width, as before), its side when narrower ("left", "center", "right"), and detached in its own window
     -- (navPanelPoint, navPanelDetachedWidth: where it was dragged and how wide; nil until then)
+    -- (1.4.11, item 277: mapLayouts [1] and [2], the map's saved place, size and zoom, and mapLayout, the one in use;
+    -- nil until the first switch: GPSFrame's G.SwitchMapLayout)
     navPanelWidth = 100,
     navPanelAlign = "left",
     navPanelDetached = false,
@@ -608,6 +610,13 @@ end
 function AzerothGPS_QuickSearch()
   if not ns.settings then return end
   if ns.GPS and ns.GPS.QuickSearch then return ns.GPS.QuickSearch() end
+end
+-- Switch Map Layout (item 277, 1.4.11): the map's two saved layouts, size, place and zoom (GPSFrame's
+-- G.SwitchMapLayout)
+BINDING_NAME_AZEROTHGPS_LAYOUT = L["Switch Map Layout"]
+function AzerothGPS_SwitchMapLayout()
+  if not ns.settings then return end
+  if ns.GPS and ns.GPS.SwitchMapLayout then return ns.GPS.SwitchMapLayout() end
 end
 
 -- Timing of the addon's work (redraw and its parts, routing, layers), for /agps debug perf:

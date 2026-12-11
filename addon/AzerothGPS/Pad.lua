@@ -67,6 +67,8 @@ Pad.ACTIONS = {
   -- (item 96, Kooki3z for 1.4.1: "controller support for the right-click avoids on jumps and swims"; a route's own
   -- control, so LB with a face button as Clear Route and Quest Route are: Pad.StartPick)
   { "avoids", "PADLSHOULDER+PAD1", L["Pick a jump or swim on the route"] },
+  -- (1.4.11, item 277: the map's two saved layouts, GPSFrame's G.SwitchMapLayout; no button by default)
+  { "mapLayout", nil, L["Switch Map Layout"] },
 }
 -- Pairs (asked 2026-11-16: "need to support 2 selections like LT + A"): a binding is a key, or a modifier and a key
 -- ("PADLTRIGGER+PAD1"). The modifier is read from the pad's state as the key is pressed (C_GamePad; nothing of the
@@ -156,7 +158,7 @@ Pad.PAN_STEP = 80 -- UI units a macro's pan moves the view, once a press
 Pad.MACROS = {
   select = "/agps pad select", yes = "/agps pad yes", remove = "/agps pad remove", back = "/agps pad back",
   clear = "/agps clear", questRoute = "/agps questroute", pause = "/agps pause", click = "/agps pad click", viewControls = "/agps pad viewcontrols", recenter = "/agps pad recenter", toggle = "/agps toggle", menu = "/agps menu",
-  options = "/agps options", avoids = "/agps pad avoids",
+  options = "/agps options", avoids = "/agps pad avoids", mapLayout = "/agps layout",
   zoomIn = "/agps zoom in", zoomOut = "/agps zoom out",
   panUp = "/agps pan up", panDown = "/agps pan down", panLeft = "/agps pan left", panRight = "/agps pan right",
 }
@@ -531,6 +533,7 @@ function Pad.BoxLines(icons)
   add("recenter", L["Recenter"])
   add("click", L["Select"]) -- (on the map's controls too, once it has a button: asked 2026-11-16)
   add("avoids", L["Jumps and Swims"]) -- (item 96: the route's jumps and swims, Pad.StartPick)
+  add("mapLayout", L["Switch Map Layout"]) -- (1.4.11, item 277: once it has a button)
   if Pad.Key("yes") ~= Pad.Key("select") or Pad.IsHold("yes") ~= Pad.IsHold("select") then add("yes", L["Yes"]) end
   add("viewControls", L["View Controls"])
   return out
@@ -957,7 +960,7 @@ Pad.SHORT = { select = L["Set Stop"], yes = L["Yes"], remove = L["Remove"], back
   zoomIn = L["Zoom in"], zoomOut = L["Zoom out"], panUp = L["Pan up"], panDown = L["Pan down"], panLeft = L["Pan left"],
   panRight = L["Pan right"], recenter = L["Recenter"], toggle = L["Show/Hide GPS"], menu = L["Map Menu"],
   options = L["Options"], questRoute = L["Quest Route"], pause = L["Pause/Unpause"], click = L["Select"], viewControls = L["View Controls"],
-  avoids = L["Jumps and Swims"] }
+  avoids = L["Jumps and Swims"], mapLayout = L["Switch Map Layout"] }
 -- What `key` does on the map now: its label (its icon, then each control on it: "Set Stop", "Clear Route (hold)", a
 -- pair's "[LT]+ Zoom in") and the tooltip's lines (each in full: "LT + A: Clear Route"), or nil when it does nothing.
 -- Options > Controller's label for pad button `key`: its controls pressed, then " : " and the held ones, each after a
@@ -1457,6 +1460,10 @@ function Pad.Run(acts, down)
   end
   if has.questRoute then -- (as the map menu's Quest Route)
     if g.QuestRoute then g.QuestRoute() end
+    return true
+  end
+  if has.mapLayout then -- (as the All Options button's Switch Map Layout)
+    if g.SwitchMapLayout then g.SwitchMapLayout() end
     return true
   end
   if has.click then return Pad.ClickAt() end
@@ -2781,6 +2788,7 @@ Pad.ABOUT = {
   viewControls = L["Shows the controller's buttons over the map for a while, as Options draws them."],
   click = L["Clicks what's under the crosshair, as a left-click does: a dungeon's or cave's entrance opens its map, for example."],
   questRoute = L["Routes through your quest log's objectives and turn-ins, in the fastest order."],
+  mapLayout = L["Switches the map between its two saved layouts: size, place and zoom."],
   pause = L["Pauses or resumes routing, the stops kept."],
   select = L["Sets a stop at the crosshair, or routes to the map icon under it."],
   yes = L["Answers Yes to a question the map asks, such as removing a stop."],

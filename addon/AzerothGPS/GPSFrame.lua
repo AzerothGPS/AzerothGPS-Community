@@ -15179,6 +15179,74 @@ function G.MakeSizeGrip()
   return grip
 end
 
+-- Two saved map layouts and a switch (item 277, 1.4.11; a player's: "A few of us switch between a large map and a
+-- smaller one tucked into a corner"). Layout 1 and Layout 2 each keep the map window's place (`point`), size (`size`,
+-- and `width` with "Any shape"), zoom, and the detached route panel's place and size; `mapLayouts` [1] and [2],
+-- `mapLayout` the one in use (nil: 1). Switching saves the one in use first, so moving or sizing the map is all it
+-- takes to change a layout; the first switch, with no Layout 2 yet, copies the one in use. The key binding
+-- (Bindings.xml, AzerothGPS_SwitchMapLayout), the All Options button's right-click (MenuFlyouts.lua), a controller
+-- control (Pad.lua's "mapLayout") and /agps layout. The options themselves ("Resize from the corner", "Any shape",
+-- the panel detached) aren't part of a layout: a layout's square map stays square with "Any shape" on, its width is
+-- left aside with it off. Only the map's own window: in the world map (its own size rules, G.WorldMapSizing) or as
+-- the minimap square, the switch says so and changes nothing.
+G.MAP_LAYOUT_KEYS = { "point", "size", "width", "zoom", "navPanelPoint", "navPanelDetachedWidth",
+  "navPanelDetachedHeight" }
+function G.LayoutCopy(v)
+  if type(v) ~= "table" then return v end
+  local t = {}
+  for k, x in pairs(v) do t[k] = x end
+  return t
+end
+function G.MapLayoutIndex()
+  return S().mapLayout == 2 and 2 or 1
+end
+-- The map's place, size and zoom now, saved as layout `n` (default the one in use); the saved layout.
+function G.SaveMapLayout(n)
+  local st = S()
+  n = n or G.MapLayoutIndex()
+  local saved = {}
+  for _, k in ipairs(G.MAP_LAYOUT_KEYS) do saved[k] = G.LayoutCopy(st[k]) end
+  if type(st.mapLayouts) ~= "table" then st.mapLayouts = {} end
+  st.mapLayouts[n] = saved
+  return saved
+end
+-- Whether the switch can work now: the first map's own window (not the world map's, nor the minimap square's).
+function G.CanSwitchMapLayout()
+  if G.clone or not frame then return false end
+  if G.WorldMapHosted() or G.MinimapSide() then return false end
+  return not (G.mmState and G.mmState.tween)
+end
+-- Switch to layout `n` (default the other one): the one in use saved, then `n`'s place, size and zoom. True if done.
+function G.SwitchMapLayout(n)
+  if G.clone and ns.realGPS and ns.realGPS ~= G then return ns.realGPS.SwitchMapLayout(n) end
+  if not G.CanSwitchMapLayout() then
+    ns.Print(L["Map layouts are for the map's own window, not the world map or the minimap square."])
+    return false
+  end
+  local st = S()
+  local cur = G.MapLayoutIndex()
+  n = (n == 1 or n == 2) and n or (3 - cur)
+  if G.sizeGrip and G.sizeGrip.sizing then G.sizeGrip.sizing = false end -- (mid-drag: the drag ends here)
+  G.SaveMapLayout(cur)
+  local want = st.mapLayouts[n]
+  local copied = type(want) ~= "table"
+  if copied then want = G.SaveMapLayout(n) end
+  for _, k in ipairs(G.MAP_LAYOUT_KEYS) do
+    local v = G.LayoutCopy(want[k])
+    if k == "point" and type(v) ~= "table" then v = st.point end -- (never none: the window needs a place)
+    if k == "size" or k == "zoom" then v = tonumber(v) or st[k] end
+    st[k] = v
+  end
+  st.mapLayout = n
+  -- (the layout's own zoom: not the old one scaled to the new size, ApplySettings' resize keeping the scale)
+  G.sizeShown = nil
+  if ns.Options and ns.Options.Apply then ns.Options.Apply() else G.ApplySettings() end
+  if G.Redraw then G.Redraw() end
+  ns.Print(copied and Format(L["Map layout %d: a copy of the one you had. Move and size the map to make it its own."], n)
+    or Format(L["Map layout %d"], n))
+  return true
+end
+
 -- The floor buttons' column: right under the window frame's portrait (it hangs over the map's
 -- top-left), else under the top panel while it shows, else in the corner.
 function G.PlaceFloorBar()

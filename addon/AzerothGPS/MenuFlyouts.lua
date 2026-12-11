@@ -119,8 +119,10 @@ G.MENU_FLYOUTS = {
     section = L["What the map shows"] },
   report = { title = L["Help improve AzerothGPS"], keys = { "volunteerRole" }, page = "General",
     section = L["Help improve AzerothGPS"] },
-  allOptions = { title = L["All Options"], keys = { "locked", "alpha", "showCoords" }, page = "Window",
-    section = L["Position and size"] },
+  -- (1.4.11, item 277: Switch Map Layout, the map's two saved layouts: GPSFrame's G.SwitchMapLayout)
+  allOptions = { title = L["All Options"], action = { label = L["Switch Map Layout"],
+    run = function() if G.SwitchMapLayout then G.SwitchMapLayout() end end }, keys = { "locked", "alpha", "showCoords" },
+    page = "Window", section = L["Position and size"] },
   customSearch = { title = L["Search buttons"], keys = {}, page = "Quick buttons", section = L["Search buttons"] },
   -- (1.4.10: the Shopping List button's, Shopping.lua)
   shopList = { title = L["Shopping List"], action = { label = L["Edit List"],
