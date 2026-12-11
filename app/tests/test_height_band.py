@@ -22,7 +22,11 @@ _SETUP = """
 AGPS_RW = { units = {}, spellR = {}, interact = { [2] = 10.3, [3] = 10.3, [4] = 28 }, calls = 0, p = { 0, 0, 0 } }
 AGPS_RW_SAVED = { C_Spell = rawget(_G, 'C_Spell'), UnitExists = rawget(_G, 'UnitExists'),
   IsPlayerSpell = rawget(_G, 'IsPlayerSpell'), CheckInteractDistance = rawget(_G, 'CheckInteractDistance'),
-  AGPS_GUIDS = rawget(_G, 'AGPS_GUIDS'), InCombatLockdown = InCombatLockdown }
+  AGPS_GUIDS = rawget(_G, 'AGPS_GUIDS'), InCombatLockdown = InCombatLockdown, C_Item = rawget(_G, 'C_Item'),
+  C_Container = rawget(_G, 'C_Container') }
+-- (items: itemR[id] = its use's range in the client's data; bag = the ids in the bags; unownedNil: the client says nil
+-- for an item not in them; itemCalls, combatCalls: item checks asked, and asked in combat)
+AGPS_RW.itemR, AGPS_RW.bag, AGPS_RW.unownedNil, AGPS_RW.itemCalls, AGPS_RW.combatCalls = {}, {}, false, 0, 0
 local function D(n)
   local p = AGPS_RW.p
   return math.sqrt((n.x - p[1]) ^ 2 + (n.y - p[2]) ^ 2 + (n.z - p[3]) ^ 2)
@@ -44,12 +48,33 @@ CheckInteractDistance = function(u, i)
   if not (n and r) then return false end
   return D(n) <= r
 end
+local function Owned(id)
+  for _, b in ipairs(AGPS_RW.bag) do if b == id then return true end end
+  return false
+end
+C_Item = {
+  GetItemSpell = function(id) if AGPS_RW.itemR[id] then return 'Use', 900000 + id end end,
+  GetItemCount = function(id) return Owned(id) and 1 or 0 end,
+  IsItemInRange = function(id, u)
+    AGPS_RW.calls, AGPS_RW.itemCalls = AGPS_RW.calls + 1, AGPS_RW.itemCalls + 1
+    if AGPS_NS.inCombat or InCombatLockdown() then AGPS_RW.combatCalls = AGPS_RW.combatCalls + 1 end
+    local n, r = AGPS_RW.units[u], AGPS_RW.itemR[id]
+    if not (n and r) or (AGPS_RW.unownedNil and not Owned(id)) then return nil end
+    return D(n) <= r
+  end,
+}
+C_Container = setmetatable({
+  GetContainerNumSlots = function(bag) return bag == 0 and #AGPS_RW.bag or 0 end,
+  GetContainerItemID = function(bag, slot) return bag == 0 and AGPS_RW.bag[slot] or nil end,
+}, { __index = AGPS_RW_SAVED.C_Container or {} })
 AGPS_GUIDS = {}
 """
 _TEARDOWN = """
 C_Spell, UnitExists, IsPlayerSpell = AGPS_RW_SAVED.C_Spell, AGPS_RW_SAVED.UnitExists, AGPS_RW_SAVED.IsPlayerSpell
 CheckInteractDistance, AGPS_GUIDS = AGPS_RW_SAVED.CheckInteractDistance, AGPS_RW_SAVED.AGPS_GUIDS
 InCombatLockdown = AGPS_RW_SAVED.InCombatLockdown
+C_Item, C_Container = AGPS_RW_SAVED.C_Item, AGPS_RW_SAVED.C_Container
+AGPS_NS.inCombat = false
 """
 
 
@@ -58,6 +83,7 @@ class _RangeWorld:
         self.lua, self.ns = lua, ns
 
     def __enter__(self):
+        self.lua.globals().AGPS_NS = self.ns
         self.lua.execute(_SETUP)
         HB = self.ns.HeightBand
         HB.Reset()
@@ -87,6 +113,21 @@ class _RangeWorld:
     def spell(self, spell_id, r):
         self.lua.execute(f"AGPS_RW.spellR[{spell_id}] = {r}")
         self.ns.HeightBand.ResetLadders()
+
+    def item(self, item_id, r, owned=False):
+        """Item `item_id`'s use reaches `r` yd (the client's data), in the bags when `owned`."""
+        self.lua.execute(f"AGPS_RW.itemR[{item_id}] = {r} AGPS_RW.spellR[{900000 + item_id}] = {r}")
+        if owned:
+            self.lua.execute(f"table.insert(AGPS_RW.bag, {item_id})")
+        self.ns.HeightBand.ResetLadders()
+
+    @property
+    def item_calls(self):
+        return int(self.lua.eval("AGPS_RW.itemCalls"))
+
+    @property
+    def combat_calls(self):
+        return int(self.lua.eval("AGPS_RW.combatCalls"))
 
     @property
     def calls(self):
@@ -338,3 +379,184 @@ def test_the_client_is_asked_at_most_every_quarter_second_and_never_in_combat(ga
         lua.execute("C_Spell.IsSpellInRange = function() error('boom') end")
         _tick(lua, 1)
         HB.Here(lv, x, y)
+
+
+# --- range-check items by id, not owned (item 5 of 1.4.11) ------------------------------------------------------------
+
+# (the unowned items here: ranges in the client's data; the rest of HB.UNOWNED_ITEMS it hasn't)
+_ITEMS = {1251: 15, 21519: 20, 1180: 30, 18904: 35}
+
+
+def _look(lua, HB, lv, x, y, n=1):
+    for _ in range(n):
+        _tick(lua, 0.3)
+        HB.Look(lv, x, y)
+    return HB.Band(HB.Look(lv, x, y), x, y)
+
+
+def _width(band):
+    return sum(iv[2] - iv[1] for iv in band.values())
+
+
+def _srcs(HB):
+    return {str(r.src) for r in HB.readings.values()}
+
+
+def test_items_not_owned_stay_off_when_the_client_says_nil_for_them_and_the_bags_still_count(game):  # noqa: F811
+    lua, ns = game
+    HB = ns.HeightBand
+    with _RangeWorld(lua, ns) as w:
+        for i, r in _ITEMS.items():
+            w.item(i, r)
+        w.item(6450, 15, owned=True)  # (a bandage in the bags)
+        lua.execute("AGPS_RW.unownedNil = true")
+        # (three NPCs within trade distance, one after the other: every item by id says nil)
+        spots = [(5688, RENEE, 0.0), (2130, MARION, 0.0), (347, GRIZZLE, 0.0)]
+        for npc, spot, dz in spots:
+            lv, x, y, z = spot
+            w.forget()
+            w.name("target", npc, spot)
+            w.player(x - 6.0, y, z + dz)
+            _look(lua, HB, lv, x - 6.0, y)
+            assert not any(s.startswith("unowned") for s in _srcs(HB))
+            assert "item6450" in _srcs(HB)  # (the bag's item: as before)
+        assert HB.UnownedWorks is False
+        # (off for the session: no item asked by id again)
+        n = w.item_calls
+        lv, x, y, z = GRIZZLE
+        _look(lua, HB, lv, x - 6.0, y, n=5)
+        assert w.item_calls - n == 5  # (the bag's bandage only, once a look)
+        # (and with no C_Item.IsItemInRange at all: nothing breaks, no readings from items)
+        HB.Reset()
+        lua.execute("C_Item.IsItemInRange = nil")
+        HB.ResetLadders()
+        _look(lua, HB, lv, x - 6.0, y)
+        assert not any(s.startswith("unowned") or s.startswith("item") for s in _srcs(HB))
+        assert HB.UnownedWorks is None
+
+
+def test_a_wrong_answer_within_trade_distance_turns_items_not_owned_off(game):  # noqa: F811
+    lua, ns = game
+    HB = ns.HeightBand
+    with _RangeWorld(lua, ns) as w:
+        for i, r in _ITEMS.items():
+            w.item(i, r)
+        lua.execute("local f = C_Item.IsItemInRange; C_Item.IsItemInRange = function(id, u) f(id, u) return false end")
+        lv, x, y, z = GRIZZLE
+        w.name("target", 347, GRIZZLE)
+        w.player(x - 6.0, y, z)
+        _look(lua, HB, lv, x - 6.0, y)
+        assert HB.UnownedWorks is False
+        assert not any(s.startswith("unowned") for s in _srcs(HB))
+
+
+def test_items_not_owned_make_the_band_finer_once_the_client_proves_they_answer(game):  # noqa: F811
+    """No ranged spells, nothing in the bags: trade's and follow's checks only, then the items by id as well."""
+    lua, ns = game
+    HB = ns.HeightBand
+    lv, gx, gy, gz = GRIZZLE
+    x, y, z = gx - 4.0, gy, gz + 13.0  # (4 yd across, 13 yd over him: out of trade distance)
+    with _RangeWorld(lua, ns) as w:
+        w.name("target", 347, GRIZZLE)
+        w.player(x, y, z)
+        coarse = _look(lua, HB, lv, x, y, n=4)
+        assert HB.InBand(coarse, z) and HB.UnownedWorks is None
+        assert w.item_calls == 0  # (no item data: nothing asked)
+        for i, r in _ITEMS.items():
+            w.item(i, r)
+        _look(lua, HB, lv, x, y, n=4)
+        assert HB.UnownedWorks is None and w.item_calls == 0  # (not proven, and out of trade distance: not asked)
+        # (by him, within trade distance: the probe; an item of 15 yd says in range)
+        HB.Reset()
+        w.player(gx - 6.0, gy, gz)
+        _look(lua, HB, lv, gx - 6.0, gy)
+        assert HB.UnownedWorks is True
+        # (back up over him: the items, a few a look, make the band finer)
+        HB.readings = lua.table()
+        w.player(x, y, z)
+        fine = _look(lua, HB, lv, x, y, n=4)
+        assert {"unowned1251", "unowned21519", "unowned1180", "unowned18904"} <= _srcs(HB)
+        assert HB.InBand(fine, z)
+        assert _width(fine) < _width(coarse) - 10, (_width(fine), _width(coarse))
+        # (25 yd under him: the coarse band can't rule it out, the fine one does)
+        assert not HB.InBand(fine, gz - 25.0) and HB.InBand(coarse, gz - 25.0)
+
+
+def test_items_by_id_cost_at_most_a_few_checks_a_look(game):  # noqa: F811
+    lua, ns = game
+    HB = ns.HeightBand
+    lv, gx, gy, gz = GRIZZLE
+    with _RangeWorld(lua, ns) as w:
+        for i, r in _ITEMS.items():
+            w.item(i, r)
+        for i in (2581, 3530, 8544, 32321, 34471):  # (more items, more ranges)
+            w.item(i, {2581: 15, 3530: 15, 8544: 15, 32321: 10, 34471: 40}[i])
+        # (every unit names an NPC: still a few item checks a look, all units together)
+        for unit in ("target", "mouseover", "softinteract", "focus"):
+            w.name(unit, 347, GRIZZLE)
+        w.player(gx - 6.0, gy, gz)
+        _look(lua, HB, lv, gx - 6.0, gy)
+        assert HB.UnownedWorks is True
+        for _ in range(12):
+            n = w.item_calls
+            _tick(lua, 0.3)
+            HB.Look(lv, gx - 6.0, gy)
+            assert w.item_calls - n <= HB.UNOWNED_PER_LOOK
+            for _ in range(10):  # (frames between looks: nothing asked)
+                lua.execute("AGPS_T = AGPS_T + 0.01")
+                m = w.item_calls
+                HB.Look(lv, gx - 6.0, gy)
+                assert w.item_calls == m
+        # (in turn: every range asked within a few looks)
+        assert len([s for s in _srcs(HB) if s.startswith("unowned")]) == min(HB.RANGES, 6)
+
+
+def test_no_range_check_runs_in_combat(game):  # noqa: F811
+    """PLAYER_REGEN_DISABLED (ns.inCombat, before the lockdown) to PLAYER_REGEN_ENABLED: the item range check is
+    protected in combat (ADDON_ACTION_BLOCKED; a pcall doesn't stop it), so nothing is asked, by id or from the bags."""
+    lua, ns = game
+    HB = ns.HeightBand
+    lv, gx, gy, gz = GRIZZLE
+    with _RangeWorld(lua, ns) as w:
+        for i, r in _ITEMS.items():
+            w.item(i, r)
+        w.item(6450, 15, owned=True)
+        w.spell(2050, 40)
+        w.name("target", 347, GRIZZLE)
+        w.player(gx - 6.0, gy, gz)
+        _look(lua, HB, lv, gx - 6.0, gy)
+        assert HB.UnownedWorks is True
+        # (combat starts: PLAYER_REGEN_DISABLED, InCombatLockdown still false)
+        ns.inCombat = True
+        n = w.calls
+        _look(lua, HB, lv, gx - 6.0, gy, n=10)
+        assert w.calls == n and w.combat_calls == 0
+        out = HB.DebugProbe("target")
+        assert "not in combat" in str(out[1]) and w.calls == n
+        # (the lockdown too)
+        lua.execute("InCombatLockdown = function() return true end")
+        _look(lua, HB, lv, gx - 6.0, gy, n=3)
+        assert w.calls == n and w.combat_calls == 0
+        # (PLAYER_REGEN_ENABLED: asked again)
+        lua.execute("InCombatLockdown = AGPS_RW_SAVED.InCombatLockdown")
+        ns.inCombat = False
+        _look(lua, HB, lv, gx - 6.0, gy)
+        assert w.calls > n and w.item_calls > 0 and w.combat_calls == 0
+
+
+def test_the_range_probe_command_lists_owned_and_not_owned_items(game):  # noqa: F811
+    lua, ns = game
+    HB = ns.HeightBand
+    lv, gx, gy, gz = GRIZZLE
+    with _RangeWorld(lua, ns) as w:
+        w.item(1251, 15)
+        w.item(6450, 15, owned=True)
+        w.name("target", 347, GRIZZLE)
+        w.player(gx - 6.0, gy, gz)
+        lines = [str(s) for s in HB.DebugProbe("target").values()]
+        assert lines[0].startswith("range probe: interact2 true")
+        assert "item 1251 owned false range 15 in range true" in lines
+        assert lines[-1] == "items not owned used: nil"
+        assert ns.COMMANDS.rangeprobe is not None
+        w.forget()
+        assert "target an NPC first" in str(HB.DebugProbe("target")[1])
