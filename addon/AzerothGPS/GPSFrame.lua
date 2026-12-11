@@ -15616,6 +15616,8 @@ function G.ApplySettings()
   local cf = G.CombatFade()
   cf.Want(ns.inCombat and st.combatHideMap and not mmOn and not host and not G.center, frame:IsShown())
   local hidden = cf.Hidden()
+  -- (nothing on it clicked from the fight's start, not after the fade: asked 2026-12-11. Given back by G.UpdateFade)
+  if cf.hide and not G.clickThrough then G.SetClickThrough(true) end
   -- (in the world map: that window's own fade, as its child; the square solid, but grown out of it into the window
   -- the map's opacity again: asked 2026-11-14, "map opacity setting doesn't work when gps minimap is on for the pop out")
   G.combatFadeAlpha = (mmSide or host) and 1 or (ns.inCombat and (st.combatAlpha or st.alpha) or st.alpha)
@@ -15805,6 +15807,8 @@ local CLICK_HOLD = 0.3 -- seconds after stopping before the map takes clicks aga
 
 function G.ClickThroughWanted(st, moving, inCombat)
   if G.square or G.center then return true end -- (the second map and the center map only show; the extra map window is clicked as the first)
+  -- (Hide the map in combat: no clicks from the fight's start, while it still fades out; asked 2026-12-11)
+  if G.combatFade and G.combatFade.hide then return true end
   if G.wmState.on then return false end -- (in the game's world map: that window's, always clicked; the arrow's own)
   return (st.clickThroughMoving and moving) or (st.clickThroughCombat and inCombat) and true or false
 end
@@ -15830,18 +15834,20 @@ G.SetMouse = SetMouse -- (the detached route panel's lock: G.ApplyNavMouse)
 -- this often (seconds), less with Options > Performance's gentle background work (the low-end settings).
 G.SETTLED_EVERY, G.SETTLED_EVERY_GENTLE = 0.1, 0.2
 function G.SettledEvery() return S().gentleBackground and G.SETTLED_EVERY_GENTLE or G.SETTLED_EVERY end
+-- The map's mouse on or off (its frames and all in them), when it changes; a drag under way let go.
+function G.SetClickThrough(through)
+  if through == G.clickThrough then return end
+  G.clickThrough = through
+  if through and drag then
+    drag = nil
+    frame:StopMovingOrSizing()
+  end
+  SetMouse(frame, not through)
+end
 function G.UpdateFade(dt)
   local now = GetTime()
   if PlayerMoving() then lastMoved = now end
-  local through = G.ClickThroughWanted(S(), now - lastMoved < CLICK_HOLD, ns.inCombat)
-  if through ~= G.clickThrough then
-    G.clickThrough = through
-    if through and drag then
-      drag = nil
-      frame:StopMovingOrSizing()
-    end
-    SetMouse(frame, not through)
-  end
+  G.SetClickThrough(G.ClickThroughWanted(S(), now - lastMoved < CLICK_HOLD, ns.inCombat))
   local target = G.MapFades() and G.FadeTarget(S(), now - lastMoved < FADE_HOLD, canvas:IsMouseOver(), frame:GetAlpha()) or 1
   G.fading = fade ~= target
   if not G.fading then return end
