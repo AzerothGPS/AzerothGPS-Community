@@ -8146,11 +8146,20 @@ def test_a_route_from_beside_a_caves_roads_is_worked_out_in_short_slices(game):
     # (the overnight trip sweep, 2026-10-07: slices of background work up to 170 ms on Kalimdor) a trip from Dire Maul
     # (the roads near it all a cave's): the route's way onto the roads looked at every road on the continent, sorted
     # all 13,000 (Router.NearestEdgesAll, twice a route) in one piece of the background job. The nearest few now, with
-    # a pause every 1,000 roads
+    # a pause every 1,000 roads.
+    # (2026-12-11) The slices go by the Lua VM's instructions (test_frame_budget's _VM_CLOCK), not os.clock: by the CPU's
+    # clock the world grid's tile job's slice held a region's folder loading (the harness's file read and loadstring,
+    # the client's LoadAddOn in game: 11-19 ms here) or a whole collector cycle (40 MB let go, no Lua step in it), and
+    # under load that was 46 ms (pytest 2/3 on PR #1350, 1 in 20 on a dev PC). Neither is a step a pause can split.
+    # Counted, the route's own work is the same on every machine and run: its worst slice 6.3 ms, grid on or off.
+    # Route work's own rate, as test_cave_sweep's: 120,000 instructions a millisecond. The bar is 15 ms counted (40 by
+    # the CPU's clock): one sort of 13,000 roads in one go counts 8.7 ms, and two a route (the old way) went past it
+    from test_frame_budget import VM_HOOK, _VM_CLOCK
     lua, ns = game
     G, N, R = ns.GPS, ns.Nav, ns.Router
     fac = ns.CharDB().faction
-    clock = lua.eval("function() return os.clock() * 1000 end")
+    undo = lua.eval(_VM_CLOCK)(120000, VM_HOOK)
+    clock = lua.eval("debugprofilestop")
     try:
         lua.execute("AGPS_LEVEL = 60")
         ns.CharDB().faction = "Horde"
@@ -8171,11 +8180,12 @@ def test_a_route_from_beside_a_caves_roads_is_worked_out_in_short_slices(game):
             if N.route and not R.HasWork() and f > 20:
                 break
         assert N.route
-        assert worst < 40, f"a slice of the route's background work ran {worst:.0f} ms"
+        assert worst < 15, f"a slice of the route's background work ran {worst:.1f} ms (Lua instructions counted)"
         near = R.NearestEdgesAll(1, -4550.0, 1416.7)
         ds = [near[i].dist for i in range(1, len(near) + 1)]
         assert 0 < len(ds) <= R.NEAREST_ALL_KEEP and ds == sorted(ds)
     finally:
+        undo()
         R.WARM, R.SYNC_WALKS = False, True
         lua.execute("AGPS_LEVEL = nil")
         ns.CharDB().faction = fac
