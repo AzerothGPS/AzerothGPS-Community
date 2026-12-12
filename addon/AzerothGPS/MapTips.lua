@@ -33,6 +33,9 @@ MT.PAD = 8 -- (the text's margin on the left)
 MT.GAP = 6 -- (between the strip and the map menu button on its left, and what's under it)
 MT.RIGHT_CLEAR = 44 -- (off the map's right edge: the round buttons in its corner, as the height strip's ends)
 MT.MIN_W = 120 -- (narrower than this: no tip)
+MT.H2 = 34 -- (two lines: its text wrapped, the strip growing upward; item 1.4.11)
+MT.CLEAR_GAP = 6 -- (short of the bottom controls on its right: Confirm Route, the coordinates line)
+MT.REPLACE_EVERY = 0.25 -- (seconds: placed again while shown, as those come and go and the map is sized)
 MT.BG_ALPHA = 0.6
 MT.CLOSE_SIZE = 14 -- (the X, as the height strip's: MapExtras' CLOSE_SIZE)
 MT.CLOSE_ALPHA, MT.CLOSE_LIT_ALPHA = 0.6, 1
@@ -228,6 +231,7 @@ function MT.Make(G)
   text:SetWordWrap(false)
   text:SetShadowOffset(1, -1)
   f.text = text
+  f.G = G -- (placed again from its clock, MT.Tick)
   if ns.UIFont then ns.UIFont.Register(text) end
   f:SetScript("OnMouseUp", function(_, button)
     if button == nil or button == "LeftButton" then MT.OpenMore(G) end
@@ -252,6 +256,15 @@ end
 -- out and hidden.
 function MT.Tick(f, dt)
   if not f.t then return end
+  -- (placed again now and then: Confirm Route shown or hidden, the map sized; no room left: hidden)
+  f.since = (f.since or 0) + (dt or 0)
+  if f.G and f.since >= MT.REPLACE_EVERY then
+    f.since = 0
+    if not MT.Place(f.G, f) then
+      f:Hide()
+      return
+    end
+  end
   if f:IsMouseOver() then
     if f.t > MT.SHOW_SECONDS then
       f.t = MT.SHOW_SECONDS
@@ -271,6 +284,35 @@ end
 -- over the height profile strip when that shows there; as wide as its text, short of the bottom-right column of round
 -- buttons. Its width, or nil without room.
 local function Num(v) return type(v) == "number" and v or nil end
+-- A shown frame or text's { left, bottom, right, top } on the button layer `top`, from its bottom left; nil when it's
+-- hidden or not laid out.
+function MT.RectOn(top, r)
+  if not (r and r.IsShown and r:IsShown() and r.GetRect) then return nil end
+  local l, b, w, h = r:GetRect()
+  local tl, tb = Num(top:GetLeft()), Num(top:GetBottom())
+  if not (Num(l) and Num(b) and Num(w) and Num(h) and tl and tb) then return nil end
+  local ts = Num(top:GetEffectiveScale()) or 1
+  local rs = r.GetEffectiveScale and Num(r:GetEffectiveScale()) or ts
+  local function X(v) return (v * rs - tl * ts) / ts end
+  local function Y(v) return (v * rs - tb * ts) / ts end
+  return { X(l), Y(b), X(l + w), Y(b + h) }
+end
+-- The strip's right edge kept short of what sits on its right at its height (`y0` to `y1` on the layer), starting
+-- right of `x0`: Confirm Route / Clear Route, the coordinates line, other addons' frames over the world map's bottom
+-- (Kooki3z 2026-12-11 for 1.4.11, "can we make sure the tips window doesn't go past this green line?": it ran up to
+-- Confirm Route). `edge`: as far as it may go without them.
+function MT.ClearOfRight(G, x0, y0, y1, edge)
+  local top = G.topLayer
+  local rects = {}
+  for _, r in ipairs({ G.routeButton or false, G.infoText or false }) do
+    rects[#rects + 1] = r and MT.RectOn(top, r) or nil
+  end
+  for _, o in ipairs(G.wmCoverRects or {}) do rects[#rects + 1] = o end
+  for _, o in ipairs(rects) do
+    if o[4] > y0 and o[2] < y1 and o[1] > x0 then edge = math.min(edge, o[1] - MT.CLEAR_GAP) end
+  end
+  return edge
+end
 function MT.Place(G, f)
   local top, mb = G.topLayer, G.mapButton
   local W = Num(top:GetWidth()) or 0
@@ -286,14 +328,27 @@ function MT.Place(G, f)
   local rightEdge = W - MT.RIGHT_CLEAR
   local col = G.CornerColumnRect and G.CornerColumnRect()
   if col and Num(col[1]) then rightEdge = math.min(rightEdge, col[1] - MT.GAP) end
-  local room = rightEdge - (right + MT.GAP)
-  if room < MT.MIN_W then return nil end
+  local x0, y0 = right + MT.GAP, mbTop + math.floor(dy + 0.5)
+  local wide = rightEdge
+  rightEdge = MT.ClearOfRight(G, x0, y0, y0 + MT.H, wide)
   local hintW = (f.hint:IsShown() and (Num(f.hint:GetStringWidth()) or 0) + 4) or 0
+  local chrome = MT.PAD + 4 + hintW + MT.CLOSE_SIZE + 4
   -- (the text's whole width, not as cut short by the strip's last width)
   local t = f.text
   local tw = Num(t.GetUnboundedStringWidth and t:GetUnboundedStringWidth()) or Num(t:GetStringWidth()) or 200
-  local want = MT.PAD + tw + 4 + hintW + MT.CLOSE_SIZE + 4
-  local w = math.floor(math.min(room, want) + 0.5)
+  -- (too long for one line there: two, the strip growing upward, its room checked at that height; past two lines the
+  -- client's "..." and the whole tip on the mouse over, its tooltip)
+  local two = tw > rightEdge - x0 - chrome
+  if two then rightEdge = MT.ClearOfRight(G, x0, y0, y0 + MT.H2, wide) end
+  local room = rightEdge - x0
+  if room < MT.MIN_W then return nil end
+  local w = math.floor(math.min(room, tw + chrome) + 0.5)
+  if (f.two or false) ~= two then
+    f.two = two
+    t:SetWordWrap(two)
+    if t.SetMaxLines then t:SetMaxLines(two and 2 or 0) end
+  end
+  f:SetHeight(two and MT.H2 or MT.H)
   f:ClearAllPoints()
   f:SetPoint("BOTTOMLEFT", mb, "TOPRIGHT", MT.GAP, math.floor(dy + 0.5))
   f:SetWidth(w)
@@ -323,7 +378,7 @@ function MT.OnMenuShow(G, hinted)
   -- (at the button layer's own level each time: under every button made on it, in the world map's levels too)
   local top = G.topLayer
   if top and f:GetFrameLevel() ~= top:GetFrameLevel() then f:SetFrameLevel(top:GetFrameLevel()) end
-  f.t = 0
+  f.t, f.since = 0, 0
   f:SetAlpha(1)
   f:Show()
   return i
