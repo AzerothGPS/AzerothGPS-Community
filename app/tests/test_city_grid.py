@@ -51,11 +51,18 @@ def _list(t):
 
 
 def _route(lua, ns, a, b, on=True):
-    ns.settings.gps.cityGrid = on
+    """The route with the city grid on, or with it off: the Router's own. The world grid takes the capitals' grids
+    with it (CityGrid.On), so off is the world grid off too for the call (an AGPS_TEST_WORLD_GRID=1 run's "own" was the
+    city grid's route itself)."""
+    st = ns.settings.gps
+    world = st.worldGrid
+    st.cityGrid = on
+    if not on:
+        st.worldGrid = False
     try:
         return ns.Router.Route(a[0], a[1], a[2], b[1], b[2], lua.table(z=a[3], tz=b[3]))
     finally:
-        ns.settings.gps.cityGrid = False
+        st.cityGrid, st.worldGrid = False, world
 
 
 def _heights(r):
@@ -159,6 +166,11 @@ def test_a_place_the_grid_cannot_reach_is_the_routers_own(game):
     lua, ns = game
     maginor = (0, -9012.5, 867.1, 29.7)
     r = _route(lua, ns, DUNGAR, maginor)
+    if ns.settings.gps.worldGrid:
+        # (with the world grid on, the players' routing: the grid's walk or no way, never the Router's own instead
+        # (Router.Route, Kooki3z's rule); the sanctum has no walk)
+        assert r.cityGrid is None and r.noWay and r.worldGrid
+        return
     own = _route(lua, ns, DUNGAR, maginor, on=False)
     assert r.cityGrid is None and _list(r.pts) == _list(own.pts)
 
@@ -281,11 +293,12 @@ def test_from_ironforge_s_inn_with_world_routing_on_the_rooms_off_its_halls_are_
     and Outfitter Eric ended a floor off them (504.5). With Ironforge's grid `whole` (PR #923) they're the city's legs
     (CityGrid.Leg), each ending on the NPC's floor."""
     lua, ns = game
+    was = ns.settings.gps.worldGrid
     ns.settings.gps.worldGrid = True
     try:
         r = _route(lua, ns, FIREBREW, npc)
     finally:
-        ns.settings.gps.worldGrid = False
+        ns.settings.gps.worldGrid = was
     assert r.cityGrid == "Ironforge" and not r.noWay and not r.pending
     pts, fz = _list(r.pts), [z for z in _heights(r) if z is not False]
     assert math.hypot(pts[-2] - npc[1], pts[-1] - npc[2]) < 3
@@ -635,6 +648,7 @@ def test_up_to_the_loft_from_the_valley_of_strength_finishes_on_their_floor(game
     R, CG = ns.Router, ns.CityGrid
     lua.execute("AGPS_CLOCK_WAS = GetTime; GetTime = function() return os.clock() end")
     R.SYNC_WALKS = False
+    was = ns.settings.gps.worldGrid
     ns.settings.gps.cityGrid = True
     ns.settings.gps.worldGrid = True
     a = VALLEY_OF_STRENGTH
@@ -660,5 +674,5 @@ def test_up_to_the_loft_from_the_valley_of_strength_finishes_on_their_floor(game
     finally:
         R.SYNC_WALKS = True
         ns.settings.gps.cityGrid = False
-        ns.settings.gps.worldGrid = False
+        ns.settings.gps.worldGrid = was
         lua.execute("GetTime = AGPS_CLOCK_WAS")
