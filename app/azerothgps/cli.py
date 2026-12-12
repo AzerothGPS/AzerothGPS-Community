@@ -815,6 +815,12 @@ def cmd_icon_names(args) -> int:
     return 0
 
 
+def cmd_credits(args) -> int:
+    # (the website's thank-you list from the volunteers' opt-in credit names: credits.py; a release step)
+    from . import credits
+    return credits.run(args.cache, args.site, do_sync=not args.no_sync, dry_run=args.dry_run)
+
+
 def cmd_volunteers(args) -> int:
     # (1.4.6, items 187/194: the volunteers' submissions into accepted and pending NPC places; volunteers.py)
     from . import volunteers
@@ -2389,6 +2395,13 @@ def main(argv: list[str] | None = None) -> int:
                                                            "CHANGELOG or issues)")
     sp.add_argument("--no-file", action="store_true", help="review: list new problem reports, don't file them")
     sp.set_defaults(fn=cmd_volunteers)
+    sp = sub.add_parser("credits", help="the website's thank-you list: the volunteers' opt-in credit names, filtered, "
+                                       "into AzerothGPS-Website's content/credits.json (a release step)")
+    sp.add_argument("--cache", help="the local copy of the bucket's uploads (default %%LOCALAPPDATA%%\\AGPS\\collect-credits)")
+    sp.add_argument("--site", help="the AzerothGPS-Website checkout (default: next to this repo)")
+    sp.add_argument("--no-sync", action="store_true", help="use the cache as it is (no aws s3 sync)")
+    sp.add_argument("--dry-run", action="store_true", help="print the counts and names, write nothing")
+    sp.set_defaults(fn=cmd_credits)
     sp = sub.add_parser("fine-patch", help="fine 2 yd walk-grid patches where the world grid's cells fail (1.4.3; "
                                           "extract: needs the client; bake --write: the regions' Patches.lua)")
     sp.add_argument("what", choices=["extract", "bake", "merge"])
