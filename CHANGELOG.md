@@ -32,6 +32,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Hide the map and Hide the direction arrow in combat fade them out as a fight starts and back in after it, instead of a sudden blink.
 - Long stop lists scroll with the mouse wheel instead of running off the map.
 - Floors in buildings, caves and capitals: more height readings from range-check items you don't carry, where the game allows it, and none in combat.
+- Herbs and ore down in caves show at half opacity on the map, world map and minimap, so you can tell them from the ones up top.
 
 ### Fixed
 

@@ -6737,7 +6737,8 @@ local function DrawPois(pois, zoom)
       end
       b.node = p.node -- (a herb's or ore's: its own opacity, G.NodeAlpha)
       b:SetAlpha((p.dim and 0.35 or 1) * G.CenterFade(p[2], p[3]) -- (the center map: faded to its edge)
-        * (p.node and G.NodeAlpha(p.node) or 1))
+        * (p.node and G.NodeAlpha(p.node) or 1)
+        * (p.cave and ns.Layers.CAVE_NODE_ALPHA or 1)) -- (a herb or ore down in a cave: Layers' Lay.NodeInCave)
       b.icon:SetShown(not p.under) -- (a dock under a stop: the stop's marker over it, its timer still under)
       b:ClearAllPoints()
       b.spreadX, b.spreadY = p[2], p[3] -- (its true spot: IconSpread moves it from there when icons overlap)
@@ -8038,7 +8039,8 @@ function G.MinimapIconList(px, py, cont, reach)
     -- (the game's minimap: Questie's own "?" there, ours left out with it loaded, Layers.QuestieTurnIns)
     for _, m in ipairs(L.Marks(cont, px, py, reach, { Geo.PlayerMap() }, level, nil, nil, "minimap")) do
       add(m[1], m[2], m[3], L.ICON and L.ICON.objectiveFallback, (m[6] or 14) * G.MINIMAP_ICON_SIZE / 16, m[7], m[8], m[9],
-        m[16] and G.NodeAlpha(m[16]) or nil, m[4], m[14]) -- (a herb's or ore's: its opacity, G.NodeAlpha)
+        m[16] and G.NodeAlpha(m[16]) * (m[17] and L.CAVE_NODE_ALPHA or 1) or nil, m[4], m[14]) -- (a herb's or ore's:
+        -- its opacity, G.NodeAlpha; half that down in a cave, Layers' Lay.NodeInCave)
     end
   end
   if st.showCustomPins ~= false and ns.Pins and ns.db then
@@ -14793,7 +14795,7 @@ function G.Update()
         pois[#pois + 1] = { 4, dx, dy, m[4], m[1], m[2], nil, nil, icon = m[3], note = m[5], size = m[6], questID = m[10],
           objective = m[3] == ns.Layers.ICON.objective or nil,
           r = m[7], g = m[8], b = m[9], preview = m[11], level = m[12], z = m[13], city = m[14], exact = m[15],
-          node = m[16] }
+          node = m[16], cave = m[17] }
       end
     end
   end

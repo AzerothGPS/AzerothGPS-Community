@@ -1978,6 +1978,38 @@ end
 
 -- `shown` (optional): { quests, city, herbs, ore, mailboxes = false } leaves that kind out (GPSFrame's G.IconKinds: past the zoom it
 -- shows out to, asked 2026-11-14). `where` (optional): the map they're for, "worldmap" or "minimap" (Lay.QuestieTurnIns)
+-- A herb or ore down in a cave (Kooki3z 2026-12-11: "for nodes in caves even outside of farming routing being set, set
+-- those to 50% opacity as well"): over a cave's own grid (Data/Caves.lua, Router's R.InCaveGrid; not a capital's floors)
+-- and down in it there (R.CaveDown). The map's icon, the world map's and the minimap's at CAVE_NODE_ALPHA; hover and
+-- clicks as ever. Each node looked up once (`node`: its own table, Lay.caveMemo), never per draw; asked again only when
+-- the continent's laid grids change (Passability's ns.CityHalls[cont], as its own index).
+Lay.CAVE_NODE_ALPHA = 0.5
+Lay.caveMemo = {} -- ([cont] = { keys = ns.CityHalls[cont], n = #keys, at = { [node] = true / false } (weak) })
+local function CaveLookup(cont, x, y)
+  local R = ns.Router
+  if not (R and R.InCaveGrid and R.CaveDown) then return false end
+  local ok, inGrid = pcall(R.InCaveGrid, cont, x, y)
+  if not (ok and inGrid) then return false end
+  local ok2, down = pcall(R.CaveDown, cont, x, y)
+  return ok2 and down and true or false
+end
+function Lay.NodeInCave(cont, x, y, node)
+  if not (cont and x and y) then return false end
+  if not node then return CaveLookup(cont, x, y) end
+  local keys = ns.CityHalls and ns.CityHalls[cont]
+  local m = Lay.caveMemo[cont]
+  if not (m and m.keys == keys and m.n == (keys and #keys or 0)) then
+    m = { keys = keys, n = keys and #keys or 0, at = setmetatable({}, { __mode = "k" }) }
+    Lay.caveMemo[cont] = m
+  end
+  local v = m.at[node]
+  if v == nil then
+    v = CaveLookup(cont, x, y)
+    m.at[node] = v
+  end
+  return v
+end
+
 function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   local st = ns.settings.gps
   shown = shown or {}
@@ -1988,9 +2020,10 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   -- (`z`: its height, the game's: a city place's, from its NPC; the floor, where they lie over each other)
   -- (`exact`: a game icon drawn at its exact size, GPSFrame's G.ICON_PX: the nodes' items)
   -- (`node`: "herb" or "ore", a gathering node's: its own opacity, GPSFrame's G.NodeAlpha)
-  local function put(x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact, node)
+  -- (`cave`: a herb or ore down in a cave, Lay.NodeInCave: at half opacity, GPSFrame)
+  local function put(x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact, node, cave)
     if #out < Lay.MAX_MARKS and near(x, y) then
-      out[#out + 1] = { x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact, node }
+      out[#out + 1] = { x, y, icon, name, note, size, r, g, b, questID, preview, level, z, city, exact, node, cave }
     end
   end
   if st.layerQuests and shown.quests ~= false then
@@ -2063,6 +2096,7 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
     for _, n in ipairs(Lay.NodesNear(db and db[cont], cx, cy, reach)) do -- (only those near: Lay.NodesNear)
       if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n)
           and not (loopKeys and not loopKeys[NodeKeyXY(cont, n[1], n[2])]) then
+        local cave = Lay.NodeInCave(cont, n[1], n[2], n) -- (down in a cave: half opacity)
         -- (the item gathering it gives, else the gathering spell's: game icons, drawn at their exact size)
         local icon = Lay.NodeIcon(n[4], n[3])
         local ore = n[4] == "ore"
@@ -2072,10 +2106,10 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
           put(n[1], n[2], icon or "Interface\\Icons\\INV_Misc_QuestionMark", n[3],
             note(ore and L["Mining node (imported, not confirmed yet: gather it to confirm)"]
               or L["Herb (imported, not confirmed yet: gather it to confirm)"]), 16, 0.55, 0.55, 0.55, nil, nil, nil, nil, nil, true,
-            n[4])
+            n[4], cave)
         else
           put(n[1], n[2], icon or "Interface\\Icons\\INV_Misc_QuestionMark", n[3], note(ore and L["Mining node"] or L["Herb"]), 16, nil, nil, nil, nil, nil, nil, nil,
-            nil, true, n[4])
+            nil, true, n[4], cave)
         end
       end
     end
