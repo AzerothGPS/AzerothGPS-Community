@@ -917,17 +917,24 @@ N.SetSwim = SetSwim
 -- A walk's steps split by what's done along it (asked for 1.3.10: "Walk 2.6k yd" over a coast's swims read as one walk):
 -- "Walk 800 yd", "Swim 1.2k yd", "Walk 600 yd", each timed at its own speed. A piece under SWIM_STEP_MIN_YD is folded
 -- into its neighbors (a bit of land between two swims: one swim; a puddle on a walk: the walk), the smallest first, so
--- the list doesn't flicker into many steps.
+-- the list doesn't flicker into many steps. Never folded: the walk to a jump into the water (Router.WaterDrop), the
+-- player up on a bridge or a cliff over it (1.4.11: on Thousand Needles' rope bridge the 33 yd across it to the jump
+-- was folded into the swim below, the steps' first "Swim 157 yd" while standing 47 yd over the water).
 N.SWIM_STEP_MIN_YD = 40
-local swimRuns = setmetatable({}, { __mode = "k" }) -- [part] = { runs, length }
--- Route part `part`'s swims as yards along it: { s0, s1, ... } (swims across a corner joined), and its length.
+local swimRuns = setmetatable({}, { __mode = "k" }) -- [part] = { runs, length, jumps }
+-- Route part `part`'s swims as yards along it: { s0, s1, ... } (swims across a corner joined), its length, and where
+-- its jumps into the water start, in yards along it: { s, ... }.
 function N.SwimRuns(part)
   local v = swimRuns[part]
-  if v then return v[1], v[2] end
-  local runs, acc, pts = {}, 0, part and part.pts or {}
+  if v then return v[1], v[2], v[3] end
+  local runs, acc, pts, jumps = {}, 0, part and part.pts or {}, {}
   local waits = N.swimWaits
+  local R, kinds = ns.Router, part and part.kinds
   for i = 1, #pts / 2 - 1 do
     local len = math.sqrt((pts[2 * i + 1] - pts[2 * i - 1]) ^ 2 + (pts[2 * i + 2] - pts[2 * i]) ^ 2)
+    if kinds and R and R.WaterDrop and kinds[i] == R.KIND_DROP and R.WaterDrop(pts, kinds, i) then
+      jumps[#jumps + 1] = acc
+    end
     local w = N.SwimSpans(part, i)
     for j = 1, w and #w - 1 or 0, 2 do
       local s0, s1 = acc + w[j] * len, acc + w[j + 1] * len
@@ -935,12 +942,13 @@ function N.SwimRuns(part)
     end
     acc = acc + len
   end
-  if N.swimWaits == waits then swimRuns[part] = { runs, acc } end
-  return runs, acc
+  if N.swimWaits == waits then swimRuns[part] = { runs, acc, jumps } end
+  return runs, acc, jumps
 end
 -- The stretch from `a` to `b` yards along a walk with swims `runs` (N.SwimRuns) as pieces, in order:
--- { s0, s1, swim = true or false, sw = yards swum in it }, folded (SWIM_STEP_MIN_YD).
-function N.SwimPieces(runs, a, b)
+-- { s0, s1, swim = true or false, sw = yards swum in it }, folded (SWIM_STEP_MIN_YD); a walk with one of `jumps` (yards
+-- along, N.SwimRuns') in it kept.
+function N.SwimPieces(runs, a, b, jumps)
   local pieces = {}
   local function add(s0, s1, swim)
     if s1 <= s0 then return end
@@ -961,16 +969,21 @@ function N.SwimPieces(runs, a, b)
     end
   end
   add(t, b, false)
+  for _, s in ipairs(jumps or {}) do
+    for _, p in ipairs(pieces) do
+      if not p.swim and s >= p.s0 - 0.5 and s <= p.s1 + 0.5 then p.keep = true end
+    end
+  end
   while #pieces > 1 do
     local k, least
     for j, p in ipairs(pieces) do
       local yd = p.s1 - p.s0
-      if yd < N.SWIM_STEP_MIN_YD and (not least or yd < least) then k, least = j, yd end
+      if yd < N.SWIM_STEP_MIN_YD and not p.keep and (not least or yd < least) then k, least = j, yd end
     end
     if not k then break end
     local p, prev, nxt = pieces[k], pieces[k - 1], pieces[k + 1]
     if prev and nxt then -- (between two of the other kind: the three one)
-      prev.s1, prev.sw = nxt.s1, prev.sw + p.sw + nxt.sw
+      prev.s1, prev.sw, prev.keep = nxt.s1, prev.sw + p.sw + nxt.sw, prev.keep or nxt.keep
       table.remove(pieces, k + 1)
     elseif prev then
       prev.s1, prev.sw = p.s1, prev.sw + p.sw
@@ -989,11 +1002,11 @@ function N.LegPieces(st, leg, done)
     if p.leg == leg then part = p break end
   end
   if not part then return nil end
-  local runs, len = N.SwimRuns(part)
+  local runs, len, jumps = N.SwimRuns(part)
   if #runs == 0 or len <= 0 then return nil end
   done = math.min(done or 0, len)
   local yards = math.max(0, (leg.yards or len) - done)
-  local pieces = N.SwimPieces(runs, done, len)
+  local pieces = N.SwimPieces(runs, done, len, jumps)
   local any = false
   for _, p in ipairs(pieces) do
     if p.swim then any = true end

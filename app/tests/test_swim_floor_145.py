@@ -126,6 +126,28 @@ def test_standing_on_the_bridge_walks_it(game):
     assert str(ms[1].kind) == "drop" and ms[1].water and ms[1].dist > 5, [(str(m.kind), m.dist) for m in ms.values()]
 
 
+def test_on_the_bridge_the_steps_walk_to_the_jump(game):
+    """1.4.11: on the bridge, not swimming, the steps' first is the walk across it to the jump, not the swim below
+    (the 33 yd to the jump was folded into the swim, under SWIM_STEP_MIN_YD: "Swim 157 yd" while 47 yd over the water),
+    and the jump isn't "Swim, then jump into the water"."""
+    lua, ns = game
+    r = _trip(lua, ns, UNDER_BRIDGE, swim=False)
+    steps = _steps(ns)
+    assert steps[0].startswith("Walk") and len(steps) >= 2 and steps[1].startswith("Swim"), steps
+    T = ns.Turns
+    path = T.Path(r)
+    swims = list(T.Swims(path).values())
+    ms = T.Maneuvers(path, None, 2000)
+    drop = ms[1]
+    assert str(drop.kind) == "drop" and drop.water, [(str(m.kind), m.dist) for m in ms.values()]
+    assert swims and swims[0] >= drop.dist, (swims, drop.dist)
+    T.Ahead(ns.Nav.route, None)  # (the panel's maneuvers: worked out in a background job, T.Later)
+    SW._frames(lua, ns, 30, lambda: False)
+    _, ahead = T.Ahead(ns.Nav.route, None)
+    first = ahead[1]
+    assert str(first.kind) == "drop" and first.water and not first.swimNow, [(str(m.kind), m.dist) for m in ahead.values()]
+
+
 def test_fallen_off_the_bridge_swims_from_the_water(game):
     """Following the bridge's route, then in the water under it: the floor followed on the bridge (the grid's, the
     route's own heights) isn't the swimmer's; the start is the water's top and the way a swim."""

@@ -781,16 +781,20 @@ T.PLACE_BLIP_YD = 10 -- (into a place and out again within this: neither said)
 T.MOUNT_AFTER_YD = 100
 
 -- The path's swims (Nav.SwimSpans, folded as the steps are: Nav.SwimPieces) within `horizon`: { s0, s1, ... } in yards
--- along it.
+-- along it. (The walk to a jump into the water kept, as the steps keep it: not "Swim, then jump into the water".)
 function T.Swims(path, horizon)
-  local N = ns.Nav
+  local N, R = ns.Nav, ns.Router
   local out = {}
   if not (N and N.SwimSpans and N.SwimPieces and path and path.srcPart) then return out end
-  local runs, cum = {}, path.cum
+  local runs, cum, jumps = {}, path.cum, {}
   for j = 1, #cum - 1 do
     Pause(j)
     if horizon and cum[j] > horizon then break end
     local part, i = path.srcPart[j], path.srcI[j]
+    local kinds = part and part.kinds
+    if kinds and R and R.WaterDrop and kinds[i] == R.KIND_DROP and R.WaterDrop(part.pts, kinds, i) then
+      jumps[#jumps + 1] = cum[j]
+    end
     local w = part and N.SwimSpans(part, i)
     if w then
       local len = cum[j + 1] - cum[j]
@@ -801,7 +805,7 @@ function T.Swims(path, horizon)
     end
   end
   if #runs == 0 then return out end
-  for _, p in ipairs(N.SwimPieces(runs, 0, path.total)) do
+  for _, p in ipairs(N.SwimPieces(runs, 0, path.total, jumps)) do
     if p.swim then out[#out + 1], out[#out + 2] = p.s0, p.s1 end
   end
   return out

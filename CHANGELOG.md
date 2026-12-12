@@ -58,6 +58,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Sharing a map pin or a stop in chat sends its zone and coordinates too, so it's never just "Map Pin Location"; AzerothGPS users can click them to add a stop.
 - A character the game gave no realm name for keeps its flight paths, flight times and options, saved with your other characters (nothing old is removed).
 - Fewer route flips in caves with passages over passages: your floor is now told by the path you just walked, also right after a login, a /reload or a teleport.
+- On a bridge or cliff over the water, the steps start with the walk to the jump, not "Swim" before you've jumped.
 
 ## 1.4.10.1
 
