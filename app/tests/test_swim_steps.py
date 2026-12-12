@@ -77,6 +77,24 @@ def test_tiny_pieces_fold_into_their_neighbors(game):
     assert pieces([], 0, 50) == [(False, 50, 0)]
 
 
+def test_the_walk_to_a_jump_into_the_water_is_kept(game):
+    """1.4.11: a walk with a jump into the water in it (a bridge or a cliff over the water) isn't folded into the swim
+    below, however short: the player is up there, walking, till the jump."""
+    lua, ns = game
+    N = ns.Nav
+
+    def pieces(runs, a, b, jumps=None):
+        out = N.SwimPieces(lua.table(*runs), a, b, lua.table(*(jumps or [])))
+        return [(bool(out[i].swim), round(out[i].s1 - out[i].s0, 3)) for i in range(1, len(out) + 1)]
+
+    assert pieces([33, 157], 0, 157) == [(True, 157)]
+    assert pieces([33, 157], 0, 157, [21]) == [(False, 33), (True, 124)]
+    # (already past the jump's start, falling: the swim)
+    assert pieces([33, 157], 25, 157, [21]) == [(True, 132)]
+    # (a jump on a walk far from the swims: nothing changes)
+    assert pieces([100, 300, 310, 500], 0, 800, [700]) == [(False, 100), (True, 400), (False, 300)]
+
+
 def test_each_piece_is_timed_at_its_own_speed(game, trip, water):
     lua, ns = game
     N = ns.Nav
