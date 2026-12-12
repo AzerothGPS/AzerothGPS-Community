@@ -489,8 +489,8 @@ def test_items_by_id_cost_at_most_a_few_checks_a_look(game):  # noqa: F811
     with _RangeWorld(lua, ns) as w:
         for i, r in _ITEMS.items():
             w.item(i, r)
-        for i in (2581, 3530, 8544, 32321, 34471):  # (more items, more ranges)
-            w.item(i, {2581: 15, 3530: 15, 8544: 15, 32321: 10, 34471: 40}[i])
+        for i in (2581, 3530, 8544, 954, 3012):  # (more items)
+            w.item(i, {2581: 15, 3530: 15, 8544: 15, 954: 30, 3012: 30}[i])
         # (every unit names an NPC: still a few item checks a look, all units together)
         for unit in ("target", "mouseover", "softinteract", "focus"):
             w.name(unit, 347, GRIZZLE)
@@ -508,7 +508,7 @@ def test_items_by_id_cost_at_most_a_few_checks_a_look(game):  # noqa: F811
                 HB.Look(lv, gx - 6.0, gy)
                 assert w.item_calls == m
         # (in turn: every range asked within a few looks)
-        assert len([s for s in _srcs(HB) if s.startswith("unowned")]) == min(HB.RANGES, 6)
+        assert len([s for s in _srcs(HB) if s.startswith("unowned")]) == 4  # (15, 20, 30, 35 yd)
 
 
 def test_no_range_check_runs_in_combat(game):  # noqa: F811
@@ -532,7 +532,7 @@ def test_no_range_check_runs_in_combat(game):  # noqa: F811
         _look(lua, HB, lv, gx - 6.0, gy, n=10)
         assert w.calls == n and w.combat_calls == 0
         out = HB.DebugProbe("target")
-        assert "not in combat" in str(out[1]) and w.calls == n
+        assert str(out[1]) == "range probe: off in combat" and w.calls == n
         # (the lockdown too)
         lua.execute("InCombatLockdown = function() return true end")
         _look(lua, HB, lv, gx - 6.0, gy, n=3)
@@ -556,7 +556,99 @@ def test_the_range_probe_command_lists_owned_and_not_owned_items(game):  # noqa:
         lines = [str(s) for s in HB.DebugProbe("target").values()]
         assert lines[0].startswith("range probe: interact2 true")
         assert "item 1251 owned false range 15 in range true" in lines
-        assert lines[-1] == "items not owned used: nil"
+        assert lines[-1] == "items not owned used: true"  # (by him: the command's own probe settles it)
         assert ns.COMMANDS.rangeprobe is not None
         w.forget()
         assert "target an NPC first" in str(HB.DebugProbe("target")[1])
+
+
+# --- the probe settles (Kooki3z's /agps rangeprobe on WoW Forever, 2026-12-11: "items not owned used: nil") ------------
+
+def test_the_later_expansions_item_ids_are_gone_and_mistletoe_stays(game):  # noqa: F811
+    HB = game[1].HeightBand
+    ids = set(HB.UNOWNED_ITEMS.values())
+    assert not ids & {32321, 33278, 31463, 34471, 32698, 32825}
+    assert {1251, 14529, 21519, 1180, 954, 3012, 18904} <= ids
+
+
+def test_a_cold_item_cache_is_no_answer_and_the_probe_switches_on_once_it_warms(game):  # noqa: F811
+    """His first run: every item not loaded yet (range "-", nil). Not a "no": loaded, asked again a few seconds later,
+    and by any friendly NPC, one the band doesn't know too (HB.ProbeTick)."""
+    lua, ns = game
+    HB = ns.HeightBand
+    lv, gx, gy, gz = GRIZZLE
+    with _RangeWorld(lua, ns) as w:
+        for i, r in _ITEMS.items():
+            w.item(i, r)
+        # (cold: the client gives no item spell until the item is loaded, and nil for the check)
+        lua.execute("""
+          AGPS_RW.loaded, AGPS_RW.asked = {}, {}
+          local spell, inRange = C_Item.GetItemSpell, C_Item.IsItemInRange
+          C_Item.GetItemSpell = function(id) if AGPS_RW.loaded[id] then return spell(id) end end
+          C_Item.IsItemInRange = function(id, u)
+            local v = inRange(id, u)
+            if AGPS_RW.loaded[id] then return v end
+          end
+          C_Item.RequestLoadItemDataByID = function(id) AGPS_RW.asked[id] = true end
+        """)
+        HB.ResetLadders()
+        w.name("target", 99999999, GRIZZLE)  # (an NPC the band has no spawn of)
+        w.player(gx - 6.0, gy, gz)
+        for _ in range(5):  # (cold: many NPCs, many seconds; never a "no")
+            _tick(lua, 1.1)
+            HB.ProbeTick()
+        assert HB.UnownedWorks is None and len(list(HB.unownedNils.keys())) == 0
+        assert lua.eval("AGPS_RW.asked[1251]")  # (loaded on request)
+        lua.execute("for id in pairs(AGPS_RW.asked) do AGPS_RW.loaded[id] = true end")
+        for _ in range(3):
+            _tick(lua, 1.1)
+            HB.ProbeTick()
+        assert HB.UnownedWorks is True
+        # (settled: the probe's frame stops)
+        n = w.item_calls
+        _tick(lua, 2)
+        HB.ProbeTick()
+        assert w.item_calls == n
+
+
+def test_nils_from_loaded_items_switch_it_off_and_the_probe_never_stays_unknown_by_an_npc(game):  # noqa: F811
+    lua, ns = game
+    HB = ns.HeightBand
+    lv, gx, gy, gz = GRIZZLE
+    with _RangeWorld(lua, ns) as w:
+        for i, r in _ITEMS.items():
+            w.item(i, r)
+        lua.execute("AGPS_RW.unownedNil = true")
+        w.player(gx - 6.0, gy, gz)
+        for k in range(HB.PROBE_NILS):
+            w.forget()
+            w.name("target", 99999990 + k, GRIZZLE)
+            _tick(lua, 1.1)
+            HB.ProbeTick()
+        assert HB.UnownedWorks is False
+        # (an enemy is never asked: the items are for friends)
+        HB.ResetUnowned()
+        lua.execute("UnitCanAttack = function() return true end")
+        try:
+            w.forget()
+            w.name("target", 99999999, GRIZZLE)
+            n = w.item_calls
+            _tick(lua, 1.1)
+            HB.ProbeTick()
+            assert w.item_calls == n and HB.UnownedWorks is None
+        finally:
+            lua.execute("UnitCanAttack = nil")
+        # (out of trade distance: not asked; in combat: not asked)
+        lua.execute("AGPS_RW.unownedNil = false")
+        w.player(gx - 20.0, gy, gz)
+        _tick(lua, 1.1)
+        HB.ProbeTick()
+        assert w.item_calls == n and HB.UnownedWorks is None
+        w.player(gx - 6.0, gy, gz)
+        ns.inCombat = True
+        _tick(lua, 1.1)
+        HB.ProbeTick()
+        assert w.item_calls == n and HB.UnownedWorks is None and w.combat_calls == 0
+        ns.inCombat = False
+        _tick(lua, 1.1)
+        assert HB.ProbeTick() is True

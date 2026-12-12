@@ -24,8 +24,9 @@
 -- Items not in the bags (item 5 of 1.4.11): range-check items asked by id (C_Item.IsItemInRange(itemID, unit)) give more
 -- readings to characters with few ranged spells, if the client answers for items the player doesn't own. That's proven
 -- per session by the client itself (HB.UnownedWorks): standing within trade distance of an NPC (CheckInteractDistance,
--- 10.5 yd at most), an item of 11 yd or more must say in range. Until it has, none is used; nil there (it can't be
--- asked) or false (a wrong answer) and they stay off, the bag items as before. Asked a few a look (UNOWNED_PER_LOOK,
+-- 10.5 yd at most), an item of 11 yd or more must say in range (HB.ProbeTick, any friendly NPC named). Until it has,
+-- none is used; nil there from items the client has loaded (it can't be asked) or false (a wrong answer) and they stay
+-- off, the bag items as before. An item not loaded yet is no answer: loaded, and asked later. Asked a few a look (UNOWNED_PER_LOOK,
 -- in turn), never in combat: the item range check is protected there (PLAYER_REGEN_DISABLED stops it, ns.inCombat, and
 -- PLAYER_REGEN_ENABLED lets it go on).
 local _, ns = ...
@@ -63,11 +64,14 @@ HB.FLOOR_ACROSS = { 7.6, 10.3 }
 HB.FLOOR_HALF = 3
 -- Items whose use reaches another unit at a range (bandages, scrolls, nets, toys: the client's own item data gives each
 -- one's range, RangeOf; one it doesn't have is left out), asked by id when the client answers for items not owned.
-HB.UNOWNED_ITEMS = { 1251, 2581, 3530, 6450, 8544, 14529, 21519, 1180, 954, 3012, 18904, 32321, 33278, 31463, 34471,
-  32698, 32825 }
+-- (Kooki3z's /agps rangeprobe on WoW Forever, 2026-12-11: bandages 15 yd, Mistletoe 20, scrolls 30, Zorbin's
+-- Ultra-Shrinker 35 all answer, not carried, once the client has loaded them; the later expansions' ids it never knows)
+HB.UNOWNED_ITEMS = { 1251, 2581, 3530, 6450, 8544, 14529, 21519, 1180, 954, 3012, 18904 }
 HB.UNOWNED_PER_LOOK = 2 -- item checks by id a look (all units together), in turn: spread over looks, kept KEEP_SECONDS
 HB.PROBE_MIN_YD = 11 -- an item of this range or more must say in range within trade distance (10.5 yd at most)
 HB.PROBE_NILS = 3 -- NPCs every probed item said nil for (can't be asked): the client doesn't answer for items not owned
+HB.PROBE_EVERY = 1 -- seconds between probes while not known (HB.ProbeTick: any NPC named, not only the band's)
+HB.LOAD_RETRY_SECONDS, HB.LOAD_RETRIES = 2, 15 -- items not loaded yet: the ladder looked at again this soon, this often
 -- (without the spellbook's API: spells that may be cast on a friendly NPC, asked when known)
 HB.FALLBACK_SPELLS = { 2050, 17, 1243, 635, 19740, 5185, 774, 1126, 331, 1459, 5697 }
 
@@ -243,12 +247,23 @@ local function Ask(fn, a, b)
   return v and true or false
 end
 
--- The range-check items asked by id (HB.UNOWNED_ITEMS), by range; looked at again every ITEMS_SECONDS (an item the
--- client hasn't loaded yet is asked for, and counts the next time).
+-- The range-check items asked by id (HB.UNOWNED_ITEMS), by range; looked at again every ITEMS_SECONDS. An item the
+-- client hasn't loaded yet (no range: not cached, never a "no") is asked for, and the ladder looked at again after
+-- LOAD_RETRY_SECONDS, up to LOAD_RETRIES times.
+local function LoadItem(id)
+  local I = C_Item
+  if I and I.RequestLoadItemDataByID then
+    pcall(I.RequestLoadItemDataByID, id)
+  elseif GetItemInfo then
+    pcall(GetItemInfo, id)
+  end
+end
+HB.loadTries = 0
 function HB.UnownedLadder()
   local now = GetTime()
-  if HB.unownedRungs and now >= HB.unownedAt and now - HB.unownedAt < HB.ITEMS_SECONDS then return HB.unownedRungs end
-  local byRange = {}
+  local every = HB.unownedMissing and HB.loadTries <= HB.LOAD_RETRIES and HB.LOAD_RETRY_SECONDS or HB.ITEMS_SECONDS
+  if HB.unownedRungs and now >= HB.unownedAt and now - HB.unownedAt < every then return HB.unownedRungs end
+  local byRange, missing = {}, false
   local I, S = C_Item, C_Spell
   if I and I.GetItemSpell and I.IsItemInRange and S and S.GetSpellInfo then
     for _, id in ipairs(HB.UNOWNED_ITEMS) do
@@ -258,20 +273,100 @@ function HB.UnownedLadder()
         local l = byRange[r]
         if not l then l = {} byRange[r] = l end
         if #l < HB.PER_RANGE then l[#l + 1] = id end
-      elseif I.RequestLoadItemDataByID then
-        pcall(I.RequestLoadItemDataByID, id)
+      else
+        missing = true
+        LoadItem(id)
       end
     end
   end
-  HB.unownedRungs, HB.unownedAt = Ladder(byRange), now
+  HB.unownedRungs, HB.unownedAt, HB.unownedMissing = Ladder(byRange), now, missing
+  HB.loadTries = missing and HB.loadTries + 1 or 0
   return HB.unownedRungs
 end
 
 -- Whether the client answers range checks for items not owned: true (proven this session), false (it said nil, or a
--- wrong answer), nil (not known yet). HB.unownedNils: NPC ids every probed item said nil for.
+-- wrong answer), nil (not known yet). HB.unownedNils: NPCs (their GUIDs) every probed item, with a known range, said
+-- nil for.
 HB.UnownedWorks, HB.unownedNils = nil, {}
-function HB.ResetUnowned() HB.UnownedWorks, HB.unownedNils, HB.unownedTurn, HB.unownedLeft = nil, {}, 0, nil end
+function HB.ResetUnowned()
+  HB.UnownedWorks, HB.unownedNils, HB.unownedTurn, HB.unownedLeft, HB.probeAt = nil, {}, 0, nil, nil
+  HB.loadTries = 0
+end
 HB.unownedTurn = 0
+
+-- The probe on `unit` (key: its GUID), while not known: within trade distance (`near`, else asked), a friendly NPC, an
+-- item of PROBE_MIN_YD or more with a known range must say in range. true: it works; false: a wrong answer; nil from
+-- every one asked: one NPC against it (PROBE_NILS of them: off). Items not loaded yet aren't in the ladder: not asked,
+-- never against it. Within HB.unownedLeft. Returns the reading { r, inside, src } when it proved it.
+function HB.Probe(unit, key, near)
+  local I = C_Item
+  if HB.UnownedWorks ~= nil or not (I and I.IsItemInRange) then return nil end
+  local left = HB.unownedLeft or HB.UNOWNED_PER_LOOK
+  if left <= 0 then return nil end
+  if near == nil then
+    near = CheckInteractDistance and (Ask(CheckInteractDistance, unit, 2) or Ask(CheckInteractDistance, unit, 3)) or false
+  end
+  if not near then return nil end
+  if UnitCanAttack then
+    local ok, foe = pcall(UnitCanAttack, "player", unit)
+    if not ok or foe == true then return nil end -- (a friendly NPC's: the items here are for friends)
+  end
+  local asked, got = 0, nil
+  for _, rung in ipairs(HB.UnownedLadder()) do
+    if rung.r >= HB.PROBE_MIN_YD and left > 0 then
+      local id = rung.ids[1]
+      left, asked = left - 1, asked + 1
+      local inside = Ask(I.IsItemInRange, id, unit)
+      if inside == true then
+        HB.UnownedWorks, got = true, { r = rung.r, inside = true, src = "unowned" .. id }
+        break
+      elseif inside == false then
+        HB.UnownedWorks = false -- (out of range within trade distance: not to be trusted)
+        break
+      end
+    end
+  end
+  HB.unownedLeft = left
+  if asked > 0 and HB.UnownedWorks == nil and key then
+    HB.unownedNils[key] = true
+    local n = 0
+    for _ in pairs(HB.unownedNils) do n = n + 1 end
+    if n >= HB.PROBE_NILS then HB.UnownedWorks = false end
+  end
+  return got
+end
+
+-- (every PROBE_EVERY seconds while not known, off combat: the units named, any NPC, the band's or not; the band asks
+-- only where floors stack and of NPCs it knows, so on its own the probe might never run)
+function HB.ProbeTick()
+  if HB.UnownedWorks ~= nil then return HB.UnownedWorks end
+  local now = GetTime()
+  if HB.probeAt and now >= HB.probeAt and now - HB.probeAt < HB.PROBE_EVERY then return nil end
+  HB.probeAt = now
+  if not HB.CanLook() then return nil end
+  HB.unownedLeft = HB.UNOWNED_PER_LOOK
+  for _, unit in ipairs(HB.UNITS) do
+    if HB.UnownedWorks ~= nil then break end
+    local ok, exists = pcall(UnitExists or function() return false end, unit)
+    if ok and exists and not Secret(exists) then
+      local okp, isPlayer = pcall(UnitIsPlayer or function() return false end, unit)
+      local okg, guid = pcall(UnitGUID or function() return nil end, unit)
+      if okp and not isPlayer and okg and type(guid) == "string" and not Secret(guid) then HB.Probe(unit, guid) end
+    end
+  end
+  return HB.UnownedWorks
+end
+if CreateFrame then
+  local probe = CreateFrame("Frame")
+  probe:SetScript("OnUpdate", function(self)
+    if HB.UnownedWorks ~= nil then
+      self:SetScript("OnUpdate", nil)
+      return
+    end
+    pcall(HB.ProbeTick)
+  end)
+  HB.probeFrame = probe
+end
 
 -- The item checks by id for `unit` (NPC `npc`), into `out` (HB.Checks'), the ranges in `have` left out; within the
 -- look's budget (HB.unownedLeft). Not known yet: a probe, only with trade's in range in `out`.
@@ -287,32 +382,10 @@ function HB.UnownedChecks(unit, out, have, npc)
     for _, ck in ipairs(out) do
       if ck.inside and (ck.src == "interact2" or ck.src == "interact3") then near = true end
     end
-    if not near then return end
-    local asked, answered = 0, false
-    for _, rung in ipairs(rungs) do
-      if rung.r >= HB.PROBE_MIN_YD and left > 0 then
-        local id = rung.ids[1]
-        left, asked = left - 1, asked + 1
-        local inside = Ask(I.IsItemInRange, id, unit)
-        if inside == true then
-          HB.UnownedWorks, answered = true, true
-          if not have[rung.r] then
-            out[#out + 1] = { r = rung.r, inside = true, src = "unowned" .. id }
-            have[rung.r] = true
-          end
-          break
-        elseif inside == false then
-          HB.UnownedWorks, answered = false, true -- (out of range within trade distance: not to be trusted)
-          break
-        end
-      end
-    end
-    HB.unownedLeft = left
-    if asked > 0 and not answered and npc then
-      HB.unownedNils[npc] = true
-      local n = 0
-      for _ in pairs(HB.unownedNils) do n = n + 1 end
-      if n >= HB.PROBE_NILS then HB.UnownedWorks = false end
+    local got = near and HB.Probe(unit, npc, true)
+    if got and not have[got.r] then
+      out[#out + 1] = got
+      have[got.r] = true
     end
     return
   end
@@ -340,7 +413,7 @@ function HB.UnownedChecks(unit, out, have, npc)
 end
 
 -- A unit's checks now: { r, inside, src } each (one a range: the first spell or item there that answers). `npc`: its
--- creature id (the probe of items not owned counts NPCs).
+-- GUID (the probe of items not owned counts NPCs).
 function HB.Checks(unit, npc)
   local out, have = {}, {}
   local S = C_Spell
@@ -424,7 +497,7 @@ function HB.Look(level, px, py)
             -- (its floor in a building's own grid: a floor marker, the across rule; BuildingGrid.lua)
             local BG = ns.BuildingGrid
             local fz = BG and BG.NpcFloor and BG.NpcFloor(level, x, y, z) or nil
-            for _, ck in ipairs(HB.Checks(unit, id)) do
+            for _, ck in ipairs(HB.Checks(unit, guid)) do
               HB.readings[#HB.readings + 1] = { x = x, y = y, z = z, r = ck.r, inside = ck.inside, src = ck.src,
                 at = now, px = px, py = py, npc = id, unit = unit, level = level, fz = fz }
             end
@@ -726,7 +799,7 @@ function HB.DebugProbe(unit)
   local out = {}
   local function Say(s) out[#out + 1] = s end
   if ns.inCombat or (ns.InCombat and ns.InCombat()) then
-    Say("range probe: not in combat")
+    Say("range probe: off in combat")
   elseif not (UnitExists and UnitExists(unit)) then
     Say("range probe: target an NPC first")
   else
@@ -746,7 +819,13 @@ function HB.DebugProbe(unit)
         tostring(okc and type(count) == "number" and not Secret(count) and count > 0),
         r and string.format("%g", r) or "-", okr and (Secret(v) and "secret" or tostring(v)) or "error"))
     end
-    Say("items not owned used: " .. tostring(HB.UnownedWorks))
+    if HB.UnownedWorks == nil and HB.CanLook() then
+      local okg, guid = pcall(UnitGUID or function() return nil end, unit)
+      HB.unownedLeft = HB.UNOWNED_PER_LOOK
+      HB.Probe(unit, okg and type(guid) == "string" and not Secret(guid) and guid or unit)
+    end
+    Say("items not owned used: " .. tostring(HB.UnownedWorks)
+      .. (HB.UnownedWorks == nil and " (stand within trade distance of a friendly NPC)" or ""))
   end
   for _, s in ipairs(out) do print("|cff33ff99AzerothGPS|r " .. s) end
   return out
