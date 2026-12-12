@@ -25,6 +25,7 @@ NPCS = [
 ]
 LAST_YD = D.CHECK_NPC_LAST_YD  # (the inside's roads are pruned to COVER_YD: the NPC stands off them a little)
 FLOOR_Z = D.CHECK_FLOOR_Z
+INSIDE_SLACK_YD = 3.0  # (the world grid's way in: this much past the Router's own's yards inside at most)
 
 
 @pytest.fixture(scope="module")
@@ -48,14 +49,53 @@ def _over_cells(cont, pts, cells, frame) -> float:
     return yd
 
 
+def _inside_yd(cont, pts, cells, frame) -> float:
+    """Yards of the route's end over the buildings' blocked cells: from the end back to where it first leaves them (its
+    way in), along the route."""
+    yd = 0.0
+    for (bx, by), (ax, ay) in zip(reversed(pts[1:]), reversed(pts[:-1])):
+        seg = math.hypot(bx - ax, by - ay)
+        m = max(1, int(seg))
+        for j in range(m):
+            t = (j + 0.5) / m
+            r, c = BL.to_cell(frame, bx + (ax - bx) * t, by + (ay - by) * t)
+            if int(r) * 65536 + int(c) not in cells:
+                return yd
+            yd += seg / m
+    return yd
+
+
+def _route_pts(lua, ns, cont, start, spot):
+    px, py, pz = spot
+    r = ns.Router.Route(cont, start[0], start[1], px, py, lua.table_from({"tz": pz}))
+    n = len(r.pts) // 2
+    return r, n, [(float(r.pts[2 * i + 1]), float(r.pts[2 * i + 2])) for i in range(n)]
+
+
 @pytest.mark.parametrize("name,cont,spot,start", NPCS, ids=[n[0] for n in NPCS])
 def test_a_route_to_an_npc_in_a_building_goes_in_by_its_door_not_through_its_walls(game, name, cont, spot, start):
     lua, ns = game
     R = ns.Router
     px, py, pz = spot
-    r = R.Route(cont, start[0], start[1], px, py, lua.table_from({"tz": pz}))
-    n = len(r.pts) // 2
-    pts = [(float(r.pts[2 * i + 1]), float(r.pts[2 * i + 2])) for i in range(n)]
+    r, n, pts = _route_pts(lua, ns, cont, start, spot)
+    fz = r.fz and r.fz[n]
+    assert fz is not None and abs(float(fz) - pz) <= FLOOR_Z, f"{name}: ends on the {fz} floor, not {pz}"
+    cells = D.blocked_building_cells()[cont]
+    frame = BL.grid_frames()[cont]
+    if r.worldGrid:
+        # (the world grid's walk, the players' routing: its pieces on open ground are walks, the inside's road ground
+        # roads or not as the bake's cells are, so "off the roads at the end" isn't its measure. Its way in against the
+        # Router's own, which this test holds to the door below: no more yards over the buildings' cells from where it
+        # goes in to the NPC, so not in through a wall. 2026-12-11: Mahani 18 yd (own 18), Brant Jasperbloom 10 (own 24))
+        was = ns.settings.gps.worldGrid
+        ns.settings.gps.worldGrid = False
+        try:
+            _, _, own = _route_pts(lua, ns, cont, start, spot)
+        finally:
+            ns.settings.gps.worldGrid = was
+        mine, theirs = _inside_yd(cont, pts, cells, frame), _inside_yd(cont, own, cells, frame)
+        assert mine <= theirs + INSIDE_SLACK_YD, f"{name}: {mine:.0f} yd inside, the Router's own {theirs:.0f}"
+        return
     kinds = [r.kinds[i] for i in range(1, n)]
     i = n - 1
     while i >= 1 and kinds[i - 1] == R.KIND_OFFROAD:
@@ -63,10 +103,7 @@ def test_a_route_to_an_npc_in_a_building_goes_in_by_its_door_not_through_its_wal
     last = pts[i:]
     last_yd = sum(math.dist(a, b) for a, b in zip(last, last[1:]))
     assert last_yd <= LAST_YD, f"{name}: {last_yd:.0f} yd off the roads at the end"
-    fz = r.fz and r.fz[n]
-    assert fz is not None and abs(float(fz) - pz) <= FLOOR_Z, f"{name}: ends on the {fz} floor, not {pz}"
-    cells = D.blocked_building_cells()[cont]
-    assert _over_cells(cont, last, cells, BL.grid_frames()[cont]) <= LAST_YD
+    assert _over_cells(cont, last, cells, frame) <= LAST_YD
 
 
 def test_every_npc_building_in_the_data_is_a_building_with_an_inside():
