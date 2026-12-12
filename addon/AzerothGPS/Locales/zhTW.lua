@@ -2605,6 +2605,7 @@ L["Click: turn tips off (Options > Map)."] = "點擊：關閉提示（選項 > �
 L["Click for more about it."] = "點擊了解更多。"
 L["%s: more"] = "%s：更多"
 L["Tip %d of %d"] = "提示 %d / %d"
+L["Next Tip"] = "下一則提示"
 L["Show tips when the map menu opens"] = "開啟地圖選單時顯示提示"
 L["Each time you open the map menu, a one-line tip about a feature shows over its bottom row for 10 seconds. Click the tip for more about it; its X turns tips off."] = "每次開啟地圖選單時，其底部一排上方會顯示一條關於某個功能的單行提示，持續10秒。點擊提示了解更多；點擊其X關閉提示。"
 L["Skip nodes reached recently"] = "跳過最近到達過的採集點"

@@ -2605,6 +2605,7 @@ L["Click: turn tips off (Options > Map)."] = "Clic : désactiver les astuces (Op
 L["Click for more about it."] = "Cliquez pour en savoir plus."
 L["%s: more"] = "%s : plus"
 L["Tip %d of %d"] = "Astuce %d sur %d"
+L["Next Tip"] = "Astuce suivante"
 L["Show tips when the map menu opens"] = "Afficher des astuces à l'ouverture du menu de la carte"
 L["Each time you open the map menu, a one-line tip about a feature shows over its bottom row for 10 seconds. Click the tip for more about it; its X turns tips off."] = "À chaque ouverture du menu de la carte, une astuce d'une ligne sur une fonction s'affiche au-dessus de sa rangée du bas pendant 10 secondes. Cliquez sur l'astuce pour en savoir plus ; son X désactive les astuces."
 L["Skip nodes reached recently"] = "Ignorer les nœuds atteints récemment"
