@@ -2605,6 +2605,7 @@ L["Click: turn tips off (Options > Map)."] = "클릭: 팁 끄기 (설정 > 지�
 L["Click for more about it."] = "클릭하면 자세히 볼 수 있습니다."
 L["%s: more"] = "%s: 자세히"
 L["Tip %d of %d"] = "팁 %d / %d"
+L["Next Tip"] = "다음 팁"
 L["Show tips when the map menu opens"] = "지도 메뉴를 열 때 팁 표시"
 L["Each time you open the map menu, a one-line tip about a feature shows over its bottom row for 10 seconds. Click the tip for more about it; its X turns tips off."] = "지도 메뉴를 열 때마다 기능에 대한 한 줄 팁이 아래 줄 위에 10초 동안 나옵니다. 팁을 클릭하면 자세히 볼 수 있고, X를 누르면 팁이 꺼집니다."
 L["Skip nodes reached recently"] = "최근 도착한 채집물 건너뛰기"

@@ -2605,6 +2605,7 @@ L["Click: turn tips off (Options > Map)."] = "Щелчок: выключить �
 L["Click for more about it."] = "Щелкните, чтобы узнать больше."
 L["%s: more"] = "%s: подробнее"
 L["Tip %d of %d"] = "Совет %d из %d"
+L["Next Tip"] = "Следующий совет"
 L["Show tips when the map menu opens"] = "Показывать советы при открытии меню карты"
 L["Each time you open the map menu, a one-line tip about a feature shows over its bottom row for 10 seconds. Click the tip for more about it; its X turns tips off."] = "Каждый раз, когда вы открываете меню карты, над его нижним рядом на 10 секунд появляется однострочный совет о какой-нибудь функции. Щелкните по совету, чтобы узнать больше; его крестик выключает советы."
 L["Skip nodes reached recently"] = "Пропускать недавно посещённые точки"

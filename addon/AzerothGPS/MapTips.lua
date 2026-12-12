@@ -43,6 +43,7 @@ MT.POPUP = "AzerothGPSMapTip"
 MT.POPUP_W = 360
 MT.OPEN_W = 130 -- (the popup's Open Settings button, item 274: its width, wider for a longer label)
 MT.OPEN_ROOM = 10 -- (and the popup that much taller with it)
+MT.ROW_GAP = 6 -- (between the popup's bottom-row buttons, and the foot's count)
 MT.PAD_ACTION = "viewControls" -- (the controller's button for the popup: View Controls, a no-op in the open menu)
 
 -- The tips: `title` (the popup's), `text` (the strip's one line) and `more` (the popup's few sentences, where to find
@@ -425,6 +426,21 @@ local function Popup()
   open:SetScript("OnClick", function() MT.OpenSettings() end)
   open:Hide()
   f.open = open
+  -- (Next Tip, the bottom row's rightmost, Open Settings left of it; 1.4.11, Kooki3z: "add button that says Next Tip
+  -- here". The setup's gold button, the button standard; the controller's D-pad right presses it, MT.PadRun)
+  local St = ns.Setup
+  local nx
+  if St and St.GoldButton then
+    nx = St.GoldButton(f, L["Next Tip"], function() MT.NextTip() end)
+  else
+    local ok2, b = pcall(CreateFrame, "Button", nil, f, "UIPanelButtonTemplate")
+    nx = ok2 and b or CreateFrame("Button", nil, f)
+    nx:SetSize(110, 22)
+    nx:SetText(L["Next Tip"])
+    nx:SetScript("OnClick", function() MT.NextTip() end)
+  end
+  nx:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 10)
+  f.nextTip = nx
   popup = f
   return f
 end
@@ -457,8 +473,18 @@ function MT.OpenSettings(tip)
   if not (page and O and O.ShowSettingsAt) then return false end
   return O.ShowSettingsAt(page, section) and true or false
 end
--- Opens the popup for the tip map G's strip shows (or tip `i`), over everything, centered on the map. The popup.
-function MT.OpenMore(G, i)
+-- The popup's Next Tip: the tip after the one it shows (after the last, the first) in the same popup where it is, kept
+-- as the last one shown (ns.db.mapTipLast: the strip's next is the one after it, as a tip the menu showed). The popup.
+function MT.NextTip()
+  local n = #MT.TIPS
+  if not (popup and popup:IsShown() and n > 0) then return nil end
+  local i = (math.floor(tonumber(popup.index) or 0) % n) + 1
+  if ns.db then ns.db.mapTipLast = i end
+  return MT.OpenMore(nil, i, true)
+end
+-- Opens the popup for the tip map G's strip shows (or tip `i`), over everything, centered on the map (`keep`: where it
+-- is, Next Tip's). The popup.
+function MT.OpenMore(G, i, keep)
   local f0 = G and G.tips
   i = i or (f0 and f0.index)
   local tip = i and MT.TIPS[i]
@@ -469,21 +495,29 @@ function MT.OpenMore(G, i)
   f.foot:SetText(Format(L["Tip %d of %d"], i, #MT.TIPS))
   local btn = MT.HasTarget(tip)
   f.open:SetShown(btn)
+  -- (the bottom row: Next Tip rightmost, Open Settings left of it, the count on the left; wider for a longer label)
+  local nx = f.nextTip
+  f.open:ClearAllPoints()
+  f.open:SetPoint("BOTTOMRIGHT", nx, "BOTTOMLEFT", -MT.ROW_GAP, 0)
+  local row = 18 + (Num(f.foot:GetStringWidth()) or 0) + 2 * MT.ROW_GAP + (Num(nx:GetWidth()) or 110) + 14
+    + (btn and (Num(f.open:GetWidth()) or MT.OPEN_W) + MT.ROW_GAP or 0)
+  f:SetWidth(math.floor(math.max(MT.POPUP_W, row) + 0.5))
   local h = Num(f.body:GetStringHeight()) or 60
-  f:SetHeight(math.floor(-f.top + 10 + h + 44 + (btn and MT.OPEN_ROOM or 0) + 0.5))
+  f:SetHeight(math.floor(-f.top + 10 + h + 44 + MT.OPEN_ROOM + 0.5))
   f.index = i
   if f0 then f0:Hide() end
   if GameTooltip_Hide then GameTooltip_Hide() end
-  ns.CenterOnMap(f)
+  if not (keep and f:IsShown()) then ns.CenterOnMap(f) end
   f:Show()
   if f.Raise then f:Raise() end
   return f
 end
 
--- The controller (Pad.Run asks first): the popup up, A presses its Open Settings (none: closes it), B or the View
--- Controls button closes it; else the tip showing, the View Controls button opens its popup. nil: not ours.
+-- The controller (Pad.Run asks first): the popup up, A presses its Open Settings (none: closes it), the D-pad's right
+-- its Next Tip, B or the View Controls button closes it; else the tip showing, the View Controls button opens its popup. nil: not ours.
 function MT.PadRun(has)
   if popup and popup:IsShown() then
+    if has.panRight then return MT.NextTip() ~= nil end -- (the D-pad's right: Next Tip)
     if (has.select or has.yes) and popup.open:IsShown() then
       MT.OpenSettings()
       return true
