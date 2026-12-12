@@ -19,6 +19,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - The tutorial (Options > Help) covers farming: the progress bar, farming a whole zone and the respawn time.
 - Route parts inside caves and buildings fade until you go in (and outside parts fade while you're inside); herbs and ore follow the same rule.
 - Mailboxes: search "mailbox" to route to the nearest one, and show them on the map and minimap (Mailboxes in Map Layers, Places).
+- Banks in Booty Bay, Ratchet, Gadgetzan, Everlook and Powderfuse Port show on the map with the City locations, and the search finds them.
 - Map tips: a tip's more popup has an Open Settings button that takes you to that setting in Options.
 - Map tips: a Next Tip button in a tip's more popup goes on to the next tip.
 - Map layouts: save two sizes and places for the map (a big one and a small one in a corner, say) and swap with Switch Map Layout: a key binding, right-click All Options in the map menu, a controller button, or /agps layout.

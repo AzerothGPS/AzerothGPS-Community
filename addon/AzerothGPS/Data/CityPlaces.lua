@@ -258,3 +258,17 @@ ns.TownPlaces = {
     { x = 366.0, y = -4705.1, "Razor Hill Mining Trainer" },
   },
 }
+
+-- The banks of towns with no city guard to give directions (1.4.11, Kooki3z: "consider other places there are banks
+-- like ratchet, add those like a city icon"): one each, at its banker (Data/Npcs.lua's, the service "b"), in world
+-- yards on the continent, `z` the banker's height (the floor they stand on: Powderfuse Port's bankers over the
+-- building's cellar). Shown with the City locations layer, no guard asked first (Layers.lua: Lay.Marks),
+-- found by the search and routed to as a capital's bank; `side` the bankers' ("B": both factions; "A", "H": that one's
+-- alone).
+ns.TownBanks = {
+  { "Booty Bay Bank", town = "Booty Bay", cont = 0, x = -14424.1, y = 528.1, z = 5.2, side = "B" },
+  { "Ratchet Bank", town = "Ratchet", cont = 1, x = -939.2, y = -3725.4, z = 8.6, side = "B" },
+  { "Gadgetzan Bank", town = "Gadgetzan", cont = 1, x = -7205.1, y = -3827.3, z = 8.6, side = "B" },
+  { "Everlook Bank", town = "Everlook", cont = 1, x = 6783.2, y = -4679.9, z = 724.0, side = "B" },
+  { "Powderfuse Port Bank", town = "Powderfuse Port", cont = 0, x = -8219.1, y = -5616.5, z = 6.3, side = "B" },
+}
