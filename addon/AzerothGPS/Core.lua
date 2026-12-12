@@ -2555,9 +2555,8 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
     f.text:SetPoint("TOPLEFT", 16, f.top - 4)
     f.text:SetPoint("TOPRIGHT", -16, f.top - 4)
     f.text:SetJustifyH("LEFT")
-    local function Btn(x)
-      local ok, b = pcall(CreateFrame, "Button", nil, f, "UIPanelButtonTemplate")
-      if not ok then b = CreateFrame("Button", nil, f) end
+    local function Btn(x) -- (the standard gold button, Buttons.lua; yes the forward one's look)
+      local b = ns.UI.NewButton(f, nil, nil, x < 0)
       b:SetSize(110, 22)
       if x < 0 then b:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -5, 14) else b:SetPoint("BOTTOMLEFT", f, "BOTTOM", 5, 14) end
       return b
@@ -2829,9 +2828,9 @@ ns.STRATA_ABOVE = { BACKGROUND = "LOW", LOW = "MEDIUM", MEDIUM = "HIGH", HIGH = 
   FULLSCREEN = "FULLSCREEN_DIALOG", FULLSCREEN_DIALOG = "TOOLTIP" }
 function ns.SecureReloadButton(over, win, name)
   if not CreateFrame or (InCombatLockdown and InCombatLockdown()) then return nil end
-  local ok, b = pcall(CreateFrame, "Button", name, UIParent, "UIPanelButtonTemplate, SecureActionButtonTemplate")
-  -- (the secure template last: its OnClick is the one kept)
-  if not ok or not b then return nil end
+  local b = ns.UI.NewButton(UIParent, name, "SecureActionButtonTemplate") -- (the standard gold look, Buttons.lua)
+  if not b then return nil end
+
   b:RegisterForClicks("AnyUp", "AnyDown") -- (either setting of "cast on key down")
   b:SetAttribute("type", "macro")
   b:SetAttribute("macrotext", "/reload")

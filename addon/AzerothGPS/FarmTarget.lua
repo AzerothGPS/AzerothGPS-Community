@@ -458,8 +458,7 @@ function F.CancelPlan()
 end
 
 local function Button(parent, text, w, h, onClick)
-  local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-  if not ok then b = CreateFrame("Button", nil, parent) end
+  local b = ns.UI.NewButton(parent)
   b:SetSize(w, h or 22)
   b:SetText(text)
   b:SetScript("OnClick", onClick)
@@ -490,7 +489,8 @@ function F.MakePlanWindow()
     check:SetPoint("LEFT", 0, 0)
     check:SetScript("OnClick", function() F.Toggle(i) end)
     b.check = check
-    local plus = Button(b, "+", 22, 20, function() F.Bump(i, F.TARGET_STEP) end)
+    -- (more and fewer: the standard +/-, Buttons.lua: yellow, white under the mouse)
+    local plus = ns.UI.SignButton(b, "+", 22, 20, function() F.Bump(i, F.TARGET_STEP) end)
     plus:SetPoint("RIGHT", 0, 0)
     local okB, box = pcall(CreateFrame, "EditBox", nil, b, "InputBoxTemplate")
     if not okB then box = CreateFrame("EditBox", nil, b) end
@@ -508,7 +508,8 @@ function F.MakePlanWindow()
     b.all = b:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     b.all:SetPoint("CENTER", box, "CENTER", 0, 0)
     b.all:SetText(L["All"])
-    local minus = Button(b, "-", 22, 20, function() F.Bump(i, -F.TARGET_STEP) end)
+    local minus = ns.UI.SignButton(b, "-", 22, 20, function() F.Bump(i, -F.TARGET_STEP) end)
+
     minus:SetPoint("RIGHT", box, "LEFT", -8, 0)
     b.minus, b.plus = minus, plus
     b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

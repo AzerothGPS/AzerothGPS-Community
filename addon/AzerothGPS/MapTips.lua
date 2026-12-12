@@ -417,8 +417,7 @@ local function Popup()
   foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 18, 14)
   f.foot = foot
   -- (Open Settings: the tip's setting in Options, item 274; the controller's A presses it, MT.PadRun)
-  local ok, open = pcall(CreateFrame, "Button", nil, f, "UIPanelButtonTemplate")
-  if not ok then open = CreateFrame("Button", nil, f) end
+  local open = ns.UI.NewButton(f)
   open:SetSize(MT.OPEN_W, 22)
   open:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 10)
   open:SetText(L["Open Settings"])
@@ -427,18 +426,8 @@ local function Popup()
   open:Hide()
   f.open = open
   -- (Next Tip, the bottom row's rightmost, Open Settings left of it; 1.4.11, Kooki3z: "add button that says Next Tip
-  -- here". The setup's gold button, the button standard; the controller's D-pad right presses it, MT.PadRun)
-  local St = ns.Setup
-  local nx
-  if St and St.GoldButton then
-    nx = St.GoldButton(f, L["Next Tip"], function() MT.NextTip() end)
-  else
-    local ok2, b = pcall(CreateFrame, "Button", nil, f, "UIPanelButtonTemplate")
-    nx = ok2 and b or CreateFrame("Button", nil, f)
-    nx:SetSize(110, 22)
-    nx:SetText(L["Next Tip"])
-    nx:SetScript("OnClick", function() MT.NextTip() end)
-  end
+  -- here". The standard gold button, Buttons.lua; the controller's D-pad right presses it, MT.PadRun)
+  local nx = ns.UI.GoldButton(f, L["Next Tip"], function() MT.NextTip() end)
   nx:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 10)
   f.nextTip = nx
   popup = f

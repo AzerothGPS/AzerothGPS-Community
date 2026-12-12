@@ -1575,8 +1575,7 @@ end
 ---------------------------------------------------------------------------
 
 local function PanelButton(parent, label, onClick)
-  local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-  if not ok or not b then b = CreateFrame("Button", nil, parent) end
+  local b = ns.UI.NewButton(parent)
   b:SetHeight(22)
   b:SetScript("OnClick", onClick)
   function b.Label(self, text) -- (as wide as its text, longer in some languages)

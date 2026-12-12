@@ -1308,7 +1308,7 @@ local function Build()
   f.status = status
 
   -- Share the current route: as /way text to copy anywhere, or sent in game.
-  local copy = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  local copy = ns.UI.NewButton(f)
   copy:SetSize(150, 22)
   copy:SetPoint("BOTTOMLEFT", 12, 98)
   copy:SetText(L["Copy Route as /way"])
@@ -1349,7 +1349,7 @@ local function Build()
       status:SetText("|cffff6060" .. err .. "|r")
     end
   end
-  local whisper = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  local whisper = ns.UI.NewButton(f)
   whisper:SetSize(70, 22)
   whisper:SetPoint("LEFT", who, "RIGHT", 6, 0)
   whisper:SetText(L["Player"])
@@ -1363,7 +1363,7 @@ local function Build()
     local n, err = I.Send("WHISPER", name)
     Sent(n, err, name)
   end)
-  local group = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  local group = ns.UI.NewButton(f)
   group:SetSize(64, 22)
   group:SetPoint("LEFT", whisper, "RIGHT", 4, 0)
   group:SetText(L["Group"])
@@ -1382,7 +1382,7 @@ local function Build()
   Tip(group, L["Link to your group"], linkTip)
 
   -- Share your own map data (asked 2026-10-06): as MapText's lines, the kinds ticked, for other players to import.
-  local mine = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  local mine = ns.UI.NewButton(f)
   mine:SetSize(124, 22)
   mine:SetPoint("BOTTOMLEFT", 12, 68)
   mine:SetText(L["Copy My Map Data"])
@@ -1441,7 +1441,7 @@ local function Build()
   Tip(keep, L["Route in the listed order"], L["Stops you import (pasted in Import and Share, /way lines, or a route another player sends) are visited in the order they're listed, not the fastest order. Stops added to that route later go at the end."])
   f.keep = keep
 
-  local go = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  local go = ns.UI.NewButton(f)
   go:SetSize(90, 22)
   go:SetPoint("BOTTOMRIGHT", -12, 10)
   go:SetText(L["Import"])
@@ -1464,7 +1464,7 @@ local function Build()
   end)
   Tip(go, L["Import"], L["Takes in what's pasted above: /way lines as your route's stops (or, with the boxes beside, as herb and ore nodes or NPCs), and AzerothGPS map data (pins, herbs, ore and NPCs other players copied) into your own map. Here it says what was added, what you had already, and which lines couldn't be read."])
   f.go = go
-  local cancel = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  local cancel = ns.UI.NewButton(f)
   cancel:SetSize(90, 22)
   cancel:SetPoint("RIGHT", go, "LEFT", -6, 0)
   cancel:SetText(L["Cancel"])

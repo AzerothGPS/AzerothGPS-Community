@@ -23,6 +23,7 @@ Locales\zhCN.lua
 Locales\zhTW.lua
 Core.lua
 Scheduler.lua
+Buttons.lua
 Reagents.lua
 Geo.lua
 Debug.lua

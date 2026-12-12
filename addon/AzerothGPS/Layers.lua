@@ -4111,7 +4111,7 @@ function Lay.ShowNodeFinder()
     status:SetJustifyH("LEFT")
     status:SetWordWrap(true)
     f.status = status
-    local all = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    local all = ns.UI.NewButton(f)
     all:SetSize(100, 22)
     all:SetPoint("BOTTOMRIGHT", -12, 10)
     all:SetText(L["Show All"])
@@ -4123,7 +4123,7 @@ function Lay.ShowNodeFinder()
     f.showAll = all
     -- Available (asked 2026-11-19): only the herbs and veins the character's skill gathers, on the map and in a farming
     -- area; "on" in green or "off" in red beside it.
-    local avail = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    local avail = ns.UI.NewButton(f)
     avail:SetSize(90, 22)
     avail:SetPoint("BOTTOMLEFT", 12, 10)
     avail:SetText(L["Available"])

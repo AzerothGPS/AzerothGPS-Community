@@ -827,12 +827,10 @@ function MX.Make(G, top, below)
   local bar = CreateFrame("Frame", nil, top)
   bar:SetSize(30, 74)
   bar:Hide()
-  local function Btn(label, tip, up)
-    local ok, b = pcall(CreateFrame, "Button", nil, bar, "UIPanelButtonTemplate")
-    if not ok then b = CreateFrame("Button", nil, bar) end
-    b:SetSize(28, 24)
-    b:SetText(label)
+  local function Btn(label, tip, up) -- (the standard +/-, Buttons.lua: yellow, white under the mouse)
+    local b = ns.UI.SignButton(bar, label, 28, 24, nil, "GameFontNormalHuge")
     b:SetScript("OnClick", function()
+
       if MX.FloorStep(st, up) then
         MX.RefreshFloorBar(G)
         if G.Redraw then G.Redraw() end

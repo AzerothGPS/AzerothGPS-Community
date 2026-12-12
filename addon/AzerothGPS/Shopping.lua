@@ -414,31 +414,15 @@ local function Tip(w, title, line)
   end)
   w:HookScript("OnLeave", GameTooltip_Hide)
 end
--- A small button with a word or a sign on it, in the setup's gold-outline look when there is one.
+-- A row's "-" or "+": the standard +/- (Buttons.lua's UI.SignButton: yellow, white under the mouse), `w` x 20.
 function Sh.SmallButton(parent, text, w, onClick)
-  local b = CreateFrame("Button", nil, parent)
-  b:SetSize(w, 20)
-  local fs = b:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-  fs:SetPoint("CENTER")
-  fs:SetText(text)
-  if b.SetFontString then b:SetFontString(fs) end
-  if not b.GetFontString or b:GetFontString() == nil then b.GetFontString = function() return fs end end
-  b.agpsText = fs
-  b:SetScript("OnClick", onClick)
-  local Set = ns.Setup
-  if Set and Set.SkinGold then Set.SkinGold(b) end
-  return b
+  return ns.UI.SignButton(parent, text, w, 20, onClick)
 end
+-- The standard gold button (Buttons.lua's UI.GoldButton).
 function Sh.GoldButton(parent, text, onClick, primary)
-  local Set = ns.Setup
-  if Set and Set.GoldButton then return Set.GoldButton(parent, text, onClick, primary) end
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-  b:SetSize(140, 22)
-  b:SetText(text)
-  b:SetScript("OnClick", onClick)
-  function b.Label(self, t) self:SetText(t) end
-  return b
+  return ns.UI.GoldButton(parent, text, onClick, primary)
 end
+
 -- Said in chat when an add didn't go in.
 function Sh.SayAdd(ok, why, name)
   if ok then
