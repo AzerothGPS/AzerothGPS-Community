@@ -31,6 +31,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Changed
 
 - Hide the map and Hide the direction arrow in combat fade them out as a fight starts and back in after it, instead of a sudden blink.
+- Map tips stay clear of Confirm Route, wrapping a long tip to two lines instead of cutting it off.
 - Long stop lists scroll with the mouse wheel instead of running off the map.
 - Routes can jump into deep water from a height, with no fall damage and no Slow Fall needed ("Jump into the water"); not while you walk on water.
 - Routes go around lava (Searing Gorge, Burning Steppes, Blackrock Mountain and anywhere else) instead of walking through it.
