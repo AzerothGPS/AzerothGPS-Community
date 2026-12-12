@@ -98,6 +98,7 @@ Data\Walks.lua
 Passability.lua
 Router.lua
 HeightBand.lua
+TrailFloor.lua
 DungeonFix.lua
 Nav.lua
 BakedWalks.lua

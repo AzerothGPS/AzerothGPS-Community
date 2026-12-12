@@ -4253,6 +4253,7 @@ end
 function N.ResetTrack()
   track, raisedTrack = nil, nil
   if ns.CityGrid then ns.CityGrid.track = nil end -- (and the city grid's floor followed with it)
+  if ns.TrailFloor then ns.TrailFloor.Reset() end -- (and the trail it's told by)
 end
 -- The floor followed (N.TrackCityZ) a moment ago, on `level` when given, or nil.
 function N.FollowedZ(level)
@@ -5433,6 +5434,10 @@ function N.TrackGridZ(level, px, py, decodedOnly)
   local ok, ss = pcall(WG.SurfacesAt, c, px, py)
   if not (ok and ss and ss[1]) then return nil end
   local stacked = #ss > 1
+  local TFm = ns.TrailFloor
+  if TFm then TFm.Note(level, px, py) end
+  if TFm and not TFm.ON then TFm = nil end
+  local all = ss -- (every surface here, the band's cut or not: the trail's replay, TrailFloor.lua)
   -- (item 104: where they're stacked, the height band from range checks to NPCs standing still nearby leaves out the
   -- surfaces out of it, when it leaves any: a cave's floor under the hill, or the hill)
   local HB = ns.HeightBand
@@ -5510,6 +5515,10 @@ function N.TrackGridZ(level, px, py, decodedOnly)
     local keep = HB.Keep(HB.Here(level, px, py), cands, "z")
     if keep and #keep < #cands then cands, cut = keep, true end
   end
+  -- (the floor followed before: this tracker's a moment ago, else the last one while the trail went on unbroken)
+  local prevZ, prevAt
+  if fresh then prevZ, prevAt = t.z, t.at elseif TFm then prevZ, prevAt = TFm.Last("grid", level, px, py) end
+  local evidence = (prevAt and N.FellSince(prevAt)) or swimming or (fresh and t.swam) or lz or false -- (a landing too)
   local z
   if cands[1] then
     local lo, hi = cands[1].z, cands[1].z
@@ -5524,6 +5533,59 @@ function N.TrackGridZ(level, px, py, decodedOnly)
       if cut and HB.NotePick then HB.NotePick(z, "band: world grid") end
     end
   end
+  -- (1.4.11, the route flips: where floors stack, the floor the player's trail walked on, TrailFloor.lua; the band's
+  -- floors only, nothing seen (a fall, the water). Unsure: that one, after a login, a /reload or a teleport with no NPC
+  -- near for the band. The floor followed changed at a stroke (a candidate lost, the band at its edge): the trail on the
+  -- floor followed keeps it (the band's cut: until the change has held SWITCH_YD walked). The trail on another floor
+  -- than the one followed: taken once it has held SWITCH_YD walked. The trail not telling: as before)
+  -- (indoors only: out on the land a bridge's or a pier's deck has cells part covered, joined less than the ground or the
+  -- water under it, and the trail would take the player off it)
+  if TFm and stacked and indoors and not evidence then
+    -- (never the land over the cave or the hall, N.GridStart's top floor under the ground the highest)
+    do
+      local function Under(list)
+        local st = N.GridStart(level, px, py, list, false, true)
+        local top = st and #st == 1 and #list > 1 and st[1].z
+        if not top then return list end
+        local out = {}
+        for _, e in ipairs(list) do if e.z <= top + N.GRID_TRACK_STEP then out[#out + 1] = e end end
+        return out
+      end
+      local cutAll = all ~= ss
+      ss = Under(ss)
+      all = cutAll and Under(all) or ss
+    end
+    local win = TFm.WorldWinner(c, level, px, py, ss, N.TRACK_STEP)
+    local prev = prevZ
+    local function Near(a, b) return a and b and math.abs(a - b) <= N.TRACK_STEP end
+    local function Here(h)
+      for _, e in ipairs(ss) do if Near(e.z, h) then return e.z end end
+      return nil
+    end
+    local function On(h)
+      for _, e in ipairs(all) do if Near(e.z, h) then return e.z end end
+      return nil
+    end
+    local was, asked = z, false
+    if not z then
+      z = win
+    elseif prev and not Near(z, prev) and On(prev) then
+      -- (the band's cut too: a band flickering at its edge is held while the trail walks on the floor followed)
+      local held = Here(prev) and win or (all ~= ss and TFm.WorldWinner(c, level, px, py, all, N.TRACK_STEP))
+      if Near(held, prev) and Here(prev) then
+        z = Here(prev)
+      elseif Near(held, prev) then
+        z, asked = TFm.Challenge("grid", On(prev), z, px, py), true
+      end
+    elseif win and not Near(win, z) then
+      z, asked = TFm.Challenge("grid", z, win, px, py), true
+    end
+    if not asked then TFm.Settled("grid") end
+    if z ~= was then cands = { { z = z, x = px, y = py } } end
+  elseif TFm then
+    TFm.Settled("grid")
+  end
+  if TFm then TFm.Remember("grid", level, z, px, py) end
   gridTrack = { level = level, x = px, y = py, at = now, cands = cands, z = z, swam = swimming or nil,
     indoors = indoors or nil, stacked = stacked or nil }
   return (stacked and indoors) and z or nil
@@ -5552,7 +5614,10 @@ function N.GridCandidates(level, px, py)
   zs.x, zs.y = px, py -- (where: WorldGrid.StartZs takes them for a walk from here only)
   return zs
 end
-function N.ResetGridTrack() gridTrack, N.gridSampledAt = nil, -math.huge end -- (the tests)
+function N.ResetGridTrack() -- (the tests)
+  gridTrack, N.gridSampledAt = nil, -math.huge
+  if ns.TrailFloor then ns.TrailFloor.Reset() end
+end
 function N.SetGridTrackForTests(level, x, y, zs, sure) -- (the tests: candidates followed on these floors; `sure`: one known)
   local cands = {}
   for _, z in ipairs(zs) do cands[#cands + 1] = { z = z, x = x, y = y } end
@@ -12504,6 +12569,7 @@ end
 function N.Status(px, py, cont)
   cont = N.PlayerLevel(cont)
   N.WatchDrops(cont, px, py) -- (1.4.11: a planned drop taken, its landing's floor for the trackers)
+  if ns.TrailFloor then ns.TrailFloor.Note(cont, px, py) end -- (the trail the floor's told by where floors stack)
   N.TrackCityZ(cont, px, py) -- (down in a city with floors: the player's floor followed as they move)
   N.CheckOffGridBlocks(px, py, cont) -- (out of a canal: the walks left out from it put back)
   N.CheckSwimLand() -- (a form, a speed ability or a mount on or off: the swims weighed again)
