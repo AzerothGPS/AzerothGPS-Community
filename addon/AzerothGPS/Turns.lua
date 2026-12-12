@@ -579,8 +579,9 @@ end
 -- Where the walk goes into a cave or a building and out again ("place": `enter`, `place` "cave" or "building"), and
 -- where it starts across a bridge ("bridge", `stop` where it ends), in order: { dist, kind, words }. On the roads
 -- (Router.PlaceAt, Router.BridgeAt), and off them by the ground (caves) and the building grids (buildings); `horizon`
--- as T.Stairs'.
-function T.Places(path, horizon)
+-- as T.Stairs'. `sides` (optional, InsideFade.lua): each stretch's place kept there as it's worked out (sides[j]: "cave",
+-- "building", or false / nil out in the open), the whole path, and no bridges looked for.
+function T.Places(path, horizon, sides)
   local R = ns.Router
   local CG = ns.CityGrid
   local out = {}
@@ -619,7 +620,7 @@ function T.Places(path, horizon)
   local was
   local startIn -- (the building the walk starts in, when the game says the player's indoors)
   local outdoors -- (walked out in the open air, by the ground, before any road)
-  if #cum >= 2 and WG and WG.BuildingAt and T.Indoors() then
+  if #cum >= 2 and WG and WG.BuildingAt and not path.laterPart and T.Indoors() then -- (`laterPart`: not where the player is)
     startIn = WG.BuildingAt(cont, pts[1], pts[2], nil, true)
     if startIn then was = "building" end
   end
@@ -658,12 +659,14 @@ function T.Places(path, horizon)
         startIn = nil
       end
     end
+    if sides then sides[j] = place or false end
     if was ~= nil and place ~= was then -- (straight from one into another: out of the one, into the other)
       if was then out[#out + 1] = Words({ dist = cum[j] - 0.01, kind = "place", place = was, enter = false }, "leave_" .. was) end
       if place then out[#out + 1] = Words({ dist = cum[j], kind = "place", place = place, enter = true }, "enter_" .. place) end
     end
     was = place
   end
+  if sides then return out end
   if R.BridgeAt then
     local run, runCity, runFound
     local function close(s1)

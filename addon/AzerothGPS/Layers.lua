@@ -1993,6 +1993,14 @@ local function CaveLookup(cont, x, y)
   local ok2, down = pcall(R.CaveDown, cont, x, y)
   return ok2 and down and true or false
 end
+-- (1.4.11, inside and outside, InsideFade.lua: half on the other side of a cave's mouth from the player. Out of a cave,
+-- or the player's side not known yet: the cave's nodes at CAVE_NODE_ALPHA, as above; inside one, the open air's.)
+function Lay.CaveNodeAlpha(cave)
+  local IF = ns.InsideFade
+  local inside = IF and IF.ON and IF.side
+  if inside then return cave and 1 or Lay.CAVE_NODE_ALPHA end
+  return cave and Lay.CAVE_NODE_ALPHA or 1
+end
 function Lay.NodeInCave(cont, x, y, node)
   if not (cont and x and y) then return false end
   if not node then return CaveLookup(cont, x, y) end
