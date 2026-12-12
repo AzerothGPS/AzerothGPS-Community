@@ -34,6 +34,7 @@ TEXT_MIN = 150  # the coordinates' text: a pixel this bright (0-255) is text, wi
 #   ("text", x0, y0, x1, y1): the bright text in the box and its outline, ("logo", px, x, y): CornerLogo<px>.tga's
 #   alpha with its top left at x, y (the logo the addon drew there, pixel for pixel).
 SHOTS_145 = "AGPS_SETUP_SHOTS"  # (the options guide's: Kooki3z's screenshots of 2026-12-01, the folder this names)
+SHOTS_1411 = "AGPS_SETUP_SHOTS_1411"  # (the first page's two cards: Kooki3z's screenshots of 2026-12-11, shots-1411)
 SHOTS = {
     # the GPS square in the screen's corner: the frame, the zone bar, its buttons, the coordinates, the logo button
     "gpsMinimap": {"file": "Screenshot 2026-11-19 201527.png", "size": (391, 437), "crop": None, "keep": [
@@ -94,24 +95,30 @@ SHOTS = {
                 "wh": (300, 180), "keep": [("rect", 0, 0, 512, 299, 8)]},
     "spellOff": {"file": "spellJump-1.4.0.png", "size": (512, 299), "crop": None, "dir": SHOTS_145,
                  "wh": (300, 180), "keep": [("rect", 0, 0, 512, 299, 8)], "xs": [(250, 120, 470, 270)]},
-    # (the Quest Route page, item 180; item 191: each at its own pixels, cut to its tooltip, so the text can be read:
-    # `wh` the cut plus the glow's margin)
-    # (the Quest Route page, item 180: the button's tooltip and each of its menu's toggles with theirs; Setup.lua shows
-    # a toggle's gray while it's off)
-    "qrButton": {"file": "Screenshot 2026-12-01 174853.png", "size": (357, 207), "crop": None, "dir": SHOTS_145,
-                 "wh": (369, 219), "keep": [("rect", 0, 0, 357, 207, 6)]},
-    "qrFastest": {"file": "Screenshot 2026-12-01 174444.png", "size": (275, 126), "crop": (30, 0, 273, 96), "dir": SHOTS_145,
-                  "wh": (255, 108), "keep": [("rect", 0, 0, 275, 126, 6)]},
-    "qrLow": {"file": "Screenshot 2026-12-01 174506.png", "size": (296, 131), "crop": (30, 0, 293, 76), "dir": SHOTS_145,
-              "wh": (275, 88), "keep": [("rect", 0, 0, 296, 131, 6)]},
-    "qrTurnins": {"file": "Screenshot 2026-12-01 174533.png", "size": (312, 173), "crop": (30, 0, 309, 88), "dir": SHOTS_145,
-                  "wh": (291, 100), "keep": [("rect", 0, 0, 312, 173, 6)]},
-    "qrObjectives": {"file": "Screenshot 2026-12-01 174559.png", "size": (289, 143), "crop": (30, 0, 286, 88), "dir": SHOTS_145,
-                     "wh": (268, 100), "keep": [("rect", 0, 0, 289, 143, 6)]},
-    "qrTracked": {"file": "Screenshot 2026-12-01 174621.png", "size": (264, 118), "crop": (30, 0, 262, 86), "dir": SHOTS_145,
-                  "wh": (244, 98), "keep": [("rect", 0, 0, 264, 118, 6)]},
-    "qrZone": {"file": "Screenshot 2026-12-01 174718.png", "size": (281, 116), "crop": (38, 0, 278, 90), "dir": SHOTS_145,
-               "wh": (252, 102), "keep": [("rect", 0, 0, 281, 116, 6)]},
+    # (1.4.11, the first page, Choose your setup: Kooki3z's "images to use for the setup step 1". Minimal: the game's
+    # world map with our route from Stormwind to Goldshire, cut to 5:3 round the route, and the game's own round
+    # minimap with the route on it as a small inset at its bottom left (Minimal keeps that minimap). Recommended: the
+    # whole GPS look, cut out of the floor behind it: the map window with its height strip and corner logo, the GPS
+    # minimap with its logo, the arrow and the directions beside it, the route panel's text at the top)
+    "presetMinimal": {"file": "setup-minimal-worldmap.webp", "size": (775, 1057), "crop": (0, 345, 775, 810),
+                      "dir": SHOTS_1411, "keep": [("rect", 0, 345, 775, 810, 8)],
+                      "inset": {"file": "setup-minimal-minimap.png", "size": (283, 270), "h": 72, "corner": "bl",
+                                "keep": [("circle", 149, 139, 115), ("poly", [(149, 2), (127, 30), (171, 30)])]}},
+    # (Recommended's shot is mostly the floor behind its windows: its parts laid out again closer, `pieces`: each a box
+    # of the screenshot, what's kept of it, its top left on the card and its height there, drawn in order)
+    "presetRecommended": {"file": "setup-recommended.webp", "size": (1481, 1205), "crop": None, "dir": SHOTS_1411,
+                          "keep": [], "pieces": [
+                              # the map window, its height strip and its corner logo
+                              {"box": (150, 370, 1295, 1180), "at": (6, 30), "h": 144,
+                               "keep": [("rect", 163, 392, 1292, 1178, 3), ("circle", 190, 407, 34)]},
+                              # the GPS minimap, its logo button, over the map window's top right
+                              {"box": (1095, 12, 1470, 395), "at": (196, 6), "h": 98,
+                               "keep": [("rect", 1108, 15, 1466, 373, 2), ("circle", 1125, 366, 28)]},
+                              # the arrow and the directions beside it, above the map window
+                              {"box": (50, 280, 440, 352), "at": (8, 6), "h": 24,
+                               "keep": [("poly", [(57, 345), (85, 305), (105, 350), (82, 338)]),
+                                        ("text", 130, 283, 440, 337)]},
+                          ]},
 }
 X_COLOR = (220, 30, 30, 255)  # (the red X over what a card leaves out, item 180)
 
@@ -156,6 +163,8 @@ def picture(src: Path, shot: dict, media: Path) -> Image.Image:
     the rest clear."""
     W, H = shot.get("wh", (globals()["W"], globals()["H"]))
     im = Image.open(src).convert("RGBA")
+    if shot.get("pieces"):
+        return _collage(im, shot, media, W, H)
     for x0, y0, x1, y1 in shot.get("xs", ()):
         d = ImageDraw.Draw(im)
         w = max(5, round(min(x1 - x0, y1 - y0) / 9))
@@ -168,6 +177,30 @@ def picture(src: Path, shot: dict, media: Path) -> Image.Image:
     k = min((W - 2 * MARGIN) / im.width, (H - 2 * MARGIN) / im.height)
     cut = _shrink(im, (max(1, round(im.width * k)), max(1, round(im.height * k))))
     at = ((W - cut.width) // 2, (H - cut.height) // 2)
+    # (an inset: a second shot cut out the same way, `h` px tall, over a corner of the first, in its own glow)
+    ins = shot.get("inset")
+    if ins:
+        sm = Image.open(Path(src).parent / ins["file"]).convert("RGBA")
+        if sm.size != ins["size"]:
+            raise SystemExit(f"{ins['file']}: {sm.size}, expected {ins['size']}")
+        sm.putalpha(mask(sm, ins["keep"], media))
+        sm = sm.crop(sm.getchannel("A").getbbox())
+        sm = _shrink(sm, (max(1, round(sm.width * ins["h"] / sm.height)), ins["h"]))
+        pad = 4
+        x = at[0] + pad if ins["corner"].endswith("l") else at[0] + cut.width - sm.width - pad
+        y = at[1] + pad if ins["corner"].startswith("t") else at[1] + cut.height - sm.height - pad
+        base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        base.paste(cut, at)
+        ring = Image.new("L", (W, H), 0)
+        ring.paste(sm.getchannel("A"), (x, y))
+        glow = ring.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(GLOW_BLUR))
+        gl = Image.new("RGBA", (W, H), GLOW_COLOR + (0,))
+        gl.putalpha(glow.point(lambda v: round(v * GLOW_ALPHA)))
+        base = Image.alpha_composite(base, gl)
+        top = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        top.paste(sm, (x, y))
+        base = Image.alpha_composite(base, top)
+        cut, at = base.crop((at[0], at[1], at[0] + cut.width, at[1] + cut.height)), at
     shape = Image.new("L", (W, H), 0)
     shape.paste(cut.getchannel("A"), at)
     halo = shape.filter(ImageFilter.MaxFilter(2 * GLOW_GROW + 1)) if GLOW_GROW else shape
@@ -177,6 +210,31 @@ def picture(src: Path, shot: dict, media: Path) -> Image.Image:
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     layer.paste(cut, at)
     return Image.alpha_composite(out, layer)
+
+
+def _glowed(layer: Image.Image, W: int, H: int) -> Image.Image:
+    """`layer` (W x H) with the gold glow round what's drawn on it, as picture()'s."""
+    shape = layer.getchannel("A")
+    halo = shape.filter(ImageFilter.MaxFilter(2 * GLOW_GROW + 1)) if GLOW_GROW else shape
+    halo = halo.filter(ImageFilter.GaussianBlur(GLOW_BLUR)).point(lambda v: round(v * GLOW_ALPHA))
+    out = Image.new("RGBA", (W, H), GLOW_COLOR + (0,))
+    out.putalpha(halo)
+    return Image.alpha_composite(out, layer)
+
+
+def _collage(im: Image.Image, shot: dict, media: Path, W: int, H: int) -> Image.Image:
+    """A shot's `pieces` cut out and laid out again on the card, each in its own glow, drawn in order."""
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for pc in shot["pieces"]:
+        part = im.copy()
+        part.putalpha(mask(im, pc["keep"], media))
+        part = part.crop(pc["box"])
+        part = part.crop(part.getchannel("A").getbbox())
+        part = _shrink(part, (max(1, round(part.width * pc["h"] / part.height)), pc["h"]))
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        layer.paste(part, pc["at"])
+        out = Image.alpha_composite(out, _glowed(layer, W, H))
+    return out
 
 
 def on_canvas(img: Image.Image) -> Image.Image:
@@ -200,13 +258,15 @@ def sheet(pics: list[Image.Image], gray=(128, 128, 128)) -> Image.Image:
     return out
 
 
-def make(media: Path, src_dir: Path, preview: Path | None = None) -> list[Path]:
-    """Media/Setup/<art>.tga for every SHOTS entry (and <art>.png W x H previews and all.png in `preview`). `media`
-    is the addon's Media folder (CornerLogo<px>.tga read from it). Returns the files written."""
+def make(media: Path, src_dir: Path, preview: Path | None = None, only: list[str] | None = None) -> list[Path]:
+    """Media/Setup/<art>.tga for every SHOTS entry, or those in `only` (and <art>.png W x H previews and all.png in
+    `preview`). `media` is the addon's Media folder (CornerLogo<px>.tga read from it). Returns the files written."""
     out, pics = [], []
     setup = media / "Setup"
     setup.mkdir(parents=True, exist_ok=True)
     for art, shot in SHOTS.items():
+        if only and art not in only:
+            continue
         src = Path((shot.get("dir") and os.environ.get(shot["dir"])) or src_dir) / shot["file"]
         with Image.open(src) as probe:
             if probe.size != shot["size"]:

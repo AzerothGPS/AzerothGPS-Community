@@ -461,7 +461,8 @@ def cmd_media(args) -> int:
 def cmd_setup_art(args) -> int:
     from .setupart import make
 
-    files = make(ADDON_DIR / "Media", Path(args.src), Path(args.preview) if args.preview else None)
+    files = make(ADDON_DIR / "Media", Path(args.src), Path(args.preview) if args.preview else None,
+                 args.only.split(",") if args.only else None)
     print(f"wrote {len(files)} setup pictures in {ADDON_DIR / 'Media' / 'Setup'} (new files: a full relog)")
     return 0
 
@@ -2207,6 +2208,7 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("setup-art", help="the first-run setup's card pictures from the screenshots (Media/Setup/)")
     sp.add_argument("--src", default=str(Path.home() / "Downloads"), help="the folder with the screenshots")
     sp.add_argument("--preview", metavar="DIR", help="also the pictures as PNGs to look at, in DIR")
+    sp.add_argument("--only", metavar="ART,...", help="just these pictures (art names, comma-separated)")
     sp.set_defaults(fn=cmd_setup_art)
 
     sp = sub.add_parser("whatsnew-art", help="What's New's pictures from Kooki3z's screenshots (Media/WhatsNew/)")

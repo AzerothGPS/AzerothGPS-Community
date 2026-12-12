@@ -39,6 +39,7 @@ S.VERSION = 1 -- the setup shown once to a first install whose `db.setup.shown` 
 S.DELAY = 6 -- seconds after the world is entered before the setup shows
 S.W, S.H = 600, 380 -- the window
 S.CARD_H = 176
+S.TEXT_CARD_PAD = 10 -- (a card with no picture: as tall as its title and text and this under them, S.CardH)
 S.PAD_OWNER = "AzerothGPSSetupPadOwner" -- (the controller's bindings' owner: never UIParent's)
 S.PAD_KEYS = { PADDUP = "up", PADDDOWN = "down", PADDLEFT = "left", PADDRIGHT = "right", PAD1 = "a", PAD2 = "b",
   PADLSHOULDER = "lb", PADRSHOULDER = "rb" }
@@ -48,11 +49,11 @@ S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "
   "centerMapToggle", "centerMapToggleCombat", "centerMapArt", "arrowStyle",
   -- (1.4.5, item 167: the options guide's pages)
   "replaceMinimapLogo", "minimapRoute", "arrow", "arrowShown", "dirShown", "centerMapKeep", "allowSwim",
-  "useClassSpells", "expertJumper", "questZoneOnly", "padControl", "hz",
+  "useClassSpells", "expertJumper", "padControl", "hz",
   -- (item 172: the arrow's and directions' locks, the center map's page, the Quest Route page)
   "arrowLocked", "dirLocked", "centerMapSize", "centerMapAlpha", "centerMapZoom", "centerMapFade", "centerMapShape",
-  "centerMapUnlocked", "questTrackedOnly", "questTurninsOnly", "questObjectivesOnly", "questLevelOrder",
-  "questAutoReroute", "centerMapRotate", "volunteerRole",
+  -- (1.4.11: the Quest Route page taken out, Kooki3z "remove this step": its settings Options' alone, never set here)
+  "centerMapUnlocked", "centerMapRotate", "volunteerRole",
   -- (1.4.11: the map's layers Minimal turns off, and the two it keeps on: S.MINIMAL_OFF)
   "layerRoute", "layerStops", "heightProfile", "floorPicker", "showAvoided", "poiTaxi", "layerDocks", "layerInstances",
   "showDungeonPaths", "layerCaves", "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerNpcs", "layerMailboxes",
@@ -128,6 +129,23 @@ function S.SetGuideFollow(v)
     end
   end
   if pick then c.guidePick = pick end
+end
+-- The guide the setup's page means (the one picked, else the first loaded: GuidePicker's GP.Default), its name and its
+-- map menu button's (GPSFrame's guide buttons, GP.BUTTONS).
+S.GUIDE_BUTTON_LABELS = { RestedXP = L["RestedXP Route"], Zygor = L["Zygor Route"], Polestar = L["Polestar Route"],
+  Questify = L["Questify Route"], AzerothPilot = L["Azeroth Pilot Route"], OpenXP = L["OpenXP Route"],
+  FlowUp = L["FlowUp Route"], Guidelime = L["Guidelime Route"], Dugi = L["Dugi Route"] }
+function S.GuideMod()
+  local GP = ns.GuidePicker
+  local mod = GP and GP.Default and GP.Default() or nil
+  return mod or S.GuidesLoaded()[1]
+end
+function S.GuideName()
+  local mod, GP = S.GuideMod(), ns.GuidePicker
+  return (mod and GP and GP.NAMES and GP.NAMES[mod]) or mod or ""
+end
+function S.GuideButtonLabel()
+  return S.GUIDE_BUTTON_LABELS[S.GuideMod() or ""] or S.GUIDE_BUTTON_LABELS.RestedXP -- (the page shows with one loaded)
 end
 function S.DirMode()
   local st = GPS()
@@ -232,6 +250,7 @@ function S.SetPreset(preset)
 end
 function S.BuildPages()
   S.PAGES = {
+    -- (Kooki3z's own screenshots, 1.4.11: the world map's route with the game's minimap inset; the GPS look)
     { id = "preset", title = L["Choose your setup"], get = S.PresetValue, set = S.SetPreset, cards = {
       { value = "minimal", title = L["Minimal"], art = "presetMinimal",
         text = L["Only the route and stops, in the game's world map (M). No arrow or directions."],
@@ -322,15 +341,20 @@ function S.BuildPages()
         -- (what it does, item 190, as Options' tooltip and FallSpells.lua's FS.ExpertJumper)
         { label = L["Any height: jump, then cast your fall spell just before you land (the directions say when)."],
           choices = {}, when = function() return GPS().useClassSpells ~= false end } } },
-    { id = "guides", title = L["Leveling guides"], get = S.GuideFollow, set = S.SetGuideFollow,
+    -- (1.4.11, Kooki3z: "don't like these boxes and wording here is confusing": no pictures, the guide and its map menu
+    -- button named. As Options > Routing's "Route follows this guide". The Quest Route page after it taken out, "remove
+    -- this step": its settings in Options > Routing > Quest Route)
+    { id = "guides", title = L["Leveling guides"], noArt = true, get = S.GuideFollow, set = S.SetGuideFollow,
       when = function() return S.GuidesLoaded()[1] ~= nil end, cards = {
-      { value = true, title = L["Follow the guide"], art = "guideOn",
-        text = L["Each step of your leveling guide becomes the route by itself."] },
-      { value = false, title = L["Only when asked"], art = "guideOff",
-        text = L["The guide's button on the map starts it when you want."] } } },
-    -- (item 172: what Quest Route does and its settings, as Options > Routing has them: S.BuildQuestPanel; the
-    -- controller's page taken out, "there is no harm in having controller support on")
-    { id = "quests", title = L["Quest Route"], cards = {}, panel = function(f) return S.BuildQuestPanel(f) end },
+      { value = true, title = L["Route my guide automatically"],
+        textFn = function()
+          return Format(L["Each step of your %s guide gets a route as soon as you reach it."], S.GuideName())
+        end },
+      { value = false, title = L["Only when I click"],
+        textFn = function()
+          return Format(L["Nothing routes on its own. Click %s in the map menu to route your guide's steps, and again to stop."],
+            S.GuideButtonLabel())
+        end } } },
     -- (item 180: no pictures here, just the choice and its text)
     { id = "performance", title = L["Performance"], noArt = true,
       get = function() return (tonumber(GPS().hz) or 20) <= S.LOW_HZ and "low" or "normal" end,
@@ -473,8 +497,8 @@ S.ART = {
     Box(a, 4, 4, 92, 52, PARCH) Box(a, 4, 4, 92, 5, DARK) Box(a, 22, 14, 56, 36, MAP)
     Box(a, 30, 32, 34, 2, ROAD)
   end,
-  -- (1.4.11, the first page's choice: the world map and the game's minimap; the map window and the GPS minimap with
-  -- the arrow and the directions)
+  -- (1.4.11, the first page's choice, until a relog loads its pictures: the world map and the game's minimap; the map
+  -- window and the GPS minimap with the arrow and the directions)
   presetMinimal = function(a)
     Box(a, 4, 4, 64, 52, PARCH) Box(a, 4, 4, 64, 5, DARK) Box(a, 14, 14, 44, 36, MAP) Box(a, 20, 32, 30, 2, ROAD)
     Box(a, 74, 4, 22, 22, GAME) Box(a, 83, 13, 4, 4, WHITE)
@@ -721,7 +745,7 @@ function S.ShowPage(i)
       b.page, b.card = page, card
       b:ClearAllPoints()
       b:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + (ci - 1) * (w + gap), f.top - 50)
-      b:SetSize(w, S.CARD_H)
+      b:SetSize(w, S.CARD_H) -- (a card with no picture: as tall as its text, S.FitTextCards after the text is in)
       -- the picture: made again for the page (its file, else the drawing: 100 x 60 scaled to the box)
       if b.drawn ~= card and page.noArt then
         -- (a card with no picture: its title at the top, item 180's Performance)
@@ -762,7 +786,8 @@ function S.ShowPage(i)
     end
   end
   f.sizeLabel:ClearAllPoints()
-  f.sizeLabel:SetPoint("TOPLEFT", f, "TOPLEFT", x0, f.top - 50 - S.CARD_H - 16)
+  S.FitTextCards(page)
+  f.sizeLabel:SetPoint("TOPLEFT", f, "TOPLEFT", x0, f.top - 50 - S.CardH(page) - 16)
   f.sizeLabel:SetText(L["Minimap size"])
   local prev
   for _, b in ipairs(f.sizes) do
@@ -792,6 +817,32 @@ function S.ShowPage(i)
   S.entered = page
   S.Refresh()
   S.FocusFirst()
+end
+-- The cards' height on `page`: S.CARD_H with pictures; with none (noArt), as tall as the tallest card's title and text
+-- and a little under them (Kooki3z on Performance's: "shrink these boxes"), the same on every such page.
+function S.CardH(page)
+  if not (page and page.noArt and #page.cards > 0) then return S.CARD_H end
+  return S.textCardH or S.CARD_H
+end
+function S.TextCardH(b)
+  local th = b.title.GetStringHeight and tonumber(b.title:GetStringHeight()) or 12
+  local xh = b.text.GetStringHeight and tonumber(b.text:GetStringHeight()) or 12
+  -- (the title 6 under a 1-high strip 8 from the top, the text 4 under the title: ShowPage)
+  return math.ceil(8 + 1 + 6 + (th or 12) + 4 + (xh or 12) + S.TEXT_CARD_PAD)
+end
+function S.FitTextCards(page)
+  S.textCardH = nil
+  if not (page and page.noArt and #page.cards > 0) then return end
+  local f, h = S.window, 0
+  for ci = 1, #page.cards do
+    local b = f.cards[ci]
+    if b then h = math.max(h, S.TextCardH(b)) end
+  end
+  S.textCardH = math.min(S.CARD_H, math.max(40, h))
+  for ci = 1, #page.cards do
+    local b = f.cards[ci]
+    if b then b:SetHeight(S.textCardH) end
+  end
 end
 -- "Step 2 of 12" and Next / Done, as the page list is now (it changes with the first page's choice, S.SetPreset).
 function S.StepText()
@@ -926,7 +977,7 @@ function S.Refresh()
   end
   -- (the choice rows shown as their when() says, stacked under the cards and the size row; the window as tall as they
   -- need)
-  local y = f.top - 50 - S.CARD_H - 16 - (sizes and S.ROW_H or 0)
+  local y = f.top - 50 - S.CardH(page) - 16 - (sizes and S.ROW_H or 0)
   local shown, extra = 0, 0
   for _, row in ipairs(f.rows) do
     local spec = row.spec
@@ -952,7 +1003,8 @@ function S.Refresh()
       end
     end
   end
-  f:SetHeight(S.H + math.max(0, shown + (sizes and 1 or 0) - 1) * S.ROW_H + extra)
+  -- (cards with no picture: the window as much shorter, S.CardH)
+  f:SetHeight(S.H - (S.CARD_H - S.CardH(page)) + math.max(0, shown + (sizes and 1 or 0) - 1) * S.ROW_H + extra)
   local pn = page.panel and f.panels and f.panels[page.id]
   if pn then
     if pn.Sync then pn.Sync() end
@@ -1534,110 +1586,6 @@ function S.BuildCenterPanel(f)
   pn.focusRows = { { tap }, { combat } }
   if kb and kb.button then pn.focusRows[#pn.focusRows + 1] = { kb.button } end
   for _, c in ipairs({ art, unlock, lock, keep, rotate }) do pn.focusRows[#pn.focusRows + 1] = { c } end
-  pn.Sync = function()
-    for _, c in ipairs(controls) do if c.Sync then c.Sync() end end
-  end
-  return pn
-end
-
--- The Quest Route page (item 180, Kooki3z 2026-12-01: "must match the Quest Route buttons in the map menu exactly"):
--- the button's own tooltip shot and what it does, then the toggles of its right-click menu, in its order with its names
--- (GPSFrame's G.QUEST_WAYS, those with an icon there), each his screenshot of it with its tooltip: in color while on,
--- gray while off, swapped as it's clicked (G.SetQuestToggle: the others of its group off, as the menu does).
-S.QR_ART = { fastest = "qrFastest", low = "qrLow", turnins = "qrTurnins", objectives = "qrObjectives",
-  tracked = "qrTracked", zone = "qrZone" }
--- The page's pictures, their sizes in pixels (Media/Setup: setupart.py's `wh`), drawn as the cards' are.
--- (item 191, Kooki3z 2026-12-01: "too small to read the tooltips": each cut to its tooltip at its own pixels)
-S.PANEL_ART = { qrButton = { 369, 219 }, qrFastest = { 255, 108 }, qrLow = { 275, 88 }, qrTurnins = { 291, 100 },
-  qrObjectives = { 268, 100 }, qrTracked = { 244, 98 }, qrZone = { 252, 102 } }
--- A page's picture `art` in a new frame on `parent`: one screen pixel a picture pixel at the screen's own size and UI
--- scale (ns.PixelsPerUnit: a tooltip's text as readable as in the game, at 1080p and a small UI scale too), no wider
--- than `maxW` units (then a little smaller); the plain box without its file.
-function S.PanelPicture(parent, art, maxW)
-  local px = S.PANEL_ART[art]
-  local a = CreateFrame("Frame", nil, parent)
-  local eff = parent.GetEffectiveScale and parent:GetEffectiveScale() or 1
-  local ppu = ns.PixelsPerUnit and ns.PixelsPerUnit(eff) or S.REF_PPU
-  if not (ppu and ppu > 0) then ppu = S.REF_PPU end
-  local w, h = px[1] / ppu, px[2] / ppu
-  if maxW and w > maxW then w, h = maxW, h * maxW / w end
-  a:SetSize(w, h)
-  local t = a:CreateTexture(nil, "ARTWORK")
-  t:SetAllPoints()
-  a.image = t
-  if S.ImageKnown(art) then
-    t:SetTexture(S.IMAGE_DIR .. art)
-    local pw, ph = 1, 1
-    while pw < px[1] do pw = pw * 2 end
-    while ph < px[2] do ph = ph * 2 end
-    t:SetTexCoord(0, px[1] / pw, 0, px[2] / ph)
-    if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
-  else
-    t:SetColorTexture(0.16, 0.17, 0.2, 1)
-  end
-  return a
-end
-function S.QuestWays()
-  local out = {}
-  local G = ns.GPS
-  for _, e in ipairs(G and G.QUEST_WAYS or {}) do
-    if not e.noIcon and S.QR_ART[e.id] then out[#out + 1] = e end
-  end
-  return out
-end
-function S.BuildQuestPanel(f)
-  local pn = CreateFrame("Frame", nil, f)
-  pn:SetSize(S.W - 36, 330)
-  local G = ns.GPS
-  local head = S.PanelPicture(pn, "qrButton", 290)
-  head:SetPoint("TOPLEFT", 0, 0)
-  local intro = Para(pn, L["The Quest Route button on the map makes one route through your quests' objectives and turn-ins. Right-click it for these: each on or off here works the same as there. Quests you leave out stay out until you put them back (Options > Routing > Quest Route)."],
-    nil, S.W - 36 - head:GetWidth() - 12)
-  intro:SetPoint("TOPLEFT", head, "TOPRIGHT", 12, -2)
-  local controls = {}
-  pn.tiles = {}
-  pn.focusRows = {}
-  local COLS, TW, TH = 2, math.floor((S.W - 36 - 10) / 2), 0
-  local y0 = -(head:GetHeight() + 12)
-  for i, e in ipairs(S.QuestWays()) do
-    local b = CreateFrame("Button", nil, pn)
-    local pic = S.PanelPicture(b, S.QR_ART[e.id], TW - 8)
-    pic:SetPoint("TOP", 0, -4)
-    b.pic = pic
-    b.label = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    b.label:SetPoint("TOP", pic, "BOTTOM", 0, -3)
-    b.lit = b:CreateTexture(nil, "BACKGROUND")
-    b.lit:SetAllPoints()
-    b.lit:SetColorTexture(1, 0.82, 0, 0.12)
-    TH = pic:GetHeight() + 26
-    b:SetSize(TW, TH)
-    local c = (i - 1) % COLS
-    local r = math.floor((i - 1) / COLS)
-    b:SetPoint("TOPLEFT", c * (TW + 10), y0 - r * (TH + 8))
-    b.way = e
-    b:SetScript("OnClick", function(self)
-      local on = G.QuestToggleOn(self.way.id)
-      G.SetQuestToggle(self.way.id, not on)
-      if G.RefreshQuestWays then G.RefreshQuestWays() end
-      S.Refresh()
-    end)
-    b.Sync = function()
-      local on = G.QuestToggleOn(e.id)
-      b.on = on
-      if pic.image.SetDesaturated then pic.image:SetDesaturated(not on) end
-      pic.image:SetAlpha(on and 1 or 0.6)
-      b.lit:SetShown(on)
-      b.label:SetText((on and "|cffffd100" or "|cff9d9d9d") .. e.label .. "|r  " ..
-        (on and ("|cff20ff20" .. L["On"] .. "|r") or ("|cff9d9d9d" .. L["Off"] .. "|r")))
-    end
-    controls[#controls + 1] = b
-    pn.tiles[#pn.tiles + 1] = b
-    local row = pn.focusRows[r + 1] or {}
-    row[#row + 1] = b
-    pn.focusRows[r + 1] = row
-  end
-  pn:SetHeight(-y0 + math.ceil(#pn.tiles / COLS) * (TH + 8))
-  pn.head = head
   pn.Sync = function()
     for _, c in ipairs(controls) do if c.Sync then c.Sync() end end
   end
