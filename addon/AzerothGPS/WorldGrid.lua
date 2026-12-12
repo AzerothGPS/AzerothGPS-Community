@@ -1130,6 +1130,12 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
   end
   x.maxDrop = opts and opts.maxDrop or (N and N.SafeDrop and N.SafeDrop()) or 0
   x.slopeDrop = SlopeDrop(opts, x.maxDrop)
+  -- (1.4.11: a fall into deep water past the drop limit, WATER_DROP_MAX at most: only while swimming's allowed (not left
+  -- out, not this leg's) and the player won't be walking on the water, Passability.waterFast: on it a fall lands hard)
+  x.waterDrop = WG.WaterDropsOn(opts)
+  -- (and the lava, priced as the navmesh prices magma: Passability.LAVA_COST a yard on a floor in it)
+  local lava = P and P.LavaCells and P.LavaCells(cont)
+  x.lavaTop, x.lavaBlocks = lava and lava.top or nil, lava and lava.blocks or nil
   -- (the jumps avoided on this trip, Nav.AvoidJump: no drop from within reach of one's top)
   x.jumpBanned = N and N.jumpBans and N.jumpBans[1] and N.JumpBanned or nil
   x.walls = P and P.DrawnWalls and P.DrawnWalls(cont) or false
@@ -1598,6 +1604,32 @@ WG.FAR_DROP_WALL_Z = 3 -- yards the terrain between may rise over the edge, or o
 -- (a dam's face, a waterfall's lip with the pool at its foot) was no drop at all, whatever the spell. Past the bake's
 -- reach the next cell's floor is a far drop too, one way down, gated by the drop limit as any (a ready spell's reach).
 WG.SHEER_DROP_MIN = 39 -- (worldgrid.py's DROP_MAX)
+-- Into deep water (1.4.11): a fall that lands in water deep enough to swim at once (Passability.DeepWaterAt, Data/
+-- Liquids.lua: liquids.DEEP_LAND_YD of it over the whole cell) hurts no one, whatever the class: no slow fall needed.
+-- Such a far drop (the water's surface the landing, the next cell's too when it's FAR_DROP_MIN or more down) is taken
+-- past the drop limit, up to WATER_DROP_MAX (the landmark bounds', ALT_FALL: a search's bound stays true), "Jump into the
+-- water" (Router.NoteDrop's `water`). Not while swimming is left out (Allow swimming off, a swim removed, this leg's
+-- swims avoided: no swim at its foot), and not while the player walks on water (Passability.waterFast: a water walking
+-- aura up, or one the route counts on): on the water's surface a fall lands as hard as on the ground, so then only the
+-- drop limit counts (a fall spell's reach: Slow Fall's and Levitate's land softly anyway).
+WG.WATER_DROP_MAX = 60
+function WG.WaterDropsOn(opts)
+  local P = ns.Passability
+  if not (P and P.DeepWaterAt) or P.avoidSwim or P.waterFast then return false end
+  if opts and opts.noSwim then return false end
+  -- (the leg's jumps avoided, all of them: Nav.LegMaxDrop's AVOID_JUMPS_YD; its spell jumps only keep these)
+  local N = ns.Nav
+  if opts and opts.maxDrop and opts.maxDrop <= ((N and N.AVOID_JUMPS_YD) or 4) then return false end
+  return true
+end
+-- Whether surface s2 of tile nt (cell c2) is deep water's surface a fall may come into.
+local function DeepLanding(c, nt, s2, c2)
+  local P = ns.Passability
+  if not (P and P.DeepWaterAt and IS_SWIM[Flags(nt, s2)]) then return false end
+  local px, py = Pt(c, nt, s2, c2)
+  return P.DeepWaterAt(c.cont, px, py)
+end
+WG.DeepLanding = DeepLanding
 -- One-way ground downhill (item 150, 1.4.4; items 107 and 128b, issue #271): ground too steep for the mesh (a climb no
 -- one makes: recastmesh.WALK_SLOPE) but gentler than FAR_DROP_STEEP on the whole is walked DOWN, never up, where the
 -- terrain's own slope at every empty cell between is FAR_DROP_HOLE_SLOPE or more (the hole is the slope's, not a
@@ -1695,7 +1727,10 @@ local function FarDrops(c, t, s, key, ci, zs, sx, sy)
           local fall = zs - z2
           -- (the next cell itself: only past the bake's own drop links, WG.SHEER_DROP_MIN, off no building's floor)
           local sheer = n == 1 and fall > WG.SHEER_DROP_MIN and not WG.BuildingAt(c.cont, sx, sy, zs)
-          if (n > 1 or sheer) and fall >= WG.FAR_DROP_MIN then
+          -- (into deep water: the next cell's too, 1.4.11)
+          local wet = fall >= WG.FAR_DROP_MIN and DeepLanding(c, nt, s2, c2)
+          if wet and n == 1 and WG.BuildingAt(c.cont, sx, sy, zs) then wet = false end
+          if (n > 1 or sheer or wet) and fall >= WG.FAR_DROP_MIN then
             local px, py = Pt(c, nt, s2, c2)
             local gz = GS and GS(c.cont, px, py)
             local yd0 = Dist(sx, sy, px, py)
@@ -1713,7 +1748,8 @@ local function FarDrops(c, t, s, key, ci, zs, sx, sy)
               local yd = yd0
               local walk = steep <= WG.FAR_DROP_WALK_SLOPE and (WG.walkRuleOff or fall <= yd * WG.FAR_DROP_WALK_SLOPE)
               out[#out + 1] = { id2 = k2 * SHIFT + s2, ci = c2, x = px, y = py, z = z2,
-                walk = walk or nil, steep = steep, over = fall / max(1, yd), down = downhill or nil }
+                walk = walk or nil, steep = steep, over = fall / max(1, yd), down = downhill or nil, water = wet or nil,
+                wet1 = (wet and n == 1 and not sheer) or nil }
             end
           end
           break
@@ -2427,6 +2463,15 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
   local flood = x and x.flood
   -- (a walled town's fence, WG.Costs' x.fence: a step into it from outside it shut; out of it, open)
   local fence = x and x.fence
+  -- (the lava, WG.Costs' x.lavaTop: a step onto a floor in it costs Passability.LAVA_COST times; no fall lands in it)
+  local lavaTop = x and x.lavaTop
+  local lavaBlocks, LB = x and x.lavaBlocks, P and P.LAVA_BLOCK or 16
+  local lavaCost = P and P.LAVA_COST or 50
+  local lavaOver, lavaUnder = P and P.LAVA_OVER_Z or 2, P and P.LAVA_UNDER_Z or 12
+  local function InLava(px, py, z)
+    local lt = lavaTop[floor(px / cell) * 65536 + floor(py / cell)]
+    return lt ~= nil and z <= lt + lavaOver and z >= lt - lavaUnder
+  end
   while hk[1] do
     local f, id = Pop(hk, hv)
     if not closed[id] then
@@ -2475,6 +2520,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
       if ownCells then roadA, unroadA = RoadCell(x, c, t, ci) end
       roadA = (roadA or IS_ROAD[fs]) and not unroadA
       local swimA = IS_SWIM[fs]
+      local nearLava = lavaBlocks and lavaBlocks[floor((t.gx0 + ca) / LB) * 65536 + floor((t.gy0 + cb) / LB)] or false
       for d = 1, expand and 8 or 0 do
         local kk = LK[d]
         local nkey, nci, nt
@@ -2534,6 +2580,7 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
                 if roadA and roadB then cost = cost * road end
                 onRoad = roadA and roadB
               end
+              if nearLava and InLava(px, py, zs + dz) then cost = cost * lavaCost end
               if any and cost then
                 local ex2 = xf[id2]
                 if ex2 == nil then ex2 = Extra(x, id2, px, py) end
@@ -2587,7 +2634,12 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
         for _, e in ipairs(fd) do
           local fall = zs - e.z
           local lim = (e.over or 0) >= WG.FAR_DROP_CLEAN_SLOPE and x.maxDrop or (x.slopeDrop or x.maxDrop)
-          if (not closed[e.id2] or reopen) and ((e.walk and (not e.down or fall <= lim)) or (not banned and fall <= lim))
+          -- (into deep water past the limit: anyone's, WG.WaterDropsOn; never into water removed from the trip)
+          local wetOnly = e.water and fall > lim and x.waterDrop and fall <= WG.WATER_DROP_MAX
+            and not (x.bans and P.SwimBanned(c.cont, e.x, e.y)) or false
+          -- (the next cell's fall into water is only ever this one: within the limit it's the step's, as before)
+          if not (e.wet1 and not wetOnly) and (not closed[e.id2] or reopen) and ((e.walk and (not e.down or fall <= lim)) or (not banned and (fall <= lim or wetOnly)))
+            and not (lavaTop and InLava(e.x, e.y, e.z))
             and (not inside or inside(e.x, e.y))
             and not (fenceOut and fence[floor(e.x / cell) * 65536 + floor(e.y / cell)])
             and not P.CrossesWall(c.cont, sx, sy, e.x, e.y) and not (MW and MW(cont, sx, sy, e.x, e.y))
@@ -2602,9 +2654,11 @@ function WG.Search(c, starts, goals, tx, ty, inside, x)
               local ld = lastDrop[id]
               local chained = ld and Rt.ChainDrop and Rt.ChainDrop(fall) and Dist(sx, sy, ld[1], ld[2]) <= Rt.CHAIN_YD
               extra = Rt.DropExtra and Rt.DropExtra(fall, chained) or dropCost
-              if extra and liftFloor and fall > liftFloor then
+              if extra and liftFloor and fall > liftFloor and not wetOnly then
                 extra = extra + Rt.LiftFirstYards(c.cont, sx, sy, fall, zs, liftFloor)
               end
+              -- (into the water: its swim's start, as a step into it)
+              if extra and e.water then extra = extra + (x.swimEnter or WG.SWIM_ENTER_YD) end
             end
             if any then
               local ex2 = Extra(x, e.id2, e.x, e.y)
@@ -2906,7 +2960,12 @@ function WG.Pull(c, steps, sx, sy, tx, ty, x)
       if Rt.NoteDrop and #pts >= 2 and P[a].z and nb.z then
         local dz = P[a].z - nb.z
         local x0, y0 = pts[#pts - 1], pts[#pts] -- (down a steep hillside, not off a ledge: Router.SlopeDrop, item 266)
-        Rt.NoteDrop(x0, y0, dz, Rt.SlopeDrop and Rt.SlopeDrop(c.cont, x0, y0, nb.x, nb.y, dz))
+        -- (into deep water: "Jump into the water", no fall spell; 1.4.11)
+        -- (only while such falls are on, WG.WaterDropsOn: walking on water a fall onto it is a fall spell's)
+        local wetOn = x and x.waterDrop
+        if wetOn == nil then wetOn = WG.WaterDropsOn() end
+        local wet = wetOn and nb.f and IS_SWIM[nb.f] and Pa and Pa.DeepWaterAt and Pa.DeepWaterAt(c.cont, nb.x, nb.y) or false
+        Rt.NoteDrop(x0, y0, dz, Rt.SlopeDrop and Rt.SlopeDrop(c.cont, x0, y0, nb.x, nb.y, dz), wet)
       end
       Put(nb.x, nb.y, nb.z, DROP)
     else
@@ -5213,7 +5272,7 @@ function WG.CrossEscapes(c, qx, qy, qz, ox, oy, oz, opts)
   for _, e in ipairs(Ends(c, ox, oy, oz)) do goals[e.id] = e.cost end
   if not next(goals) then return true end
   local x = WG.Costs(c, qx, qy, ox, oy, opts) or {}
-  x.nodeCap, x.maxDrop, x.slopeDrop = WG.CROSS_ESCAPE_NODES, 0, 0
+  x.nodeCap, x.maxDrop, x.slopeDrop, x.waterDrop = WG.CROSS_ESCAPE_NODES, 0, 0, false
   local starts, tried = Ends(c, qx, qy, qz), {}
   for _ = 0, WG.NEAR_CELLS do
     if starts[1] then

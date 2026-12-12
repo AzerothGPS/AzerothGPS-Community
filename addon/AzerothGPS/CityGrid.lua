@@ -1010,6 +1010,40 @@ function CG.IndoorDropBanned(c, L, WGd, ToWorld, jumpBanned)
   return false
 end
 
+-- A fine patch's lava (1.4.11, Passability.lua's InLava, Data/Liquids.lua): whether its surface s (cell ci) is a floor in
+-- lava, kept on the patch (c.lavaMemo); nil for any other grid or a patch with no lava in its box (the capitals' own
+-- navmesh weighs their magma; a building has none).
+function CG.PatchLava(c)
+  local p = c.patch and c.place
+  if not p then return nil end
+  local memo = c.lavaMemo
+  if memo == nil then
+    local P, BG = ns.Passability, ns.BuildingGrid
+    memo = false
+    if P and P.LavaIn and BG and BG.ToWorld then
+      local x0, y0, x1, y1
+      for _, q in ipairs({ { c.x0, c.y0 }, { c.xmax, c.y0 }, { c.x0, c.ymax }, { c.xmax, c.ymax } }) do
+        local wx, wy = BG.ToWorld(p, q[1], q[2])
+        x0, y0 = math.min(x0 or wx, wx), math.min(y0 or wy, wy)
+        x1, y1 = math.max(x1 or wx, wx), math.max(y1 or wy, wy)
+      end
+      if x0 and P.LavaIn(c.cont, x0, y0, x1, y1) then memo = {} end
+    end
+    c.lavaMemo = memo
+  end
+  if not memo then return nil end
+  return function(s, ci)
+    local v = memo[s]
+    if v == nil then
+      local px, py = Pt(c, s, ci)
+      local wx, wy = ns.BuildingGrid.ToWorld(p, px, py)
+      v = ns.Passability.InLava(c.cont, wx, wy, Z(c, s) + (p.z or 0))
+      memo[s] = v
+    end
+    return v
+  end
+end
+
 function CG.Search(c, starts, goals, tx, ty, x)
   local Rt = R()
   local maxDrop = x and x.maxDrop or CG.MaxDrop()
@@ -1046,6 +1080,9 @@ function CG.Search(c, starts, goals, tx, ty, x)
   local h = c.h
   local WG = ns.WorldGrid
   local Extra = x and x.any and WG and WG.Extra
+  -- (a fine patch's lava: a step onto a floor in it costs Passability.LAVA_COST times, as the world grid's)
+  local lavaAt = CG.PatchLava(c)
+  local lavaCost = ns.Passability and ns.Passability.LAVA_COST or 50
   local streets = x and x.streets
   local road = x and x.road or 1
   local hw = streets and min(1, road) or 1
@@ -1095,6 +1132,7 @@ function CG.Search(c, starts, goals, tx, ty, x)
             local step = (d > 4 and diag or cell)
             local sc = sqrt(step * step + dz * dz) + abs(dz) * CG.CLIMB_COST
             if onStreet and streets[nci] then sc = sc * road end
+            if lavaAt and lavaAt(ns2, nci) then sc = sc * lavaCost end
             if Extra then
               local px2, py2 = Pt(c, ns2, nci)
               sc = sc + step * (ea + Extra(x, ns2, px2, py2)) / 2

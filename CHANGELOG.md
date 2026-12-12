@@ -31,6 +31,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Hide the map and Hide the direction arrow in combat fade them out as a fight starts and back in after it, instead of a sudden blink.
 - Long stop lists scroll with the mouse wheel instead of running off the map.
+- Routes can jump into deep water from a height, with no fall damage and no Slow Fall needed ("Jump into the water"); not while you walk on water.
+- Routes go around lava (Searing Gorge, Burning Steppes, Blackrock Mountain and anywhere else) instead of walking through it.
 - Floors in buildings, caves and capitals: more height readings from range-check items you don't carry, where the game allows it, and none in combat.
 - Setup: real pictures for Minimal and Recommended, no more empty picture boxes, shorter cards, plainer leveling guide choices (worded the same in Options > Routing), and no Quest Route step (its settings stay in Options > Routing).
 - Herbs and ore down in caves show at half opacity on the map, world map and minimap, so you can tell them from the ones up top.

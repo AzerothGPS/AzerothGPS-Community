@@ -36,6 +36,7 @@ Data\Pois.lua
 Data\CraftStations.lua
 Data\Terrain.lua
 Data\TerrainDown.lua
+Data\Liquids.lua
 Data\Buildings.lua
 Data\Bridges.lua
 Data\TerrainHPA.lua

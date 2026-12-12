@@ -13388,8 +13388,10 @@ function N.SpellJumps(r)
       local k = kinds[i]
       if k == R.KIND_DROP and kinds[i - 1] ~= R.KIND_DROP then
         local x, y = pts[2 * i - 1], pts[2 * i]
-        local dz = R.DropFall and R.DropFall(pts, kinds, i) or nil -- (as the steps find it, Turns.DROP_NOTE_YD)
-        if dz and dz > plain + 0.5 then
+        local dz, _, _, water = nil, nil, nil, false
+        if R.DropFall then dz, _, _, water = R.DropFall(pts, kinds, i) end -- (as the steps find it, Turns.DROP_NOTE_YD)
+        -- (one into deep water needs no spell: WorldGrid.lua's WATER_DROP_MAX, 1.4.11)
+        if dz and dz > plain + 0.5 and not water then
           local hz = part.fz or part.zs
           out[#out + 1] = { t = yards / speed, dz = dz, cont = part.cont, x = x, y = y, key = JumpKey(part.cont, x, y),
             z = hz and tonumber(hz[i]) or nil }
