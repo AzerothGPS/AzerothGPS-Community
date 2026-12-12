@@ -496,7 +496,7 @@ R.DROP_NOTES = 5000
 R.DROP_CELL = 8
 local notesNew, notesOld, dropNoteN = {}, {}, 0
 local function NoteCell(x, y) return math.floor(x / R.DROP_CELL) * 65536 + math.floor(y / R.DROP_CELL) end
-local function PutNote(x, y, dz, slope)
+local function PutNote(x, y, dz, slope, water)
   local k = NoteCell(x, y)
   local b = notesNew[k]
   if not b then
@@ -505,46 +505,48 @@ local function PutNote(x, y, dz, slope)
   end
   for _, e in ipairs(b) do
     if math.abs(e[1] - x) < 0.05 and math.abs(e[2] - y) < 0.05 then
-      e[3], e[4] = dz, slope or nil
+      e[3], e[4], e[5] = dz, slope or nil, water or nil
       return
     end
   end
-  b[#b + 1] = { x, y, dz, slope or nil }
+  b[#b + 1] = { x, y, dz, slope or nil, water or nil }
   dropNoteN = dropNoteN + 1
 end
--- (`slope`: the fall is down a steep hillside, not off a ledge: R.SlopeDrop)
-function R.NoteDrop(x, y, dz, slope)
+-- (`slope`: the fall is down a steep hillside, not off a ledge: R.SlopeDrop; `water`: it lands in deep water, no fall
+-- spell needed (1.4.11, WorldGrid.lua's WATER_DROP_MAX): "Jump into the water")
+function R.NoteDrop(x, y, dz, slope, water)
   if not (x and y and dz) then return end
   if dropNoteN >= R.DROP_NOTES then notesOld, notesNew, dropNoteN = notesNew, {}, 0 end
-  PutNote(x, y, dz, slope)
+  PutNote(x, y, dz, slope, water)
 end
--- The nearest noted drop within `yd` of (x, y) in notes `t`: dz, its distance squared, its point, whether a slope.
+-- The nearest noted drop within `yd` of (x, y) in notes `t`: dz, its distance squared, its point, whether a slope, whether
+-- into deep water.
 local function Nearest(t, x, y, yd)
-  local best, bd, bx, by, sl = nil, yd * yd, nil, nil, nil
+  local best, bd, bx, by, sl, wet = nil, yd * yd, nil, nil, nil, nil
   local r = math.ceil(yd / R.DROP_CELL)
   local cx, cy = math.floor(x / R.DROP_CELL), math.floor(y / R.DROP_CELL)
   for i = cx - r, cx + r do
     for j = cy - r, cy + r do
       for _, e in ipairs(t[i * 65536 + j] or {}) do
         local d = (e[1] - x) ^ 2 + (e[2] - y) ^ 2
-        if d <= bd then best, bd, bx, by, sl = e[3], d, e[1], e[2], e[4] end
+        if d <= bd then best, bd, bx, by, sl, wet = e[3], d, e[1], e[2], e[4], e[5] end
       end
     end
   end
-  return best, bd, bx, by, sl
+  return best, bd, bx, by, sl, wet
 end
 -- ... the nearest noted within `yd` (the route trimmed to the player standing on the drop's top: its first point
 -- theirs; a point a few yards off where it was noted)
 function R.DropNear(x, y, yd)
   if not (x and y) then return nil end
-  local a, ad, _, _, asl = Nearest(notesNew, x, y, yd)
-  local b, bd, bx, by, bsl = Nearest(notesOld, x, y, yd)
+  local a, ad, _, _, asl, awet = Nearest(notesNew, x, y, yd)
+  local b, bd, bx, by, bsl, bwet = Nearest(notesOld, x, y, yd)
   if b and (not a or bd < ad) then
     if dropNoteN >= R.DROP_NOTES then notesOld, notesNew, dropNoteN = notesNew, {}, 0 end
-    PutNote(bx, by, b, bsl) -- (in use: kept)
-    return b, bsl
+    PutNote(bx, by, b, bsl, bwet) -- (in use: kept)
+    return b, bsl, bwet
   end
-  return a, asl
+  return a, asl, awet
 end
 -- A drop called out as a jump (Kooki3z 2026-11-23: "saying jump here really should be like 25 yd or more"): its
 -- step ("Jump down here"), the map's and the minimap's coil, only for a fall of JUMP_CALLOUT_YD or more, or one that
@@ -558,18 +560,24 @@ R.JUMP_CALLOUT_YD = 25
 -- (Item 88, Kooki3z 2026-11-25, a mage by the Dun Algaz pass: the world grid's way off a cliff's rim is a step down of a
 -- few yards, then the fall itself, two drop pieces in a row. Read at the run's top alone, the 4 yd step, the 190 yd fall
 -- that only Slow Fall makes was a plain walk: drawn dotted, no cast step, till the player stood past the step.)
+-- (and, 1.4.11, whether that biggest one lands in deep water: no fall spell, "Jump into the water")
 function R.DropFall(pts, kinds, i, yd)
   if not (pts and kinds and i) or kinds[i] ~= R.KIND_DROP then return nil, i end
   local j = i
   while j > 1 and kinds[j - 1] == R.KIND_DROP do j = j - 1 end
-  local best, slope
+  local best, slope, water
   local k = j
   while kinds[k] == R.KIND_DROP and pts[2 * k] do
-    local dz, sl = R.DropNear(pts[2 * k - 1], pts[2 * k], yd or 8)
-    if dz and (not best or dz > best) then best, slope = dz, sl end
+    local dz, sl, wet = R.DropNear(pts[2 * k - 1], pts[2 * k], yd or 8)
+    if dz and (not best or dz > best) then best, slope, water = dz, sl, wet end
     k = k + 1
   end
-  return best, j, slope
+  return best, j, slope, water or false
+end
+-- Whether the drop piece `i` is in lands in deep water (R.DropFall's): no fall spell needed, whatever its fall.
+function R.WaterDrop(pts, kinds, i, yd)
+  local _, _, _, water = R.DropFall(pts, kinds, i, yd)
+  return water == true
 end
 -- Whether a fall of `dz` from (x1, y1) to where it lands, (x2, y2), is down a steep hillside, not off a ledge
 -- (item 266, Kooki3z 2026-12-09, Silverpine 50.3, 55.5: the world grid's 30 yd drop down 25 yd of hillside was drawn

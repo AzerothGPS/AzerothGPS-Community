@@ -4544,16 +4544,21 @@ function G.JumpInfo(sg)
   while i > 1 and part.kinds[i - 1] == kind do i = i - 1 end
   local x, y = part.pts[2 * i - 1], part.pts[2 * i]
   if not (x and y) then return nil end
-  local dz = kind == R.KIND_DROP and R.DropFall and R.DropFall(part.pts, part.kinds, i) or nil
+  local dz, water = nil, false
+  if kind == R.KIND_DROP and R.DropFall then
+    local _
+    dz, _, _, water = R.DropFall(part.pts, part.kinds, i)
+  end
   local FS = ns.FallSpells
-  local spell = dz and FS and FS.Needs and FS.Needs(dz) and true or false
+  -- (into deep water: no spell, whatever the fall; 1.4.11)
+  local spell = dz and not water and FS and FS.Needs and FS.Needs(dz) and true or false
   -- (item 114b: where it lands, its run's foot; a running jump's drop by the route's own heights when it has them)
   local MX = ns.MapExtras
   local lx, ly, ldz
   if MX and MX.JumpLanding then lx, ly, ldz = MX.JumpLanding(part, sg.i) end
   if not dz and ldz and ldz >= 1 then dz = ldz end
   return { cont = part.cont, x = x, y = y, kind = kind == R.KIND_JUMP and "jump" or "drop", dz = dz, spell = spell,
-    stop = part.stop or 1, landX = lx, landY = ly }
+    stop = part.stop or 1, landX = lx, landY = ly, water = water == true or nil }
 end
 -- What a jump's tooltip says: { title, lines }. (`pad`: the controller's button for the avoid, Pad.lua's picking, said
 -- instead of the right-click)
@@ -4562,12 +4567,19 @@ function G.JumpTip(info, pad)
   local FS = ns.FallSpells
   local spell = info and info.spell
   if spell == nil then spell = info and info.dz and FS and FS.Needs and FS.Needs(info.dz) and true or false end
-  local title = info and info.kind == "jump" and L["Jump across"] or spell and L["Spell jump"] or L["Jump down"]
+  local water = info and info.water and not spell
+  local title = info and info.kind == "jump" and L["Jump across"] or spell and L["Spell jump"]
+    or water and L["Jump into the water"] or L["Jump down"]
   if info and info.dz then lines[#lines + 1] = Format(L["Falls about %d yd."], math.floor(info.dz + 0.5)) end
-  -- (item 114b: whether it hurts at the Safe drop setting, in yards only: the player's health is secret; its color)
+  -- (item 114b: whether it hurts at the Safe drop setting, in yards only: the player's health is secret; its color. Into
+  -- deep water: none)
   local MX = ns.MapExtras
   local hurt, hr, hg, hb
-  if MX and MX.HurtLine and info then hurt, hr, hg, hb = MX.HurtLine(info.dz) end
+  if water then
+    hurt, hr, hg, hb = L["No fall damage."], 0.5, 1, 0.5
+  elseif MX and MX.HurtLine and info then
+    hurt, hr, hg, hb = MX.HurtLine(info.dz)
+  end
   if hurt then
     lines[#lines + 1] = hurt
     lines.colors = { [#lines] = { hr, hg, hb } }

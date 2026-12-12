@@ -50,7 +50,7 @@ SIDES = (("A", "Alliance"), ("H", "Horde"))
 INPUT_FILES = ("Roads.lua", "Caves.lua", "CityGrid.lua", "Capitals.lua", "WorldGrid0.lua", "WorldGrid1.lua",
                "WorldGrid2991.lua", "Terrain.lua", "TerrainDown.lua", "TerrainHPA.lua", "Bridges.lua", "ModelWalls.lua",
                "Buildings.lua", "FinePatches.lua", "Hostile.lua", "Zones.lua", "Pois.lua", "Transports.lua",
-               "Flights.lua", "Indoors.lua")
+               "Flights.lua", "Indoors.lua", "Liquids.lua")
 # (not Data/VolunteerPlaces.lua, the daily volunteer review's: it only adds places, portals, ways in and flight
 # masters. A baked walk is between two places and routed on the data above, so a new one changes none of them: its own
 # walks aren't baked yet, and the planner takes its straight line there until the next refresh bakes them)
@@ -250,14 +250,15 @@ def header(lua, ns) -> dict:
 # MANIFEST: per source and continent, a digest per square of CELL yards (the world grid: per map tile, and per region
 # for a region folder's own files), so a checkout with no history can tell which walks a change reaches (stale).
 MANIFEST = Path(__file__).resolve().parent / "data" / "walk_inputs.json"
-REGIONAL = ("Roads.lua", "TerrainHPA.lua", "Buildings.lua", "Capitals.lua")
+REGIONAL = ("Roads.lua", "TerrainHPA.lua", "Buildings.lua", "Capitals.lua", "Liquids.lua")
 OTHER_FILES = tuple(f for f in INPUT_FILES if f not in REGIONAL and not f.startswith("WorldGrid"))
 CELL = 200.0  # yards: a regional change is known to the square it's in
 TILE = 1600 / 3
 REGION_TILES = 8  # (worldbake.REGION: a region folder's map tiles a side)
 NEAR_YD = 100  # (a change this near a walk's ellipse: the walk baked again; the router weighs roads, not only yards)
 CELL_PAD = CELL * 0.7072  # (a square's center to its corners)
-REACH_PAD = {"hpa": 190, "buildings": 30}  # (and past them: half a terrain block's diagonal, a run of building cells)
+REACH_PAD = {"hpa": 190, "buildings": 30, "liquids": 100}  # (and past them: half a terrain block's diagonal, a run of
+# building cells, a far drop's reach into deep water: WorldGrid.FAR_DROP_CELLS)
 TILE_PAD = TILE * 0.7072
 CAPITAL_PAD = 900  # (a capital's labels to its walls and gates)
 _NUM = re.compile(r"-?\d+(?:\.\d+)?")
@@ -383,6 +384,32 @@ def _buildings_source() -> dict:
     return {cont: {c: _dig(*sorted(v)) for c, v in cells.items()} for cont, cells in by.items()}
 
 
+def _liquids_source() -> dict:
+    """Liquids.lua's lava cells (their runs) and deep water's cells, by the square each is in (1.4.11)."""
+    from .roads.terrain import decode_row
+
+    text = _norm(ADDON_DIR / "Data" / "Liquids.lua").decode("utf-8")
+    cell = TILE / 64
+    by = {}
+    for m in re.finditer(r'\[(\d+)\] = \{ tx0 = (\d+), ty0 = (\d+), cell = [\d.]+, w = \d+, h = \d+, deepYd = [\d.]+, '
+                         r'deepRow0 = (\d+),\s*lava = "([^"]*)",\s*deep = "([^"]*)"', text):
+        cont, tx0, ty0, r0 = (int(v) for v in m.group(1, 2, 3, 4))
+        if cont not in CONTS:
+            continue
+        got = by.setdefault(str(cont), {})
+        for run in m.group(5).split(";"):
+            if run:
+                gx, gy = (int(v) for v in run.split(",")[:2])
+                got.setdefault(_cell((gx + 0.5) * cell, (gy + 0.5) * cell), []).append("l" + run)
+        for i, row in enumerate(m.group(6).split("/") if m.group(6) else []):
+            gx = (32 - ty0) * 64 - (r0 + i)
+            for col, v in enumerate(decode_row(row), 1):
+                if v == 1:
+                    gy = (32 - tx0) * 64 - col
+                    got.setdefault(_cell((gx + 0.5) * cell, (gy + 0.5) * cell), []).append(f"d{gx},{gy}")
+    return {cont: {c: _dig(*sorted(v)) for c, v in cells.items()} for cont, cells in by.items()}
+
+
 def _capitals_source() -> dict:
     """Capitals.lua as a whole (its grids and gates are made together, `agps capitals --write`), at the squares of the
     capitals' labels: a change there bakes again the walks near any capital."""
@@ -427,7 +454,7 @@ def _wg_source() -> dict:
 
 
 SOURCES = {"roads": _roads_source, "hpa": _hpa_source, "buildings": _buildings_source, "capitals": _capitals_source,
-           "wg": _wg_source}
+           "liquids": _liquids_source, "wg": _wg_source}
 
 
 def regions() -> dict:

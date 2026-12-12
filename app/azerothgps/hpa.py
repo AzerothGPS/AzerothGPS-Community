@@ -32,7 +32,8 @@ RUN_SPLIT = 8  # Passability.lua's P.HPA_RUN_SPLIT
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
 CONTS = (0, 1, 2991)
 FILES = ("Data/Maps.lua", "Data/Roads.lua", "Data/Transports.lua", "Data/Terrain.lua", "Data/TerrainDown.lua",
-         "Data/Buildings.lua", "Data/Cities.lua", "Data/Caves.lua", "Data/Capitals.lua", "Passability.lua")
+         "Data/Buildings.lua", "Data/Cities.lua", "Data/Caves.lua", "Data/Capitals.lua", "Data/Liquids.lua",
+         "Passability.lua")
 
 
 def runtime():
@@ -98,6 +99,9 @@ def stamp(lua, ns, cont) -> str:
     if runs:
         h.update(b"buildings:" + ",".join(str(int(runs[i])) for i in range(1, len(runs) + 1)).encode())
     points(ns.WallOpens[cont] if ns.WallOpens else None)
+    lava = P.LavaCells(cont)  # (the terrain's lava, closed: Data/Liquids.lua, 1.4.11)
+    if lava and lava.terrain and next(iter(lava.terrain.keys()), None) is not None:
+        h.update(b"lava:" + ",".join(str(int(k)) for k in sorted(lava.terrain.keys())).encode())
     return h.hexdigest()[:16]
 
 

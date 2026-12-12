@@ -172,6 +172,7 @@ T.WORDS = {
   join = { L["Join the road"], L["Join the road now"], L["join the road"] },
   leave = { L["Leave the road"], L["Leave the road now"], L["leave the road"] },
   drop = { L["Jump down here"], L["Jump down here"], L["jump down"] },
+  water_drop = { L["Jump into the water"], L["Jump into the water"], L["jump into the water"] },
   ramp_up = { L["Take the ramp up"], L["Take the ramp up"], L["take the ramp up"] },
   ramp_down = { L["Take the ramp down"], L["Take the ramp down"], L["take the ramp down"] },
   jump_across = { L["Jump across here"], L["Jump across here"], L["jump across"] },
@@ -196,15 +197,28 @@ end
 T.Words = Words
 
 -- A drop's words with its fall where it's known (item 113a: "drop off the ledge here (12 yd)"): "Jump down here (12 yd)"
+-- (1.4.11: one into deep water, `m.water` (Router.DropFall's), "Jump into the water (40 yd)": no fall spell needed)
 function T.DropWords(m)
-  Words(m, "drop")
+  Words(m, m.water and "water_drop" or "drop")
   local N = ns.Nav
   if m.dropYd and m.dropYd >= 1 then
     local fall = N and N.FormatDistance and N.FormatDistance(m.dropYd, true) or Format("%d yd", math.floor(m.dropYd + 0.5))
-    m.text = Format(L["Jump down here (%s)"], fall)
-    m.now, m.mid = m.text, Format(L["jump down (%s)"], fall)
+    if m.water then
+      m.text = Format(L["Jump into the water (%s)"], fall)
+      m.now, m.mid = m.text, Format(L["jump into the water (%s)"], fall)
+    else
+      m.text = Format(L["Jump down here (%s)"], fall)
+      m.now, m.mid = m.text, Format(L["jump down (%s)"], fall)
+    end
   end
   return m
+end
+-- A drop's fall and whether it's into deep water (Router.DropFall's, its noted fall within DROP_NOTE_YD).
+local function DropYd(pts, kinds, i)
+  local R = ns.Router
+  if not (R and R.DropFall) then return nil, false end
+  local dz, _, _, water = R.DropFall(pts, kinds, i, T.DROP_NOTE_YD)
+  return dz, water == true
 end
 
 function T.TurnText(angle)
@@ -256,7 +270,7 @@ function NowText(m, fmt, short)
   -- an upcoming maneuver as any: "Continue straight, then jump down (Slow Fall) in 3.6k yd". Item 52, Kooki3z
   -- 2026-11-24 at Freewind Post: "Jump, then cast Slow Fall just before you land" with the rim 3.6k yd away)
   local spellName
-  if m.dropYd and ns.FallSpells then
+  if m.dropYd and ns.FallSpells and not m.water then
     -- (a buff cast ahead, its timing: as far as LOOK_AHEAD_YD; a jump with the spell cast in the air, DROP_NOW_YD)
     local FS = ns.FallSpells
     local cur = FS.Current and FS.Current()
@@ -928,8 +942,9 @@ function T.Maneuvers(path, stopLabel, horizon)
   -- (a small drop, under Router.JUMP_CALLOUT_YD: no step, just part of the walk; Router.JumpCalledOut)
   local function called(i) return not (R and R.JumpCalledOut) or R.JumpCalledOut(pts, kinds, i) end
   if (kinds[1] == JUMP or (kinds[1] == DROP and called(1))) and #cum >= 2 then
-    local m = Words({ dist = 0, kind = kinds[1] == JUMP and "jump" or "drop",
-      dropYd = kinds[1] == DROP and R and R.DropFall and R.DropFall(pts, kinds, 1, T.DROP_NOTE_YD) or nil },
+    local dz, water = nil, false
+    if kinds[1] == DROP then dz, water = DropYd(pts, kinds, 1) end
+    local m = Words({ dist = 0, kind = kinds[1] == JUMP and "jump" or "drop", dropYd = dz, water = water or nil },
       kinds[1] == JUMP and "jump_across" or "drop")
     out[#out + 1] = m.kind == "drop" and T.DropWords(m) or m
   end
@@ -951,8 +966,8 @@ function T.Maneuvers(path, stopLabel, horizon)
       -- the walk is smoothed or rejoined: the nearest within DROP_NOTE_YD, as the map's tooltip finds it. Kooki3z
       -- 2026-11-23, Tanaris's rim into Un'Goro: the tooltip said 151 yd, the step none, so no Slow Fall button)
       -- (the biggest fall along the drop's pieces, Router.DropFall: a step off the rim, then the fall, is one drop)
-      out[#out + 1] = T.DropWords({ dist = s, kind = "drop", dropYd = R and R.DropFall and R.DropFall(pts, kinds, i,
-        T.DROP_NOTE_YD) or nil })
+      local dz, water = DropYd(pts, kinds, i)
+      out[#out + 1] = T.DropWords({ dist = s, kind = "drop", dropYd = dz, water = water or nil })
     end
     -- a running jump across a gap (a city grid's, navfeatures.py): here, said however near it is
     if kinds[i] == JUMP and kinds[i - 1] ~= JUMP then

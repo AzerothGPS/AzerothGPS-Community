@@ -53,6 +53,127 @@ local QUADS = 128 -- terrain quads per tile edge
 local ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
 local INDEX = {}
 for i = 1, #ALPHABET do INDEX[ALPHABET:byte(i)] = i - 1 end
+
+---------------------------------------------------------------------------------- lava and deep water (1.4.11)
+-- Data/Liquids.lua (app/azerothgps/liquids.py, `agps liquids --write`): the game's lava (magma; slime is swum) by the world
+-- grid's cells with its top, the terrain's and the models' (Blackrock Mountain's is its model's), and the water deep
+-- enough (liquids.DEEP_LAND_YD) to fall into unhurt. Lava is priced as the capitals' navmesh prices magma (navmesh.py's
+-- AREA_COST): LAVA_COST a yard on a floor in it, from LAVA_UNDER_Z under its top to LAVA_OVER_Z over it (WorldGrid.lua's
+-- search, the fine patches'), so a route goes round it wherever there's a way; the terrain grid closes the terrain's own
+-- lava cells (CellBase: the prepared blocks, TerrainHPA.lua, are made with them closed).
+P.LAVA_COST = 50
+P.LAVA_OVER_Z = 2 -- (a floor this far over the lava's top is in it: its surface, a step over it)
+P.LAVA_UNDER_Z = 12 -- (and a floor under it: a model's lava over its floor, the mesh walks under it)
+P.LAVA_BLOCK = 16 -- (cells a side of the blocks a search looks lava up by)
+local lavaCells = {}
+-- A continent's lava: { top = { [gx * 65536 + gy] = the lava's top }, terrain = { [same] = true: the terrain's }, cell },
+-- or false (none). Read at its first use.
+function P.LavaCells(cont)
+  local got = lavaCells[cont]
+  if got ~= nil then return got end
+  local d = ns.Liquids and ns.Liquids[cont]
+  local s = d and d.lava
+  if type(s) ~= "string" or s == "" then
+    lavaCells[cont] = false
+    return false
+  end
+  local top, terrain = {}, {}
+  for gx, gy, n, z, m in s:gmatch("(-?%d+),(-?%d+),(%d+),(-?%d+),(%d)") do
+    local k0 = tonumber(gx) * 65536 + tonumber(gy)
+    z = tonumber(z)
+    for k = k0, k0 + tonumber(n) - 1 do
+      top[k] = z
+      if m == "0" then terrain[k] = true end
+    end
+  end
+  -- (and the blocks of LAVA_BLOCK cells with lava in them or beside them: a search looks a block up once a node)
+  local blocks, B = {}, P.LAVA_BLOCK
+  for k in pairs(top) do
+    local gx = math.floor((k + 32768) / 65536)
+    local bx, by = math.floor(gx / B), math.floor((k - gx * 65536) / B)
+    for i = -1, 1 do
+      for j = -1, 1 do blocks[(bx + i) * 65536 + by + j] = true end
+    end
+  end
+  got = { top = top, terrain = terrain, cell = d.cell or TILE / 64, blocks = blocks }
+  lavaCells[cont] = got
+  return got
+end
+-- Whether a floor at (x, y), height z, is in lava (no height: the cell's lava, any height).
+function P.InLava(cont, x, y, z)
+  local L = P.LavaCells(cont)
+  if not L then return false end
+  local top = L.top[math.floor(x / L.cell) * 65536 + math.floor(y / L.cell)]
+  if not top then return false end
+  return z == nil or (z <= top + P.LAVA_OVER_Z and z >= top - P.LAVA_UNDER_Z)
+end
+-- Whether any lava is in the box (x0, y0)-(x1, y1) (a fine patch's: its surfaces looked at only then).
+function P.LavaIn(cont, x0, y0, x1, y1)
+  local L = P.LavaCells(cont)
+  if not L then return false end
+  local c = L.cell
+  local a0, a1, b0, b1 = math.floor(x0 / c), math.floor(x1 / c), math.floor(y0 / c), math.floor(y1 / c)
+  if (a1 - a0 + 1) * (b1 - b0 + 1) > 4096 then return true end -- (a big box: looked at surface by surface)
+  for a = a0, a1 do
+    for b = b0, b1 do
+      if L.top[a * 65536 + b] then return true end
+    end
+  end
+  return false
+end
+-- (the terrain's lava cells as grid g's (row * 65536 + col), closed by CellBase; false: none)
+local lavaRC = {}
+local function LavaRC(g)
+  local got = lavaRC[g]
+  if got ~= nil then return got end
+  got = false
+  for cont, grid in pairs(ns.Terrain or {}) do
+    local L = grid == g and P.LavaCells(cont)
+    local k = L and math.floor(TILE / g.cell + 0.5)
+    if L and k == 64 and next(L.terrain) then
+      got = {}
+      local r0, c0 = (32 - g.ty0) * k, (32 - g.tx0) * k
+      for key in pairs(L.terrain) do
+        local gx = math.floor((key + 32768) / 65536)
+        local gy = key - gx * 65536
+        got[(r0 - gx) * 65536 + c0 - gy] = true
+      end
+    end
+  end
+  lavaRC[g] = got
+  return got
+end
+-- Whether the water at (x, y) is deep enough to fall into unhurt (Data/Liquids.lua's `deep`: liquids.DEEP_LAND_YD
+-- or more over all of its cell, near ground a fall comes from).
+local deepRows = {}
+function P.DeepWaterAt(cont, x, y)
+  local d = ns.Liquids and ns.Liquids[cont]
+  if not (d and type(d.deep) == "string") then return false end
+  local k = TILE / d.cell
+  local row = math.floor(((32 - x / TILE) - d.ty0) * k) + 1
+  local col = math.floor(((32 - y / TILE) - d.tx0) * k) + 1
+  if col < 1 or col > d.w then return false end
+  local rows = deepRows[cont]
+  if not rows then
+    rows = { list = {} }
+    for r in d.deep:gmatch("[^/]+") do rows.list[#rows.list + 1] = r end
+    deepRows[cont] = rows
+  end
+  local i = row - (d.deepRow0 or 1) + 1
+  local text = rows.list[i]
+  if not text then return false end
+  local runs = rows[i]
+  if not runs then
+    runs = P.DecodeRow(text)
+    rows[i] = runs
+  end
+  local lo, hi = 1, #runs / 2
+  while lo < hi do
+    local mid = math.floor((lo + hi) / 2)
+    if runs[mid * 2 - 1] < col then lo = mid + 1 else hi = mid end
+  end
+  return runs[lo * 2] == 1 and runs[lo * 2 - 1] >= col
+end
 local SHORT = 21
 
 local cache = {} -- [grid][row] = { end1, v1, end2, v2, ... }
@@ -171,6 +292,9 @@ CellBase = function(g, row, col)
   local oc = openCells[g]
   if oc and oc[row * 65536 + col] then return 0 end
   if Buildings(g)[row * 65536 + col] then return 2 end
+  local lv = lavaRC[g]
+  if lv == nil then lv = LavaRC(g) end
+  if lv and lv[row * 65536 + col] then return 2 end -- (the terrain's lava: Data/Liquids.lua)
   local rc = cache[g]
   if not rc then
     rc = {}

@@ -111,12 +111,19 @@ def test_swimming_under_the_bridge_swims_to_the_stop(game):
 
 
 def test_standing_on_the_bridge_walks_it(game):
-    """Not swimming there: on the bridge, as before (its walk and the drop off it)."""
+    """Not swimming there: on the bridge, as before (its walk and the drop off it). Since 1.4.11 the drop is into the
+    pool's deep water ("Jump into the water", no fall spell), a few steps along the bridge, not at its far end."""
     lua, ns = game
     r = _trip(lua, ns, UNDER_BRIDGE, swim=False)
     kinds, zs = _pieces(r)
     assert zs and max(zs) > WATER_Z + 40
-    assert _steps(ns)[0].startswith("Walk")
+    R = ns.Router
+    p = r.parts[1]
+    drops = [i for i in range(1, len(p.pts) // 2) if p.kinds[i] == R.KIND_DROP]
+    assert drops and p.kinds[1] != R.KIND_DROP, [p.kinds[i] for i in range(1, len(p.pts) // 2)]
+    assert R.WaterDrop(p.pts, p.kinds, drops[0])
+    ms = ns.Turns.Maneuvers(ns.Turns.Path(r), None, 2000)
+    assert str(ms[1].kind) == "drop" and ms[1].water and ms[1].dist > 5, [(str(m.kind), m.dist) for m in ms.values()]
 
 
 def test_fallen_off_the_bridge_swims_from_the_water(game):

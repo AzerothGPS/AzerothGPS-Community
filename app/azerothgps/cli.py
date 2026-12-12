@@ -1749,6 +1749,20 @@ def cmd_terrain_hpa(args) -> int:
     return 0
 
 
+def cmd_liquids(args) -> int:
+    """Lava and deep water for routing (Data/Liquids.lua, 1.4.11): liquids.py."""
+    from . import liquids
+
+    cd = _client(args)
+    if args.write:
+        p, n = liquids.write(cd)
+        print(f"wrote {p} ({n // 1024} KB); prepare the blocks again: agps terrain-hpa")
+    else:
+        text = liquids.to_lua(cd)
+        print(f"{len(text) // 1024} KB (not written: --write)")
+    return 0
+
+
 def cmd_terrain_down(args) -> int:
     """One-way ground over the terrain grid (Data/TerrainDown.lua, item 107): roads/terrain_down.py."""
     from .paths import ADDON_DIR
@@ -2664,6 +2678,11 @@ def main(argv: list[str] | None = None) -> int:
     client_args(sp)
     sp.add_argument("--write", action="store_true")
     sp.set_defaults(fn=cmd_terrain_down)
+
+    sp = sub.add_parser("liquids", help="lava and deep water for routing from the client (Data/Liquids.lua)")
+    client_args(sp)
+    sp.add_argument("--write", action="store_true")
+    sp.set_defaults(fn=cmd_liquids)
 
     sp = sub.add_parser("terrain-hpa", help="prepare the terrain's blocks for the walk search (Data/TerrainHPA.lua)")
     sp.set_defaults(fn=cmd_terrain_hpa)

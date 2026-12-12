@@ -675,7 +675,7 @@ function FS.NextDrop()
   if not ok or not ms then return nil end
   for _, m in ipairs(ms) do
     if m.dist and m.dist > FS.LOOK_AHEAD_YD then return nil end
-    if m.kind == "drop" and FS.Needs(m.dropYd) then return m end
+    if m.kind == "drop" and not m.water and FS.Needs(m.dropYd) then return m end
   end
   return nil
 end
@@ -763,7 +763,7 @@ end
 -- (... for the drop maneuver `m`: { dist, dropYd })
 function FS.CastFor(m)
   local c = FS.Current()
-  if not (c and m and m.dropYd and FS.Needs(m.dropYd)) then return nil end
+  if not (c and m and m.dropYd and not m.water and FS.Needs(m.dropYd)) then return nil end
   if c.up and FS.InTime(c, m.dist, m.dropYd, c.up) then return nil end -- (up long enough: just jump)
   local t = FS.CastRow(c)
   -- (too early: cast in the air (Expert jumper), or the buff would wear off before the landing)
@@ -790,7 +790,7 @@ end
 -- The words for a drop maneuver `m` (Turns.NowText): nil for the usual "Jump down here"; else the text with the
 -- spell. `fmt(yards)` as NowText's.
 function FS.DropText(m, fmt)
-  if not (m and m.dropYd and FS.Needs(m.dropYd)) then return nil end
+  if not (m and m.dropYd and not m.water and FS.Needs(m.dropYd)) then return nil end
   local c = FS.Current()
   if c then
     local name = FS.Name(c)
