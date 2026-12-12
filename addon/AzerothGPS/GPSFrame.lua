@@ -4436,7 +4436,7 @@ function G.SwimHover(dt)
   G.swimHoverWait = (G.swimHoverWait or 0) - dt
   if G.swimHoverWait > 0 then return end
   G.swimHoverWait = 0.1
-  local on = canvas and canvas:IsMouseOver() and not drag and not G.lasso and not (G.roadMode or G.wallMode)
+  local on = G.MapHoverOK() and not drag and not G.lasso and not (G.roadMode or G.wallMode)
     and G.SwimAtCursor()
   local owned = GameTooltip:IsShown() and GameTooltip:GetOwner() == frame
   if on and GameTooltip:IsShown() and not owned then return end -- (another tooltip, an icon's, has it)
@@ -4610,7 +4610,7 @@ function G.JumpHover(dt)
   G.jumpHoverWait = (G.jumpHoverWait or 0) - dt
   if G.jumpHoverWait > 0 then return end
   G.jumpHoverWait = 0.1
-  local on = G.jumpSegN > 0 and canvas and canvas:IsMouseOver() and not drag and not G.lasso
+  local on = G.jumpSegN > 0 and G.MapHoverOK() and not drag and not G.lasso
     and not (G.roadMode or G.wallMode) and select(3, G.JumpAtCursor()) or nil
   local owned = GameTooltip:IsShown() and GameTooltip:GetOwner() == frame
   if on and GameTooltip:IsShown() and not owned then return end -- (another tooltip, an icon's, has it)
@@ -5398,6 +5398,46 @@ function G.ShowAvoidedTip(z)
   end
   GameTooltip:Show()
 end
+-- Whether the map is the topmost thing under the mouse (1.4.11, Kooki3z: "can we make sure this tool tip for elites and
+-- enemy factions don't show on top of any popups?"): the frame the game gives the mouse to is our map's (its window or
+-- a frame in it), or in world-map mode the world map's, and no popup of ours (ns.popups: every ns.Window and each one
+-- registered, the quest info panel) on the way up from it; or nothing that takes the mouse is there (the 3D world under
+-- a click-through map). Any other window over that spot (a popup, Options, the game's bags or quest log) covers it, and
+-- the map's hover labels (G.MapHoverOK) stay hidden there. GameTooltip is the game's, at TOOLTIP strata over every
+-- window, so no strata keeps it under a popup: it's not shown there at all.
+function G.MouseFocusFrame()
+  local foci = rawget(_G, "GetMouseFoci")
+  if foci then
+    local ok, list = pcall(foci)
+    return ok and type(list) == "table" and list[1] or nil
+  end
+  local one = rawget(_G, "GetMouseFocus")
+  if one then
+    local ok, f = pcall(one)
+    return ok and f or nil
+  end
+  return nil
+end
+function G.MouseOnMapTop()
+  local f = G.MouseFocusFrame()
+  if type(f) ~= "table" or f == rawget(_G, "WorldFrame") then return true end
+  local wm = G.WorldMapHosted and G.WorldMapHosted() and rawget(_G, "WorldMapFrame") or nil
+  local qp = ns.QuestPanel and ns.QuestPanel.frame
+  local popups = ns.popups or {}
+  local n = 0
+  while type(f) == "table" and n < 60 do
+    if popups[f] or (qp and f == qp) then return false end
+    if f == frame or (wm and f == wm) then return true end
+    if not f.GetParent then return false end
+    f, n = f:GetParent(), n + 1
+  end
+  return false
+end
+-- Whether the map's hover labels may show under the mouse: on the map's canvas, with the map the topmost thing there
+-- (G.MouseOnMapTop). The route's swims and jumps, the enemy towns' and elite areas', the quest areas' and the zone's.
+function G.MapHoverOK()
+  return canvas ~= nil and canvas:IsMouseOver() and G.MouseOnMapTop()
+end
 -- Whether the mouse is on one of the frames of our map's HUD (its buttons and panels over the map), not the map.
 function G.MouseOnHud()
   local hud = G.hudLayer
@@ -5429,7 +5469,7 @@ function G.EnemyAreaHover(dt)
     G.enemyTip = nil
     return
   end
-  local z = G.avoidedUsed > 0 and canvas and canvas:IsMouseOver() and not drag and not G.lasso
+  local z = G.avoidedUsed > 0 and G.MapHoverOK() and not drag and not G.lasso
     and not (G.roadMode or G.wallMode) and not G.MinimapMode() and not G.SwimAtCursor() and not G.JumpAtCursor()
     and not G.MouseOnHud() and G.AvoidedAt() or nil
   local owned = GameTooltip:IsShown() and GameTooltip:GetOwner() == frame
@@ -20726,7 +20766,7 @@ function G.AreaTooltip(dt)
   -- controller to pan map to show tooltips based on crosshair like this?")
   local P = ns.Pad
   local pad = P and P.used and P.marksOn and canvas and not canvas:IsMouseOver() and not (P.MenuOpen and P.MenuOpen())
-  local over = canvas and (canvas:IsMouseOver() or pad) and not drag and ns.Layers and G.QuestAreasOn()
+  local over = canvas and (G.MapHoverOK() or pad) and not drag and ns.Layers and G.QuestAreasOn()
     and not (G.roadMode or G.wallMode) -- (the road tools: the roads' heights instead, G.RoadHover)
   local owned = GameTooltip:IsShown() and GameTooltip:GetOwner() == frame
   if over and GameTooltip:IsShown() and not owned then return end -- another tooltip (an icon) has it
@@ -26353,7 +26393,8 @@ function G.UpdateZoneHover()
   if not label then return end
   local m = browse and ns.Maps and ns.Maps[browse]
   local seam = not browse and view.artOnly and not G.Held()
-  local over = (seam or m and (m.type == 2 or m.worldFrames)) and frame:IsMouseOver() and not drag and not G.lasso
+  local over = (seam or m and (m.type == 2 or m.worldFrames)) and frame:IsMouseOver() and G.MouseOnMapTop()
+    and not drag and not G.lasso
   if not over then
     if hoverZone then label:Hide() end
     hoverZone, highlight = nil, nil
