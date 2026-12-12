@@ -248,7 +248,7 @@ local function Tip(frame, title, text)
 end
 
 local function Button(f, text, w)
-  local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  local b = ns.UI.NewButton(f)
   b:SetSize(w, 22)
   b:SetText(text)
   if ns.Import and ns.Import.FitButton then ns.Import.FitButton(b, w) end

@@ -519,21 +519,9 @@ local function SvOfferText(o)
   line4:SetText("")
   for _, row in ipairs(rows) do row:Hide() end
   if not svBtn then
-    -- (the first-run setup's own button, its gold look and the forward one's as its Next: Setup.lua's S.GoldButton,
-    -- as wide as its text in each language, 22 high; Kooki3z 2026-12-03, "make it the same button theme we use for
-    -- setup". Without it, the game's)
-    local St, b = ns.Setup, nil
-    if St and St.GoldButton then
-      local ok, gb = pcall(St.GoldButton, dir, L["Play"], function() A.SvPlay() end, true)
-      if ok then b = gb end
-    end
-    if not b then
-      local ok, gb = pcall(CreateFrame, "Button", nil, dir, "UIPanelButtonTemplate")
-      b = ok and gb or CreateFrame("Button", nil, dir)
-      b:SetSize(90, 22)
-      b:SetText(L["Play"])
-      b:SetScript("OnClick", function() A.SvPlay() end)
-    end
+    -- (the standard gold button, the forward one's look as the setup's Next: Buttons.lua's UI.GoldButton, as wide as
+    -- its text in each language, 22 high; Kooki3z 2026-12-03, "make it the same button theme we use for setup")
+    local b = ns.UI.GoldButton(dir, L["Play"], function() A.SvPlay() end, true)
     b.agpsLabel = L["Play"]
     b:SetPoint("TOPLEFT", line2, "BOTTOMLEFT", 0, -4)
     svBtn = b

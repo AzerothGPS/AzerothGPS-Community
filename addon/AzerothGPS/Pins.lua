@@ -360,7 +360,7 @@ end
 local dlg
 P.selected, P.top = 1, 0 -- the icon picked (kept for the next pin), the grid's first row
 local function Button(parent, text, w)
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  local b = ns.UI.NewButton(parent)
   b:SetSize(w, 22)
   b:SetText(text)
   return b

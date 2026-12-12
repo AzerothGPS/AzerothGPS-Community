@@ -4669,7 +4669,7 @@ function G.AskJump(info, x, y)
   for k, it in ipairs(items) do
     local b = ask.buttons[k]
     if not b then
-      b = CreateFrame("Button", nil, ask, "UIPanelButtonTemplate")
+      b = ns.UI.NewButton(ask)
       b:SetSize(120, 20)
       b:SetScript("OnClick", function(self)
         ask:Hide()
@@ -20593,7 +20593,7 @@ end
 local removeAsk
 function G.AskRemove(pin)
   if not removeAsk then
-    removeAsk = CreateFrame("Button", nil, keepLayer, "UIPanelButtonTemplate")
+    removeAsk = ns.UI.NewButton(keepLayer)
     G.removeAsk = removeAsk -- (Pad.lua: A presses it, B lets it go)
     removeAsk:SetSize(76, 20)
     removeAsk:SetText(L["Remove?"])
@@ -20681,7 +20681,7 @@ function G.AskCreatePin(dxUI, dyUI)
   if not level then return false end
   if removeAsk then removeAsk:Hide() end
   if not createAsk then
-    createAsk = CreateFrame("Button", nil, keepLayer, "UIPanelButtonTemplate")
+    createAsk = ns.UI.NewButton(keepLayer)
     createAsk:SetSize(90, 20)
     createAsk:SetText(L["Create Pin"])
     createAsk:SetWidth(math.max(90, (createAsk:GetTextWidth() or 0) + 20))
@@ -21740,8 +21740,9 @@ function G.MakeRouteHere()
   local bf = type(df) == "table" and df.BackFrame
   local back = type(bf) == "table" and bf.BackButton
   if not back then return nil end
-  local ok, b = pcall(CreateFrame, "Button", "AzerothGPSRouteHereButton", bf, "UIPanelButtonTemplate")
-  if not ok or not b then return nil end
+  local b = ns.UI.NewButton(bf, "AzerothGPSRouteHereButton") -- (the standard gold look, Buttons.lua)
+  if not b then return nil end
+
   b:SetText(L["Route Here"])
   local fs = b.GetFontString and b:GetFontString()
   b:SetSize(math.max(90, ((fs and fs:GetStringWidth()) or 70) + 24), (back.GetHeight and back:GetHeight()) or 22)
@@ -23245,11 +23246,13 @@ function G.Init()
   local ibg = import:CreateTexture(nil, "BACKGROUND")
   ibg:SetAllPoints()
   ibg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-  local iicon = import:CreateTexture(nil, "ARTWORK")
-  iicon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up")
-  iicon:SetSize(18, 18)
-  iicon:SetPoint("CENTER")
+  -- (its "+": the standard +/- glyph, Buttons.lua, yellow and white under the mouse, on the map buttons' round plate)
+  local iicon = import:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
+  iicon:SetPoint("CENTER", 0, 1)
+  iicon:SetText("+")
+  ns.UI.SkinSign(import, iicon)
   import:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
   G.TakeRightClick(import, "import")
   import:SetScript("OnClick", function(self, mouse)
     if mouse == "RightButton" then return G.MenuRightClick("import", self) end
@@ -25328,7 +25331,7 @@ function G.Init()
   crossV:SetSize(2, 18)
   crossV:SetPoint("CENTER")
   G.CrossHair = function() return crossH, crossV end -- (the tests: where it shows, G.NoMapCanvasXf)
-  routeBtn = CreateFrame("Button", nil, top, "UIPanelButtonTemplate")
+  routeBtn = ns.UI.NewButton(top)
   G.confirmRouteBtn = routeBtn -- (a controller's Select presses it while it shows: Pad.ClickAt)
   routeBtn:SetSize(128, 22)
   routeBtn:SetPoint("BOTTOM", 0, 22)
@@ -25614,7 +25617,15 @@ function G.Init()
   navPanel:HookScript("OnSizeChanged", function()
     if G.NavFixed() then G.NavRefitSoon() end
   end)
-  local toggle = SmallBox(detach, "-") -- (left of the lock while it shows: G.UpdateNavPanel)
+  -- (the steps' "-" / "+" and the "+" for all of them: the standard +/-, Buttons.lua, no box)
+  local function SignBox(anchor, text)
+    local b = ns.UI.SignButton(navPanel, text, 16, 16)
+    b:SetPoint("RIGHT", anchor, "LEFT", -2, 0)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:Hide()
+    return b
+  end
+  local toggle = SignBox(detach, "-") -- (left of the lock while it shows: G.UpdateNavPanel)
   toggle:SetScript("OnClick", function()
     local st = S()
     if st.stepsCollapsed then st.stepsCollapsed = false -- "+": back to the next few
@@ -25629,7 +25640,8 @@ function G.Init()
     GameTooltip:Show()
   end)
   G.stepsToggle = toggle
-  local more = SmallBox(toggle, "+")
+  local more = SignBox(toggle, "+")
+
   more:SetScript("OnClick", function()
     S().stepsAll, S().stepsCollapsed = true, false
     elapsed = 1
@@ -25674,12 +25686,8 @@ function G.Init()
   fl.bar:SetSize(30, 74)
   fl.bar:SetPoint("TOPLEFT", 8, -8)
   fl.bar:Hide()
-  local function FloorButton(text, tip, up)
-    local ok, b = pcall(CreateFrame, "Button", nil, fl.bar, "UIPanelButtonTemplate")
-    if not ok then b = CreateFrame("Button", nil, fl.bar) end
-    b:SetSize(28, 24)
-    b:SetText(text)
-    b:SetScript("OnClick", function() G.FloorStep(up) end)
+  local function FloorButton(text, tip, up) -- (the standard +/-, Buttons.lua: yellow, white under the mouse)
+    local b = ns.UI.SignButton(fl.bar, text, 28, 24, function() G.FloorStep(up) end, "GameFontNormalHuge")
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:SetText(tip, 1, 1, 1)

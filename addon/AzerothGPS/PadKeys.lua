@@ -644,7 +644,15 @@ end
 function K.ShowButton()
   local b = K.btn
   local P = Pad()
+  -- (the standard buttons lit as under the mouse while in focus, Buttons.lua's SetFocused: gold brighter, +/- white)
+  local lit = (b and b.IsShown and b:IsShown() and not K.open) and b or nil
+  if K.lit ~= lit then
+    if K.lit and K.lit.SetFocused then K.lit:SetFocused(false) end
+    if lit and lit.SetFocused then lit:SetFocused(true) end
+    K.lit = lit
+  end
   if not b or not (b.IsShown and b:IsShown()) or K.open then
+
     if mark then mark:Hide() end
     return
   end

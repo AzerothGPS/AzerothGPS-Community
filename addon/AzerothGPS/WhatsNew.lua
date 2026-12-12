@@ -138,19 +138,11 @@ local function Check(parent, key, label, tip, enabled)
   end
   return cb
 end
--- A button in the setup's gold-outline look (Setup.lua's S.GoldButton, as the newer windows'); the game's where it's
--- missing.
+-- A button in the standard gold-outline look (Buttons.lua's UI.GoldButton, the setup's and the newer windows').
 local function Button(parent, label, onClick)
-  local S = ns.Setup
-  if S and S.GoldButton then return S.GoldButton(parent, label, onClick) end
-  local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-  if not ok or not b then b = CreateFrame("Button", nil, parent) end
-  b:SetHeight(22)
-  b:SetText(label)
-  b:SetWidth(math.max(90, (b.GetTextWidth and b:GetTextWidth() or 0) + 24))
-  b:SetScript("OnClick", onClick)
-  return b
+  return ns.UI.GoldButton(parent, label, onClick)
 end
+
 -- The content in `parent`, from (x, y) (TOPLEFT offsets) `w` wide: { frame, controls, reset }. Item 37 (Kooki3z's
 -- screenshot on 3c85cf49): the line, the picture centered under it in a gold edge and a soft glow (color textures,
 -- no game art), the settings one centered block under it (the heading, then the options; none when W.SETTINGS is

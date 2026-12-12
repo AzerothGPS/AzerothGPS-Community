@@ -72,8 +72,7 @@ function F.Window()
     f.lines[#f.lines + 1] = { q, a }
   end
   child:SetHeight(math.max(10, y))
-  local ok, b = pcall(CreateFrame, "Button", nil, f, "UIPanelButtonTemplate")
-  if not ok or not b then b = CreateFrame("Button", nil, f) end
+  local b = ns.UI.NewButton(f)
   b:SetHeight(22)
   b:SetText(L["Close"])
   b:SetWidth(math.max(90, (b.GetTextWidth and b:GetTextWidth() or 0) + 24))
