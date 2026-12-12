@@ -102,6 +102,7 @@ DungeonFix.lua
 Nav.lua
 BakedWalks.lua
 Turns.lua
+InsideFade.lua
 CityGrid.lua
 WorldGrid.lua
 WorldHPA.lua

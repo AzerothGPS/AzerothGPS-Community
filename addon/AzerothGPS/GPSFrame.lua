@@ -5019,6 +5019,22 @@ function G.FloorFade(route, part, i, pz)
   end
   return G.PartFloorFade(part, i, pz)
 end
+-- Inside and outside (1.4.11, InsideFade.lua): stretch `i` of `route`'s `part` at InsideFade's ALPHA on the other side
+-- of an entrance from the player, `a` (its floor's alpha, G.FloorFade) otherwise; the lower of the two, never both
+-- (a stretch a floor off and outside is half, not a quarter). Its place a lookup kept with the route's points.
+function G.SideFade(route, part, i, a)
+  local IF = ns.InsideFade
+  if not IF then return a end
+  local s = IF.PartAlpha(route, part, i)
+  return s < a and s or a
+end
+-- The player's side and the places worked out so far, for a redraw's "nothing changed" key (the minimap's).
+function G.SideFadeKey()
+  local IF = ns.InsideFade
+  if not IF then return 0 end
+  IF.Update()
+  return IF.gen
+end
 -- (asked 2026-10-06: a route that doesn't change isn't drawn again) a line whose ends moved less than this (UI units)
 -- since it was placed is left where it is: the game calls that place lines are most of a redraw's line work, and a
 -- still map's lines are the same every redraw. G.lineMoves counts the lines placed (the tests).
@@ -6750,7 +6766,7 @@ local function DrawPois(pois, zoom)
       b.node = p.node -- (a herb's or ore's: its own opacity, G.NodeAlpha)
       b:SetAlpha((p.dim and 0.35 or 1) * G.CenterFade(p[2], p[3]) -- (the center map: faded to its edge)
         * (p.node and G.NodeAlpha(p.node) or 1)
-        * (p.cave and ns.Layers.CAVE_NODE_ALPHA or 1)) -- (a herb or ore down in a cave: Layers' Lay.NodeInCave)
+        * (p.node and ns.Layers.CaveNodeAlpha(p.cave) or 1)) -- (a herb or ore by its side of a cave's mouth: Layers')
       b.icon:SetShown(not p.under) -- (a dock under a stop: the stop's marker over it, its timer still under)
       b:ClearAllPoints()
       b.spreadX, b.spreadY = p[2], p[3] -- (its true spot: IconSpread moves it from there when icons overlap)
@@ -7861,7 +7877,7 @@ function G.UpdateMinimapRoute(force)
       and math.abs(mm.px - px) < step and math.abs(mm.py - py) < step and math.abs(mm.facing - facing) < 0.005
       and mm.square == square and mm.level == level and mm.paused == paused and mm.slope == G.SlopeShadeOn()
       and mm.col == G.MinimapRouteColor(N.dest)
-      and mm.floor == G.FloorFadeKey(level) then
+      and mm.floor == G.FloorFadeKey(level) and mm.side == G.SideFadeKey() then
     return mm.used -- (nothing it shows changed)
   end
   local t0 = ns.PerfStart and ns.PerfStart()
@@ -7870,6 +7886,7 @@ function G.UpdateMinimapRoute(force)
   mm.col = G.MinimapRouteColor(N.dest)
   local floorKey = G.FloorFadeKey(level) -- (the player's floor: the route's stretches faded by theirs, G.FloorFade)
   mm.floor = floorKey
+  mm.side = G.SideFadeKey() -- (and by the player's side of an entrance, G.SideFade)
   mm.draws = mm.draws + 1
   local rad = width / 2 - 1
   local n = 0
@@ -7973,7 +7990,7 @@ function G.UpdateMinimapRoute(force)
     -- (a small drop, under Router.JUMP_CALLOUT_YD: drawn as the walk, no coil; Router.JumpCalledOut)
     local R = ns.Router
     if kind == R.KIND_DROP and part and not R.JumpCalledOut(part.pts, part.kinds, i) then kind = R.KIND_OFFROAD end
-    floorA = floorKey and G.FloorFade(r, part, i, floorKey) or 1
+    floorA = G.SideFade(r, part, i, floorKey and G.FloorFade(r, part, i, floorKey) or 1)
     -- (the other faction's territory: red, Nav.HostileSpans; asked 2026-11-14, on the minimap square too)
     -- (and the swims: wavy, Nav.SwimSpans)
     if N.HostileSpans(part, i) or N.SwimSpans(part, i) then
@@ -8051,8 +8068,8 @@ function G.MinimapIconList(px, py, cont, reach)
     -- (the game's minimap: Questie's own "?" there, ours left out with it loaded, Layers.QuestieTurnIns)
     for _, m in ipairs(L.Marks(cont, px, py, reach, { Geo.PlayerMap() }, level, nil, nil, "minimap")) do
       add(m[1], m[2], m[3], L.ICON and L.ICON.objectiveFallback, (m[6] or 14) * G.MINIMAP_ICON_SIZE / 16, m[7], m[8], m[9],
-        m[16] and G.NodeAlpha(m[16]) * (m[17] and L.CAVE_NODE_ALPHA or 1) or nil, m[4], m[14]) -- (a herb's or ore's:
-        -- its opacity, G.NodeAlpha; half that down in a cave, Layers' Lay.NodeInCave)
+        m[16] and G.NodeAlpha(m[16]) * L.CaveNodeAlpha(m[17]) or nil, m[4], m[14]) -- (a herb's or ore's: its
+        -- opacity, G.NodeAlpha; half that on the other side of a cave's mouth from the player, Layers' Lay.CaveNodeAlpha)
     end
   end
   if st.showCustomPins ~= false and ns.Pins and ns.db then
@@ -13807,6 +13824,7 @@ function G.Update()
   G.ApplyHud() -- (the HUD over the map's icons: a Minimap moved up since, now and then)
   local px, py, cont, pz = Geo.PlayerWorld()
   if px then pcall(G.AutoFollowCheck, px, py, cont) end
+  if ns.InsideFade then ns.InsideFade.Update() end -- (the player's side of an entrance, before the route and the nodes)
   -- In a dungeon the game hides the player's position: its map still (the art, the usual way
   -- through, the bosses), without them on it and without a route from where they stand.
   local hidden
@@ -14511,6 +14529,7 @@ function G.Update()
     local legTop
     -- (each stretch's alpha by its floor, G.FloorFade: set for each stretch below; the player's floor once a redraw)
     local floorA, floorKeys = 1, {}
+    if ns.InsideFade then ns.InsideFade.Update() end -- (the player's side of an entrance: G.SideFade's)
     local function DrawLeg(ax, ay, bx, by, col, width, dotted, partCont, swim, jump)
       local under = partCont and partCont ~= shown and ns.CityLevels and ns.CityLevels[partCont]
       if under and not under.instance and not ns.CityLevels[shown] then
@@ -14580,7 +14599,7 @@ function G.Update()
         fk = G.FloorFadeKey(partCont) or false
         floorKeys[partCont] = fk
       end
-      floorA = fk and G.FloorFade(route, part, i, fk) or 1
+      floorA = G.SideFade(route, part, i, fk and G.FloorFade(route, part, i, fk) or 1)
       local col, width, dotted = G.RouteLegLook(look, color(stop, kind, style[1]), style[2],
         style[3] and not (kind == 1 and G.WalksSolid()), kind, mid,
         multi, not (stops[stop] and stops[stop].corpse), stop)
