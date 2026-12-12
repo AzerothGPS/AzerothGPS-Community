@@ -157,7 +157,9 @@ end
 S.MINIMAL_ON = { "layerRoute", "layerStops" }
 S.MINIMAL_OFF = { "heightProfile", "floorPicker", "showAvoided", "poiTaxi", "layerDocks", "layerInstances",
   "showDungeonPaths", "layerCaves", "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerNpcs", "layerMailboxes",
-  "showCustomPins", "otherAddonPins", "showParty", "layerQuests", "layerQuestAreas", "layerHerbs", "layerOre" }
+  "showCustomPins", "otherAddonPins", "layerQuests", "layerQuestAreas", "layerHerbs", "layerOre" }
+-- (left as they are by Minimal, Kooki3z the same day: "keep Party members ON in Minimal")
+S.MINIMAL_LEAVE = { party = "showParty" }
 -- (and Options > Map's "Show the crosshair and Confirm Route button" off, Kooki3z the same day)
 S.MINIMAL_ALSO_OFF = { "showCrosshair" }
 -- Minimal's layers: on (only the route and the stops) or, `false`, as they were when the setup opened (S.before).
@@ -184,7 +186,7 @@ function S.MinimalLayers()
   if not (G and G.MAP_LAYERS and G.LayerSet) then return true end
   for _, e in ipairs(G.MAP_LAYERS) do
     local want = e.id == "route" or e.id == "stops"
-    if G.LayerSet(e.id) ~= want then return false end
+    if not S.MINIMAL_LEAVE[e.id] and G.LayerSet(e.id) ~= want then return false end
   end
   return true
 end
@@ -202,8 +204,14 @@ function S.MatchPreset()
   end
   return nil
 end
--- The preset lit: the one picked, else Recommended (nothing applied until it's picked or the page is left: S.Go).
-function S.PresetValue() return S.preset or "recommended" end
+-- The preset lit: the one picked, else Recommended (nothing applied until it's picked or the page is left: S.Go). A
+-- player already on the game's world map whose settings are neither's: none lit, and Next changes nothing (Kooki3z:
+-- Recommended by itself "only if they haven't set to use the in game map already"; S.noDefault, taken as it opens).
+function S.PresetValue()
+  if S.preset then return S.preset end
+  if S.noDefault then return nil end
+  return "recommended"
+end
 function S.SetPreset(preset)
   local st = GPS()
   local rm, wm, dm = S.PresetValues(preset)
@@ -1013,6 +1021,7 @@ function S.Open()
   if db and ns.WhatsNew then db.whatsNewSeen = ns.WhatsNew.VERSION end
   -- (the first page's card lit as the settings are: Run Setup Again on a player's own; none of them, Recommended lit)
   S.preset = not S.only and S.MatchPreset() or nil
+  S.noDefault = not S.only and not S.preset and GPS().useWorldMap == true or nil
   S.pages = S.Pages()
   S.open = true
   local f = S.Window()
@@ -1033,7 +1042,7 @@ function S.Close(keep)
   if not S.open then return false end
   S.LeavePage()
   S.open = false
-  S.preset = nil
+  S.preset, S.noDefault = nil, nil
   if not keep and S.before then
     local st = GPS()
     local W = ns.WhatsNew
@@ -1092,7 +1101,7 @@ function S.Go(dir)
   if not S.open then return false end
   -- (left forward with no card picked on the first page: the one lit, Recommended, is what's set)
   local page = S.pages[S.at or 1]
-  if dir > 0 and page and page.id == "preset" and not S.preset then S.SetPreset(S.PresetValue()) end
+  if dir > 0 and page and page.id == "preset" and not S.preset and S.PresetValue() then S.SetPreset(S.PresetValue()) end
   local i = (S.at or 1) + dir
   if i > #S.pages then return S.Close(true) end
   if i < 1 then return false end

@@ -128,8 +128,8 @@ def test_a_player_updating_never_gets_it_by_itself_and_run_by_hand_it_shows_thei
     _redraw(lua, ns)
     assert S.tipPanel is None or not S.tipPanel._shown
     click = lua.globals().AGPS_CLICK
-    # (1.4.11: their settings are neither: Recommended lit, nothing changed until it's picked or left)
-    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True] and S.preset is None
+    # (1.4.11: their settings are neither, on the game's world map already: none lit, nothing changed until a pick)
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, False] and S.preset is None
     assert st.useWorldMap is True
     _full(lua, ns)
     st.useWorldMap = True  # (Recommended put the map window in; theirs again, to see it lit on its page)
@@ -1129,7 +1129,8 @@ def test_skip_after_a_preset_puts_everything_back(preset):
     assert was == (True, True, True, True, False)
     for leave in ("skip", "close", "reload"):
         S.Open()
-        assert S.preset is None and _cards(ns)[1].lit._shown  # (neither: Recommended lit, nothing applied)
+        # (neither, on the world map already: none lit, nothing applied)
+        assert S.preset is None and not any(b.lit._shown for b in _cards(ns))
         assert _dir(st) == was
         click(_cards(ns)[PRESET_CARD[preset]])
         n = 3 if preset == "minimal" else 5  # (Minimal: the arrow off, which panels were shown kept for later)
@@ -1146,17 +1147,49 @@ def test_skip_after_a_preset_puts_everything_back(preset):
         assert S.Shown() is False and _dir(st) == was, leave
 
 
+MISMATCHED = 'AzerothGPSDB = { settings = { gps = { size = 400, arrowShown = false } }, chars = {} }'
+
+
 def test_next_on_the_first_page_with_nothing_picked_sets_recommended():
-    lua, ns = _start(saved=UPGRADE)
+    # (settings neither card's, the GPS map window: Recommended lit, set by Next)
+    lua, ns = _start(saved=MISMATCHED)
     S = ns.Setup
     st = ns.settings.gps
     S.Open()
-    assert S.preset is None and st.useWorldMap is True and st.replaceMinimap is not True  # (nothing changed yet)
+    assert S.preset is None and st.useWorldMap is not True and st.replaceMinimap is not True  # (nothing changed yet)
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, True]
     lua.globals().AGPS_CLICK(S.window.next)
     assert S.preset == "recommended" and _dir(st) == PRESETS["recommended"][0]
     assert str(S.pages[S.at].id) == "minimap" and str(S.window.step._text) == "Step 2 of 11"
     S.Close(True)
     assert st.useWorldMap is False and st.replaceMinimap is True
+
+
+def test_a_world_map_player_s_next_with_nothing_picked_changes_nothing():
+    # (Kooki3z: Recommended by itself "only if they haven't set to use the in game map already")
+    lua, ns = _start(saved=UPGRADE)
+    S = ns.Setup
+    st = ns.settings.gps
+    click = lua.globals().AGPS_CLICK
+    keys = [str(k) for k in S.KEYS.values()]
+    was = {k: st[k] for k in keys}
+    S.Open()
+    f = S.window
+    assert S.preset is None and S.PresetValue() is None and st.useWorldMap is True
+    assert [bool(b.lit._shown) for b in _cards(ns)] == [False, False]
+    assert [str(p.id) for p in S.pages.values()] == ["preset", "volunteers", "done"]
+    click(f.next)
+    assert S.preset is None and str(S.pages[S.at].id) == "volunteers" and {k: st[k] for k in keys} == was
+    click(f.next)
+    click(f.next)  # (Done)
+    assert S.Shown() is False and {k: st[k] for k in keys} == was
+    assert st.useWorldMap is True and st.replaceMinimap is not True
+    # (a pick still works: Recommended's pages, then back to none lit at the next open)
+    S.Open()
+    click(_cards(ns)[1])
+    assert S.preset == "recommended" and len(S.pages) == 11 and st.replaceMinimap is True
+    S.Close(False)
+    assert {k: st[k] for k in keys} == was
 
 
 def test_minimal_with_the_game_s_controller_ui_uses_the_map_window_and_says_so():
@@ -1226,7 +1259,10 @@ def test_minimal_s_layer_keys_are_every_map_layer_and_skip_puts_them_back():
     S, G = ns.Setup, ns.GPS
     keys = [str(e.key) for e in G.MAP_LAYERS.values()]
     mine = [str(k) for k in S.MINIMAL_ON.values()] + [str(k) for k in S.MINIMAL_OFF.values()]
-    assert sorted(keys) == sorted(mine) and len(mine) == len(set(mine))  # (every layer, kept the same as Map Layers')
+    leave = {str(k): str(v) for k, v in S.MINIMAL_LEAVE.items()}
+    assert leave == {"party": "showParty"} and "floorPicker" in mine  # (Kooki3z: Party members kept, Floor picker off)
+    # (every layer, kept the same as Map Layers')
+    assert sorted(keys) == sorted(mine + list(leave.values())) and len(mine) == len(set(mine))
     assert set(mine) | {"showCrosshair"} <= {str(k) for k in S.KEYS.values()}  # (put back by Skip, X, Escape, /reload)
     assert [str(k) for k in S.MINIMAL_ALSO_OFF.values()] == ["showCrosshair"]
 
@@ -1241,7 +1277,7 @@ def test_minimal_leaves_only_the_route_and_stops_and_the_minimap_route():
     S.Open()
     click(_cards(ns)[0])
     on = _layers(ns)
-    assert {k for k, v in on.items() if v} == {"route", "stops"}
+    assert {k for k, v in on.items() if v} == {"route", "stops", "party"}  # (Party members left on)
     assert st.minimapRoute is not False and st.layerMailboxes is False  # (the game's minimap keeps its route line)
     assert st.showCrosshair is False  # (no crosshair or Confirm Route button while looking around the map)
     assert S.MatchPreset() == "minimal"
@@ -1250,18 +1286,22 @@ def test_minimal_leaves_only_the_route_and_stops_and_the_minimap_route():
     assert _layers(ns) == before and S.preset == "recommended"
     click(_cards(ns)[0])
     S.Close(True)
-    assert {k for k, v in _layers(ns).items() if v} == {"route", "stops"}
+    assert {k for k, v in _layers(ns).items() if v} == {"route", "stops", "party"}
     # (Run Setup Again: Minimal lit only with its layers off)
     S.Open()
     assert S.preset == "minimal"
     S.Close(False)
     st.layerHerbs = True
     S.Open()
-    assert S.preset is None and _cards(ns)[1].lit._shown
+    assert S.preset is None and not any(b.lit._shown for b in _cards(ns))  # (on the world map: none lit)
     S.Close(False)
     st.layerHerbs, st.showCrosshair = False, True  # (the crosshair back on: not Minimal's either)
     S.Open()
     assert S.preset is None
+    S.Close(False)
+    st.showCrosshair, st.showParty = False, False  # (Party members off: still Minimal's, as the player left it)
+    S.Open()
+    assert S.preset == "minimal"
     S.Close(False)
 
 
@@ -1277,7 +1317,7 @@ def test_switching_back_from_minimal_keeps_a_player_s_own_layers():
     for leave in ("recommended", "skip", "close", "reload"):
         S.Open()
         click(_cards(ns)[0])
-        assert {k for k, v in _layers(ns).items() if v} == {"route", "stops"}
+        assert {k for k, v in _layers(ns).items() if v} == {"route", "stops", "party"}
         if leave == "recommended":
             click(_cards(ns)[1])
             assert _layers(ns) == before
