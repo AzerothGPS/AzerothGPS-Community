@@ -3573,17 +3573,17 @@ local function BuildWindow()
   -- item 170: the step you're on alone, as before. GuideAhead.lua)
   header(L["Leveling guides"])
   -- (1.4.10, issue #1157: which guide the route follows, one at a time; the map menu's guide buttons are the same
-  -- choice. Per character: GuidePicker.lua. The guides loaded as the window is made, and Off)
+  -- choice. 1.4.11: worded as the setup's Leveling guides page, Kooki3z "wording here is confusing". Per character: GuidePicker.lua. The guides loaded as the window is made, and Off)
   Key("guidePick")
   do
     local GP = ns.GuidePicker
     local opts = {}
     for _, mod in ipairs(GP and GP.Loaded() or {}) do
       opts[#opts + 1] = { value = mod, text = GP.NAMES[mod],
-        tip = Format(L["Each step of your %s guide becomes the route's next stop. The other guides are turned off."], GP.NAMES[mod]) }
+        tip = Format(L["Each step of your %s guide gets a route as soon as you reach it. The other guides are turned off."], GP.NAMES[mod]) }
     end
-    opts[#opts + 1] = { value = "off", text = L["Off (no guide)"],
-      tip = L["No guide steps in the route. The guide buttons on the map menu turn one on."] }
+    opts[#opts + 1] = { value = "off", text = L["Only when I click"],
+      tip = L["Nothing routes on its own. Click a guide's button in the map menu (like RestedXP Route) to route its steps, and again to stop."] }
     Choice(L["Route follows this guide"], opts, function() return GP and GP.Get() or "off" end,
       function(v) if GP then GP.Set(v) end end)
   end
