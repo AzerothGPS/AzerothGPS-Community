@@ -2072,7 +2072,10 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
     end
     -- a city's other places, once a guard there has been talked to (not a stop until a
     -- guard is asked for it)
-    for _, p in ipairs(Lay.RevealedPlaces(cont)) do
+    local places = Lay.RevealedPlaces(cont)
+    -- (and the towns' banks: no guard there to ask, so always, with the layer; Lay.TownBanks)
+    for _, b in ipairs(Lay.TownBanks(cont)) do places[#places + 1] = b end
+    for _, p in ipairs(places) do
       local dup = p.cont ~= cont and p.cont ~= level -- (down in a city, the player elsewhere)
       for _, c in ipairs(saved) do
         if c[3] == p[3] or (c[1] - p[1]) ^ 2 + (c[2] - p[2]) ^ 2 <= Lay.CITY_SAME_YD ^ 2 then dup = true break end
@@ -2197,6 +2200,18 @@ function Lay.PlaceLabel(name)
   return before and (shown .. ", " .. before) or shown
 end
 
+-- The towns' banks (ns.TownBanks) on `cont` this character's side may use: each { x, y, name, cont, z, town, side }.
+function Lay.TownBanks(cont)
+  local out = {}
+  local mine = ns.Nav and ns.Nav.Faction and ns.Nav.Faction()
+  for _, b in ipairs(ns.TownBanks or {}) do
+    if (b.side == "B" or not mine or b.side == mine) and (cont == nil or Geo.Base(b.cont) == Geo.Base(cont)) then
+      out[#out + 1] = { b.x, b.y, b[1], cont = b.cont, z = b.z, town = b.town, side = b.side }
+    end
+  end
+  return out
+end
+
 function Lay.RevealedPlaces(cont)
   local db = ns.db
   local out = {}
@@ -2312,6 +2327,10 @@ function Lay.KnownPlaces(all)
     end
     local t = ns.TownPlaces and ns.TownPlaces[ui]
     for _, p in ipairs(t or {}) do add(p[1], t.town, p.x, p.y, t.cont, p.z, nil, ui, t.faction) end
+  end
+  -- (the towns' banks, their side's: shown without a guard, so found without one too)
+  for _, b in ipairs(Lay.TownBanks()) do
+    add(b[3], b.town, b[1], b[2], b.cont, b.z, nil, nil, b.side == "A" and "Alliance" or b.side == "H" and "Horde" or nil)
   end
   for lc, list in pairs(Lay.CityDB()) do
     for _, c in ipairs(list) do
@@ -2833,6 +2852,7 @@ function Lay.IsPlaceName(name)
     for _, c in pairs(ns.TownPlaces or {}) do
       for _, p in ipairs(c) do if type(p[1]) == "string" then t[p[1]:lower()] = true end end
     end
+    for _, b in ipairs(ns.TownBanks or {}) do t[b[1]:lower()] = true end
     Lay.placeNames = t
   end
   return Lay.placeNames[name:lower()] == true
