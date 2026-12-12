@@ -8,6 +8,7 @@ cooldown: the long way round. A spell lost mid-route works the route out again. 
 the one limit without a spell.)"""
 
 import math
+import os
 
 import pytest
 
@@ -55,9 +56,10 @@ def kinds(r):
 
 
 def drop_step(lua, ns, r):
-    """The route's drop maneuver (Turns) and its words now (Turns.NowText)."""
+    """The route's drop maneuver (Turns) and its words now (Turns.NowText). On the Barrens (cont 1), as a route's path
+    is: a bend asks Router.JunctionAt by it (the world grid's walk to the cliff bends; the Router's own is straight)."""
     path = lua.eval("""function(r)
-      local p = { pts = r.pts, kinds = r.kinds, cum = { 0 }, zs = {}, fz = {} }
+      local p = { pts = r.pts, kinds = r.kinds, cum = { 0 }, zs = {}, fz = {}, cont = 1 }
       for i = 1, #r.pts / 2 - 1 do
         p.cum[i + 1] = p.cum[i] + math.sqrt((r.pts[2 * i + 1] - r.pts[2 * i - 1]) ^ 2 + (r.pts[2 * i + 2] - r.pts[2 * i]) ^ 2)
       end
@@ -287,7 +289,9 @@ def test_the_full_health_option_is_gone_and_a_saved_one_cleared():
 TAURAJO_FM, BRACKENWALL = (-2380.7, -1882.7), (-3083.3, -2850.0)
 
 
-@pytest.mark.xfail(strict=True, reason="the ridge's climb and its far side's long steep slope stay closed (not the drop)")
+# (the world grid, the players' routing, crosses it: its own falls off the ridge, WorldGrid.FarDrops)
+@pytest.mark.xfail(os.environ.get("AGPS_TEST_WORLD_GRID") != "1", strict=True,
+                   reason="the Router's own: the ridge's climb and its far side's long steep slope stay closed (not the drop)")
 def test_the_barrens_ridge_is_crossed_with_slow_fall():
     from azerothgps.gameharness import start
 

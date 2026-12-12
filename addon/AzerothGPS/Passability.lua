@@ -425,7 +425,7 @@ function P.CliffSection(w, p)
   if math.abs(dz) > max then return nil end
   local ax, ay, bx, by = w[2 * p - 1], w[2 * p], w[2 * p + 1], w[2 * p + 2]
   -- (an avoided jump's top within reach of the section: a wall, both ways)
-  if P.jumpBans and ns.Nav and ns.Nav.JumpBannedAlong and ns.Nav.JumpBannedAlong(w.cont, ax, ay, bx, by) then return nil end
+  if P.jumpBans and ns.Nav and ns.Nav.JumpBannedAlong and ns.Nav.JumpBannedAlong(w.cont, ax, ay, bx, by, w) then return nil end
   local ex, ey = bx - ax, by - ay
   local L = math.sqrt(ex * ex + ey * ey)
   if L <= 0 then return nil end
@@ -1206,9 +1206,10 @@ end
 -- The biggest drop the straight leg from (x1, y1) to (x2, y2) goes down, walked that way: where it starts and ends
 -- along it (0..1) and how far it falls, or nil: a cliff wall crossed down its way (its `dz`; a yard either side of it)
 -- or a run of the ground's steep samples falling (CliffAlong's rule). For the routes' big drops (Router.MarkBigDrops,
--- FallSpells.lua). Remembered by the points, as CliffAlong.
-function P.FallAlong(cont, x1, y1, x2, y2)
-  local key = cont .. ":" .. x1 .. ":" .. y1 .. ":" .. x2 .. ":" .. y2
+-- FallSpells.lua). Remembered by the points, as CliffAlong. `wallsOnly`: the cliff walls alone, not the ground (the
+-- world grid's routes: its own drops off the ground are marked already, Router.Route).
+function P.FallAlong(cont, x1, y1, x2, y2, wallsOnly)
+  local key = cont .. ":" .. x1 .. ":" .. y1 .. ":" .. x2 .. ":" .. y2 .. (wallsOnly and ":w" or "")
   local v = fallMemo[key]
   if v ~= nil then
     if not v then return nil end
@@ -1246,7 +1247,7 @@ function P.FallAlong(cont, x1, y1, x2, y2)
     end
     -- (the ground's steep runs down)
     local g = ns.Terrain and ns.Terrain[cont]
-    if not (g and g.slack) and ns.Ground and ns.Ground.At then
+    if not wallsOnly and not (g and g.slack) and ns.Ground and ns.Ground.At then
       local n = math.max(1, math.ceil(len / P.CLIFF_SAMPLE))
       local rise = P.CLIFF_SLOPE * len / n
       local near = OverlayNear(cont, x1, y1, x2, y2)

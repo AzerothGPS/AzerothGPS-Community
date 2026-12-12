@@ -7204,7 +7204,14 @@ function R.Route(cont, sx, sy, tx, ty, opts)
     if got == "pending" or (type(got) == "table" and got.pending) then
       return R.GridWaiting(cont, sx, sy, tx, ty, opts)
     end
-    if type(got) == "table" then return got end
+    if type(got) == "table" then
+      -- (the player's own cliff walls crossed down: drops, as the Router's own routes mark them (RouteOwn), so the step
+      -- says to cast the fall spell and the arrow holds at the top. The grid crosses them within the safe drop
+      -- (WorldGrid.Costs' Passability.SetDropMax) but its pieces over them were plain walks: no jump, no cast)
+      local P = ns.Passability
+      if P and P.DrawnWalls and P.DrawnWalls(cont) then got = R.MarkBigDrops(cont, got, opts, (R.JumpDrops(opts)), true) end
+      return got
+    end
   end
   -- (1.4.0's city routing, being tested: the city's walk grid inside the six capitals, CityGrid.lua;
   -- only while its option is on. Not in a pcall: its search pauses in the background, as the Router's own)
@@ -7494,7 +7501,8 @@ function R.RouteOwn(cont, sx, sy, tx, ty, opts)
   r = R.BendRoundGuards(cont, R.Smooth(cont, r), sx, sy, tx, ty)
   -- (a cliff a straight leg crosses down: marked past the grids' drops, R.JumpDrops, within the Safe drop with no spell
   -- too; else past the player's own safe drop, a spell's)
-  return R.MarkBigDrops(cont, R.GuardsOverHighZones(cont, r, sx, sy, tx, ty, opts), opts, R.JumpDrops(opts))
+  -- (JumpDrops' first value only: its second, the drop limit, would be MarkBigDrops' `wallsOnly`)
+  return R.MarkBigDrops(cont, R.GuardsOverHighZones(cont, r, sx, sy, tx, ty, opts), opts, (R.JumpDrops(opts)))
 end
 
 -- A straight leg off-road down a cliff bigger than the player's own safe drop (taken with a spell for it, FallSpells:
@@ -7503,8 +7511,8 @@ end
 -- The cliff's top and foot from Passability.FallAlong. Nothing to do while the safe drop is the player's own.
 R.MARK_DROPS_DEPTH = 4
 -- `low`: the smallest drop marked (spell jumping's, R.JumpDrops: the plain ones past the grids' too); else the player's
--- own safe drop.
-function R.MarkBigDrops(cont, r, opts, low)
+-- own safe drop. `wallsOnly`: only the player's cliff walls crossed down (the world grid's routes, R.Route).
+function R.MarkBigDrops(cont, r, opts, low, wallsOnly)
   local N, P = ns.Nav, ns.Passability
   if not (r and r.pts and r.kinds and #r.pts >= 4 and N and N.PlainSafeDrop and P and P.FallAlong) then return r end
   local plain = low or N.PlainSafeDrop()
@@ -7520,7 +7528,7 @@ function R.MarkBigDrops(cont, r, opts, low)
   -- (each drop on a leg, not only its biggest: the biggest split off, then the stretches before and after it looked at
   -- the same way, MARK_DROPS_DEPTH deep: a trip down cliffs in a row, each its own jump and cast, spell jumping)
   local function Split(x1, y1, x2, y2, h2, depth)
-    local t0, t1, dz = P.FallAlong(cont, x1, y1, x2, y2)
+    local t0, t1, dz = P.FallAlong(cont, x1, y1, x2, y2, wallsOnly)
     if not (dz and dz > plain + 0.5 and dz <= maxDrop + 0.5) then
       Put(x2, y2, R.KIND_OFFROAD, h2)
       return

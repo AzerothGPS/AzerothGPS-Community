@@ -84,6 +84,8 @@ end
 -- LayoutRoads).
 function R.Changed()
   if ns.Passability and ns.Passability.RefreshWalls then ns.Passability.RefreshWalls() end
+  -- (and the world grid's walks found with the walls as they were: its cost key knows the tracks' count, not an edit)
+  if ns.WorldGrid and ns.WorldGrid.ForgetRoutes then ns.WorldGrid.ForgetRoutes() end
   if ns.GPS and ns.GPS.ClearEdges then ns.GPS.ClearEdges() end
   R.Apply()
 end
