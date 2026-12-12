@@ -13181,8 +13181,22 @@ function N.JumpBanned(cont, x, y, z)
   end
   return false
 end
--- ... any within reach of the stretch from (ax, ay) to (bx, by) (a cliff wall's section, Passability.CliffSection)
-function N.JumpBannedAlong(cont, ax, ay, bx, by)
+-- ... any within reach of the stretch from (ax, ay) to (bx, by) (a cliff wall's section, Passability.CliffSection).
+-- `line` (that wall's points, x, y, ...): the planner's own bans (`auto`) on it reach their whole `r` along it, as
+-- along a rim (JUMP_BAN_AUTO_YD); a ban's top within JUMP_BAN_YD of the line is on it. Its tops have no height there (a
+-- drawn cliff's drop marked on a grid's walk, Router.MarkBigDrops), so not by height: another cliff wall under it stays
+-- its own. With the world grid on, a 10 yd reach let its walk cross the same drawn cliff 23 yd over, and the planner
+-- weighed that jump against itself: "walk", then the same cliff decided again.
+function N.NearWallLine(line, x, y, r)
+  for i = 1, #line - 3, 2 do
+    local ax, ay, vx, vy = line[i], line[i + 1], line[i + 2] - line[i], line[i + 3] - line[i + 1]
+    local L2 = vx * vx + vy * vy
+    local t = L2 > 0 and math.max(0, math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) or 0
+    if (ax + vx * t - x) ^ 2 + (ay + vy * t - y) ^ 2 <= r * r then return true end
+  end
+  return false
+end
+function N.JumpBannedAlong(cont, ax, ay, bx, by, line)
   local list = N.jumpBans
   if not (list[1] and ax and bx) then return false end
   local vx, vy = bx - ax, by - ay
@@ -13191,6 +13205,7 @@ function N.JumpBannedAlong(cont, ax, ay, bx, by)
     local b = list[i]
     if cont == nil or b.cont == cont then
       local r = N.JUMP_BAN_YD
+      if b.auto and b.r and line and N.NearWallLine(line, b.x, b.y, N.JUMP_BAN_YD) then r = b.r end
       local t = L2 > 0 and math.max(0, math.min(1, ((b.x - ax) * vx + (b.y - ay) * vy) / L2)) or 0
       if (ax + vx * t - b.x) ^ 2 + (ay + vy * t - b.y) ^ 2 <= r * r then return true end
     end

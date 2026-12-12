@@ -203,11 +203,7 @@ function NG.Sync(force)
   -- (the world grid's and the capitals' routes found, and its ways known to fail: searched again with the walls as they
   -- are now; its decoded tiles kept)
   local WG = ns.WorldGrid
-  if WG and WG.routes then
-    WG.routes, WG.order, WG.targets = {}, {}, {}
-    WG.failed, WG.failOrder, WG.unreached, WG.exhausted = {}, {}, {}, {}
-    if ns.WorldHPA then ns.WorldHPA.gaveUp = {} end
-  end
+  if WG and WG.ForgetRoutes then WG.ForgetRoutes() end
   local CG = ns.CityGrid
   if CG and CG.routes then CG.routes, CG.order, CG.track = {}, {}, nil end
   if ns.Nav and ns.Nav.Invalidate then ns.Nav.Invalidate(true, true) end

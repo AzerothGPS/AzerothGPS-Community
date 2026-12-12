@@ -1133,6 +1133,12 @@ function WG.Costs(c, sx, sy, tx, ty, opts)
   -- (the jumps avoided on this trip, Nav.AvoidJump: no drop from within reach of one's top)
   x.jumpBanned = N and N.jumpBans and N.jumpBans[1] and N.JumpBanned or nil
   x.walls = P and P.DrawnWalls and P.DrawnWalls(cont) or false
+  -- (Passability's cliffs' ways down, the ground's and the player's own cliff walls', the same drop, as the Router's
+  -- RouteOne sets it. Without it they were Router.TRACK_DROP_MAX (14 yd) till a Router route had run, else whatever drop
+  -- the last one left: with the world grid on, a 50 yd drawn cliff and Slow Fall walked round its end, and the first
+  -- trip after a login off Un'Goro's rim with Slow Fall walked 1,154 yd round (under 1,000 once any route had set it).
+  -- Passability.SetDropMax does nothing when it's unchanged)
+  if P and P.SetDropMax then P.SetDropMax(max(x.maxDrop, Rt.TRACK_DROP_MAX or 0)) end
   -- (the lines drawn over the grid's way, its string pulling (WG.Pull, WG.Straighten), never across a wall, the shipped
   -- ones too: the bake cuts the links across them, but a line pulled past a gate's post cut its corner through the
   -- palisade; the coverage sweep, bake8: 71 stops, Splintertree Post's, Hammerfall's, Brill's)
@@ -5441,6 +5447,17 @@ function WG.Reset()
   end
   WG.stats.tileBytes = 0
   if ns.BuildingGrid and ns.BuildingGrid.Reset then ns.BuildingGrid.Reset() end
+end
+
+-- The routes found, the ways known to fail and the stops not reached forgotten, its decoded tiles kept: searched again
+-- with the player's walls as they are now (NoGo's areas changed, Record.Changed's edits). The cost key has the tracks'
+-- count only: a wall edited in place (its points or a cliff's heights, as many tracks as before) kept its stale walks,
+-- a 50 yd cliff's walk down for a 250 yd one (1.4.11; not by a stamp in the key: the reuse joins go by pairs() over
+-- the kept routes' keys, and another key's text joined trips onto other routes)
+function WG.ForgetRoutes()
+  WG.routes, WG.order, WG.targets = {}, {}, {}
+  WG.failed, WG.failOrder, WG.unreached, WG.exhausted = {}, {}, {}, {}
+  if ns.WorldHPA then ns.WorldHPA.gaveUp = {} end
 end
 
 function WG.Set(on)
