@@ -32,6 +32,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Changed
 
+- Export Debug Log lists why the route was last worked out again (off the route, another floor, a faster way, a stop reached and more), up to 200 times, kept between sessions.
 - Hide the map and Hide the direction arrow in combat fade them out as a fight starts and back in after it, instead of a sudden blink.
 - Buttons and +/- toggles share one look across every window: the gold buttons from the setup, and a plain yellow + or - that turns white under the mouse.
 - Map tips stay clear of Confirm Route, wrapping a long tip to two lines instead of cutting it off.

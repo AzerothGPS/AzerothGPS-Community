@@ -379,7 +379,9 @@ def typed_places(subs: list[tuple[str, dict[str, list[dict]]]],
                 else:
                     row.update(cont=key[0], map=key[1], sub=key[2] or None,
                                floors=sorted({(r.get("zb"), r.get("za")) for r in rs}, key=str),
-                               rebuilt=sum(1 for r in rs if r.get("why") == "r"),
+                               rebuilt=sum(1 for r in rs if str(r.get("why") or "").startswith("r")),
+                               # (1.4.11: "r" plus the reroute's kind, Nav's N.NoteReroute: "roff", "rfloor", "rfaster"...)
+                               reasons=_flip_reasons(rs),
                                dests=sorted({(r.get("dc"), r.get("dx"), r.get("dy"), r.get("dz")) for r in rs}, key=str)[:5],
                                legs=next((r["legs"] for r in rs if r.get("legs")), None))
                 row["accepted"] = t != "f" and len(who) >= (MIN_REPORTERS if min_reporters is None else min_reporters)
@@ -687,3 +689,13 @@ def file_reports(paths: list[str], filed_path: Path, do_file: bool, log=print) -
     if do_file:
         filed_path.write_text(json.dumps(filed, indent=1), encoding="utf-8")
     return new
+
+
+def _flip_reasons(rs) -> dict:
+    """A flip group's reroute kinds (1.4.11: a flip's `why` is "t", "r", or "r" and the kind, e.g. "rfloor"), most first."""
+    out: dict = {}
+    for r in rs:
+        w = str(r.get("why") or "")
+        k = "same route" if w == "t" else (w[1:] or "unknown") if w.startswith("r") else (w or "unknown")
+        out[k] = out.get(k, 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))

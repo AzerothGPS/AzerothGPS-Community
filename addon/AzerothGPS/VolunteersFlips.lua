@@ -152,6 +152,17 @@ function V.FlipSample(now)
   return nil
 end
 
+-- The flip's `why`: "t" the same route turned, else "r" worked out again, and since 1.4.11 the reroute's kind after it
+-- when one was noted since the look while following (Nav's N.NoteReroute: "roff", "rfloor", "rfaster", "rsearch",
+-- "rsettings", "rstop", "rmode", "rzone", "rother"). Letters only, as the field always was: an older Collector reads it.
+function V.FlipWhy(b, r)
+  if b.route == r then return "t" end
+  local lr = ns.Nav and ns.Nav.lastReroute
+  if lr and type(lr.kind) == "string" and lr.at >= (b.t or 0) - 1 and lr.kind:find("^[a-z]+$") and #lr.kind <= 11 then
+    return "r" .. lr.kind
+  end
+  return "r"
+end
 -- The flip kept (b: the look while following, s: now's).
 function V.NoteFlip(r, d, b, s, cont)
   local w = V.Where and V.Where() or {}
@@ -162,6 +173,6 @@ function V.NoteFlip(r, d, b, s, cont)
     dz = ok and type(z) == "number" and z or nil
   end
   return V.MergeTyped({ t = "f", cont = cont, x = s.x, y = s.y, z = w.z or s.rz, map = w.map, zb = b.rz, za = s.rz,
-    dc = d.cont, dx = d.x, dy = d.y, dz = dz, why = (b.route ~= r) and "r" or "t", first = stamp, last = stamp, n = 1,
+    dc = d.cont, dx = d.x, dy = d.y, dz = dz, why = V.FlipWhy(b, r), first = stamp, last = stamp, n = 1,
     legs = V.LegsText(r, s.idx), sub = w.sub })
 end

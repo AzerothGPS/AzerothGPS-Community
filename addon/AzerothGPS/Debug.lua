@@ -199,6 +199,25 @@ function D.Text()
     add("  " .. Fields({ what = e.what, time = e.time }) .. " " .. tostring(e.err))
     if e.stack then add("    " .. tostring(e.stack):gsub("\n", "\n    ")) end
   end
+  -- why the route was worked out again (Nav's N.NoteReroute, kept across sessions: the last REROUTES_KEPT), by kind
+  local N = ns.Nav
+  local rr = N and N.RerouteList and N.RerouteList() or {}
+  local byKind, kinds = {}, {}
+  for _, e in ipairs(rr) do
+    local k = tostring(e.kind)
+    if not byKind[k] then kinds[#kinds + 1] = k end
+    byKind[k] = (byKind[k] or 0) + 1
+  end
+  table.sort(kinds, function(a, b) return byKind[a] > byKind[b] end)
+  local counts = {}
+  for _, k in ipairs(kinds) do counts[#counts + 1] = k .. "=" .. byKind[k] end
+  add(string.format("reroutes (%d kept): %s", #rr, table.concat(counts, " ")))
+  for _, e in ipairs(rr) do
+    local f = {}
+    for k, v in pairs(e) do if k ~= "t" and k ~= "kind" then f[k] = v end end
+    add(string.format("  %s %s %s", date and date("%m-%d %H:%M:%S", e.t or 0) or tostring(e.t), tostring(e.kind),
+      Fields(f)))
+  end
   add(string.format("since login (%d, s after login):", #D.kept))
   for _, e in ipairs(D.kept) do
     add(string.format("  %7.2f %s %s", e.t - D.loadedAt, e.what, Fields(e.fields)))

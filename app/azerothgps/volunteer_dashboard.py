@@ -739,7 +739,8 @@ def flips(items: list[dict], shipped: Shipped, need: int) -> list[dict]:
                      "count": p["seen"], "reports": p["sightings"], "reporters": p["reporters"],
                      "last_seen": _date(p["last"]) or p["received"], "floor_before": zb, "floor_after": za,
                      "floors": ", ".join(f"{'?' if a is None else a}->{'?' if b is None else b}" for a, b in sorted(pairs, key=str)),
-                     "rebuilt": sum(1 for r in rs if r.get("why") == "r"),
+                     "rebuilt": sum(1 for r in rs if str(r.get("why") or "").startswith("r")),
+                     "reasons": ", ".join(f"{k} {n}" for k, n in _flip_reasons(rs).items()),
                      "found_by": "You" if p["me"] else "Players"})
     rows.sort(key=lambda r: (-r["count"], -r["reporters"], r["zone"]))
     return rows
@@ -1037,3 +1038,13 @@ def run(cache: str, out: str, do_sync: bool = True, need: int | None = None, me_
     installs, sent = me_from_collector(collector_dir())
     return build(cache_p, out_p, need=need, me_installs=installs | set(me_installs), me_subs=sent, me_tags=me_tags,
                  release_list=rel, release_status=status, s3=s3, log=log)
+
+
+def _flip_reasons(rs) -> dict:
+    """A flip group's reroute kinds (1.4.11: a flip's `why` is "t", "r", or "r" and the kind, e.g. "rfloor"), most first."""
+    out: dict = {}
+    for r in rs:
+        w = str(r.get("why") or "")
+        k = "same route" if w == "t" else (w[1:] or "unknown") if w.startswith("r") else (w or "unknown")
+        out[k] = out.get(k, 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
