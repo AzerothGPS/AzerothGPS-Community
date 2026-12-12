@@ -51,6 +51,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - A route that stayed on "Working out the route..." behind stuck background work now settles without a /reload.
 - After a jump the route planned, your floor is the one you landed on right away (Blackrock Mountain's floors over floors), no more guessing a floor in between.
 - Sharing a map pin or a stop in chat sends its zone and coordinates too, so it's never just "Map Pin Location"; AzerothGPS users can click them to add a stop.
+- Fewer route flips in caves with passages over passages: your floor is now told by the path you just walked, also right after a login, a /reload or a teleport.
 
 ## 1.4.10.1
 
