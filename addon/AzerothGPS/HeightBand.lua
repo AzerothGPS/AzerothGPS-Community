@@ -238,7 +238,7 @@ function HB.ItemLadder()
   HB.items, HB.itemsAt = Ladder(byRange), now
   return HB.items
 end
-function HB.ResetLadders() HB.spells, HB.items, HB.unownedRungs = nil, nil, nil end -- (the tests; a new spell or bag)
+function HB.ResetLadders() HB.spells, HB.items, HB.unownedRungs, HB.knownItems = nil, nil, nil, nil end -- (the tests; a new spell or bag)
 
 -- One range check's answer: true (in range), false (out of it), nil (none: it can't be asked about that unit).
 local function Ask(fn, a, b)
@@ -259,28 +259,56 @@ local function LoadItem(id)
   end
 end
 HB.loadTries = 0
-function HB.UnownedLadder()
+-- The range-check items the client knows the range of: { { id, r }, ... } (HB.UNOWNED_ITEMS' order), kept; looked at
+-- again every ITEMS_SECONDS, or LOAD_RETRY_SECONDS while some aren't loaded yet. Shared: the height band's ladder and
+-- the volunteers' rings (VolunteersRange.lua) both take theirs from here, never asking the client for an item's data
+-- on their own.
+function HB.KnownItems()
   local now = GetTime()
   local every = HB.unownedMissing and HB.loadTries <= HB.LOAD_RETRIES and HB.LOAD_RETRY_SECONDS or HB.ITEMS_SECONDS
-  if HB.unownedRungs and now >= HB.unownedAt and now - HB.unownedAt < every then return HB.unownedRungs end
-  local byRange, missing = {}, false
+  if HB.knownItems and now >= HB.unownedAt and now - HB.unownedAt < every then return HB.knownItems end
+  local out, missing = {}, false
   local I, S = C_Item, C_Spell
   if I and I.GetItemSpell and I.IsItemInRange and S and S.GetSpellInfo then
     for _, id in ipairs(HB.UNOWNED_ITEMS) do
       local ok, _, spell = pcall(I.GetItemSpell, id)
       local r = ok and type(spell) == "number" and not Secret(spell) and RangeOf(spell)
       if r then
-        local l = byRange[r]
-        if not l then l = {} byRange[r] = l end
-        if #l < HB.PER_RANGE then l[#l + 1] = id end
+        out[#out + 1] = { id = id, r = r }
       else
         missing = true
         LoadItem(id)
       end
     end
   end
-  HB.unownedRungs, HB.unownedAt, HB.unownedMissing = Ladder(byRange), now, missing
+  local sig = {}
+  for i, it in ipairs(out) do sig[i] = it.id .. ":" .. it.r end
+  sig = table.concat(sig, ",")
+  if sig ~= HB.knownSig then HB.knownSig, HB.knownStamp = sig, (HB.knownStamp or 0) + 1 end -- (changed: a new stamp)
+  HB.knownItems, HB.unownedAt, HB.unownedMissing = out, now, missing
+  if HB.knownStamp ~= HB.rungsStamp then HB.unownedRungs = nil end
   HB.loadTries = missing and HB.loadTries + 1 or 0
+  return out
+end
+-- One item's answer for `unit`, asked by id: true, false, or nil (no answer: not loaded, can't be asked about that
+-- unit, a secret; never "out of range"). Only once items not owned are proven to answer (HB.UnownedWorks), never in
+-- combat.
+function HB.ItemInRange(id, unit)
+  local I = C_Item
+  if HB.UnownedWorks ~= true or ns.inCombat or not (I and I.IsItemInRange) then return nil end
+  return Ask(I.IsItemInRange, id, unit)
+end
+-- The height band's: those items by range (Ladder).
+function HB.UnownedLadder()
+  local items = HB.KnownItems()
+  if HB.unownedRungs then return HB.unownedRungs end
+  local byRange = {}
+  for _, it in ipairs(items) do
+    local l = byRange[it.r]
+    if not l then l = {} byRange[it.r] = l end
+    if #l < HB.PER_RANGE then l[#l + 1] = it.id end
+  end
+  HB.unownedRungs, HB.rungsStamp = Ladder(byRange), HB.knownStamp
   return HB.unownedRungs
 end
 

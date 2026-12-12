@@ -15,6 +15,11 @@
 -- Nothing when the rings disagree (a moving NPC), the NPC moved (GetUnitSpeed), or no ring had it inside; a solved
 -- spot far from the last one solved for that NPC (patrols) is left out. The player's movement is never touched.
 -- Only the client's own checks, each in a pcall: a client where one answers nothing just has a shorter ladder.
+--
+-- More rings from range-check items asked by id, not carried (1.4.11; HeightBand's items: HB.KnownItems, HB.ItemInRange):
+-- only once the client has proven it answers for items not owned (HB.UnownedWorks), only items whose range it knows
+-- (one not loaded yet is no ring, and no "outside"), never in combat. Their ranges count like a spell's, to the edges
+-- (RANGE_REACH). One test a distance: the interact check's, else the spells', else the items'.
 local _, ns = ...
 local V = ns.Volunteers
 if not V then return end
@@ -41,7 +46,8 @@ local function Safe(fn, ...)
   return a, b
 end
 local function InCombat()
-  return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+  return ns.inCombat or (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player"))
+    or false
 end
 
 -- The character's spells with a range and no minimum: { { id, name, d } }, the newest client's spellbook or the
@@ -109,12 +115,23 @@ local function SpellIn(sp, unit)
   return nil
 end
 
+-- The items asked by id now: HeightBand's known ones once they're proven to answer, else none (no client call: the
+-- list is kept there), and a stamp that changes with it.
+local function Items()
+  local HB = ns.HeightBand
+  if not (HB and HB.UnownedWorks == true and HB.KnownItems and HB.ItemInRange) then return nil, -1 end
+  local ok, items = pcall(HB.KnownItems)
+  if not ok or type(items) ~= "table" then return nil, -1 end
+  return items, HB.knownStamp or 0
+end
+
 -- The ladder: { { d (yards, center to center), test(unit) -> true/false/nil } }, nearest first. Made again when the
--- spells change (SPELLS_CHANGED) or after a while.
-local ladder, ladderAt
+-- spells change (SPELLS_CHANGED), the items asked by id do (proven, loaded), or after a while.
+local ladder, ladderAt, ladderItems
 function V.RangeLadder()
   local now = GetTime()
-  if ladder and ladderAt and now - ladderAt < 300 then return ladder end
+  local items, stamp = Items()
+  if ladder and ladderAt and now - ladderAt < 300 and ladderItems == stamp then return ladder end
   local list = {}
   for _, c in ipairs(V.INTERACT_RANGES) do
     local i = c.i
@@ -136,12 +153,31 @@ function V.RangeLadder()
     local e = by[key]
     if #e.spells < 4 then e.spells[#e.spells + 1] = sp end -- (a hostile one's and a friendly one's both)
   end
+  -- (the items by id: a distance the spells have already gets them as the spells' fallback, one test a distance)
+  for _, it in ipairs(items or {}) do
+    local d = it.r + V.RANGE_REACH
+    if d <= V.RANGE_MAX_YD + V.RANGE_REACH then
+      local key = string.format("%.1f", d)
+      if not by[key] then
+        by[key] = { d = d, src = "t", spells = {} }
+        list[#list + 1] = by[key]
+      end
+      local e = by[key]
+      e.items = e.items or {}
+      if #e.items < 2 then e.items[#e.items + 1] = it.id end
+    end
+  end
+  local HB = ns.HeightBand
   for _, e in ipairs(list) do
     if e.spells then
-      local spells = e.spells
+      local spells, ids = e.spells, e.items
       e.test = function(unit)
         for _, sp in ipairs(spells) do
           local v = SpellIn(sp, unit)
+          if v ~= nil then return v end
+        end
+        for _, id in ipairs(ids or {}) do
+          local v = HB.ItemInRange(id, unit)
           if v ~= nil then return v end
         end
         return nil
@@ -149,10 +185,10 @@ function V.RangeLadder()
     end
   end
   table.sort(list, function(a, b) return a.d < b.d end)
-  ladder, ladderAt = list, now
+  ladder, ladderAt, ladderItems = list, now, stamp
   return list
 end
-function V.RangeReset() ladder, ladderAt = nil, nil end
+function V.RangeReset() ladder, ladderAt, ladderItems = nil, nil, nil end
 
 -- The nearest distance `unit` is inside by the ladder, or nil.
 function V.RangeInside(unit)
@@ -257,8 +293,9 @@ function V.RangeSample()
   wt.maxX = math.max(wt.maxX or x, x)
   wt.minY = math.min(wt.minY or y, y)
   wt.maxY = math.max(wt.maxY or y, y)
-  for i, e in ipairs(V.RangeLadder()) do
+  for _, e in ipairs(V.RangeLadder()) do
     local v = e.test(unit)
+    local i = e.d -- (by distance: a ladder made again mid-look keeps each ring's last answer)
     if v ~= nil and #wt.obs < V.RANGE_MAX_OBS then
       local was = wt.states[i]
       if was == nil then
@@ -283,6 +320,12 @@ function V.RangeFinish()
   if moved < V.RANGE_MIN_MOVE then return nil end
   local x, y, prec = V.RangeSolve(wt.obs)
   if not x then return nil end
+  -- (the debug log: the solve's precision, its rings and whether items by id were among them; the NPC's id, no names)
+  if ns.Debug and ns.Debug.Log then
+    local items = 0
+    for _, e in ipairs(ladder or {}) do if e.items then items = items + 1 end end
+    pcall(ns.Debug.Log, "volunteer spot", { npc = wt.id, prec = prec, rings = #wt.obs, itemRings = items })
+  end
   local last = lastSolved[wt.id]
   lastSolved[wt.id] = { x = x, y = y, prec = prec, cont = wt.w.cont }
   if last and last.cont == wt.w.cont

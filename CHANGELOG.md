@@ -36,6 +36,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Routes go around lava (Searing Gorge, Burning Steppes, Blackrock Mountain and anywhere else) instead of walking through it.
 - Floors in buildings, caves and capitals: more height readings from range-check items you don't carry, where the game allows it, and none in combat.
 - Setup: real pictures for Minimal and Recommended, no more empty picture boxes, shorter cards, plainer leveling guide choices (worded the same in Options > Routing), and no Quest Route step (its settings stay in Options > Routing).
+- NPC spots from volunteers are more precise.
 - Herbs and ore down in caves show at half opacity on the map, world map and minimap, so you can tell them from the ones up top.
 
 ### Fixed
