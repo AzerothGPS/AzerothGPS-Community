@@ -954,6 +954,23 @@ function ns.WhisperTarget(name)
   return name
 end
 
+-- When a character's record was last used: its flight paths' latest read (each login reads them), 0 with none.
+local function LastUsed(rec)
+  local t = 0
+  for _, entry in pairs(type(rec.taxiNodes) == "table" and rec.taxiNodes or {}) do
+    if type(entry) == "table" and type(entry.time) == "number" and entry.time > t then t = entry.time end
+  end
+  return t
+end
+-- (and where it stood last: the floor tracker's time)
+function ns.RecordLastUsed(rec)
+  if type(rec) ~= "table" then return 0 end
+  local t = LastUsed(rec)
+  local ft = type(rec.floorTrack) == "table" and rec.floorTrack.time
+  if type(ft) == "number" and ft > t then t = ft end
+  return t
+end
+
 -- The realm's name. The client sometimes gives an empty one (players' reports, 2026-11-21: "AzerothGPS forgot all my
 -- flight paths since the update"; Kooki3z's own saved file had a second record "-<name>", no realm, its flights
 -- unknown, beside "<realm>-<name>"). Then: the realm of this character's own record (by
@@ -988,22 +1005,55 @@ function ns.RealmName()
       end
     end
     if found and not many then return found end
+    -- (records under two realms: the one used last, not none)
+    if many then
+      local best, bestT
+      for k, rec in pairs(db.chars) do
+        if type(k) == "string" and #k > #tail and k:sub(-#tail) == tail and type(rec) == "table" then
+          local realm = k:sub(1, #k - #tail)
+          local t = ns.RecordLastUsed(rec)
+          if realm ~= "?" and (not bestT or t > bestT) then best, bestT = realm, t end
+        end
+      end
+      if best then return best end
+    end
   end
-  return db and db.lastRealm or nil
+  if db and type(db.lastRealm) == "string" and db.lastRealm ~= "" then return db.lastRealm end
+  return ns.FallbackRealm(db)
+end
+
+-- The realm a character is saved under when the client names none (1.4.11: on WoW Forever GetRealmName() gives ""
+-- all session, so a character with no record of its own yet was saved as "?-<name>", apart from the rest). The one
+-- chosen once and kept (db.fallbackRealm): the realm most records are saved under (the one used last on a tie), so
+-- every character keys the same way; none saved yet: ns.FALLBACK_REALM. Names are unique in the region there, so the
+-- realm part tells no two characters apart.
+ns.FALLBACK_REALM = "Forever"
+function ns.FallbackRealm(db)
+  if type(db) ~= "table" then return nil end
+  if type(db.fallbackRealm) == "string" and db.fallbackRealm ~= "" then return db.fallbackRealm end
+  local count, last = {}, {}
+  for k, rec in pairs(type(db.chars) == "table" and db.chars or {}) do
+    local realm = type(k) == "string" and k:match("^(.-)%-") or nil
+    if realm and realm ~= "" and realm ~= "?" and type(rec) == "table" then
+      count[realm] = (count[realm] or 0) + 1
+      last[realm] = math.max(last[realm] or 0, ns.RecordLastUsed(rec))
+    end
+  end
+  local best
+  for realm, n in pairs(count) do
+    if not best or n > count[best] or (n == count[best] and (last[realm] > last[best]
+        or (last[realm] == last[best] and realm < best))) then
+      best = realm
+    end
+  end
+  db.fallbackRealm = best or ns.FALLBACK_REALM
+  return db.fallbackRealm
 end
 
 function ns.CharKey()
   return (ns.RealmName() or "?") .. "-" .. (PlayerName() or "Unknown")
 end
 
--- When a character's record was last used: its flight paths' latest read (each login reads them), 0 with none.
-local function LastUsed(rec)
-  local t = 0
-  for _, entry in pairs(type(rec.taxiNodes) == "table" and rec.taxiNodes or {}) do
-    if type(entry) == "table" and type(entry.time) == "number" and entry.time > t then t = entry.time end
-  end
-  return t
-end
 
 -- A record saved under no realm ("-<name>", the client's empty realm name before 1.3.13) taken into the character's
 -- own (Kooki3z 2026-11-21: what was learned since the issue started comes back too). The one used last wins where
@@ -1047,6 +1097,115 @@ function ns.TakeNoRealmRecord(db, key)
   return true
 end
 
+-- A record saved under a stand-in realm ("?": no realm known, before 1.4.11; db.fallbackRealm or ns.FALLBACK_REALM once
+-- the client names the realm after all) taken into the character's own, `key`. Additive only (Kooki3z, 2026-12-11:
+-- "just make sure it doesn't wipe settings like the last time"; issue #853's "-<name>" record had left a character on
+-- a new, empty record, its own profile and flight paths not used):
+-- - neither record is deleted or emptied: the stand-in stays as it was;
+-- - a one-time copy of both, as they were, in db._realmKeyBackup[key] before anything changes;
+-- - field by field: what the own record lacks is filled in; where both have a value the record used last wins
+--   (ns.RecordLastUsed), never for the profile (the own record's choice of options stays); a list (stops, a
+--   flight map's nodes) is taken whole, never mixed; nothing is ever set to nil or to a default;
+-- - every flight path either knew stays known;
+-- - once a stand-in's state has been taken (db.realmKeyMoves) it isn't again: run twice, nothing changes;
+-- - worked out on a copy: an error is kept (ns.KeepError) and the records stay untouched.
+-- Account-wide options (db.settings, db.profiles) are never read or written here. Whether anything was taken.
+local function IsList(t)
+  return type(t) == "table" and t[1] ~= nil
+end
+local function FillFields(into, from, fromWins)
+  for k, v in pairs(from) do
+    local mine = into[k]
+    if mine == nil then
+      into[k] = type(v) == "table" and CopyTable(v) or v
+    elseif type(v) == "table" and type(mine) == "table" then
+      if IsList(v) or IsList(mine) then
+        if fromWins then into[k] = CopyTable(v) end
+      else
+        FillFields(mine, v, fromWins)
+      end
+    elseif fromWins and k ~= "profile" and type(v) == type(mine) then
+      into[k] = v
+    end
+  end
+end
+local function KnownIn(rec)
+  local known = {}
+  for mapID, entry in pairs(type(rec.taxiNodes) == "table" and rec.taxiNodes or {}) do
+    for _, n in ipairs(type(entry) == "table" and type(entry.nodes) == "table" and entry.nodes or {}) do
+      if type(n) == "table" and n.known and n.nodeID then
+        known[mapID] = known[mapID] or {}
+        known[mapID][n.nodeID] = true
+      end
+    end
+  end
+  return known
+end
+function ns.TakeStandInRecord(db, key, strayKey)
+  local stray = db.chars[strayKey]
+  if type(stray) ~= "table" or strayKey == key then return false end
+  db.realmKeyMoves = type(db.realmKeyMoves) == "table" and db.realmKeyMoves or {}
+  local move = strayKey .. ">" .. key
+  local strayT = ns.RecordLastUsed(stray)
+  local done = db.realmKeyMoves[move]
+  if type(done) == "number" and done >= strayT then return false end
+  local own = db.chars[key]
+  local ok, err = pcall(function()
+    local work = type(own) == "table" and CopyTable(own) or {}
+    local strayWins = type(own) ~= "table" or strayT > ns.RecordLastUsed(own)
+    FillFields(work, stray, strayWins)
+    local knew = KnownIn(stray)
+    for mapID, ids in pairs(type(own) == "table" and KnownIn(own) or {}) do
+      knew[mapID] = knew[mapID] or {}
+      for id in pairs(ids) do knew[mapID][id] = true end
+    end
+    for mapID, entry in pairs(type(work.taxiNodes) == "table" and work.taxiNodes or {}) do
+      for _, n in ipairs(type(entry) == "table" and type(entry.nodes) == "table" and entry.nodes or {}) do
+        if type(n) == "table" and n.nodeID and knew[mapID] and knew[mapID][n.nodeID] then n.known = true end
+      end
+    end
+    -- (the copy as both were, once: kept in the saved file)
+    db._realmKeyBackup = type(db._realmKeyBackup) == "table" and db._realmKeyBackup or {}
+    local b = db._realmKeyBackup[key]
+    if type(b) ~= "table" then
+      b = { at = time and time() or 0, records = {} }
+      db._realmKeyBackup[key] = b
+    end
+    b.records = type(b.records) == "table" and b.records or {}
+    if b.records[strayKey] == nil then b.records[strayKey] = CopyTable(stray) end
+    if type(own) == "table" and b.records[key] == nil then b.records[key] = CopyTable(own) end
+    -- (into the own record in place: what holds it already sees the change)
+    if type(own) == "table" then
+      for k, v in pairs(work) do own[k] = v end
+    else
+      db.chars[key] = work
+    end
+  end)
+  if not ok then
+    if ns.KeepError then pcall(ns.KeepError, "realm key: " .. move, err) end
+    return false
+  end
+  db.realmKeyMoves[move] = strayT
+  return true
+end
+-- Every stand-in record of this character's name taken into `key` (ns.TakeStandInRecord), once a session for the key.
+local standInChecked = {}
+function ns.TakeStandInRecords(db, key)
+  if standInChecked[key] then return end
+  standInChecked[key] = true
+  local name = PlayerName()
+  local realm = name and #key > #name + 1 and key:sub(1, #key - #name - 1) or nil
+  if not realm or realm == "?" or key:sub(-#name - 1) ~= "-" .. name then return end
+  local seen = {}
+  for _, r in ipairs({ "?", db.fallbackRealm, ns.FALLBACK_REALM }) do
+    if type(r) == "string" and r ~= "" and r ~= realm and not seen[r] then
+      seen[r] = true
+      ns.TakeStandInRecord(db, key, r .. "-" .. name)
+    end
+  end
+end
+function ns.ResetStandInChecks() standInChecked = {} end
+
 -- A character with a surname and no record of its own yet: a copy of the record its first name had (until 1.1.11 a
 -- character was saved by its first name alone, so every character of that name used it). That record stays as it was
 -- (keep data forever) for the others of that name.
@@ -1069,6 +1228,7 @@ function ns.CharDB()
   local key = ns.CharKey()
   if PlayerName() then
     if ns.RealmName() then ns.TakeNoRealmRecord(db, key) end
+    ns.TakeStandInRecords(db, key) -- (before the first name's record: the character's own data first)
     if db.chars[key] == nil then ns.TakeFirstNameRecord(db, key) end
     if pendingKey and pendingKey ~= key then
       local tmp = db.chars[pendingKey]
@@ -2754,6 +2914,18 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     -- (Questie loaded after us: the maps' icons gathered again, our turn-ins left out now, Layers.QuestieTurnIns)
     if ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
   elseif event == "PLAYER_ENTERING_WORLD" then
+    -- (the realm named only now, after none at load: the character's key again, its stand-in record taken in and its
+    -- own profile in use; ns.TakeStandInRecords)
+    if ns.started and ns.db then
+      pcall(function()
+        local key = ns.CharKey()
+        if key ~= ns.db.lastChar then
+          ns.CharDB()
+          ns.db.lastChar = key
+          ns.StartProfile()
+        end
+      end)
+    end
     ns.OnEnteringWorld(arg1, arg2) -- (isInitialLogin, isReloadingUi)
     -- (a walk being recorded ends at a loading screen; after a /reload, recording goes on)
     if ns.started and ns.Record and ns.Record.OnEnteringWorld then pcall(ns.Record.OnEnteringWorld, arg1, arg2) end
