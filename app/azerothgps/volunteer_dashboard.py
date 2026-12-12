@@ -832,13 +832,15 @@ def aws_exe() -> str | None:
     return None
 
 
-def sync(cache: Path, log=print, run=subprocess.run) -> str:
-    """The bucket's submissions into `cache`: "ok", "denied" (no read grant yet) or "failed"."""
+def sync(cache: Path, log=print, run=subprocess.run, delete: bool = False) -> str:
+    """The bucket's submissions into `cache`: "ok", "denied" (no read grant yet) or "failed". `delete`: files no longer
+    in the bucket (an upload its sender deleted) go from the cache too (`agps credits`' own cache)."""
     exe = aws_exe()
     if not exe:
         log("S3: the AWS CLI isn't installed: using the files already in the cache")
         return "failed"
-    got = run([exe, "--profile", PROFILE, "s3", "sync", f"s3://{BUCKET}/{PREFIX}", str(cache), "--only-show-errors"],
+    got = run([exe, "--profile", PROFILE, "s3", "sync", f"s3://{BUCKET}/{PREFIX}", str(cache), "--only-show-errors"]
+              + (["--delete"] if delete else []),
               capture_output=True, text=True, encoding="utf-8", errors="replace")
     err = (got.stderr or "") + (got.stdout or "")
     if got.returncode != 0 and ("AccessDenied" in err or "not authorized" in err or "Forbidden" in err):
