@@ -8528,6 +8528,21 @@ function Apply(new, old, px, py, cont, offroad, now, trim)
     new.keptSince, new.heldSince = nil, nil
     if trim then Follow(new, px, py) end -- (worked out a moment ago, in the background: from where the player is now)
   end
+  -- (the route shown replaced by another: why, N.NoteRouteChange; only here, as a reroute lands)
+  -- (a provisional stand-in between: the settled route before it against the one after, N.rerouteFrom)
+  -- (a way back on applies with no `old`: the route shown till now, of the same trip)
+  local was = old or N.route or kept
+  if was and new and (was == new or was.version ~= new.version) then was = nil end
+  if was and new then
+    if new.pending then
+      N.rerouteFrom = N.rerouteFrom or (not was.pending and was) or nil
+    else
+      local base = was.pending and N.rerouteFrom or was
+      N.rerouteFrom = nil
+      if base and not base.pending and base ~= new then pcall(N.NoteRouteChange, base, new, px, py, cont, walk) end
+    end
+  end
+  N.lastApplyAt = GetTime and GetTime() or 0
   N.route, kept = new, new
   if new and not new.pending and new.version == version then landedAt = version end -- (N.Landing: the first full answer)
   N.warming = nil
@@ -8641,6 +8656,160 @@ function N.NoteRebuild(why)
   local ok, x, y, cont = pcall(Geo.PlayerWorld)
   list[#list + 1] = { t = now, why = why, cont = ok and cont or nil, x = ok and x or nil, y = ok and y or nil, n = 1 }
   while #list > N.REBUILDS_KEPT do table.remove(list, 1) end
+end
+-- Why each reroute happened (1.4.11, Kooki3z: "record WHY each reroute happens", to find what turns the route round
+-- on the same floor, 292 of the 496 flips the volunteers saw): one line each time the route shown is replaced by
+-- another (Apply), the way to a stop is done (a stop reached, N.ArrivalWhy), or a flight takes over: its kind, a
+-- detail, the spot, zone, subzone, a timestamp and how the player was going (foot, mount, swim, taxi). Kinds:
+--   off (off the route by `yd`), floor (another floor: `dz` yards between the route's height and the player's),
+--   faster (a cheaper way found: `eta0` -> `eta1` seconds), search (a terrain search done), settings (an option, the
+--   rides or the roads changed: `detail` says which and from where), stop (a stop reached), mode (a flight, a swim,
+--   mounting), zone (another continent or level, or a jump: a teleport), other (worked out again, nothing else
+--   telling: `eta0`, `eta1` still said).
+-- Only when a reroute fires, never per frame. The last REROUTES_KEPT in the saved variables (ns.db.reroutes, added
+-- beside the rest: nothing else read or reset), for Export Debug Log and the volunteers' flips (VolunteersFlips.lua).
+N.REROUTES_KEPT = 200
+N.REROUTE_JUMP_YD = 150 -- (moved further than this since the route was worked out: a teleport)
+N.REROUTE_FLOOR_Z = 4 -- (the route's height and the player's this far apart where they are: another floor)
+N.REROUTE_FASTER_S = 2 -- (the new way this many seconds cheaper: a faster way found)
+function N.RerouteList()
+  local db = ns.db
+  if type(db) == "table" then
+    if type(db.reroutes) ~= "table" then db.reroutes = {} end
+    return db.reroutes
+  end
+  N.reroutesMem = N.reroutesMem or {}
+  return N.reroutesMem
+end
+function N.RerouteMode()
+  if UnitOnTaxi and UnitOnTaxi("player") then return "taxi" end
+  local ok, swim = pcall(function() return IsSwimming and IsSwimming() end)
+  if ok and swim and not (ns.IsSecret and ns.IsSecret(swim)) then return "swim" end
+  if IsMounted and IsMounted() then return "mount" end
+  return "foot"
+end
+function N.NoteReroute(kind, f)
+  f = f or {}
+  local list = N.RerouteList()
+  local ok, x, y, cont = pcall(Geo.PlayerWorld)
+  local e = { t = time and time() or 0, kind = kind, mode = N.RerouteMode(),
+    cont = ok and cont or nil, x = ok and x and math.floor(x * 10 + 0.5) / 10 or nil,
+    y = ok and y and math.floor(y * 10 + 0.5) / 10 or nil,
+    zone = GetRealZoneText and GetRealZoneText() or nil, sub = GetSubZoneText and GetSubZoneText() or nil }
+  if e.zone == "" then e.zone = nil end
+  if e.sub == "" then e.sub = nil end
+  for k, v in pairs(f) do
+    if type(v) == "number" then v = math.floor(v * 10 + 0.5) / 10 end
+    if type(v) == "string" then v = v:sub(1, 120) end
+    e[k] = v
+  end
+  list[#list + 1] = e
+  while #list > N.REROUTES_KEPT do table.remove(list, 1) end
+  N.lastReroute = { at = GetTime and GetTime() or 0, kind = kind }
+  if ns.Debug and ns.Debug.Log then ns.Debug.Log("reroute", e) end
+  return e
+end
+-- A route's cost in seconds (the whole trip, rides at their own time), nil when not known.
+function N.RouteCostSeconds(r, walk)
+  if not (r and walk and walk > 0) then return nil end
+  if not (r.totalYards or r.totalRide) then return nil end
+  return (r.totalYards or 0) / walk + (r.totalRide or 0)
+end
+-- Route `r`'s height at (px, py) (its nearest point on any floor, by x and y alone), or nil.
+function N.RouteZNear(r, px, py)
+  local full = r and (r.fullFirst or (r.parts and r.parts[1]))
+  local pts, fz = full and full.pts, full and (full.fz or full.zs)
+  if not (pts and fz and px) then return nil end
+  local best, bz
+  for i = 1, math.min(#pts / 2, 400) do
+    local z = fz[i]
+    if type(z) == "number" then
+      local d2 = (pts[2 * i - 1] - px) ^ 2 + (pts[2 * i] - py) ^ 2
+      if not best or d2 < best then best, bz = d2, z end
+    end
+  end
+  return bz
+end
+-- Whether `new` goes the same way as `old` from the player on: each of new's points within REROUTE_SAME_YD of its
+-- walk's start (along it) lies within REROUTE_SAME_OFF_YD of old's walk (not N.SameWay: the floor commit's own). A recalculation that lands the same way isn't a reroute
+-- the player sees: counted (N.quietRecalcs, said on the next line as `same`), not a line of its own.
+N.REROUTE_SAME_YD, N.REROUTE_SAME_OFF_YD = 80, 6
+function N.RerouteSameWay(old, new)
+  local a, b = old and old.fullFirst, new and new.fullFirst
+  local pa, pb = a and a.pts, b and b.pts
+  if not (pa and pb and #pa >= 4 and #pb >= 4) or a.cont ~= b.cont then return false end
+  local i0 = math.max(1, (old.followIdx or 1) - 1)
+  local na = #pa / 2
+  local function off(x, y)
+    local best = math.huge
+    for i = i0, na - 1 do
+      local ax, ay, bx, by = pa[2 * i - 1], pa[2 * i], pa[2 * i + 1], pa[2 * i + 2]
+      local vx, vy = bx - ax, by - ay
+      local L2 = vx * vx + vy * vy
+      local t = L2 > 0 and math.max(0, math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) or 0
+      local d2 = (ax + vx * t - x) ^ 2 + (ay + vy * t - y) ^ 2
+      if d2 < best then best = d2 end
+      if best <= 0.01 then break end
+    end
+    return math.sqrt(best)
+  end
+  local along = 0
+  local j0 = math.max(1, (new.followIdx or 1))
+  for j = j0, #pb / 2 do
+    if j > j0 then along = along + math.sqrt((pb[2 * j - 1] - pb[2 * j - 3]) ^ 2 + (pb[2 * j] - pb[2 * j - 2]) ^ 2) end
+    if along > N.REROUTE_SAME_YD then break end
+    if off(pb[2 * j - 1], pb[2 * j]) > N.REROUTE_SAME_OFF_YD then return false end
+  end
+  return true
+end
+-- The route shown, `old`, replaced by `new` at (px, py): why, noted (N.NoteReroute); the same way again only counted.
+function N.NoteRouteChange(old, new, px, py, cont, walk)
+  if N.RerouteSameWay(old, new) then
+    N.quietRecalcs = (N.quietRecalcs or 0) + 1
+    return nil
+  end
+  local f = { same = N.quietRecalcs }
+  N.quietRecalcs = nil
+  local eta0, eta1 = N.RouteCostSeconds(old, walk), N.RouteCostSeconds(new, walk)
+  f.eta0, f.eta1 = eta0, eta1
+  local since = N.lastApplyAt or 0
+  local note = N.rebuilds[#N.rebuilds]
+  local why = note and note.t >= since and tostring(note.why) or nil
+  if why then f.detail = why end
+  local pz = N.PlayerFloorZ and N.PlayerFloorZ(cont) or nil
+  local oz = pz and N.RouteZNear(old, px, py)
+  local nz = pz and N.RouteZNear(new, px, py)
+  if pz and oz then f.dz = math.abs(pz - oz) end
+  -- (how far off the route shown the player is, whatever the kind: a reroute while still within its tolerance says so)
+  local at0 = N.OffRouteAt and N.OffRouteAt(old, px, py)
+  if at0 then f.yd, f.tol = at0.yards, at0.tolerance end
+  local kind
+  local rx, ry = N.routeX, N.routeY
+  if (old.cont and new.cont and old.cont ~= new.cont) or (N.routeCont and N.routeCont ~= cont) then
+    kind = "zone"
+  elseif rx and px and (px - rx) ^ 2 + (py - ry) ^ 2 > N.REROUTE_JUMP_YD ^ 2 then
+    kind, f.yd = "zone", math.sqrt((px - rx) ^ 2 + (py - ry) ^ 2)
+  elseif why and why:find("^off the route") then
+    -- (off it by the floor: beside the route's line on the map, its height a floor from the player's)
+    if f.dz and f.dz >= N.REROUTE_FLOOR_Z and (not at0 or at0.offRoute) then kind = "floor" else kind = "off" end
+  elseif at0 and at0.offRoute then
+    -- (off it, the reroute not told why: off by its own measure)
+    if f.dz and f.dz >= N.REROUTE_FLOOR_Z then kind = "floor" else kind = "off" end
+  elseif why and why:find("search") then
+    kind = "search"
+  elseif why and (why:find("afresh") or why:find("costs")) then
+    kind = "settings"
+  elseif pz and oz and nz and math.abs(oz - nz) >= N.REROUTE_FLOOR_Z then
+    kind = "floor" -- (worked out again: the new way at the player on another floor than the old)
+  elseif eta0 and eta1 and eta1 < eta0 - N.REROUTE_FASTER_S then
+    kind = "faster"
+  elseif N.lastRerouteMode and N.lastRerouteMode ~= N.RerouteMode() then
+    kind = "mode"
+  else
+    kind = "other"
+  end
+  N.lastRerouteMode = N.RerouteMode()
+  return N.NoteReroute(kind, f)
 end
 -- Where N.Invalidate was called from, in short ("GPSFrame.lua:1234 < Options.lua:88"), or nil without the game's
 -- debugstack. (A field: Nav.lua's main chunk is at Lua's 200 locals.)
@@ -9247,6 +9416,7 @@ function N.Route(px, py, cont)
       local _, walkSpeed = N.Speeds()
       local fr = N.FlyingRoute(px, py, cont, walkSpeed, offroad, f)
       if fr then
+        if not (r and r.flying) then pcall(N.NoteReroute, "mode", { detail = "flight" }) end -- (a flight takes over)
         N.route, kept = fr, fr
         N.routeX, N.routeY, N.routeTime, N.routeOffroad, N.routeCont = px, py, now, offroad, cont
         return fr
@@ -11633,6 +11803,8 @@ local function CheckArrival(px, py, cont)
     if N.loop and #N.stops > 1 and N.FarmCoolLeft(d) then break end
     N.ArrivalWhy(d, px, py, cont, why or (d.questDone and "quest") or (d.served and "served") or (d.bossDone and "boss")
       or "?", off, dz, pending)
+    pcall(N.NoteReroute, "stop", { detail = why or (d.questDone and "quest") or (d.served and "served")
+      or (d.bossDone and "boss") or nil, left = #N.stops - 1 })
     if ns.Feedback and not N.arrivedAt then ns.Feedback.Arrived(d) end
     if not N.arrivedAt then N.TellArrived(d, #N.stops <= 1) end -- (a loop of several never ends)
     if N.loop and #N.stops > 1 then
