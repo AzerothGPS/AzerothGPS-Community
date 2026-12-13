@@ -48,6 +48,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- The "?" over the minimap logo no longer stays lit with no question to answer, and clicking the logo while it shows brings the question up.
 - The map's hover labels (elite areas, enemy towns, quest areas, zones, jumps and swims) no longer show on top of popups and other windows.
 - Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
 - Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).

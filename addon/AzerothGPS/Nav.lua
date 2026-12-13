@@ -1798,6 +1798,31 @@ end
 -- every few yards, not in a frame).
 N.hostileSaid = {} -- [town's name] = said in chat this trip
 N.hostileAsking = nil -- ("Take it?" up: its question, N.CheckHostileRoute)
+-- A yes-or-no question of the route's (GPSFrame's G.Confirm: "Take it?", "Risk enemy territory?", no way round the
+-- guards, "Keep this route?") up and not answered yet. They share one box (one on the map, one off it): asked while
+-- another is up, the new one took the old one's place and the old one was let go with no answer, its "asking" left set
+-- and the "?" over the logo lit with nothing to answer (Kooki3z 2026-12-13, a quest route in Stranglethorn). One at a
+-- time now: each waits for the one up (N.DropLetGoAsks for any let go all the same). Not for one about another trip,
+-- left up unanswered (the route cleared or another set since: its answer does nothing now): never waited on, the new
+-- trip's question takes its place, as before (Kooki3z would have had a new route's "Keep this route?" held for ever).
+function N.ConfirmUp()
+  return ns.AskUp and ns.AskUp("AzerothGPSConfirm", function(f) return f.agpsTrip == nil or f.agpsTrip == N.trip end)
+    or false
+end
+-- Question `q` (N.hostileAsking, N.riskAsking, N.guardsAsking) asked: the box it's in, and its yes, kept with it; the
+-- box marked with the trip it's about (N.ConfirmUp).
+function N.MarkAsked(q, trip)
+  local box = ns.GPS and ns.GPS.confirmBox
+  if type(q) == "table" and box then q.box, q.boxYes = box, box.onYes end
+  if box then box.agpsTrip = trip or N.trip end
+end
+-- Whether question `q` was let go unanswered: its box hidden, answered, or holding another question now.
+function N.AskLetGo(q)
+  local box = type(q) == "table" and q.box
+  if not box then return false end
+  if box.answered or box.onYes ~= q.boxYes then return true end
+  return not (box.IsShown and box:IsShown())
+end
 local hostileChecked, hostileNames
 N.hostileElite = nil -- (the towns said were all elite areas, item 91: the elites' words)
 -- (and the route's towns both kinds, the other faction's guards and elite areas: "Through enemy and elite territory",
@@ -1891,7 +1916,7 @@ function N.CheckHostileRoute()
       end
     end
     if answer == nil and R.HostileSide() ~= nil and ask[1] and not N.hostileAsking and not N.riskQuestion
-        and not N.riskAsking and ns.GPS and ns.GPS.ConfirmHostile then
+        and not N.riskAsking and not N.guardsAsking and not N.ConfirmUp() and ns.GPS and ns.GPS.ConfirmHostile then
       local q = { key = N.RiskKey(d), towns = ask }
       N.hostileAsking = q
       local asked = ns.GPS.ConfirmHostile(askNames, N.Faction and N.Faction(), function()
@@ -1901,7 +1926,12 @@ function N.CheckHostileRoute()
         N.hostileAsking = nil
         N.AnswerRisk(q, false)
       end, askElite)
-      if asked then N.HostileSeen(ask) else N.hostileAsking = nil end
+      if asked then
+        N.HostileSeen(ask)
+        if N.hostileAsking == q then N.MarkAsked(q) end
+      else
+        N.hostileAsking = nil
+      end
     end
     -- (and the chat line once a trip, as before)
     local new = false
@@ -1962,7 +1992,7 @@ function N.CheckRefused(now)
   end
   local f = N.refused
   -- (the clock held while a question about the guards is up, or routing paused)
-  local waiting = N.paused or N.hostileAsking or N.riskAsking or N.guardsAsking
+  local waiting = N.paused or N.hostileAsking or N.riskAsking or N.guardsAsking or N.ConfirmUp()
   if not f or f.version ~= version or waiting then
     if not (f and f.version == version and (f.ok or f.asked)) then f = { version = version, at = now } end
     N.refused = f
@@ -2006,6 +2036,7 @@ function N.GiveUpRefused()
   end
   N.guardsAsking = q
   local asked = ns.GPS and ns.GPS.ConfirmNoWayRound and ns.GPS.ConfirmNoWayRound(towns, Yes, No, elite)
+  if asked and N.guardsAsking == q then N.MarkAsked(q) end
   if not asked then
     if ns.Print then
       ns.Print(elite and L["No way around the elite enemies: the route goes past them."]
@@ -10267,6 +10298,7 @@ local redChecked, redSeenAt = nil, nil
 local redPartial -- (a route still coming in, looked at with this many stretches)
 local redAsking -- (RedKey() while asked)
 local redYes, redTrip -- (the question's yes, while it's up; the trip it's about, N.trip)
+N.redAskBox = nil -- (the box "Keep this route?" was asked in: N.DropLetGoAsks; not a local, Lua's 200)
 -- The route the check is about: the stops, and the rides left out of it (a ride removed is a route of its
 -- own, checked again: the tram removed, the walk round through Loch Modan asked nothing, 2026-10-01).
 local function RedKey()
@@ -10289,7 +10321,8 @@ function N.CheckRedRoute(px, py, cont, now)
   local q = N.riskQuestion
   if q and q.key ~= N.RiskKey(d) then q, N.riskQuestion = nil, nil end
   if N.riskAsking and N.riskAsking.key ~= N.RiskKey(d) then N.riskAsking = nil end -- (another trip's, never answered)
-  if q and not N.riskAsking and not N.hostileAsking and ns.GPS and ns.GPS.ConfirmRisk then
+  if q and not N.riskAsking and not N.hostileAsking and not N.guardsAsking and not N.ConfirmUp()
+      and ns.GPS and ns.GPS.ConfirmRisk then
     N.riskAsking = q
     local asked = ns.GPS.ConfirmRisk(q, function()
       N.riskAsking = nil
@@ -10298,7 +10331,7 @@ function N.CheckRedRoute(px, py, cont, now)
       N.riskAsking = nil
       N.AnswerRisk(q, false)
     end)
-    if not asked then N.riskAsking = nil end
+    if not asked then N.riskAsking = nil elseif N.riskAsking == q then N.MarkAsked(q) end
     return
   end
   if N.riskAsking or redChecked == key then return end
@@ -10308,6 +10341,8 @@ function N.CheckRedRoute(px, py, cont, now)
     redAsking, redChecked = key, key
     return
   end
+  -- (another of the route's questions up: asked once it's answered, never in its place, N.ConfirmUp)
+  if N.hostileAsking or N.guardsAsking or N.ConfirmUp() then return end
   -- (the ride check still running: it may change the route, asked about once it's done; N.Tick asks again)
   if N.RideChecking and N.RideChecking() then return end
   if redSeenAt == nil or redSeenAt[1] ~= key then redSeenAt = { key, now } end
@@ -10347,12 +10382,33 @@ function N.CheckRedRoute(px, py, cont, now)
     end
     N.Clear()
   end)
-  if not asked then redAsking, redYes = nil, nil end
+  if not asked then
+    redAsking, redYes = nil, nil
+  else
+    local box = ns.GPS.confirmBox
+    N.redAskBox = box and box.onYes == redYes and box or nil
+    if N.redAskBox then N.MarkAsked(nil, trip) end
+  end
 end
 -- Whether the "Keep this route?" question is still up on screen, unanswered (GPS.confirmBox: the yes / no box).
 function N.RedAskUp()
   local box = redYes and ns.GPS and ns.GPS.confirmBox
   return (box and box.IsShown and box:IsShown() and box.onYes == redYes) and true or false
+end
+-- The route's questions let go unanswered (N.AskLetGo: another took their box) no longer waited on: nothing left
+-- "asking" with no question to answer (the "?" over the logo, GPSFrame's G.PendingQuestion, goes), each asked again
+-- by its own check (N.Tick) once nothing else is up. Returns whether any was dropped.
+function N.DropLetGoAsks()
+  local gone = false
+  if N.AskLetGo(N.hostileAsking) then N.hostileAsking, gone = nil, true end
+  if N.AskLetGo(N.riskAsking) then N.riskAsking, gone = nil, true end
+  if N.AskLetGo(N.guardsAsking) then N.guardsAsking, gone = nil, true end -- (still paused: the "?" asks again)
+  -- ("Keep this route?" taken over: not followed till answered, N.RedAsking; let go, it's asked again)
+  local rb = redAsking and redYes and N.redAskBox
+  if rb and (rb.answered or rb.onYes ~= redYes or not (rb.IsShown and rb:IsShown())) then
+    redAsking, redYes, redChecked, N.redAskBox, gone = nil, nil, nil, nil, true
+  end
+  return gone
 end
 
 -- No route, with rides the player removed from it (N.SkipRide): "Route not possible without" them, put
@@ -13574,6 +13630,7 @@ function N.Tick()
   if ns.NoGo then ns.NoGo.Tick() end -- (the no-go areas a stop or the player is in: lifted, NoGo.lua)
   if N.arrivedAt and GetTime() - N.arrivedAt > N.ARRIVED_SHOWN then N.arrivedAt = nil end
   N.CheckQuestAreaFallback()
+  N.DropLetGoAsks() -- (a question let go unanswered: asked again below, not waited on for ever)
   -- (the zones too high and the risk question, once a ride check that held them back is done)
   if N.route and N.routeX and (N.riskQuestion or not N.RideChecking()) then
     N.CheckRedRoute(N.routeX, N.routeY, N.routeCont, GetTime())
