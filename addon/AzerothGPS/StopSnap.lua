@@ -70,9 +70,14 @@ local function LeadsOn(WG, c, s, seen)
   local id0 = s.key * 1048576 + s.s
   if seen[id0] ~= nil then return seen[id0] end
   local done, q, head, n = { [id0] = true }, { { s.key, s.ci, s.s } }, 1, 1
+  -- (in a background job, N.PrepareLoopStops': a pause when its slice is up; a stop's look here was up to ~7M Lua
+  -- instructions in one slice, Kooki3z's Start Farming in Arathi 2026-12-11)
+  local Rt = ns.Router
+  local canPause = ns.CanYield and ns.CanYield() and Rt and Rt.SliceOver
   while q[head] and n < SS.PIECE_MIN do
     local e = q[head]
     head = head + 1
+    if canPause and head % 16 == 0 and Rt.SliceOver() then coroutine.yield() end
     local t = WG.Tile(c, e[1])
     for d = 1, 8 do
       local kk = t and WG.Link(t, e[3], d) or 0
@@ -235,9 +240,17 @@ end
 
 -- Stop `d` on walkable ground: `d` itself when it's there already (or isn't for moving), else a copy moved there (its
 -- height the floor's when it had one of its own, an NPC's kept). `snapped` set either way: asked once.
+SS.YIELDING = true
 function SS.Stop(d)
   if not d or d.snapped then return d end
-  local ok, x, y, z = pcall(SS.Spot, d)
+  -- (in a background job (Nav's N.PrepareLoopStops: a farming loop's next stops): called as it is, so the grid's tile
+  -- decoding can pause (a yield can't cross pcall in Lua 5.1); the job's own resume catches an error)
+  local ok, x, y, z
+  if SS.YIELDING and coroutine.running() then
+    ok, x, y, z = true, SS.Spot(d)
+  else
+    ok, x, y, z = pcall(SS.Spot, d)
+  end
   local c = {}
   for k, v in pairs(d) do c[k] = v end
   c.snapped = true

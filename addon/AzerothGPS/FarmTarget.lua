@@ -9,7 +9,7 @@
 -- for each item the zone's nodes give (Layers' NODE_ITEMS, else the item their loot was learned to be, else the node's
 -- own name), each with its checkbox (in the loop or not), its icon, name and node count, and a count box with - and +
 -- (empty: All). Start Farming builds the loop then, and only then: an item on All brings every one of its nodes in;
--- one with a count, enough of its nearest for what's still missing (the bags counted) over the player's own average a
+-- one with a count, enough of its nearest for the count (what's in the bags doesn't count) over the player's own average a
 -- node (F.Yield, learned from their loot; 1 till then), times SIZE_SPARE; at most MAX_LOOP_STOPS in all (counted items
 -- first). A drawn Farming Area starts at once with what was drawn round, no window, no targets; clicking the progress
 -- bar opens the window for it too (Set Targets: the loop made again from the area's nodes).
@@ -153,8 +153,10 @@ function F.ItemCount(key)
   return n
 end
 
--- How many of target `t` the player has: the bags when it was set and what the session gathered since; a node's own
--- row (no item known), its gathers.
+-- How many of target `t` the farming route got: only what the session gathered since it started, from 0; a node's own
+-- row (no item known), its gathers. What was in the bags before doesn't count (Kooki3z 2026-12-11: "starting a farming
+-- route shouldn't count the ore/herbs I already have in inventory"); the bags then are kept as the target's `bags`,
+-- unused. The session's counts are saved (CharDB's farm): a /reload mid-loop neither resets nor jumps them.
 function F.Have(t, s)
   s = s or F.Session()
   if not (t and s) then return 0 end
@@ -162,7 +164,7 @@ function F.Have(t, s)
     local g = type(s.gathered) == "table" and tonumber(s.gathered[t.key:sub(6)]) or 0
     return g
   end
-  return (t.bags or 0) + F.ItemCount(t.key)
+  return F.ItemCount(t.key)
 end
 local function Targets(s)
   local t = s and s.targets
@@ -221,7 +223,7 @@ function F.PlanNodes(pool, rows, px, py)
     if list then
       if r.n then
         Nearest(list, px, py)
-        local left = r.n - Count(r.key) -- (the bags: a node's own row, none)
+        local left = r.n -- (from 0: the bags don't count, F.Have)
         local need = math.ceil(math.max(1, left) / F.Yield(r.key))
         local want = math.max(1, math.ceil(need * F.SIZE_SPARE))
         for i = 1, math.min(want, #list) do picked[#picked + 1] = list[i] end
@@ -280,7 +282,10 @@ function F.StartPlan(plan)
   s.stopNodes = nil
   F.version = F.version + 1
   if s.targets[1] then
-    ns.Print(Format(L["Farming targets: %s. The loop has %d nodes."], DoneText(s.targets), #ns.Nav.stops))
+    -- (the bar says the targets: the debug log only, Kooki3z 2026-12-11 "too much here")
+    if ns.Debug and ns.Debug.Log then
+      ns.Debug.Log("farm targets", { targets = DoneText(s.targets), nodes = #ns.Nav.stops })
+    end
   end
   F.CheckDone()
   return true
@@ -294,8 +299,14 @@ local function Included(s, key)
   end
   return false
 end
--- A node found missing: the nearest of the area's left out, of an item still short of its target, into the loop.
-function F.Extend(s)
+-- A node found missing (`gone`, a stop of the loop): the nearest of the area's left out, of an item still short of its
+-- target, into the loop in its place, the gone one taken out, so the loop stays its size. Kooki3z 2026-12-11: his loop
+-- went 41 -> 72 -> 75 nodes, "Added Iron Deposit to the loop" in chat four times in a row: each gone node brought in
+-- another and stayed itself, and stops a few yards apart (reached one tick after the other, nothing gathered between:
+-- there was no time to) each counted as gone (F.GONE_MIN_SEC). Said in the debug log, not chat ("too much here, dont
+-- show these").
+F.GONE_MIN_SEC = 6 -- (a stop reached sooner than this after the one before: that one not counted as gone)
+function F.Extend(s, gone)
   local N = ns.Nav
   local ts = Targets(s)
   if not (ts and N.loop and #N.stops < N.MAX_LOOP_STOPS) then return false end
@@ -305,17 +316,38 @@ function F.Extend(s)
   end
   local keys = N.loopKeys or {}
   local px, py = ns.Geo.PlayerWorld()
-  local best, bd
+  local best, bd, side, red, here
   for _, n in ipairs(s.pool or {}) do
     local k = F.NodeKey(n.name)
     if short[k] and Included(s, k) and not keys[N.NodeKey(n)] then
       local d = px and (n.x - px) ^ 2 + (n.y - py) ^ 2 or 0
-      if not bd or d < bd then best, bd = n, d end
+      -- (one within the other faction's guards' reach or an elite area: not brought in, Nav's N.FarmNodeAvoided; the
+      -- side asked once)
+      if not bd or d < bd then
+        if side == nil then
+          side = ns.Router and ns.Router.HostileSide and ns.Router.HostileSide() or false
+          red, here = N.FarmRedZones()
+        end
+        if not N.FarmNodeAvoided(n, side, red, here) then best, bd = n, d end
+      end
     end
   end
   if not best or not N.AddLoopStop(best) then return false end
   s.extended = (tonumber(s.extended) or 0) + 1
-  ns.Print(Format(L["Farming route: a node was gone. Added %s to the loop (%d nodes)."], best.name or "?", #N.stops))
+  local dropped
+  if gone then
+    for k = 2, #N.stops do
+      if N.stops[k] == gone then
+        N.DropLoopStops({ k })
+        dropped = true
+        break
+      end
+    end
+  end
+  if ns.Debug and ns.Debug.Log then
+    ns.Debug.Log("farm loop node gone", { added = best.name, gone = gone and gone.name, dropped = dropped and true or false,
+      x = gone and gone.x, y = gone and gone.y, nodes = #N.stops })
+  end
   return true
 end
 
@@ -323,12 +355,18 @@ end
 local onStop = F.OnLoopStop
 function F.OnLoopStop()
   local s = F.Session()
-  if s and Targets(s) and not F.TargetMet(s) and s.stopNodes ~= nil and (tonumber(s.nodes) or 0) <= s.stopNodes then
-    F.Extend(s)
+  local now = GetTime()
+  local N = ns.Nav
+  if s and Targets(s) and not F.TargetMet(s) and s.stopNodes ~= nil and (tonumber(s.nodes) or 0) <= s.stopNodes
+      and now - (F.stopAt or -math.huge) >= F.GONE_MIN_SEC then
+    -- (the stop reached before this one: the loop's last now, gone round; this one still first, CheckArrival)
+    local gone = #N.stops > 2 and N.stops[#N.stops] or nil
+    F.Extend(s, gone)
   end
   onStop()
   s = F.Session()
   if s then s.stopNodes = tonumber(s.nodes) or 0 end
+  F.stopAt = now
 end
 -- A gather: its node's name counted too (a row with no item known counts these).
 local onGather = F.OnGather
@@ -344,8 +382,31 @@ function F.OnGather(p)
 end
 
 -- Every target met: asked once, End Route or Keep Going (End Route, untouched DONE_WAIT s; Escape keeps going).
+-- An item's target met with others still short (Kooki3z 2026-12-11: "I reached 10 tin ores but the route didn't remove
+-- the tin ore stops, we should reroute once a goal is met"): its nodes taken out of the loop at once, the route on to
+-- the next of the others (Nav's N.KeepLoopStops), its row on the bar done. Each item once a session (s.metDropped).
+-- Every target met: the ask below (End Route / Keep Going), the loop kept as it is meanwhile.
+function F.DropMet(s)
+  local ts = Targets(s)
+  if not (ts and ns.Nav.loop) or F.TargetMet(s) then return 0 end
+  local met
+  for _, t in ipairs(ts) do
+    if F.Have(t, s) >= t.n and not (type(s.metDropped) == "table" and s.metDropped[t.key]) then
+      met = met or {}
+      met[t.key] = true
+    end
+  end
+  if not met then return 0 end
+  s.metDropped = type(s.metDropped) == "table" and s.metDropped or {}
+  for k in pairs(met) do s.metDropped[k] = true end
+  local gone = ns.Nav.KeepLoopStops(function(d) return not met[F.NodeKey(d.name)] end)
+  if ns.Debug and ns.Debug.Log then ns.Debug.Log("farm target met", { stopsDropped = gone, left = #ns.Nav.stops }) end
+  if gone > 0 then F.version = F.version + 1 end
+  return gone
+end
 function F.CheckDone()
   local s = F.Session()
+  F.DropMet(s)
   local ts = Targets(s)
   if not (ts and not s.asked and F.TargetMet(s)) then return false end
   s.asked = true
@@ -372,13 +433,13 @@ end
 F.plan = nil -- { pool, rows = { key, text, icon, nodes, on, n }, pick, fx, fy, start(nodes, total), bar }
 local win
 
--- About how many times round the loop a count takes: what's still missing (after the bags) over the row's nodes times
+-- About how many times round the loop a count takes: the count (the bags don't count, F.Have) over the row's nodes times
 -- what a node gives (F.Yield: 1 till learned), at least 1; nil on All. (Kooki3z 2026-12-10, "Iron Ore (6)" set to 50:
 -- "why can I set a number higher than the ore available to farm?" The (6) was its nodes, each giving a few ore, and the
 -- loop goes round again as they respawn)
 function F.Laps(r)
   if not (r and r.n) then return nil end
-  local left = math.max(1, r.n - Count(r.key))
+  local left = math.max(1, r.n)
   return math.max(1, math.ceil(left / (math.max(1, r.nodes or 1) * F.Yield(r.key))))
 end
 local function RowText(r)

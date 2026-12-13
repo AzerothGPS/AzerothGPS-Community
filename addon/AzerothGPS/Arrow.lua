@@ -193,11 +193,20 @@ end
 
 -- Rows under the text line `under`: lines[from] on, as many as fit. `grow`: the directions grow to fit them all (quest
 -- objectives); else they fill the height it has, the last saying how many more there are (`more(k)`).
+-- (a farming loop with its progress bar, Nav's N.FarmBarInSteps: the bar in the "... N more stops" line's place, under
+-- the last stop listed, as in the route panel; Kooki3z 2026-12-12, his screenshot: the panel had the bar, the directions
+-- still "... 40 more stops". `more` given only for the stops' lists; the bar's height fixed, so nothing moves as it fills)
+local function FarmBarRows()
+  local G = ns.GPS
+  return math.ceil(((G and G.FARM_BAR_H or 34) + 2) / RowH())
+end
 local function FillRows(lines, from, under, grow, more)
   SetRowsUnder(under)
   FitRows(grow and math.max(0, #lines - from + 1) or 0)
   local lb, fb = under:GetBottom(), dir:GetBottom()
   local fit = (lb and fb) and math.max(0, math.floor((lb - fb - 6) / RowH())) or 0
+  local farm = more and ns.Nav.FarmBarInSteps and ns.Nav.FarmBarInSteps() and fit >= FarmBarRows()
+  if farm then fit, more = fit - FarmBarRows(), nil end
   local n = 0
   for i = from, #lines do
     if n >= fit then break end
@@ -206,7 +215,34 @@ local function FillRows(lines, from, under, grow, more)
     Row(n):SetText(more and n == fit and left > 1 and more(left) or Colored(lines[i]))
   end
   for k = n + 1, #rows do rows[k]:Hide() end
+  if farm then A.farmUnder, A.farmN = under, n end -- (placed by A.SyncFarmBar, after the text)
   return true
+end
+
+-- The farming bar in the directions (FillRows left it room): G.MakeFarmBar's, filled by G.FillFarmBar (its text set
+-- only when FarmSession's row is a new one, a count or a minute), placed again only when the rows above it change.
+-- Hidden with no room left for it (A.farmUnder nil: every other look of the text). `mouse`: as the directions'.
+function A.SyncFarmBar(mouse)
+  local G, under, bar = ns.GPS, A.farmUnder, A.farmBar
+  local row = under and ns.Farm and ns.Farm.Row and ns.Farm.Row()
+  if not (row and G and G.MakeFarmBar and G.FillFarmBar) then
+    if bar then bar:Hide() end
+    return
+  end
+  if not bar then
+    bar = G.MakeFarmBar(dir)
+    A.farmBar = bar
+  end
+  local h = RowH()
+  if bar.under ~= under or bar.n ~= A.farmN or bar.rowH ~= h then
+    bar.under, bar.n, bar.rowH = under, A.farmN, h
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", under, "BOTTOMLEFT", 0, -6 - A.farmN * h)
+    bar:SetPoint("RIGHT", dir, "RIGHT", -18, 0)
+  end
+  bar:EnableMouse(mouse and true or false)
+  G.FillFarmBar(bar, row)
+  bar:Show()
 end
 
 -- Lines { { text, r, g, b }, ... } into the four text lines, then rows below (the directions grow to fit them).
@@ -1214,6 +1250,7 @@ local function Update(dt)
   elseif textWait <= 0 then
     A.textHeld = nil
     textWait = TEXT_EVERY
+    A.farmUnder = nil -- (FillRows sets it when the text has the farming bar)
     local active = px and UpdateText(px, py, cont)
     A.SyncInk() -- (the arrow shown, hidden or made small there: the tattoo with it)
     -- no route: hidden and click-through (kept shown so this keeps checking), except while either is unlocked and
@@ -1246,6 +1283,7 @@ local function Update(dt)
       f:SetAlpha(on and Alpha() or 0)
       f:EnableMouse(on and not through and not A.Locked(f))
     end
+    A.SyncFarmBar(show and not through and not A.Locked(dir))
     grip:SetShown(show and not st.dirLocked)
     if not active then return end
   end
@@ -1691,7 +1729,7 @@ function A.Init()
   line1:SetPoint("TOPLEFT", 8, -8)
   line1:SetPoint("RIGHT", -8, 0)
   line1:SetJustifyH("LEFT")
-  A.line1 = line1 -- (the tests)
+  A.line1, A.rows = line1, rows -- (the tests)
   A.distText = dist -- (the tests: "Arrived" under the arrow)
   A.bangTex = bang -- (the tests: the quest "!" by the arrow)
   line2 = dir:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

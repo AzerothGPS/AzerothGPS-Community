@@ -17,7 +17,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Farming routes: the map draws the whole loop, not just the next few stops (Show the whole farming loop, in Map icons).
 - Farming routes: farming a whole zone (right-click Draw a Farming Area) first lets you pick the items and how many of each, All by default (every node in the zone, no 60 cap); the loop is sized for them, grows when nodes are gone, and offers to end when you have them.
 - The tutorial (Options > Help) covers farming: the progress bar, farming a whole zone and the respawn time.
-- Farming routes: the whole loop's legs follow the ground round cliffs, walls and water, and in a cave its tunnels and openings, not straight lines.
+- Farming routes: the whole loop's paths follow the ground round cliffs, walls and water, and in a cave its tunnels and openings, not straight lines.
+- Farming routes: nodes down in a cave show at half opacity on the map, the world map and the minimap.
 - Route parts inside caves and buildings fade until you go in (and outside parts fade while you're inside); herbs and ore follow the same rule.
 - Mailboxes: search "mailbox" to route to the nearest one, and show them on the map and minimap (Mailboxes in Map Layers, Places).
 - Banks in Booty Bay, Ratchet, Gadgetzan, Everlook and Powderfuse Port show on the map with the City locations, and the search finds them.
@@ -54,6 +55,23 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Guide steps that say to target an NPC with nothing to say (a Lazy Peon, Narm Faulk, a Deathguard or Mountaineer) now find that NPC for the Target button.
 - RestedXP steps that name an NPC to target now target that NPC, not whoever stands nearest the step (Craven Drok, not Mirket, in Orgrimmar), and use NPCs you have talked to.
 - Booty Bay: the faint line shown while a route is worked out no longer draws a swim across the town or a height strip.
+- Farming routes: paths into and out of caves (Drywhisker Gorge) are routed instead of staying straight, and none is lost waiting in the background.
+- Farming routes: a path with no walkable way is never drawn as a straight line over cliffs; the loop goes another way, and paths still being worked out are dashed.
+- Farming routes: ore and herbs already in your bags no longer count toward your targets; only what you gather counts.
+- Farming routes: every stop shows its icon with the gold ring, the next one too.
+- Farming routes: a node you gather ahead of its turn goes to the end of the loop, so the route no longer sends you back to it this lap.
+- Farming routes: the directions list shows the walk to each stop once its path is worked out, not "not routed yet".
+- Farming routes: nodes you reached leave the map, their paths too, until they respawn (with the respawn time on).
+- Farming routes: while paths are still being worked out, the directions keep "Working out the route... 12 of 38 nodes" up and the loop's time reads as an estimate.
+- Farming routes: the progress bar sits right under the stops listed, in place of the "... more steps" line, in the arrow's directions too.
+- Farming routes: the panel shows the time for one whole lap ("Lap: 12m 40s") instead of only the next few stops'.
+- Farming routes: starting a loop no longer freezes the game for a moment; its stops get ready over the next frames.
+- Farming routes: a node found gone is swapped for another, so the loop no longer keeps growing, and that's no longer said in chat.
+- Farming routes: nodes inside the other faction's towns, avoided elite areas or zones too high for you are left out of the loop.
+- Farming routes: once an item's target is met, its nodes leave the loop right away.
+- Farming routes: the loop's order backtracks less (about 10% less walking on a zone's iron and tin).
+- Farming routes: each path between nodes turns into a solid line like your route once it's worked out, on the map and the minimap.
+- Farming routes: smoother while farming a whole zone (no hitch when you reach a node).
 - Caves: routes no longer cut through cave walls, a route from inside a cave leaves by its entrance, and a stop on a cave wall moves onto the floor.
 - Debug log and /agps debug perf: background work now shows its time across frames, with the frame count and longest slice, so it no longer reads like a freeze.
 - A route that stayed on "Working out the route..." behind stuck background work now settles without a /reload.

@@ -75,6 +75,9 @@ function F.OnGather(p)
   local s = F.Session()
   if not s then return false end
   s.nodes = (tonumber(s.nodes) or 0) + 1
+  -- (a node of the loop further on gathered now: round to the loop's end, the route not sent back to it, Nav's
+  -- N.FarmGathered)
+  if ns.Nav and ns.Nav.FarmGathered then ns.Nav.FarmGathered(p) end
   Bump()
   if F.OnCount then F.OnCount() end
   return true

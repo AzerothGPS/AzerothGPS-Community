@@ -193,3 +193,135 @@ def test_the_new_strings_are_in_every_language():
         text = (loc / f"{code}.lua").read_text(encoding="utf-8")
         for s in ("Lap %d: node %d of %d", "Gathered %d in %d min (%d an hour)", "Gathered %d in %d min"):
             assert f'L["{s}"] = "' in text, (code, s)
+
+
+def test_in_a_farming_loop_the_bar_takes_the_more_steps_lines_place():
+    """Kooki3z 2026-12-11: "during a farming loop, lets replace this ... 36 more steps line here with the progress bar".
+    No "... N more steps" under the stops listed: the bar right there, under the last one, and only once."""
+    lua, ns = _game()
+    N, G = ns.Nav, ns.GPS
+    _loop(lua, ns)
+    _bar(lua, ns)
+    steps = N.Steps()
+    assert len(steps) > 3  # (more than the three listed: a normal route would say "... N more steps")
+    assert "more step" not in str(N.StepsText(3))
+    for _ in range(3):
+        _tick(lua, ns)
+    st = G.stepsText
+    assert "more step" not in str(st.GetText(st) or "")
+    b = G.farmBar
+    assert b.IsShown(b)
+    pt = b._pts["TOPLEFT"]
+    # (right under the directions' last line (the steps', or the status's with them folded): the first slot, no row
+    # before it)
+    assert lua.eval("rawequal")(pt[2], st) or lua.eval("rawequal")(pt[2], G.navText)
+    assert pt[3] == "BOTTOMLEFT" and pt[5] == -4, (pt[3], pt[4], pt[5])
+    # (its height fixed: the panel doesn't move as it fills)
+    assert G.FarmBarInSteps() and G.LayoutGroupRows(b.GetParent(b), st, True) == G.FARM_BAR_H + 4
+    bars = [w for w in lua.eval("AGPS_WIDGETS").values() if w.top is not None and w.fill is not None and w._shown
+            and lua.eval("rawequal")(w.GetParent(w), b.GetParent(b))]
+    assert len(bars) == 1  # (once in the panel; the arrow's directions have their own, Arrow's A.SyncFarmBar)
+
+
+def test_a_normal_route_still_says_how_many_more_steps():
+    lua, ns = _game()
+    N = ns.Nav
+    x, y, cont = tuple(ns.Geo.PlayerWorld())[:3]
+    stops = ", ".join(f"{{ x = {x + 60 * i}, y = {y + 40 * (i % 2)}, cont = {cont}, name = 'Stop {i}' }}" for i in range(1, 7))
+    N.SetStops(lua.eval("{ " + stops + " }"), False)
+    for _ in range(30):
+        _tick(lua, ns)
+    assert not N.loop and not N.FarmBarInSteps()
+    if len(N.Steps()) > 3:
+        assert "more step" in str(N.StepsText(3))
+    else:
+        pytest.skip("route has too few steps")
+
+
+# The arrow's directions in the harness: every frame's bottom is 100 (wowmock), so no room for a row. The panel's bottom set
+# to leave `fit` rows of the arrow's 14 under its text: FillRows' (100 - bottom - 6) / RowH.
+def _arrow_rows(lua, ns, fit, times=6):
+    lua.execute(f"""
+      local A = AGPS_NS.Arrow
+      A.dir.GetBottom = function() return 100 - 6 - 14 * {fit} - 1 end
+      for i = 1, {times} do
+        AGPS_T = AGPS_T + 0.5
+        A.frame:GetScript("OnUpdate")(A.frame, 0.5)
+      end
+    """)
+    A = ns.Arrow
+    return [str(r.GetText(r)) for r in (A.rows[i] for i in range(1, len(A.rows) + 1)) if r._shown]
+
+
+@pytest.mark.parametrize("world_map", [False, True], ids=["window", "world-map"])
+def test_a_farming_loops_arrow_directions_have_the_bar_not_more_stops(world_map):
+    """Kooki3z 2026-12-12, his screenshot: the route panel had the bar ("Lap 1: node 1 of 44"), the arrow's directions
+    under it still ended "... 40 more stops". There too: the bar in that line's place, once, its place fixed as it
+    fills. A normal route's directions keep "... N more stops"."""
+    lua, ns = _game(world_map)
+    A = ns.Arrow
+    _loop(lua, ns)
+    assert _bar(lua, ns) == ("Lap 1: node 1 of 4", "Gathered 0 in 0 min")
+    # (room for 4 rows: the bar takes 3 of them, one stop listed of the loop's 3 after the next, no "more stops")
+    rows = _arrow_rows(lua, ns, 4)
+    assert len(rows) == 1 and not any("more stop" in r for r in rows), rows
+    b = A.farmBar
+    assert b is not None and b._shown and str(b.top.GetText(b.top)) == "Lap 1: node 1 of 4"
+    assert str(b.bottom.GetText(b.bottom)) == "Gathered 0 in 0 min"
+    pt = b._pts["TOPLEFT"]
+    assert lua.eval("rawequal")(pt[2], A.farmUnder) and pt[3] == "BOTTOMLEFT" and pt[5] == -6 - 14, pt
+    bars = [w for w in lua.eval("AGPS_WIDGETS").values() if w.top is not None and w.fill is not None and w._shown
+            and lua.eval("rawequal")(w.GetParent(w), A.dir)]
+    assert len(bars) == 1
+    # (gathering fills it: its text new, its place the same; not placed again while the rows above stay)
+    calls = []
+    real = b.SetPoint
+    b.SetPoint = lambda *a: calls.append(a) or real(*a)
+    _gather(lua)
+    _arrow_rows(lua, ns, 4)
+    assert str(b.bottom.GetText(b.bottom)).startswith("Gathered 1 in") and b._shown
+    assert calls == [] and b._pts["TOPLEFT"][5] == -6 - 14
+    # (room for every stop: all listed, the bar under the last)
+    rows = _arrow_rows(lua, ns, 12)
+    assert len(rows) == len(ns.Nav.stops) - 1 and not any("more stop" in r for r in rows)
+    assert b._shown and b._pts["TOPLEFT"][5] == -6 - 14 * len(rows)
+    # (no room for the bar: the line as before)
+    _arrow_rows(lua, ns, 2)
+    assert not b._shown
+    # (the loop ended: gone)
+    ns.Nav.Clear()
+    _arrow_rows(lua, ns, 4)
+    assert not b._shown
+
+
+def test_a_normal_routes_arrow_directions_still_say_more_stops():
+    lua, ns = _game()
+    N = ns.Nav
+    x, y, cont = tuple(ns.Geo.PlayerWorld())[:3]
+    stops = ", ".join(f"{{ x = {x + 60 * i}, y = {y + 40 * (i % 2)}, cont = {cont}, name = 'Stop {i}' }}" for i in range(1, 7))
+    N.SetStops(lua.eval("{ " + stops + " }"), False)
+    for _ in range(30):
+        _tick(lua, ns)
+    assert not N.loop and not N.FarmBarInSteps()
+    rows = _arrow_rows(lua, ns, 4)
+    assert len(rows) == 4 and "more stops" in rows[-1], rows
+    assert ns.Arrow.farmBar is None or not ns.Arrow.farmBar._shown
+
+
+def test_a_farming_loops_compact_panel_has_the_bar_not_more_steps():
+    """The panel detached and sized by its corner (G.NavFixed): its own fit of the steps, the bar in the "... N more
+    steps" place there too, kept while the bar alone fits."""
+    lua, ns = _game()
+    G, st = ns.GPS, ns.settings.gps
+    _loop(lua, ns)
+    st.navPanelDetached, st.stepsCollapsed = True, False
+    G.ApplySettings()
+    G.SizeNavDetached(300, 12 + 2 * 12 + 4 - 2 + 14 * 4 + G.FARM_BAR_H + 4)
+    G.navPanelSig = None
+    for _ in range(3):
+        _tick(lua, ns)
+    assert G.NavFixed() and G.FarmBarInSteps()
+    assert "more step" not in str(G.stepsText.GetText(G.stepsText) or "")
+    assert "more stops round the loop" not in str(G.stepsText.GetText(G.stepsText) or "")
+    assert G.farmBar._shown
+

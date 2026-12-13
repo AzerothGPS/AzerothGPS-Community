@@ -7,7 +7,7 @@ nodes, if they draw then the route is what they drew".
 
 FarmTarget.lua: the whole zone's right-click opens a window first, one row an item (checkbox, icon, name, node count,
 a count box that's All when empty, - and +); Start Farming builds the loop then (All: every node of the item; a count:
-enough of its nearest, the bags and the learned yield counted, times SIZE_SPARE). A drawn area starts at once, no
+enough of its nearest, the learned yield counted, not the bags, times SIZE_SPARE). A drawn area starts at once, no
 window. The bar counts each target; every one met, the route asks once (End Route / Keep Going / ended untouched). A
 node found gone brings in another of an item still short. Nav's loop ordering is cheap now, and over
 LOOP_BACKGROUND_MIN nodes it's shortened in a background job ("Planning the loop..."). Through the whole addon
@@ -143,17 +143,46 @@ def test_a_count_sizes_its_items_nodes_and_unchecked_items_stay_out():
     assert _bar(lua, ns)[0] == f"{F.ItemLabel(COPPER)} 0 / 10"
 
 
-def test_a_count_and_all_together_and_the_bags_and_a_learned_yield():
+def test_a_count_and_all_together_and_a_learned_yield_the_bags_not_counted():
+    """(Kooki3z 2026-12-11: "starting a farming route shouldn't count the ore/herbs I already have in inventory": the 4
+    in the bags don't count toward the 10, nor shrink the loop)"""
     lua, ns = _game()
     lua.execute(f"AGPS_BAGS[{COPPER}] = 4")
     ns.db.farmYields = lua.eval(f"{{ [{COPPER}] = {{ n = 5, items = 10 }} }}")
     _pool(lua, ns)
     F = ns.Farm
-    F.SetCount(_row(ns, COPPER), "10")  # (6 more, 2 a node: 3 nodes, 4 with the spare)
+    F.SetCount(_row(ns, COPPER), "10")  # (10, 2 a node: 5 nodes, 7 with the spare)
     F.StartPlan()
     names = _names(ns)
-    assert names.count("Copper Vein") == 4 and names.count("Peacebloom") == 10
-    assert _bar(lua, ns)[0] == f"{F.ItemLabel(COPPER)} 4 / 10"
+    assert names.count("Copper Vein") == 7 and names.count("Peacebloom") == 10
+    assert _bar(lua, ns)[0] == f"{F.ItemLabel(COPPER)} 0 / 10"
+
+
+@pytest.mark.parametrize("reload", [False, True], ids=["live", "reload"])
+def test_ore_already_in_the_bags_doesnt_count_only_what_is_gathered(reload):
+    """12 Copper Ore in the bags when the route starts, 3 gathered: the bar says 3, not 15, and not done; a /reload
+    mid-loop keeps the 3 (no reset, no jump to the bags' 15)."""
+    lua, ns = _game()
+    lua.execute(f"AGPS_BAGS[{COPPER}] = 12")
+    _pool(lua, ns)
+    F = ns.Farm
+    F.SetCount(_row(ns, COPPER), "10")
+    F.StartPlan()
+    label = F.ItemLabel(COPPER)
+    assert _bar(lua, ns)[0] == f"{label} 0 / 10"
+    _gather(lua, loot=(("Copper Ore", COPPER, 3),))
+    lua.execute(f"AGPS_BAGS[{COPPER}] = 15")
+    assert _bar(lua, ns)[0] == f"{label} 3 / 10"
+    assert not F.TargetMet()
+    if reload:
+        lua, ns = _reload(lua, ns, 5)
+        lua.execute(LOOT + BAGS)
+        lua.execute(f"AGPS_BAGS[{COPPER}] = 15")
+        F = ns.Farm
+        assert ns.Nav.loop
+        assert _bar(lua, ns)[0] == f"{F.ItemLabel(COPPER)} 3 / 10"
+        _gather(lua, loot=(("Copper Ore", COPPER, 3),))
+        assert _bar(lua, ns)[0] == f"{F.ItemLabel(COPPER)} 6 / 10"
 
 
 def test_every_target_met_asks_once_and_end_route_ends_it():
@@ -228,15 +257,43 @@ def test_a_node_found_gone_brings_in_the_nearest_left_out_of_an_item_still_short
     N = ns.Nav
     n = len(N.stops)
     keys = {str(N.NodeKey(d)) for d in N.stops.values()}
-    _reach(lua, ns)  # (reached, nothing gathered)
+    gone = _reach(lua, ns)  # (reached, nothing gathered)
     assert len(N.stops) == n
+    lua.execute("AGPS_T = AGPS_T + 20")  # (time to gather it went by)
     _reach(lua, ns)  # (the next: the one before was gone)
-    assert len(N.stops) == n + 1
+    # (Kooki3z 2026-12-11, 41 -> 75 nodes: the gone one goes, the new one comes in, the loop stays its size)
+    assert len(N.stops) == n
+    now = {str(N.NodeKey(d)) for d in N.stops.values()}
     added = [d for d in N.stops.values() if str(N.NodeKey(d)) not in keys]
     assert len(added) == 1 and str(added[0].name) == "Copper Vein"
+    assert gone not in now
+    lua.execute("AGPS_T = AGPS_T + 20")
     _gather(lua, loot=())
     _reach(lua, ns)
-    assert len(N.stops) == n + 1
+    assert len(N.stops) == n
+    # (said in the debug log, not chat: Kooki3z "too much here, dont show these")
+    said = []
+    ns.Print = lambda *a: said.append(" ".join(str(x) for x in a))
+    lua.execute("AGPS_T = AGPS_T + 20")
+    _reach(lua, ns)
+    lua.execute("AGPS_T = AGPS_T + 20")
+    _reach(lua, ns)
+    assert len(N.stops) == n
+    assert not [t for t in said if "node was gone" in t or "to the loop" in t], said
+
+
+def test_stops_reached_one_after_the_other_arent_gone_nodes():
+    """Nodes a few yards apart are reached a tick apart, nothing gathered between (there was no time to): not gone."""
+    lua, ns = _game()
+    _pool(lua, ns)
+    ns.Farm.SetCount(_row(ns, COPPER), "5")
+    ns.Farm.Toggle(_row(ns, PEACE))
+    ns.Farm.StartPlan()
+    N = ns.Nav
+    keys = sorted(str(N.NodeKey(d)) for d in N.stops.values())
+    for _ in range(4):
+        _reach(lua, ns)
+    assert sorted(str(N.NodeKey(d)) for d in N.stops.values()) == keys
 
 
 def test_growing_stops_at_the_most_a_loop_takes():
@@ -405,6 +462,7 @@ def test_a_whole_zones_loop_stays_in_the_frame_budget():
     costs = {"right-click": counted(ns.GPS.FarmWholeZone)}
     assert _window(ns)
     costs["Start Farming"] = counted(ns.Farm.StartPlan)
+    n -= N.loopAvoided  # (those within the other faction's guards' reach: left out, Nav's N.FarmNodesAllowed)
     assert N.loop and len(N.stops) == n and N.LoopPlanning()
     assert _bar(lua, ns)[0] == "Planning the loop..."
     worst, frames = 0, 0
@@ -449,11 +507,11 @@ def test_a_rows_label_says_nodes_and_a_count_its_laps():
     assert _label(ns, w, COPPER).endswith("|cff9d9d9d(6 nodes)|r  |cff9d9d9dabout 9 laps|r")  # (50 / 6)
     lua.execute(f"AGPS_BAGS[{COPPER}] = 20")
     F.SetCount(_row(ns, COPPER), "50")
-    assert _label(ns, w, COPPER).endswith("about 5 laps|r")  # (30 still missing)
+    assert _label(ns, w, COPPER).endswith("about 9 laps|r")  # (the bags don't count, 2026-12-11: still 50 / 6)
     ns.db.farmYields = lua.table_from({COPPER: lua.table_from({"n": 5, "items": 15})})  # (3 a node, learned)
     F.SetCount(_row(ns, COPPER), "50")
-    assert _label(ns, w, COPPER).endswith("about 2 laps|r")
-    F.SetCount(_row(ns, COPPER), "21")
+    assert _label(ns, w, COPPER).endswith("about 3 laps|r")  # (50 / 18)
+    F.SetCount(_row(ns, COPPER), "18")
     assert _label(ns, w, COPPER).endswith("about 1 lap|r")
     F.SetCount(_row(ns, COPPER), "")
     assert "lap" not in _label(ns, w, COPPER)
@@ -493,9 +551,8 @@ def test_the_new_strings_are_in_every_language():
     from azerothgps.paths import ADDON_DIR
     loc = ADDON_DIR / "Locales"
     keys = ["Farming targets", "Start Farming", "Set Targets", "Farm done: %s", "Farm done: %s.\\nEnd the farming route?",
-            "Farming targets: %s. The loop has %d nodes.", "Nothing to farm: every item is unchecked.",
+            "Nothing to farm: every item is unchecked.",
             "Planning the loop...", "%s %d / %d", "|cff9d9d9dThen %d more stops round the loop (not routed yet)|r", "End Route", "Keep Going", "Item %d",
-            "Farming route: a node was gone. Added %s to the loop (%d nodes).",
             "Click: set how many nodes or items to farm.",
             "Each node gives a few ore or herbs, and the loop goes round again as nodes respawn. All farms every node; a "
             "number ends the route when you have that many.", "1 node", "%d nodes", "about 1 lap", "about %d laps",

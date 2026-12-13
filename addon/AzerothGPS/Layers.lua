@@ -274,6 +274,29 @@ end
 -- its 7,291 Kalimdor nodes with Find Herbs and Ore's Available on cost the opening's frame ~80 ms on the slow client).
 Lay.NEAR_CELL_YD = 400
 local nearGrids = setmetatable({}, { __mode = "k" }) -- { [list] = { n = #list, cells = { [key] = { index, ... } } } }
+-- The nodes of `list` (a continent's) that are a farming loop's (`loopKeys`, Nav's N.LoopNodeKeys: a stop's key is
+-- its node's, N.NodeKeyXY at the same rounded spot), found round its stops (Lay.NodesNear, a yard and a half), made
+-- once a loop (its keys' table) and a list.
+Lay.LOOP_NODE_YD = 1.5
+local loopNodesMemo = setmetatable({}, { __mode = "k" }) -- [loopKeys] = { list, n, out }
+function Lay.LoopNodes(list, cont, loopKeys)
+  local m = loopNodesMemo[loopKeys]
+  if m and m.list == list and m.n == #list then return m.out end
+  local N = ns.Nav
+  local out, seen = {}, {}
+  for _, d in ipairs(N.stops or {}) do
+    if d.x and d.cont == cont then
+      for _, n in ipairs(Lay.NodesNear(list, d.x, d.y, Lay.LOOP_NODE_YD)) do
+        if not seen[n] and loopKeys[N.NodeKeyXY(cont, n[1], n[2])] then
+          seen[n] = true
+          out[#out + 1] = n
+        end
+      end
+    end
+  end
+  loopNodesMemo[loopKeys] = { list = list, n = #list, out = out }
+  return out
+end
 function Lay.NodesNear(list, cx, cy, reach)
   local out = {}
   if type(list) ~= "table" or #list == 0 then return out end
@@ -2104,10 +2127,20 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
     -- (a farming loop running: only its own nodes, Nav's N.LoopNodeKeys; option farmLoopNodesOnly)
     local loopKeys = ns.Nav and ns.Nav.LoopNodeKeys and ns.Nav.LoopNodeKeys()
     local NodeKeyXY = ns.Nav and ns.Nav.NodeKeyXY
-    for _, n in ipairs(Lay.NodesNear(db and db[cont], cx, cy, reach)) do -- (only those near: Lay.NodesNear)
+    local caveKeys = ns.Nav and ns.Nav.loop and ns.Nav.loopKeys -- (the loop's: each asked if down in a cave, N.LoopCaveKey)
+    -- (and not those it reached, cooling down: Nav's N.SyncLoopCooling)
+    local coolKeys = ns.Nav and ns.Nav.loop and ns.Nav.loopCoolKeys
+    -- (a farming loop's nodes only: from its stops, Lay.LoopNodes, not every node on the continent looked at; at a
+    -- zoomed-out map Kooki3z's 7,600 were ~400k Lua instructions a redraw)
+    local src = db and db[cont]
+    if loopKeys and src then src = Lay.LoopNodes(src, cont, loopKeys) end
+    for _, n in ipairs(Lay.NodesNear(src, cx, cy, reach)) do -- (only those near: Lay.NodesNear)
+      local key = (loopKeys or caveKeys or coolKeys) and NodeKeyXY(cont, n[1], n[2])
       if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n)
-          and not (loopKeys and not loopKeys[NodeKeyXY(cont, n[1], n[2])]) then
-        local cave = Lay.NodeInCave(cont, n[1], n[2], n) -- (down in a cave: half opacity)
+          and not (loopKeys and not loopKeys[key]) and not (coolKeys and coolKeys[key]) then
+        -- (down in a cave: half opacity, Lay.NodeInCave; a farming loop's node also by its stop, N.LoopCaveKey)
+        local cave = Lay.NodeInCave(cont, n[1], n[2], n)
+          or (caveKeys and caveKeys[key] and ns.Nav.LoopCaveKey(key, cont, n[1], n[2])) or nil
         -- (the item gathering it gives, else the gathering spell's: game icons, drawn at their exact size)
         local icon = Lay.NodeIcon(n[4], n[3])
         local ore = n[4] == "ore"

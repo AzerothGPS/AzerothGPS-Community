@@ -142,7 +142,7 @@ def test_on_the_bridge_the_steps_walk_to_the_jump(game):
     assert str(drop.kind) == "drop" and drop.water, [(str(m.kind), m.dist) for m in ms.values()]
     assert swims and swims[0] >= drop.dist, (swims, drop.dist)
     T.Ahead(ns.Nav.route, None)  # (the panel's maneuvers: worked out in a background job, T.Later)
-    SW._frames(lua, ns, 30, lambda: False)
+    SW._frames(lua, ns, 600, lambda: not ns.Router.HasWork())  # (until the job is done: 30 frames ran short on a busy CI)
     _, ahead = T.Ahead(ns.Nav.route, None)
     first = ahead[1]
     assert str(first.kind) == "drop" and first.water and not first.swimNow, [(str(m.kind), m.dist) for m in ahead.values()]

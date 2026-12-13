@@ -3083,6 +3083,7 @@ G.ROUTE_BASE_COLORS = ROAD_COLORS -- (a color index's own color, for the route s
 -- Route segment kinds -> { color, width, dotted }: road, off-road, transport ride, far-side walk.
 local ROUTE_STYLE = { [0] = { 3, 5, false }, [1] = { 3, 4, true }, [2] = { 4, 4, true }, [3] = { 5, 3, true } }
 ROUTE_STYLE[5], ROUTE_STYLE[6] = ROUTE_STYLE[2], ROUTE_STYLE[2] -- (a lift down or up, Router.KIND_LIFT_*: as a ride)
+G.LOOP_ROUTED_PX = ROUTE_STYLE[1][2] -- (a farming loop's leg worked out: a walk's width, G.LoopRoutedWidth)
 G.RIDE_KINDS = { [2] = true, [5] = true, [6] = true } -- (rides keep their color with several stops)
 -- (asked 2026-11-22, testing 1.4.0: "why dotted lines? lets use non dotted lines") with the city or world grid on, a
 -- walk off the roads is walked on the map's own mesh, not a guess across open ground: drawn solid like a road. Rides
@@ -5910,7 +5911,24 @@ end
 -- Nothing is searched for them. While the map turns it's laid at most every LOOP_REBUILD_GAP s, hidden between. Not on
 -- the minimap square nor the center map: their live legs only.
 G.LOOP_LEGS_ALPHA, G.LOOP_STRAIGHT_ALPHA = 0.5, 0.3
+G.LOOP_DASHES, G.LOOP_DASH_PX = 6, 4 -- (a leg not routed yet: dashes at most, and their least length on the screen)
 G.LOOP_LEGS_PX = 2
+-- A loop's leg once worked out: the route's own line (DrawLines: a walk's width, ROUTE_STYLE's off-road, solid; its
+-- stop's color, "Match raid icon", or the route's blue; another addon's or Options' look, G.RouteLegLook; the route's
+-- alpha). On the GPS map, the world map's mode and the minimap (G.MinimapLoopLegs).
+G.LOOP_ROUTED_ALPHA = 0.85
+function G.LoopRoutedLook()
+  return G.LatestLook and G.LatestLook(G.routeLooks) or G.ownRouteLook
+end
+function G.LoopRoutedWidth()
+  local _, w = G.RouteLegLook(G.LoopRoutedLook(), G.LOOP_COLOR, G.LOOP_ROUTED_PX, false, 1, 0, true, true, 2)
+  return w
+end
+function G.LoopRoutedColor(d)
+  local c = ns.Nav.StopLegColor(d, true, 2) or G.ROUTE_BASE_COLORS[3]
+  local col = G.RouteLegLook(G.LoopRoutedLook(), c, G.LOOP_ROUTED_PX, false, 1, 0, true, true, 2)
+  return col
+end
 G.LOOP_LEGS_MAX = 1500 -- (lines on the layer at most)
 G.LOOP_LEG_MIN_PX = 3 -- (a leg's points closer than this on the screen: one line)
 G.LOOP_REBUILD_GAP = 0.25
@@ -5981,6 +5999,162 @@ function G.HideLoopLegs()
   if LL.state then LL.state.shown = false end
   if LL.layer then LL.layer:Hide() end
 end
+-- The loop's legs laid (G.DrawLoopLegs) for the view (viewCont, cx, cy, zoom, rot, s, half). `chunked`: in a coroutine,
+-- pausing every LOOP_LAY_CHUNK legs (a zone's loop laid again for a node reached, its view the same: over a few frames
+-- into the same lines, their anchor kept, the state put in at the end).
+function G.LayLoopLegs(viewCont, cx, cy, zoom, rot, s, half, chunked)
+  local LL = G.loopL
+  local loopLayer, loopLines = LL.layer, LL.lines
+  local N = ns.Nav
+  local c, now = G.loopLegs, GetTime()
+  local FL = ns.FarmLegs
+  local flv = FL and FL.v or 0
+  local st = LL.state
+  local t0 = ns.PerfStart and ns.PerfStart()
+  st = { cont = viewCont, zoom = zoom, s = s, rot = rot, ver = N.Version(), cv = c.v, flv = flv, ax = cx, ay = cy, t = now,
+    cool = N.loopCoolSeq,
+    laid = true, lays = (st and st.lays or 0) + 1, legs = 0, straight = 0, lines = 0, half = half }
+  if not chunked then LL.state = st end
+  local n, reach = 0, half * 2
+  -- (a leg worked out: drawn as the route's own line, solid, its width and color (Kooki3z 2026-12-11: "have the node
+  -- route lines go solid like a normal route line once its path is worked out"), G.LoopRoutedLook; one still being
+  -- worked out: thin, faint and dashed)
+  local routedW = G.SnapWidth(G.LoopRoutedWidth(), ns.PixelsPerUnit(loopLayer:GetEffectiveScale() or 1))
+  local routedCol = {} -- (by the stop's marker: the color worked out once a lay)
+  local function Line(ax, ay, bx, by, col, a, w)
+    if n >= G.LOOP_LEGS_MAX then return end
+    if (ax > reach and bx > reach) or (ax < -reach and bx < -reach) or (ay > reach and by > reach)
+        or (ay < -reach and by < -reach) then return end
+    n = n + 1
+    local l = loopLines[n]
+    if not l then
+      l = loopLayer:CreateLine(nil, "ARTWORK")
+      loopLines[n] = l
+    end
+    w = w or G.LOOP_LEGS_PX
+    if l.agpsW ~= w then
+      l:SetThickness(w)
+      l.agpsW = w
+    end
+    l.agpsA = a
+    l:SetColorTexture(col[1], col[2], col[3], a)
+    l:SetStartPoint("CENTER", loopLayer, ax, ay)
+    l:SetEndPoint("CENTER", loopLayer, bx, by)
+    l:Show()
+  end
+  local function Screen(cont, x, y)
+    local vx, vy = Geo.ToContinent(cont, x, y, viewCont)
+    if not vx then return nil end
+    local dx, dy = Geo.ScreenOffset(cx, cy, vx, vy)
+    return Geo.Rotate(dx * s, dy * s, rot)
+  end
+  local stops = N.stops
+  local count, min2 = #stops, G.LOOP_LEG_MIN_PX ^ 2
+  -- (a loop of hundreds of nodes, a zone's: a leg with both ends off the same side of the view, by their own
+  -- coordinates on the view's continent, skipped before anything else is worked out for it; laid again as the view
+  -- drifts, as ever. A kept leg's way may bow out past its ends: LOOP_CULL_SLACK of the view more)
+  local wr = reach * G.LOOP_CULL_SLACK / s
+  local x0, x1, y0, y1 = cx - wr, cx + wr, cy - wr, cy + wr
+  st.box = { x0, x1, y0, y1 }
+  local function Off(a, b)
+    if a.cont ~= viewCont or b.cont ~= viewCont then return false end
+    return (a.x < x0 and b.x < x0) or (a.x > x1 and b.x > x1) or (a.y < y0 and b.y < y0) or (a.y > y1 and b.y > y1)
+  end
+  -- (each leg along its own route once worked out (FarmLegs.lua, either way round), else straight and fainter. A
+  -- zone's loop, hundreds of legs in view: their points closer than LOOP_LEG_MIN_PX_BIG one line)
+  if count > N.LOOP_BACKGROUND_MIN then min2 = math.max(min2, G.LOOP_LEG_MIN_PX_BIG ^ 2) end
+  local minW2 = min2 / (s * s) -- (the same in yards: s is pixels a yard)
+  local waiting, nw = {}, 0 -- (the legs not routed yet: laid after the routed ones, dashed, G.LOOP_DASHES; flat a, b, col)
+  local cooling = N.loop and N.loopCoolKeys ~= nil
+  for k = N.PlannedStops() + 1, count + 1 do -- (the legs past the live ones, and the one closing the loop)
+    if chunked and k % G.LOOP_LAY_CHUNK == 0 then coroutine.yield() end
+    local a, b = stops[k - 1], stops[k <= count and k or 1]
+    -- (a node reached, cooling down: its legs in and out not drawn, nor its marker, until it's due again (Nav's
+    -- N.SyncLoopCooling; Kooki3z 2026-12-11: "once the destination is reached that route leg should be cleared"))
+    if cooling and (N.StopCooling(a) or N.StopCooling(b)) then a = nil end
+    if a then
+    -- (the route's own legs are FarmLegs' too, HarvestLoopLegs: one lookup; without FarmLegs, the harvested ones)
+    local leg = not Off(a, b) and ((FL and FL.n > 0 and FL.Get(a, b)) or (not FL and c.n > 0 and c.legs[G.LoopLegKey(a, b)]) or nil)
+    -- (one the grid found no way for: not drawn at all, never a straight line over a cliff; the order goes round it,
+    -- or its node is let go, FarmLegs' FL.DropUnreachable. Kooki3z 2026-12-11 by Faldir's Cove)
+    if not leg and leg ~= false and FL and FL.IsFailed(a, b) then leg = "none" end
+    local col = (leg ~= false) and (N.StopLegColor(b, true, 2) or G.LOOP_COLOR)
+    if leg and leg ~= "none" then
+      local ck = b.icon or 0
+      col = routedCol[ck]
+      if not col then
+        col = G.LoopRoutedColor(b)
+        routedCol[ck] = col
+      end
+    end
+    st.legs = st.legs + 1
+    if leg == false then
+      st.culled = (st.culled or 0) + 1
+    elseif leg == "none" then
+      st.noWay = (st.noWay or 0) + 1
+    elseif leg then
+      local px, py
+      local pts = leg.pts
+      -- (a point nearer the last one drawn than the least line, by its own coordinates: skipped before it's put on
+      -- the screen; a zone's loop has hundreds of routed legs in view, each point a conversion)
+      local np, lx, ly = #pts - 1, nil, nil
+      for i = 1, np, 2 do
+        local wx, wy = pts[i], pts[i + 1]
+        local sx, sy
+        if not lx or i >= np - 1 or (wx - lx) ^ 2 + (wy - ly) ^ 2 >= minW2 then
+          sx, sy = Screen(leg.cont, wx, wy)
+          if sx then lx, ly = wx, wy end
+        end
+        if sx then
+          if not px then
+            px, py = sx, sy
+          elseif (sx - px) ^ 2 + (sy - py) ^ 2 >= min2 or i >= #pts - 1 then
+            Line(px, py, sx, sy, col, G.LOOP_ROUTED_ALPHA, routedW)
+            px, py = sx, sy
+          end
+        end
+      end
+    else
+      st.straight = st.straight + 1
+      waiting[nw + 1], waiting[nw + 2], waiting[nw + 3], nw = a, b, col, nw + 3
+    end
+    else
+      st.cooling = (st.cooling or 0) + 1
+    end
+  end
+  -- (not routed yet: dashed and faint, plainly not the way (Kooki3z 2026-12-11: "the placeholder must look clearly
+  -- pending"); G.LOOP_DASHES dashes a leg at most, each at least LOOP_DASH_PX, after the routed ones so the lines'
+  -- cap (LOOP_LEGS_MAX) never leaves a routed leg out for them)
+  st.dashes = 0
+  local big = count > N.LOOP_BACKGROUND_MIN
+  for wi = 1, nw, 3 do
+    if chunked and wi > 1 and wi % (3 * G.LOOP_LAY_CHUNK) == 1 then coroutine.yield() end
+    local a, b, col = waiting[wi], waiting[wi + 1], waiting[wi + 2]
+    local ax, ay = Screen(a.cont, a.x, a.y)
+    local bx, by = Screen(b.cont, b.x, b.y)
+    if ax and bx and big then
+      -- (a zone's loop, a thousand legs waiting: one dash each, its middle half, as many lines as straight ones were)
+      local dx, dy = (bx - ax) * 0.25, (by - ay) * 0.25
+      Line(ax + dx, ay + dy, bx - dx, by - dy, col, G.LOOP_STRAIGHT_ALPHA)
+      st.dashes = st.dashes + 1
+    elseif ax and bx then
+      local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+      local k = math.max(1, math.min(G.LOOP_DASHES, math.floor(len / (2 * G.LOOP_DASH_PX))))
+      local step = 1 / (2 * k)
+      for i = 0, k - 1 do
+        local t0, t1 = 2 * i * step + step * 0.5, (2 * i + 1) * step + step * 0.5
+        Line(ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1, col,
+          G.LOOP_STRAIGHT_ALPHA)
+        st.dashes = st.dashes + 1
+      end
+    end
+  end
+  for i = n + 1, LL.used do loopLines[i]:Hide() end
+  LL.used, st.lines = n, n
+  if chunked then LL.state = st end
+  if t0 then ns.PerfEnd("farming loop", t0) end
+end
+G.LOOP_LAY_CHUNK = 400 -- (legs a frame, a zone's loop laid again over frames: G.LayLoopLegs)
 function G.DrawLoopLegs(on, viewCont, cx, cy, zoom, rot, s, half)
   local LL = G.loopL
   local loopLayer, loopLines = LL.layer, LL.lines
@@ -6001,7 +6175,7 @@ function G.DrawLoopLegs(on, viewCont, cx, cy, zoom, rot, s, half)
     st.flv = flv
   end
   local other = not st or not st.laid or st.cont ~= viewCont or st.zoom ~= zoom or st.s ~= s or st.ver ~= N.Version()
-    or (st.cv ~= c.v and not FL) or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
+    or st.cool ~= N.loopCoolSeq or (st.cv ~= c.v and not FL) or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
     or (st.flv ~= flv and now - st.t >= (FL and FL.ROUTED_GAP or 1))
   local turned = st and st.laid and math.abs(st.rot - rot) > 0.0005
   if not other and turned and now - st.t < G.LOOP_REBUILD_GAP then -- (turning: laid again in a moment)
@@ -6009,81 +6183,28 @@ function G.DrawLoopLegs(on, viewCont, cx, cy, zoom, rot, s, half)
     st.shown = false
     return
   end
-  if other or turned then
-    local t0 = ns.PerfStart and ns.PerfStart()
-    st = { cont = viewCont, zoom = zoom, s = s, rot = rot, ver = N.Version(), cv = c.v, flv = flv, ax = cx, ay = cy, t = now,
-      laid = true, lays = (st and st.lays or 0) + 1, legs = 0, straight = 0, lines = 0 }
-    LL.state = st
-    local n, reach = 0, half * 2
-    local function Line(ax, ay, bx, by, col, a)
-      if n >= G.LOOP_LEGS_MAX then return end
-      if (ax > reach and bx > reach) or (ax < -reach and bx < -reach) or (ay > reach and by > reach)
-          or (ay < -reach and by < -reach) then return end
-      n = n + 1
-      local l = loopLines[n]
-      if not l then
-        l = loopLayer:CreateLine(nil, "ARTWORK")
-        l:SetThickness(G.LOOP_LEGS_PX)
-        loopLines[n] = l
-      end
-      l:SetColorTexture(col[1], col[2], col[3], a)
-      l:SetStartPoint("CENTER", loopLayer, ax, ay)
-      l:SetEndPoint("CENTER", loopLayer, bx, by)
-      l:Show()
+  -- (a zone's loop laid again for a node reached or a leg routed, the view the same: over a few frames, the lines
+  -- staying where they were meanwhile (G.LayLoopLegs, chunked); its 1,500 legs were ~620k Lua instructions in that
+  -- frame, the zone frame budget's worst with world routing on. Kooki3z: smooth frames over load time)
+  local viewSame = st and st.laid and not turned and st.cont == viewCont and st.zoom == zoom and st.s == s
+    and math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s <= half * 0.75
+  local big = #N.stops > N.LOOP_BACKGROUND_MIN
+  if (other or turned) and viewSame and big then
+    local layKey = N.Version() .. ":" .. N.loopCoolSeq .. ":" .. flv .. ":" .. tostring(c.v)
+    if not (LL.co and LL.coSig == layKey) then
+      local a = st
+      LL.co, LL.coSig = coroutine.create(function()
+        G.LayLoopLegs(a.cont, a.ax, a.ay, a.zoom, a.rot, a.s, a.half or half, true)
+      end), layKey
     end
-    local function Screen(cont, x, y)
-      local vx, vy = Geo.ToContinent(cont, x, y, viewCont)
-      if not vx then return nil end
-      local dx, dy = Geo.ScreenOffset(cx, cy, vx, vy)
-      return Geo.Rotate(dx * s, dy * s, rot)
-    end
-    local stops = N.stops
-    local count, min2 = #stops, G.LOOP_LEG_MIN_PX ^ 2
-    -- (a loop of hundreds of nodes, a zone's: a leg with both ends off the same side of the view, by their own
-    -- coordinates on the view's continent, skipped before anything else is worked out for it; laid again as the view
-    -- drifts, as ever. A kept leg's way may bow out past its ends: LOOP_CULL_SLACK of the view more)
-    local wr = reach * G.LOOP_CULL_SLACK / s
-    local x0, x1, y0, y1 = cx - wr, cx + wr, cy - wr, cy + wr
-    st.box = { x0, x1, y0, y1 }
-    local function Off(a, b)
-      if a.cont ~= viewCont or b.cont ~= viewCont then return false end
-      return (a.x < x0 and b.x < x0) or (a.x > x1 and b.x > x1) or (a.y < y0 and b.y < y0) or (a.y > y1 and b.y > y1)
-    end
-    -- (each leg along its own route once worked out (FarmLegs.lua, either way round), else straight and fainter. A
-    -- zone's loop, hundreds of legs in view: their points closer than LOOP_LEG_MIN_PX_BIG one line)
-    if count > N.LOOP_BACKGROUND_MIN then min2 = math.max(min2, G.LOOP_LEG_MIN_PX_BIG ^ 2) end
-    for k = N.PlannedStops() + 1, count + 1 do -- (the legs past the live ones, and the one closing the loop)
-      local a, b = stops[k - 1], stops[k <= count and k or 1]
-      -- (the route's own legs are FarmLegs' too, HarvestLoopLegs: one lookup; without FarmLegs, the harvested ones)
-      local leg = not Off(a, b) and ((FL and FL.n > 0 and FL.Get(a, b)) or (not FL and c.n > 0 and c.legs[G.LoopLegKey(a, b)]) or nil)
-      local col = (leg ~= false) and (N.StopLegColor(b, true, 2) or G.LOOP_COLOR)
-      st.legs = st.legs + 1
-      if leg == false then
-        st.culled = (st.culled or 0) + 1
-      elseif leg then
-        local px, py
-        local pts = leg.pts
-        for i = 1, #pts - 1, 2 do
-          local sx, sy = Screen(leg.cont, pts[i], pts[i + 1])
-          if sx then
-            if not px then
-              px, py = sx, sy
-            elseif (sx - px) ^ 2 + (sy - py) ^ 2 >= min2 or i >= #pts - 1 then
-              Line(px, py, sx, sy, col, G.LOOP_LEGS_ALPHA)
-              px, py = sx, sy
-            end
-          end
-        end
-      else
-        st.straight = st.straight + 1
-        local ax, ay = Screen(a.cont, a.x, a.y)
-        local bx, by = Screen(b.cont, b.x, b.y)
-        if ax and bx then Line(ax, ay, bx, by, col, G.LOOP_STRAIGHT_ALPHA) end
-      end
-    end
-    for i = n + 1, LL.used do loopLines[i]:Hide() end
-    LL.used, st.lines = n, n
-    if t0 then ns.PerfEnd("farming loop", t0) end
+    local ok = coroutine.resume(LL.co)
+    if not ok or coroutine.status(LL.co) == "dead" then LL.co, LL.coSig = nil, nil end
+    if not ok then G.LayLoopLegs(viewCont, cx, cy, zoom, rot, s, half) end -- (it failed: at once, as ever)
+    st = LL.state
+  elseif other or turned then
+    LL.co, LL.coSig = nil, nil
+    G.LayLoopLegs(viewCont, cx, cy, zoom, rot, s, half)
+    st = LL.state
   end
   st.shown = true
   loopLayer:Show()
@@ -7157,7 +7278,12 @@ local function DrawStopPins(toScreen, viewCont)
     b.covered = nil
     b.icon:Show()
     G.StopBadge(b, b.icon, b.stopD ~= nil and d.tex ~= nil)
-    if G.center then b:SetAlpha(G.CenterFade(sx, sy)) end -- (the center map: faded to its edge)
+    -- (a farming loop's node down in a cave: half opacity, Nav.StopInCave; its hover and clicks as ever. The center
+    -- map: faded to its edge)
+    -- (as the map's nodes: by the player's side of a cave's mouth, Layers' Lay.CaveNodeAlpha and InsideFade.lua)
+    local caveA = b.stopD and ns.Layers.CaveNodeAlpha(ns.Nav.StopInCave(d) and true or false) or 1
+    b.caveDim = caveA < 1 or nil
+    b:SetAlpha(caveA * (G.center and G.CenterFade(sx, sy) or 1))
     b:Show()
   end
   -- every stop's marker (the route is worked out and drawn only to the ones ahead, PlannedStops:
@@ -7166,7 +7292,10 @@ local function DrawStopPins(toScreen, viewCont)
   local stops = G.LayerOn("stops") and ns.Nav.stops or {}
   for i = 1, G.PinnedStops(#stops) do
     local d = stops[i]
-    pin(d, d.name or (#stops > 1 and Format(L["Stop %d"], i) or L["Destination"]), nil, i)
+    -- (a farming loop's node reached, cooling down: no marker till it's due, Nav's N.SyncLoopCooling)
+    if not ns.Nav.StopCooling(d) then
+      pin(d, d.name or (#stops > 1 and Format(L["Stop %d"], i) or L["Destination"]), nil, i)
+    end
   end
   for i, d in ipairs(G.LayerOn("stops") and pending or {}) do
     pin(d, Format(L["New stop %d (not confirmed yet)"], i), i)
@@ -7196,7 +7325,7 @@ function G.CoverStopsWithOtherPins()
   if not (OP and OP.copies) or not G.LayerOn("stops") then return end
   for _, list in ipairs({ ns.Nav.stops, pending }) do
     for _, d in ipairs(list) do
-      if not G.stopCover[d] and d.tex == nil then
+      if not G.stopCover[d] and d.tex == nil and not ns.Nav.StopCooling(d) then
         for i = 1, OP.used or 0 do
           local c = OP.copies[i]
           if c and c:IsShown() and c.tex and c.wx and G.StopAtSpot(d, c.cont, c.wx, c.wy) then
@@ -7610,6 +7739,11 @@ function G.RoundIcon(owner, t, icon)
     t.roundMask:SetTexture(G.ROUND_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     t.roundMask:SetAllPoints(t)
     t.ring = owner:CreateTexture(nil, "OVERLAY")
+    -- (over the icon, always: a stop's marker (a stop pin's icon, the minimap's next stop) is OVERLAY itself, and two
+    -- textures on one layer and sublevel draw in no set order; the ring went under the icon, a farming loop's next stops
+    -- (snapped off their node, so their own markers, not the map's icon) showed with no gold ring, Kooki3z 2026-12-11
+    -- "why different icons here? should all be the ones with gold rings". Under the badges: the stairs' (2), the stop's (7))
+    t.ring:SetDrawLayer("OVERLAY", 1)
     t.ring:SetAllPoints(t)
   end
   local ring = G.RingTexture(t, owner)
@@ -7838,6 +7972,13 @@ G.MINIMAP_ROUTE_WIDTH = 3
 G.MINIMAP_JOIN_MIN_ALPHA = 0.9 -- (its roads at 0.95: joined round; its off-road walks at 0.6 not, item 247)
 G.MINIMAP_ROUTE_REACH = 0.72 -- (of the minimap's yards across, round the player: past its square's corner, sqrt(2) / 2)
 local mm ={ lines = {}, used = 0, draws = 0, recs = {}, caps = {} }
+-- What a farming loop's legs on the minimap hang on (its stops, the legs worked out, those cooling down): drawn again
+-- when it changes.
+function G.MinimapLoopKey()
+  local N, FL = ns.Nav, ns.FarmLegs
+  if not (N.loop and FL) then return nil end
+  return N.Version() .. ":" .. (FL.v or 0) .. ":" .. (N.loopCoolSeq or 0)
+end
 -- the minimap's next stop hidden, its ring and badge with it (textures of their own on the minimap's frame)
 function G.HideMinimapStop()
   local t = mm.stop
@@ -7932,13 +8073,15 @@ function G.UpdateMinimapRoute(force)
       and math.abs(mm.px - px) < step and math.abs(mm.py - py) < step and math.abs(mm.facing - facing) < 0.005
       and mm.square == square and mm.level == level and mm.paused == paused and mm.slope == G.SlopeShadeOn()
       and mm.col == G.MinimapRouteColor(N.dest)
-      and mm.floor == G.FloorFadeKey(level) and mm.side == G.SideFadeKey() then
+      and mm.floor == G.FloorFadeKey(level) and mm.loopKey == G.MinimapLoopKey()
+      and mm.side == G.SideFadeKey() then
     return mm.used -- (nothing it shows changed)
   end
   local t0 = ns.PerfStart and ns.PerfStart()
   mm.route, mm.pts, mm.dest, mm.yards, mm.width, mm.px, mm.py, mm.facing = r, r.pts, N.dest, yards, width, px, py, facing
   mm.square, mm.level, mm.paused, mm.slope = square, level, paused, G.SlopeShadeOn()
   mm.col = G.MinimapRouteColor(N.dest)
+  mm.loopKey = G.MinimapLoopKey()
   local floorKey = G.FloorFadeKey(level) -- (the player's floor: the route's stretches faded by theirs, G.FloorFade)
   mm.floor = floorKey
   mm.side = G.SideFadeKey() -- (and by the player's side of an entrance, G.SideFade)
@@ -8057,6 +8200,39 @@ function G.UpdateMinimapRoute(force)
       Piece(x1, y1, x2, y2, kind, G.SlopeColor(r, part, i, kind, col)) -- (lighter uphill, darker downhill)
     end
   end)
+  -- (a farming loop: its legs worked out past the way to the next stop, near the player, in the route's look, as on the
+  -- map (G.LoopRoutedColor); not those into or out of a node cooling down, Nav's N.StopCooling)
+  local FL = N.loop and not paused and ns.FarmLegs
+  if FL and FL.n > 0 and G.LoopLegsOn() then
+    local stops, count = N.stops, #N.stops
+    local cache = {}
+    for k = 2, count + 1 do
+      local a, b = stops[k - 1], stops[k <= count and k or 1]
+      if a.cont == cont and b.cont == cont
+          and not ((a.x > px + reach and b.x > px + reach) or (a.x < px - reach and b.x < px - reach)
+            or (a.y > py + reach and b.y > py + reach) or (a.y < py - reach and b.y < py - reach))
+          and not (N.StopCooling(a) or N.StopCooling(b)) then
+        local leg = FL.Get(a, b)
+        if leg and leg.pts and leg.cont == cont then
+          local ck = b.icon or 0
+          local c = cache[ck]
+          if not c then
+            c = G.LoopRoutedColor(b)
+            cache[ck] = c
+          end
+          local pts = leg.pts
+          for i = 1, #pts - 3, 2 do
+            local x1, y1, x2, y2 = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+            if not ((x1 > px + reach and x2 > px + reach) or (x1 < px - reach and x2 < px - reach)
+                or (y1 > py + reach and y2 > py + reach) or (y1 < py - reach and y2 < py - reach)) then
+              floorA = 1
+              Piece(x1, y1, x2, y2, 0, c)
+            end
+          end
+        end
+      end
+    end
+  end
   local nc = DrawRecs()
   MinimapHide(n + 1, nc + 1)
   mm.used = n
@@ -13423,7 +13599,7 @@ function G.FitSteps(text, fit, total, cost)
   local more = (total or numbered) - kept
   if total == false then
     out[#out + 1] = L["|cff808080... more turns further on|r"]
-  elseif more > 0 then
+  elseif more > 0 and not G.FarmBarInSteps() then -- (a farming loop: its progress bar there instead)
     out[#out + 1] = G.MoreStepsLine(more)
   else -- (only lines after the steps left over: the one more that fits)
     local nx = lines[#out + 1]
@@ -13497,8 +13673,9 @@ function G.FitNavPanel(steps, total, rowsH)
   if settled and measured > used and measured <= used * G.NAV_MEASURE_TRUST then used = measured end
   room = room - used
   if rowsH > 0 and rowsH > room then -- (no room for the quest rows)
-    G.LayoutGroupRows(navPanel, navText, false)
-    rowsH = 0
+    -- (a farming loop's bar kept while it alone fits: it is the steps' "... N more" line, G.FarmBarInSteps)
+    local farm = G.FarmBarInSteps() and G.FARM_BAR_H + 4 <= room
+    rowsH = G.LayoutGroupRows(navPanel, navText, false, farm)
   end
   G.navMore = 0
   if steps ~= "" then
@@ -21900,8 +22077,20 @@ end
 -- The directions' rows for the quest route's group quests, under `below` in `panel`: each one kept or left out, with
 -- Leave Out or Put Back (the route's only quest isn't offered to leave out: nothing would be left). Their height.
 G.GROUP_ROW_H = 16
+-- A farming route's progress bar in the steps' place (Kooki3z 2026-12-11: "during a farming loop, lets replace this
+-- ... 36 more steps line here with the progress bar"): no "... N more steps" line (Nav.StepsText, G.FitSteps), the bar
+-- right under the last stop listed, before any other row; a normal route's as ever. The bar's height is fixed
+-- (FARM_BAR_H): nothing moves as it fills.
+function G.FarmBarInSteps()
+  return ns.Nav.FarmBarInSteps and ns.Nav.FarmBarInSteps() or false
+end
 function G.LayoutGroupRows(panel, below, show, farmShow)
   G.groupRows = G.groupRows or {}
+  if farmShow == nil then farmShow = show end
+  -- (the bar first, in the steps' place: the rows after it)
+  local farmFirst = G.FarmBarInSteps()
+  local farmH = farmFirst and G.LayoutFarmBar(panel, below, farmShow, -4) or 0
+  local top = farmH
   local quests, n = {}, 0 -- (the quests on the route now)
   for _, d in ipairs(ns.Nav.stops) do
     if d.questRoute and d.quest and not quests[d.quest] then quests[d.quest], n = true, n + 1 end
@@ -21920,7 +22109,7 @@ function G.LayoutGroupRows(panel, below, show, farmShow)
       row.button:SetWidth(row.button.label:GetStringWidth() + 12)
       row.button:SetShown((left or n > 1) and not G.NavBare())
       row:ClearAllPoints()
-      row:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4 - (shown - 1) * G.GROUP_ROW_H)
+      row:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4 - top - (shown - 1) * G.GROUP_ROW_H)
       row:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
       row:Show()
     end
@@ -21938,15 +22127,14 @@ function G.LayoutGroupRows(panel, below, show, farmShow)
     row.button:SetWidth(row.button.label:GetStringWidth() + 12)
     row.button:SetShown(not G.NavBare())
     row:ClearAllPoints()
-    row:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4 - (shown - 1) * G.GROUP_ROW_H)
+    row:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4 - top - (shown - 1) * G.GROUP_ROW_H)
     row:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
     row:Show()
   end
   for i = shown + 1, #G.groupRows do G.groupRows[i]:Hide() end
   -- (and a farming route's progress bar under them: FarmSession.lua's F.Row, G.LayoutFarmBar)
   -- (`farmShow`: the bar with the steps collapsed too, where the quest rows aren't; else as `show`)
-  if farmShow == nil then farmShow = show end
-  local farmH = G.LayoutFarmBar(panel, below, farmShow, -4 - shown * G.GROUP_ROW_H)
+  if not farmFirst then farmH = G.LayoutFarmBar(panel, below, farmShow, -4 - shown * G.GROUP_ROW_H) end
   if shown == 0 and farmH == 0 then return 0 end
   return shown * G.GROUP_ROW_H + farmH + 4
 end
@@ -21970,6 +22158,16 @@ function G.LayoutFarmBar(panel, below, show, y)
     bar = G.MakeFarmBar(panel)
     G.farmBar = bar
   end
+  bar:ClearAllPoints()
+  bar:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, y)
+  bar:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
+  G.FillFarmBar(bar, row)
+  bar:Show()
+  return G.FARM_BAR_H
+end
+-- A farming bar's text, color and fill from FarmSession's row (the text only on a new row): the panel's and the arrow's
+-- directions' (Arrow's A.SyncFarmBar).
+function G.FillFarmBar(bar, row)
   if bar.row ~= row then
     bar.row = row
     bar.top:SetText(row.top or "")
@@ -21977,14 +22175,9 @@ function G.LayoutFarmBar(panel, below, show, y)
     local c = row.done and G.FARM_DONE_COLOR or G.FARM_BAR_COLOR
     bar.fill:SetColorTexture(c[1], c[2], c[3], 0.9)
   end
-  bar:ClearAllPoints()
-  bar:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, y)
-  bar:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
   local w = (tonumber(bar.back:GetWidth()) or 0) * row.frac
   bar.fill:SetWidth(math.max(0.01, w))
   bar.fill:SetShown(w >= 0.5)
-  bar:Show()
-  return G.FARM_BAR_H
 end
 function G.MakeFarmBar(panel)
   local bar = CreateFrame("Frame", nil, panel)
