@@ -1,11 +1,12 @@
-"""What's New in v1.4.10 (WhatsNew.lua; Kooki3z 2026-12-10): a line naming the quest panel, No-Go Areas and Saved
-Routes (not farming: it moved to 1.4.11), a picture made from his own screenshots (three framed panels, the quest panel, No-Go Areas and Saved
-Routes, one picture for everyone), and Close, in the setup's gold-outline look. No settings this time (Kooki3z: "we
-actually don't need to have these options available to choose from this time around for whats new"): no New settings
-block, no Reset Defaults, the window ends under the picture with no gap. The block still works for a release that
-lists settings (W.SETTINGS), as 1.4.9's did. A player updating sees the popup once; a first install gets the setup
-instead, never both; Options > Help's What's New and /agps whatsnew open it again; it works with the map in the game's
-world map too; before a relog (new files) the relog note stands where the picture goes."""
+"""What's New in v1.4.11 (WhatsNew.lua): NO POPUP this release (Kooki3z 2026-12-12: "no What's New panel this
+time"). Nobody updating to 1.4.11 gets a popup at login, whatever their stamp (an older one never brings back 1.4.10's);
+Options > Help's What's New and /agps whatsnew show Options > Help, where the release's text lines are (O.WHATS_NEW: six
+lines, farming first). A first install still gets the setup, never both.
+
+The popup itself is kept for a release that has one again (W.POPUP, W.LINE, W.IMAGE, W.SETTINGS): those tests put a
+popup in with _with_popup, 1.4.3's center map picture standing in for a release's own. As 1.4.10's: a line, a picture
+in a gold glow, Close in the setup's gold-outline look, no gap under it without settings; the settings block for a
+release that lists them, as 1.4.9's did; before a relog (new files) the relog note stands where the picture goes."""
 
 import pytest
 
@@ -13,7 +14,7 @@ from test_setup import _close, _relog, _start
 
 # (a player who's had the addon a while: the setup seen, no What's New stamp)
 UPDATING = 'AzerothGPSDB = { setup = { shown = 1, done = "1.3.14" }, settings = { gps = { size = 400 } }, chars = {} }'
-# (a release's settings, as W.SETTINGS lists them: 1.4.10 has none; the block's own test puts these in)
+# (a release's settings, as W.SETTINGS lists them: 1.4.11 has none; the block's own test puts these in)
 SOME = [("avoidNoGo", "Avoid my no-go areas"), ("farmLoopNodesOnly", "Only the loop's nodes while farming"),
         ("farmWholeLoop", "Show the whole farming loop")]
 KEYS = [k for k, _ in SOME]
@@ -30,6 +31,22 @@ def _with_settings(lua):
       for i, s in ipairs(W.SETTINGS) do W.KEYS[i] = s[1] end
       W.window = nil
     """ % rows)
+
+
+# (a release with a popup, as 1.4.10's: its line (any L key), a picture of the right size (1.4.3's center map,
+# 512 x 352 in 512 x 512, as whatsnewart.py makes them), before the window is built)
+POPUP_IMAGE = "Interface\\AddOns\\AzerothGPS\\Media\\WhatsNew\\centerMap"
+POPUP_LINE = "Log out and back in to load the new art."
+
+
+def _with_popup(lua):
+    lua.execute("""
+      local W = AGPS_NS.WhatsNew
+      W.POPUP = true
+      W.LINE = "%s"
+      W.IMAGE = "%s"
+      W.window = nil
+    """ % (POPUP_LINE, POPUP_IMAGE.replace("\\", "\\\\")))
 
 
 def _login(lua, ns):
@@ -52,39 +69,74 @@ def _tick(lua, cb, on):
     lua.globals().AGPS_CLICK(cb)
 
 
-def test_a_player_updating_sees_it_once():
+@pytest.mark.parametrize("older", [None, "1.4.4", "1.4.9", "1.4.10"])
+def test_a_player_updating_to_1_4_11_gets_no_popup(older):
+    # (Kooki3z 2026-12-12: "no What's New panel this time": not at login, and an older stamp never brings back an older
+    # release's popup; the stamp is left as it was)
+    # (the volunteers' one-time question already answered: a login without What's New may ask it, Setup.lua)
+    seen = "" if older is None else ', whatsNewSeen = "%s"' % older
+    saved = UPDATING.replace("chars = {} }", "chars = {}, volunteerAsked = true, volunteerPicked = true%s }" % seen)
+    lua, ns = _start(saved=saved)
+    W, S = ns.WhatsNew, ns.Setup
+    assert W.VERSION == "1.4.11" and W.POPUP is False
+    assert S.Due() is False and W.Due() is False
+    _login(lua, ns)
+    assert not W.Shown() and not S.Shown() and W.window is None and W.asked is None
+    assert ns.db.whatsNewSeen == older
+    W.MaybeShow()  # (nor after a fight or the tutorial)
+    assert not W.Shown()
+    lua, ns = _relog(lua)
+    _login(lua, ns)
+    assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False
+
+
+def test_1_4_11_has_no_popup_line_or_picture_and_help_shows_the_lines_instead():
+    from pathlib import Path
     lua, ns = _start(saved=UPDATING)
+    W, O = ns.WhatsNew, ns.Options
+    assert W.LINE is None and W.IMAGE is None and len(W.SETTINGS) == 0
+    media = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Media" / "WhatsNew"
+    assert sorted(p.name for p in media.iterdir()) == ["centerMap.tga", "centerMapArt.tga"]  # (no farm1411, no panels1410)
+    locales = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Locales"
+    for f in locales.glob("*.lua"):
+        text = f.read_text(encoding="utf-8")
+        assert "New: farming routes" not in text and "New: right-click a quest on the map" not in text, f.name
+    lua.execute("""
+      AGPS_PAGES = {}
+      local O = AGPS_NS.Options
+      local show = O.ShowPage
+      O.ShowPage = function(title, ...) AGPS_PAGES[#AGPS_PAGES + 1] = title return show(title, ...) end
+    """)
+    # (Options > Help's What's New button and /agps whatsnew: Options > Help, its What's new lines at the top)
+    assert W.Open() is False and not W.Shown() and W.window is None
+    assert O.IsShown() and list(lua.eval("AGPS_PAGES").values()) == ["Help"]
+    assert ns.db.whatsNewSeen is None  # (no stamp: nothing was shown)
+    lua.globals().SlashCmdList.AZEROTHGPS("whatsnew")
+    assert not W.Shown() and list(lua.eval("AGPS_PAGES").values()) == ["Help", "Help"]
+
+
+def test_a_release_with_a_popup_shows_it_once_to_a_player_updating():
+    # (the popup kept for a release that has one: once, some seconds after the world is entered; stamped)
+    lua, ns = _start(saved=UPDATING.replace("chars = {} }", 'chars = {}, whatsNewSeen = "1.4.10" }'))
+    _with_popup(lua)
     W, S = ns.WhatsNew, ns.Setup
     assert S.Due() is False and W.Due() is True
     _login(lua, ns)
     f = W.window
     assert W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.10" and S.Shown() is False
+    assert ns.db.whatsNewSeen == "1.4.11" and S.Shown() is False
     assert str(f.close._text) == "Close" and f.content.reset is None  # (no settings: no Reset Defaults)
+    assert str(f.content.line._text) == POPUP_LINE
+    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
+    assert "What's new in v1.4.11" in texts
     # (the picture: its own pixels of the canvas, never filtered above LINEAR)
     img = f.content.image
-    assert "WhatsNew" in str(img._tex) and str(img._filter) == "LINEAR"
+    assert str(img._tex).endswith("centerMap") and str(img._filter) == "LINEAR"
     _close(f)
     lua, ns = _relog(lua)
+    _with_popup(lua)
     _login(lua, ns)
     assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False  # (not again)
-
-
-@pytest.mark.parametrize("older", ["1.4.4", "1.4.9"])
-def test_a_player_who_saw_an_older_release_s_sees_1_4_10_s_once(older):
-    # (a 1.4.9 player saw 1.4.9's: 1.4.10's pops up once, then never again)
-    saved = UPDATING.replace("chars = {} }", 'chars = {}, whatsNewSeen = "%s" }' % older)
-    lua, ns = _start(saved=saved)
-    W = ns.WhatsNew
-    assert W.VERSION == "1.4.10" and ns.db.whatsNewSeen == older and W.Due() is True
-    _login(lua, ns)
-    assert W.Shown() and ns.db.whatsNewSeen == "1.4.10"
-    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
-    assert "What's new in v1.4.10" in texts
-    _close(W.window)
-    lua, ns = _relog(lua)
-    _login(lua, ns)
-    assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False
 
 
 def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
@@ -95,7 +147,7 @@ def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
     assert S.Due() is True and W.Due() is False
     _login(lua, ns)
     assert S.Shown() and not W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.10"  # (set as the setup opens)
+    assert ns.db.whatsNewSeen == "1.4.11"  # (set as the setup opens)
     click = lua.globals().AGPS_CLICK
     f = S.window
     while S.Shown():
@@ -106,37 +158,10 @@ def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
     assert not ns.WhatsNew.Shown() and not ns.Setup.Shown()
 
 
-LINE_1410 = ("New: right-click a quest on the map to read it, draw No-Go Areas that routes keep out of, and save routes "
-             "by name in Saved Routes:")
-
-
-def test_the_line_is_1_4_10_s_and_there_are_no_settings():
-    # (coordinator 2026-12-10, item 259: the line names the three pictured features; not farming, 1.4.11's. Kooki3z, seeing
-    # the popup with three settings: "we actually don't need to have these options available to choose from this time
-    # around for whats new": no heading, no boxes, no Reset Defaults; the settings stay in Options)
-    lua, ns = _start(saved=UPDATING)
-    W = ns.WhatsNew
-    W.Open()
-    c = W.window.content
-    assert str(c.line._text) == LINE_1410
-    assert "farm" not in LINE_1410.lower()  # (farming moved to 1.4.11)
-    assert len(W.SETTINGS) == 0 and len(W.KEYS) == 0 and len(c.controls) == 0
-    assert c.block is None and c.heading is None and c.reset is None and c.blockAt is None
-    texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text and w._shown is not False]
-    for gone in ("New settings", "Reset Defaults", "Avoid my no-go areas", "Show the whole farming loop", "Arrow tattoo",
-                 "Route color"):
-        assert gone not in texts, gone
-    assert W.Changed() is False and W.Set("avoidNoGo", False) is False  # (not this popup's: left alone)
-    assert ns.settings.gps.avoidNoGo is not False
-    # (still in Options, unchanged)
-    ns.Options.Show()
-    keys = {str(x.key) for x in ns.Options.settingControls.values() if x.key}
-    assert {"avoidNoGo", "farmLoopNodesOnly", "farmWholeLoop"} <= keys
-
-
 def test_a_release_with_settings_still_gets_the_block():
     # (the block kept for later releases: 1.4.9's had one; W.SETTINGS lists them)
     lua, ns = _start(saved=UPDATING)
+    _with_popup(lua)
     _with_settings(lua)
     W = ns.WhatsNew
     W.Open()
@@ -151,6 +176,7 @@ def test_a_release_with_settings_still_gets_the_block():
 def test_the_options_are_live_and_reset_defaults_lights_and_resets_only_these():
     # (with a release's settings in the block)
     lua, ns = _start(saved=UPDATING)
+    _with_popup(lua)
     _with_settings(lua)
     W = ns.WhatsNew
     st = ns.settings.gps
@@ -195,6 +221,7 @@ def test_the_options_are_live_and_reset_defaults_lights_and_resets_only_these():
 def test_before_a_relog_the_note_stands_where_the_picture_goes():
     # (new files in 1.4.9: the game doesn't know them until a relog after updating; never a blank or green box)
     lua, ns = _start(saved=UPDATING)
+    _with_popup(lua)
     W = ns.WhatsNew
     lua.execute("AGPS_KNOWN = false AGPS_NS.GPS.ArtFileKnown = function() return AGPS_KNOWN end")
     W.Open()
@@ -204,17 +231,19 @@ def test_before_a_relog_the_note_stands_where_the_picture_goes():
     lua.execute("AGPS_KNOWN = true")
     W.Refresh()
     assert c.image._shown and not c.blank._shown and not c.wait._shown
-    assert str(c.image._tex).endswith("panels1410") and str(c.image._filter) == "LINEAR"
+    assert str(c.image._tex).endswith("centerMap") and str(c.image._filter) == "LINEAR"
 
 
 def test_the_buttons_are_the_newer_look():
-    # (Kooki3z: "use newer style for buttons": the setup's gold outline, Setup.lua's S.SkinGold; Close only in 1.4.10)
+    # (Kooki3z: "use newer style for buttons": the setup's gold outline, Setup.lua's S.SkinGold; Close only without settings)
     lua, ns = _start(saved=UPDATING)
+    _with_popup(lua)
     W = ns.WhatsNew
     W.Open()
     f = W.window
     assert f.close.agpsGold and f.content.reset is None
     lua, ns = _start(saved=UPDATING)
+    _with_popup(lua)
     _with_settings(lua)
     ns.WhatsNew.Open()
     f = ns.WhatsNew.window
@@ -224,24 +253,28 @@ def test_the_buttons_are_the_newer_look():
     assert str(f.content.reset.agpsGoldState) == "normal"
 
 
-def test_options_help_s_what_s_new_and_the_popup_are_1_4_10_s():
-    # (1.4.10: Help's What's new list is 1.4.10's, as release.yml wants for the tag; the What's New popup is 1.4.10's
-    # too, with its own picture. Help's lines are text only)
+def test_options_help_s_what_s_new_and_the_popup_are_1_4_11_s():
+    # (1.4.11: Help's What's new list is 1.4.11's, as release.yml wants for the tag; no popup this release, Kooki3z
+    # 2026-12-12. Help's lines are text only, farming first)
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
-    assert str(W.VERSION) == "1.4.10"
-    # (a hotfix, 1.4.10.1, gives Help's list its own number for release.yml; its lines stay 1.4.10's)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.10", "1.4.10.1", "1.4.10.2", "1.4.10.3")
+    assert str(W.VERSION) == "1.4.11"
+    # (a hotfix, 1.4.11.1, gives Help's list its own number for release.yml; its lines stay 1.4.11's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.11", "1.4.11.1", "1.4.11.2", "1.4.11.3")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    for want in ("quest", "No-Go Areas", "Saved Routes", "Icon stack", "Route follows this guide", "stutter"):
+    assert lines[0].startswith("- Farming routes:")  # (the headline first)
+    for want in ("Draw a Farming Area", "progress bar", "caves and buildings", "Switch Map Layout", "deep water", "lava",
+                 "Next Tip", "Minimal or Recommended"):
         assert want in news, want
     assert len(lines) == 6 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.9's lines gone from Help; farming is held for 1.4.11)
-    assert "Arrow tattoo" not in news and "Rainbow" not in news and "farm" not in news.lower()
-    # (no buttons in 1.4.10's list)
+    # (1.4.10's lines gone from Help; the Shopping List is held for 1.4.12)
+    assert "No-Go Areas" not in news and "Saved Routes" not in news and "Icon stack" not in news
+    assert "shopping" not in news.lower()
+    # (no buttons in 1.4.11's list)
     assert all(type(e) is str for e in O.WHATS_NEW.values())
-    # (Help's lines are its own: none of them in the popup)
+    # (Help's lines are its own: none of them in a popup)
+    _with_popup(lua)
     W.Open()
     texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
     assert not any(t in texts for t in lines)
@@ -249,8 +282,9 @@ def test_options_help_s_what_s_new_and_the_popup_are_1_4_10_s():
 
 def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mode():
     lua, ns = _start(saved=UPDATING)
+    _with_popup(lua)
     W, O = ns.WhatsNew, ns.Options
-    ns.db.whatsNewSeen = "1.4.10"
+    ns.db.whatsNewSeen = "1.4.11"
     O.Show()
     O.ShowPage("Help")
     click = lua.globals().AGPS_CLICK
@@ -266,13 +300,14 @@ def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mo
     ns.GPS.ApplySettings()
     W.Open()
     assert W.Shown() and lua.eval("AGPS_NS.popups[AGPS_NS.WhatsNew.window] ~= nil")  # (lifted over the map as any popup)
-    assert W.window.content.image._shown and "panels1410" in str(W.window.content.image._tex)
+    assert W.window.content.image._shown and "centerMap" in str(W.window.content.image._tex)
     click(W.window.close)
     assert not W.Shown()
 
 
 def test_never_in_combat():
     lua, ns = _start(saved=UPDATING)
+    _with_popup(lua)
     ns.inCombat = True
     try:
         assert ns.WhatsNew.Open() is False and not ns.WhatsNew.Shown()
@@ -287,9 +322,10 @@ LOCALES = ["enUS", "deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU
 @pytest.mark.parametrize("locale", LOCALES)
 def test_the_layout_picture_centered_under_the_line_and_no_gap_under_it(locale):
     # (item 37, Kooki3z's screenshot on 3c85cf49: the picture centered under the line in a gold glow, nothing over the
-    # line; 1.4.10 without settings: Close bottom right right under the picture, no empty block's gap)
+    # line; a popup without settings: Close bottom right right under the picture, no empty block's gap)
     from azerothgps.gameharness import start
     lua, ns = start(locale=locale, saved=UPDATING)
+    _with_popup(lua)
     W = ns.WhatsNew
     W.Open()
     f = W.window
@@ -298,7 +334,7 @@ def test_the_layout_picture_centered_under_the_line_and_no_gap_under_it(locale):
     glow = W.GLOW[len(W.GLOW)][1]
     assert at.x == 0  # (centered)
     assert -at.y >= 30  # (under the line: nothing over its second line)
-    assert len(c.glow) >= 2 and "panels1410" in str(c.image._tex)  # (the gold edge and the glow)
+    assert len(c.glow) >= 2 and "centerMap" in str(c.image._tex)  # (the gold edge and the glow)
     assert at.w == W.IMAGE_PX[1] <= W.W - 36  # (at its own pixels, inside the window)
     # (the content ends at the picture's glow; the window holds the top, the content and the bottom row: no gap)
     assert c.height == -at.y + at.h + glow
@@ -308,26 +344,23 @@ def test_the_layout_picture_centered_under_the_line_and_no_gap_under_it(locale):
 
 
 def test_the_pictures_are_power_of_two_and_shown_at_their_own_pixels():
-    # (1.4.10: whatsnewart.py's write_panels, one TGA of exact power-of-two sizes, the picture's pixels in its top left,
-    # shown at 1:1 in the popup, never filtered above LINEAR; 1.4.3's center map pictures kept for Options' and the
-    # setup's cards; 1.4.9's tattoo pictures gone)
+    # (whatsnewart.py's TGAs: exact power-of-two sizes, the picture's pixels in its top left, shown at 1:1 in the popup,
+    # never filtered above LINEAR; 1.4.3's center map pictures kept for Options' and the setup's cards, and for a
+    # release's popup here; 1.4.9's tattoo pictures and 1.4.10's panels gone, 1.4.11 has none)
     from pathlib import Path
     from PIL import Image
     from azerothgps import whatsnewart
     from azerothgps.gameharness import start
     lua, ns = start(saved=UPDATING)
+    _with_popup(lua)
     W = ns.WhatsNew
     media = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Media" / "WhatsNew"
-    assert sorted(p.name for p in media.iterdir()) == ["centerMap.tga", "centerMapArt.tga", "panels1410.tga"]
-    assert str(W.IMAGE).replace("\\", "/").endswith("Media/WhatsNew/" + whatsnewart.PANELS_NAME)
-    name = f"{whatsnewart.PANELS_NAME}.tga"
-    with Image.open(media / name) as im:
-        assert im.format == "TGA" and im.mode == "RGBA", name
-        assert im.size == (W.IMAGE_CANVAS[1], W.IMAGE_CANVAS[2]) == whatsnewart.CANVAS, name
-        assert all(n & (n - 1) == 0 for n in im.size)
-        assert (W.IMAGE_PX[1], W.IMAGE_PX[2]) == whatsnewart.PANELS_PX
-        assert im.getpixel((W.IMAGE_PX[1] - 1, W.IMAGE_PX[2] - 1))[3] == 255  # (the picture's last pixel)
-        assert im.getpixel((0, W.IMAGE_PX[2]))[3] == 0  # (and nothing under it)
+    for name in ("centerMap.tga", "centerMapArt.tga"):
+        with Image.open(media / name) as im:
+            assert im.format == "TGA" and im.mode == "RGBA", name
+            assert im.size == (W.IMAGE_CANVAS[1], W.IMAGE_CANVAS[2]) == whatsnewart.CANVAS, name
+            assert all(n & (n - 1) == 0 for n in im.size)
+            assert (W.IMAGE_PX[1], W.IMAGE_PX[2]) == whatsnewart.PX
     W.Open()
     assert W.window.content.imageAt.w == W.IMAGE_PX[1] and W.window.content.imageAt.h == W.IMAGE_PX[2]
 

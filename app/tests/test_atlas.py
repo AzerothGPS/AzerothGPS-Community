@@ -118,10 +118,7 @@ def test_no_blizzard_art_outside_the_atlas_folder():
         # screenshots of the center map, faint map art off and on, whatsnewart.py's SHOTS; the fourth, item 34's
         # spell-jump screenshot, went with 1.4.0's content)
         own = own or rel.parent == Path("Media/WhatsNew") and p.name in ("centerMap.tga", "centerMapArt.tga")
-        # (the eighth, 1.4.10, CLAUDE.md: What's New's three framed panels, cropped from Kooki3z's own three
-        # screenshots, the quest panel, No-Go Areas and Saved Routes, whatsnewart.py's PANELS_SHOTS; it replaces the
-        # seventh, 1.4.9's tattoo pictures)
-        own = own or rel.parent == Path("Media/WhatsNew") and p.name == "panels1410.tga"
+        # (the eighth, 1.4.10's three framed panels, panels1410.tga, went in 1.4.11: no What's New popup this time)
         # (the direction arrow's 3D look, 1.4.3: our own faceted arrowhead drawn from numbers by arrow3d.py;
         # test_arrow_3d.py checks it's what it makes)
         own = own or rel.parent == Path("Media/Arrow3D") and p.name in ("Arrow3D.tga", "Arrow3DSteep.tga")

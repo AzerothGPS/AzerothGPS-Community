@@ -2,7 +2,7 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.11 (in progress)
+## Unreleased (1.4.12)
 
 ### New
 
@@ -12,13 +12,27 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Leaving town with your shopping list short: the directions say so, with a Shop First button.
 - Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
 - Shopping list: edit your list in its own window (Edit List in Options > Routing, Shift-click the Shopping List button, or /agps shop), with a search of what vendors sell.
-- Farming routes: choose how long nodes you reached are skipped (5 to 30 minutes), and while a farming route runs the map shows only its nodes (idea from Gathering Guide Forever by cjber).
-- Farming routes: a progress bar in the directions shows your place in the loop, the nodes you gathered and how many an hour.
-- Farming routes: the map draws the whole loop, not just the next few stops (Show the whole farming loop, in Map icons).
-- Farming routes: farming a whole zone (right-click Draw a Farming Area) first lets you pick the items and how many of each, All by default (every node in the zone, no 60 cap); the loop is sized for them, grows when nodes are gone, and offers to end when you have them.
+
+### Fixed
+
+- Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
+- Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
+- Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
+
+## 1.4.11
+
+This one brings new files, so restart the game fully after updating instead of just doing a /reload.
+
+### New
+
+- Farming routes: right-click Draw a Farming Area to farm a whole zone; pick the items and how many of each (All by default, every node in the zone); only what you gather counts, an item's nodes leave the loop once you have enough, and it offers to end when you have them all.
+- Farming routes: a progress bar under the listed stops (in the arrow's directions too) shows your place in the loop, the nodes you gathered, how many an hour and the time for one whole lap.
+- Farming routes: the map draws the whole loop (Show the whole farming loop, in Map icons) and, while you farm, only the loop's nodes, each with its icon and a gold ring; nodes you reached leave the map until they respawn.
+- Farming routes: paths follow the ground round cliffs, walls and water and into and out of caves, never a straight line over a cliff; a path still being worked out is dashed, then turns solid.
+- Farming routes: the loop backtracks less, leaves out nodes in the other faction's towns, avoided elite areas and zones too high for you, and swaps a node found gone for another; a node you gather early goes to the end of the lap.
+- Farming routes: choose how long nodes you gathered are skipped (5 to 30 minutes) (idea from Gathering Guide Forever by cjber).
+- Farming routes: starting a loop and reaching a node don't hitch; while paths are worked out, the directions say "Working out the route... 12 of 38 nodes".
 - The tutorial (Options > Help) covers farming: the progress bar, farming a whole zone and the respawn time.
-- Farming routes: the whole loop's paths follow the ground round cliffs, walls and water, and in a cave its tunnels and openings, not straight lines.
-- Farming routes: nodes down in a cave show at half opacity on the map, the world map and the minimap.
 - Route parts inside caves and buildings fade until you go in (and outside parts fade while you're inside); herbs and ore follow the same rule.
 - Mailboxes: search "mailbox" to route to the nearest one, and show them on the map and minimap (Mailboxes in Map Layers, Places).
 - Banks in Booty Bay, Ratchet, Gadgetzan, Everlook and Powderfuse Port show on the map with the City locations, and the search finds them.
@@ -29,7 +43,6 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Leveling guides: steps to cast any spell or use any item (a campfire, a quest item) show its icon too.
 - Search Places: Up and Down (or the D-pad) go on past the shown rows to further matches, nearest first; the mouse wheel scrolls the list, and "9 of 30" shows where you are.
 - Setup now starts with a choice: Minimal or Recommended.
-
 - Spell jumps work inside the small walk grids too: towns like Thorium Point, Dalaran and Shadowglen, and building interiors, take a ledge with Slow Fall or Levitate instead of the long way round.
 
 ### Changed
@@ -50,29 +63,9 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - The "?" over the minimap logo no longer stays lit with no question to answer, and clicking the logo while it shows brings the question up.
 - The map's hover labels (elite areas, enemy towns, quest areas, zones, jumps and swims) no longer show on top of popups and other windows.
-- Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
-- Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
-- Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
 - Guide steps that say to target an NPC with nothing to say (a Lazy Peon, Narm Faulk, a Deathguard or Mountaineer) now find that NPC for the Target button.
 - RestedXP steps that name an NPC to target now target that NPC, not whoever stands nearest the step (Craven Drok, not Mirket, in Orgrimmar), and use NPCs you have talked to.
 - Booty Bay: the faint line shown while a route is worked out no longer draws a swim across the town or a height strip.
-- Farming routes: paths into and out of caves (Drywhisker Gorge) are routed instead of staying straight, and none is lost waiting in the background.
-- Farming routes: a path with no walkable way is never drawn as a straight line over cliffs; the loop goes another way, and paths still being worked out are dashed.
-- Farming routes: ore and herbs already in your bags no longer count toward your targets; only what you gather counts.
-- Farming routes: every stop shows its icon with the gold ring, the next one too.
-- Farming routes: a node you gather ahead of its turn goes to the end of the loop, so the route no longer sends you back to it this lap.
-- Farming routes: the directions list shows the walk to each stop once its path is worked out, not "not routed yet".
-- Farming routes: nodes you reached leave the map, their paths too, until they respawn (with the respawn time on).
-- Farming routes: while paths are still being worked out, the directions keep "Working out the route... 12 of 38 nodes" up and the loop's time reads as an estimate.
-- Farming routes: the progress bar sits right under the stops listed, in place of the "... more steps" line, in the arrow's directions too.
-- Farming routes: the panel shows the time for one whole lap ("Lap: 12m 40s") instead of only the next few stops'.
-- Farming routes: starting a loop no longer freezes the game for a moment; its stops get ready over the next frames.
-- Farming routes: a node found gone is swapped for another, so the loop no longer keeps growing, and that's no longer said in chat.
-- Farming routes: nodes inside the other faction's towns, avoided elite areas or zones too high for you are left out of the loop.
-- Farming routes: once an item's target is met, its nodes leave the loop right away.
-- Farming routes: the loop's order backtracks less (about 10% less walking on a zone's iron and tin).
-- Farming routes: each path between nodes turns into a solid line like your route once it's worked out, on the map and the minimap.
-- Farming routes: smoother while farming a whole zone (no hitch when you reach a node).
 - Caves: routes no longer cut through cave walls, a route from inside a cave leaves by its entrance, and a stop on a cave wall moves onto the floor.
 - Debug log and /agps debug perf: background work now shows its time across frames, with the frame count and longest slice, so it no longer reads like a freeze.
 - A route that stayed on "Working out the route..." behind stuck background work now settles without a /reload.
