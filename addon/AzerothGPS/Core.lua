@@ -2545,6 +2545,15 @@ function ns.AskShown()
   end
   return false
 end
+-- Whether question `name`'s window (on the map or off it: its "@map" key, GPSFrame's G.Ask) is up, not answered yet
+-- (and, with `still`, still(window) true: the question still about the route as it is, Nav.ConfirmUp).
+function ns.AskUp(name, still)
+  for _, key in ipairs({ name, name .. "@map" }) do
+    local f = asks[key]
+    if f and f.IsShown and f:IsShown() and not f.answered and (not still or still(f)) then return true end
+  end
+  return false
+end
 function ns.Ask(name, text, yes, no, onYes, onNo, opts)
   opts = opts or {}
   local key = opts.key or name
@@ -2628,6 +2637,7 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
   f.answered = true
   f:Hide() -- (the last question, unanswered: let go without its no)
   f.answered = false
+  f.agpsTrip = nil -- (the trip a route's question is about: set by its asker, Nav.MarkAsked)
   f.onYes, f.onNo = onYes, onNo
   f.Buttons(opts.single and true or false)
   f.yes:SetText(yes or YES or L["Yes"])

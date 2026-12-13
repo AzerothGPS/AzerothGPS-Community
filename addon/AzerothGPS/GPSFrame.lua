@@ -12631,11 +12631,14 @@ G.ASK_OVERLAP = 0.12 -- (the "?" over the logo's top edge by this share of the l
 -- asked, else the last one on the map), or true while one is on its way (Nav's "Take it?" or "Risk enemy territory?")
 -- or routing is paused for want of an answer ("no way around the guards found", its question let go: asked again by
 -- G.BringUpQuestion), else nil.
+-- A question let go unanswered (another asked in its box: Nav.DropLetGoAsks) isn't waiting any more: never a "?" with
+-- nothing to answer (Kooki3z 2026-12-13, a quest route in Stranglethorn: the "?" lit, the map opened, no question).
 function G.PendingQuestion()
-  for _, b in ipairs({ ns.lastAsk or false, G.askBox or false }) do
+  for _, b in ipairs({ ns.lastAsk or false, G.askBox or false, G.confirmBox or false }) do
     if b and b.IsShown and b:IsShown() and not b.answered and b.no and b.no:IsShown() then return b end
   end
   local N = ns.Nav
+  if N and N.DropLetGoAsks then N.DropLetGoAsks() end
   if N and (N.hostileAsking or N.riskAsking or N.guardsAsking or (N.paused == "guards" and N.dest)) then return true end
   return nil
 end
@@ -12939,11 +12942,20 @@ function G.InitMinimapReplace()
       if ns.Options and ns.Options.Toggle then ns.Options.Toggle() end
       return
     end
+    -- (a question waiting, the "?" over the logo: the map opened with it up, as the "?" does; Kooki3z 2026-12-13, the
+    -- logo clicked under a lit "?" opened the map and nothing to answer)
+    if G.AskWanted() then G.BringUpQuestion() return end
     if G.WorldMapWanted() then G.ToggleMapView() return end
     G.SetMinimapExpanded(not G.mmState.expanded)
   end)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if G.AskWanted() then
+      GameTooltip:SetText(L["A question is waiting: click to answer"], 1, 1, 1, true)
+      ns.TipAction(GameTooltip, L["Right-click: options"], true)
+      GameTooltip:Show()
+      return
+    end
     if G.mmState.expanded then
       GameTooltip:SetText(L["Back to the Minimap"], 1, 1, 1)
       local idle = G.MinimapIdleSeconds()

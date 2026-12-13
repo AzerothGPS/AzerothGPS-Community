@@ -5406,6 +5406,8 @@ local function BuildButton()
       -- 2026-11-11, "add back the left click to open map function to the minimap AzerothGPS icon in addition to the
       -- logo". It hid the square before.)
       local G = ns.GPS
+      -- (a question waiting, the "?" by this button: the map opened with it up, as the "?" does)
+      if G and G.AskWanted and G.AskWanted() and G.BringUpQuestion then G.BringUpQuestion() return end
       if GPS().shown and G and G.mmState and G.mmState.on and G.SetMinimapExpanded then
         if G.WorldMapWanted and G.WorldMapWanted() then G.ToggleMapView()
         else G.SetMinimapExpanded(not G.mmState.expanded) end
@@ -5430,7 +5432,9 @@ local function BuildButton()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("AzerothGPS", 1, 1, 1)
     local G = ns.GPS
-    if GPS().shown and G and G.mmState and G.mmState.on then
+    if G and G.AskWanted and G.AskWanted() then
+      ns.TipAction(GameTooltip, L["A question is waiting: click to answer"], true)
+    elseif GPS().shown and G and G.mmState and G.mmState.on then
       ns.TipAction(GameTooltip, G.WorldMapWanted and G.WorldMapWanted()
         and L["Left-click: the game's world map, with the GPS map in it."]
         or L["Left-click: the whole map window, to set a route."], true)
