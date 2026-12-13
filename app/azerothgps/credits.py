@@ -17,7 +17,9 @@ The rules, in order:
 4. A basic profanity and slur list (stored ROT13 below, so the source doesn't spell them out) and names that pass as
    staff or as us (Blizzard, GM, Admin, AzerothGPS, Kooki3z...): dropped.
 5. Exact duplicates without regard to case: one name once, however many installs sent it (the newest spelling kept).
-6. Sorted alphabetically, without regard to case.
+6. The extras list: the website repo's credits-extra.txt, names thanked by hand for help that isn't an upload (a
+   screenshot): kept at every refresh, still checked and still subject to the removal list.
+7. Sorted alphabetically, without regard to case.
 
 A release refreshes it (CLAUDE.md's release steps): `agps credits`, then a website PR with the new credits.json.
 """
@@ -40,6 +42,7 @@ VALID = re.compile(r"[\w .'-]+")  # the Collector app's own check (collector/ser
 SITE_DIR = REPO.parent / "AzerothGPS-Website"
 OUT_NAME = Path("content") / "credits.json"
 REMOVE_NAME = "credits-remove.txt"
+EXTRA_NAME = "credits-extra.txt"
 
 # (ROT13: profanity and slurs. LONG ones match anywhere in the squashed name; SHORT ones only as a whole word, so a
 # name like "Cassandra" or "Scunthorpe" isn't caught by a short word inside it)
@@ -96,6 +99,16 @@ def read_removals(path: Path) -> set[str]:
     return {ln.strip().casefold() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")}
 
 
+def read_extras(path: Path) -> list[str]:
+    """The extras list's names as written, trimmed (blank lines and # comments skipped): people thanked by hand, for
+    help that isn't an upload (a screenshot, say)."""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except OSError:
+        return []
+    return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+
+
 def _when(meta: dict, path: Path) -> str:
     at = meta.get("at")
     if isinstance(at, str):
@@ -125,8 +138,10 @@ def uploads(cache: Path) -> list[dict]:
     return out
 
 
-def build_list(ups: list[dict], removals: set[str] = frozenset()) -> tuple[list[str], dict]:
-    """(the names to thank, sorted; counts of why the rest were dropped). `ups`: uploads()' rows."""
+def build_list(ups: list[dict], removals: set[str] = frozenset(), extras=()) -> tuple[list[str], dict]:
+    """(the names to thank, sorted; counts of why the rest were dropped). `ups`: uploads()' rows. `extras`: names added
+    by hand (credits-extra.txt): kept whatever the uploads say, but still checked and still taken out by the removal
+    list; one already sent by a player isn't listed twice."""
     latest: dict[str, dict] = {}
     named_before: set[str] = set()
     for u in sorted(ups, key=lambda u: (u["at"], u["credit"])):
@@ -136,7 +151,7 @@ def build_list(ups: list[dict], removals: set[str] = frozenset()) -> tuple[list[
     counts = {"uploads": len(ups), "senders": len(latest), "names_ever": len({u["credit"].strip().casefold()
                                                                               for u in ups if u["credit"].strip()}),
               "senders_named": 0, "cleared": 0, "invalid": 0, "removed": 0, "profanity": 0, "impersonation": 0,
-              "duplicate": 0, "kept": 0}
+              "duplicate": 0, "extras": 0, "kept": 0}
     kept: dict[str, str] = {}
     for who, u in sorted(latest.items(), key=lambda kv: kv[1]["at"], reverse=True):  # newest first: its spelling wins
         name = u["credit"].strip()
@@ -156,6 +171,11 @@ def build_list(ups: list[dict], removals: set[str] = frozenset()) -> tuple[list[
             counts["duplicate"] += 1
         else:
             kept[name.casefold()] = name
+    for name in extras:
+        name = name.strip()
+        if valid(name) and name.casefold() not in removals and name.casefold() not in kept:
+            kept[name.casefold()] = name
+            counts["extras"] += 1
     names = sorted(kept.values(), key=lambda n: (n.casefold(), n))
     counts["kept"] = len(names)
     return names, counts
@@ -188,7 +208,8 @@ def run(cache: str | None = None, site: str | None = None, do_sync: bool = True,
     if not site_p.is_dir():
         log(f"credits: the website checkout isn't at {site_p} (--site DIR)")
         return 2
-    names, counts = build_list(uploads(cache_p), read_removals(site_p / REMOVE_NAME))
+    names, counts = build_list(uploads(cache_p), read_removals(site_p / REMOVE_NAME),
+                               read_extras(site_p / EXTRA_NAME))
     log("credits: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     if dry_run:
         log("credits (dry run): " + ", ".join(names))
