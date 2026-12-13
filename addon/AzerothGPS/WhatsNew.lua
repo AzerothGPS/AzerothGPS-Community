@@ -1,10 +1,11 @@
--- "What's new in v1.4.10" (Kooki3z 2026-12-10): a line on what changed, a picture made from his own screenshots (the
--- quest panel, No-Go Areas and Saved Routes as three framed panels with a dark gap between them, whatsnewart.py's
--- PANELS_SHOTS), and Close, in the setup's gold-outline look (Setup.lua's S.GoldButton). No settings this time
--- (Kooki3z 2026-12-10, seeing 1.4.10's with three: "we actually don't need to have these options available to choose
--- from this time around for whats new"): W.SETTINGS is empty, so no New settings block and no Reset Defaults; the
--- popup ends under the picture. A release that lists settings again gets the block (its heading, the boxes, Reset
--- Defaults by Close: lit only while one of them differs from its default; resets only those), as 1.4.9's had.
+-- "What's new in v1.4.11": NO POPUP this release (Kooki3z 2026-12-12: "no What's New panel this time"). W.POPUP is
+-- false, so nobody updating to 1.4.11 gets a popup at login, whatever their stamp says (an older stamp never brings
+-- back 1.4.10's), and W.Open (Options > Help's What's New, /agps whatsnew) shows Options > Help instead, where the
+-- release's text lines are (Options.lua's O.WHATS_NEW). The popup itself is kept for a release that has one again: set
+-- W.POPUP, W.LINE (its line, an L key), W.IMAGE and its sizes, and W.SETTINGS if it lists settings. As 1.4.10's had:
+-- the line, the picture in a gold glow, and Close, in the setup's gold-outline look (Buttons.lua's UI.GoldButton);
+-- a release with settings gets the block (its heading, the boxes, Reset Defaults by Close: lit only while one of them
+-- differs from its default; resets only those), as 1.4.9's had.
 --
 -- WHO SEES IT: a player updating gets this popup once, some seconds after the world is entered (the saved stamp
 -- `db.whatsNewSeen` under W.VERSION; set as it opens, so a /reload meanwhile doesn't bring it back), and nothing else:
@@ -18,17 +19,18 @@ local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 local W = {}
 ns.WhatsNew = W
 
-W.VERSION = "1.4.10"
+W.VERSION = "1.4.11"
+W.POPUP = false -- (1.4.11: no popup, Kooki3z 2026-12-12; true again for a release with one)
+W.LINE = nil -- (the popup's line, an L key: none in 1.4.11)
 W.DELAY = 6 -- seconds after the world is entered (as the setup's)
 W.W, W.H = 580, 300 -- (the least; grown to the content, W.Window: wide enough for the picture at its own pixels)
--- The picture (1.4.10, Kooki3z 2026-12-10): three framed panels from his screenshots, the quest panel, No-Go Areas and
--- Saved Routes, with a dark gap between them (whatsnewart.py's PANELS_SHOTS). One picture for everyone (1.4.9's
--- tattooHorde/tattooAlliance pictures, one per faction, are gone).
-W.IMAGE = "Interface\\AddOns\\AzerothGPS\\Media\\WhatsNew\\panels1410"
+-- The picture: Media/WhatsNew/<name> (whatsnewart.py's), its pixels in the top left of a power-of-two canvas. None in
+-- 1.4.11 (1.4.10's panels1410 is gone).
+W.IMAGE = nil
 W.IMAGE_PX = { 512, 352 } -- (the picture's pixels, the top left of its W.IMAGE_CANVAS)
-W.IMAGE_CANVAS = { 512, 512 } -- (whatsnewart.py's write_panels)
+W.IMAGE_CANVAS = { 512, 512 } -- (whatsnewart.py's canvas)
 -- The new settings shown live, in order: { key, label, tip } (tick boxes, Options' own labels and tips); Reset
--- Defaults resets these. None in 1.4.10.
+-- Defaults resets these. None in 1.4.11.
 W.SETTINGS = {}
 W.KEYS = {}
 for i, s in ipairs(W.SETTINGS) do W.KEYS[i] = s[1] end
@@ -101,7 +103,7 @@ function W.Reset()
   W.Refresh()
 end
 function W.ImageFor() return W.IMAGE end
--- Whether the game knows the picture's file (new in 1.4.10: not until a relog after updating; GPSFrame's ArtFileKnown).
+-- Whether the game knows the picture's file (new files: not until a relog after updating; GPSFrame's ArtFileKnown).
 function W.ImageKnown(path)
   local G = ns.GPS
   if not (G and G.ArtFileKnown) then return true end
@@ -169,7 +171,7 @@ function W.Build(parent, x, y, w)
   c.line:SetJustifyH("LEFT")
   c.line:SetWidth(w) -- (wrapped at the content's width, measured so: item 64, "...and can j..." cut off)
   if c.line.SetWordWrap then c.line:SetWordWrap(true) end
-  c.line:SetText(L["New: right-click a quest on the map to read it, draw No-Go Areas that routes keep out of, and save routes by name in Saved Routes:"])
+  c.line:SetText(W.LINE and L[W.LINE] or "")
   local iw = math.min(W.IMAGE_W, w - 24)
   local ih = math.floor(iw * W.IMAGE_PX[2] / W.IMAGE_PX[1] + 0.5)
   local lineH = (c.line.GetStringHeight and c.line:GetStringHeight()) or 0
@@ -233,7 +235,7 @@ end
 function W.SyncContent(c)
   for _, ctl in ipairs(c.controls) do ctl.Sync() end
   local want = W.ImageFor()
-  local known = W.ImageKnown(want)
+  local known = want ~= nil and W.ImageKnown(want)
   if c.image and c.imagePath ~= want and known then -- (never filtered above LINEAR)
     c.image:SetTexture(want, nil, nil, "LINEAR")
     c.image:SetTexCoord(0, W.IMAGE_PX[1] / W.IMAGE_CANVAS[1], 0, W.IMAGE_PX[2] / W.IMAGE_CANVAS[2])
@@ -265,7 +267,7 @@ function W.Window()
   local b = Button(f, L["Close"], function() f:Hide() end)
   b:SetPoint("BOTTOMRIGHT", -16, 14)
   f.close = b
-  local r = f.content.reset -- (only with settings: none in 1.4.10)
+  local r = f.content.reset -- (only with settings)
   if r then
     r:ClearAllPoints()
     r:SetPoint("RIGHT", b, "LEFT", -6, 0)
@@ -274,8 +276,17 @@ function W.Window()
   W.window = f
   return f
 end
--- Shown (by hand, or once to a player updating); the stamp set as it opens.
+-- Shown (by hand, or once to a player updating); the stamp set as it opens. A release without a popup (W.POPUP
+-- false, 1.4.11) shows Options > Help instead, its What's new lines at the top; no stamp set.
 function W.Open()
+  if not W.POPUP then
+    local O = ns.Options
+    if O and O.Show and O.ShowPage then
+      O.Show()
+      O.ShowPage("Help")
+    end
+    return false
+  end
   if InCombat() then
     ns.Print(L["What's New can't open in combat. Try again after the fight."])
     return false
@@ -294,6 +305,7 @@ end
 function W.Shown() return (W.window and W.window:IsShown()) and true or false end
 -- Due: a player updating who hasn't seen it (a first install gets the setup instead).
 function W.Due()
+  if not W.POPUP then return false end -- (no popup this release: never at login, nor an older release's)
   local db = DB()
   if not db or db.whatsNewSeen == W.VERSION then return false end
   if ns.Setup and ns.Setup.Due and ns.Setup.Due() then return false end

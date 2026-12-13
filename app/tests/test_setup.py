@@ -120,6 +120,9 @@ def test_a_player_updating_never_gets_it_by_itself_and_run_by_hand_it_shows_thei
     assert st.size == 400 and st.iconSize == "large" and st.useWorldMap is True  # (their settings kept)
     assert ns.db.tips.due is None  # (no first-route tips for a player who has done routes)
     assert S.Due() is False and ns.db.setup.fresh is None
+    # (the volunteers' one-time question answered: with no What's New popup in 1.4.11 a login could ask it, and this is
+    # about the setup itself)
+    ns.db.volunteerAsked = True
     S.OnEnteringWorld()
     assert lua.eval("#AGPS_AFTER") == 0 and S.MaybeShow() is False and S.window is None
     S.Open()  # (Options > Help's Run Setup Again, /agps setup)
@@ -151,6 +154,7 @@ def test_a_player_updating_never_gets_it_by_itself_and_run_by_hand_it_shows_thei
     lua, ns = _relog(lua)
     S = ns.Setup
     assert S.Due() is False and ns.settings.gps.useWorldMap is (leave != "finish")
+    ns.db.volunteerAsked = True
     S.OnEnteringWorld()
     assert lua.eval("#AGPS_AFTER") == 0 and S.MaybeShow() is False and S.window is None
 
@@ -423,28 +427,25 @@ def test_a_first_install_gets_the_setup_alone_and_never_a_tutorial_offer():
     'AzerothGPSDB = { setup = { shown = 1, done = "1.3.14" }, tutorial = { seen = {}, ask = true, declined = 0, '
     'offered = "1.2.0", askedFor = "1.2.0" }, settings = { gps = {} }, chars = {} }',
 ])
-def test_a_player_updating_gets_whats_new_alone(saved):
+def test_a_player_updating_to_1_4_11_gets_no_whats_new_and_at_most_the_volunteers_page(saved):
+    # (1.4.11, Kooki3z 2026-12-12: "no What's New panel this time": an update brings no popup of its own, so the login's
+    # one popup is the volunteers' page alone, once ever (1.4.6, item 194), and never the setup or the tutorial)
     lua, ns = _start(saved=saved)
     T, S, W = ns.Tutorial, ns.Setup, ns.WhatsNew
+    assert W.Due() is False
     enter_world(lua, ns)
-    assert W.Shown() is True and S.Shown() is False and T.run is None
-    assert popups(lua) == ["AzerothGPSWhatsNew"]
-    _close(W.window)
-    enter_world(lua, ns)
-    assert popups(lua) == [] and T.run is None
-    lua, ns = _relog(lua)
-    enter_world(lua, ns)
-    # (1.4.6, item 194: the next login with no other popup, the volunteers' page alone, once ever)
-    S = ns.Setup
-    assert popups(lua) == ["AzerothGPSSetup"] and S.only == "volunteers" and ns.Tutorial.run is None
+    assert W.Shown() is False and T.run is None
+    assert popups(lua) == ["AzerothGPSSetup"] and S.only == "volunteers"
     assert [str(p.id) for p in S.Pages().values()] == ["volunteers", "done"]
     # (1.4.7.1, opt-in: Neither until the player picks; nothing picked on the page)
     assert ns.settings.gps.volunteerRole == "none" and ns.db.volunteerAsked is True
     S.Close(True)
     assert S.only is None and [str(p.id) for p in S.Pages().values()][-2:] == ["volunteers", "done"]
+    enter_world(lua, ns)
+    assert popups(lua) == [] and T.run is None
     lua, ns = _relog(lua)
     enter_world(lua, ns)
-    assert popups(lua) == [] and ns.Tutorial.run is None
+    assert popups(lua) == [] and ns.Tutorial.run is None and not ns.WhatsNew.Shown()
 
 
 # ---------------------------------------------------------------- the cards' pictures
