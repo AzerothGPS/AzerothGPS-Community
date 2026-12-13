@@ -5,13 +5,14 @@ local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) --
 -- Off, none of it loads (ns.Shopping stays nil): no button, Options section, reminder, slash command, events or town
 -- check. Its saved data (the list, its settings) is left as it is. The tests turn it on: gameharness.start(shopping=True).
 ns.FEATURE_SHOPPING = false
--- And 1.4.10's farming route changes (item 246, Kooki3z 2026-12-10: "lets move farming route changes to 1.4.11"): off,
+-- And 1.4.10's farming route changes (item 246, Kooki3z 2026-12-10: "lets move farming route changes to 1.4.11"): on
+-- since 1.4.11 (Kooki3z 2026-12-12: farming ships in 1.4.11). Off,
 -- FarmSession.lua and FarmTarget.lua don't load (ns.Farm stays nil): no progress bar, no Farming targets window (a
 -- whole zone's right-click starts at once, as in 1.4.9), no saved farming session taken up again; no faint whole loop
 -- (GPSFrame's G.LoopLegsOn), no Node respawn time (10 minutes, as in 1.4.9), no Only the loop's nodes while farming,
--- their Options rows and New tags, nor the tutorial's farming steps. Saved settings left as they are. The tests turn it
--- on: gameharness.start(farming=True), their default.
-ns.FEATURE_FARMING = false
+-- their Options rows and New tags, nor the tutorial's farming steps. Saved settings left as they are. The tests can turn
+-- it off: gameharness.start(farming=False).
+ns.FEATURE_FARMING = true
 
 -- A tooltip's action line ("Shift-click: ...", "Right-click: ...", "Drag: ...", a controller button's "A: ..."): one
 -- light blue in every tooltip, the map's quest tooltips' "Double-click: add as a stop" (item 260, Kooki3z 2026-12-09:
