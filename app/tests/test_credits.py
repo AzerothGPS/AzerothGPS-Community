@@ -131,3 +131,22 @@ def test_the_credits_sync_deletes_uploads_the_bucket_no_longer_has(tmp_path, mon
     assert VD.sync(tmp_path, log=lambda *a: None, run=run, delete=True) == "ok"
     assert VD.sync(tmp_path, log=lambda *a: None, run=run) == "ok"
     assert "--delete" in seen[0] and "--delete" not in seen[1]
+
+
+def test_extras_added_by_hand_stay_at_every_refresh(tmp_path):
+    cache, site = tmp_path / "cache", tmp_path / "site"
+    site.mkdir()
+    put(cache, "a", "2026-12-01T10:00:00+00:00", "Bartol", "i1")
+    put(cache, "b", "2026-12-01T10:00:00+00:00", "Helper", "i2")
+    (site / "credits-extra.txt").write_text("# thanked by hand: help that isn't an upload\nwendy\n  helper \n<bad>\n",
+                                            encoding="utf-8")
+    (site / "credits-remove.txt").write_text("", encoding="utf-8")
+    for _ in range(2):  # a second refresh keeps it too
+        assert CR.run(str(cache), str(site), do_sync=False, log=lambda *a: None) == 0
+        got = json.loads((site / "content" / "credits.json").read_text(encoding="utf-8"))["names"]
+        assert got == ["Bartol", "Helper", "wendy"]  # an extra a player already sent isn't listed twice
+
+
+def test_the_removal_list_beats_an_extra(tmp_path):
+    got, counts = CR.build_list([], {"wendy"}, ["Wendy", "Other"])
+    assert got == ["Other"] and counts["extras"] == 1
