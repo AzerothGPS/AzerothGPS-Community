@@ -363,6 +363,7 @@ def test_a_whole_zones_loop_stays_in_the_frame_budget():
     Farming click, every frame while the loop is planned (its background slices counted too) and while walking it are
     each under FRAME_INSTRUCTIONS Lua instructions (counted, not timed: the same on a busy CI runner; about 10 ms here)."""
     FRAME_INSTRUCTIONS = 1_600_000
+    INSTRUCTIONS_PER_MS = 60_000  # (the slices' clock: counted, see below; about the hooked harness's own rate)
     lua, ns, want = _start_zone()
     n = _zone_of(lua, ns, 1500, 57) + len(want)
     assert n >= 1000
@@ -376,14 +377,17 @@ def test_a_whole_zones_loop_stays_in_the_frame_budget():
         ns.GPS.PumpSearches()
     N.Clear()
     _tick(lua, ns)
-    # (the count's hook is the thread's own: the loop's background job (a coroutine) sets it in itself too)
-    lua.execute("""
-    AGPS_IC = 0 AGPS_ICH = function() AGPS_IC = AGPS_IC + 100 end
-    local N = AGPS_NS.Nav
-    local order = N.LoopOrder
-    N.LoopOrder = function(...)
-      if coroutine.running() then debug.sethook(AGPS_ICH, '', 100) end
-      return order(...)
+    # (the count's hook is the thread's own: every background job (a coroutine) sets it in itself too. The clock the
+    # slices are cut by (debugprofilestop) runs on the same count, INSTRUCTIONS_PER_MS a millisecond, not the wall's:
+    # how many frames the loop takes to plan is the same on a busy PC or CI runner as on an idle one. On the wall
+    # clock it took ~1,850 of the 2,000 frames allowed and went over under load)
+    lua.execute(f"""
+    AGPS_IC = 0 AGPS_VMS = 0
+    AGPS_ICH = function() AGPS_IC = AGPS_IC + 100 AGPS_VMS = AGPS_VMS + 100 / {INSTRUCTIONS_PER_MS} end
+    debugprofilestop = function() return AGPS_VMS end
+    local create = coroutine.create
+    coroutine.create = function(f)
+      return create(function(...) debug.sethook(AGPS_ICH, '', 100) return f(...) end)
     end
     """)
 
@@ -406,7 +410,7 @@ def test_a_whole_zones_loop_stays_in_the_frame_budget():
     worst, frames = 0, 0
     while N.LoopPlanning() and frames < 2000:
         worst, frames = max(worst, counted(frame)), frames + 1
-    assert not N.LoopPlanning() and len(N.stops) == n
+    assert not N.LoopPlanning() and len(N.stops) == n, frames
     costs["worst frame planning"] = worst
     # walking it: toward the next stop at 60 yd/s, a few stops reached
     first, worst = N.stops[1], 0
