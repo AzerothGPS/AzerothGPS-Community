@@ -81,6 +81,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - A character the game gave no realm name for keeps its flight paths, flight times and options, saved with your other characters (nothing old is removed).
 - Fewer route flips in caves with passages over passages: your floor is now told by the path you just walked, also right after a login, a /reload or a teleport.
 - On a bridge or cliff over the water, the steps start with the walk to the jump, not "Swim" before you've jumped.
+- Quest routes: finishing a quest no longer drops your frame rate while the route is made again with its turn-in.
 
 ## 1.4.10.1
 

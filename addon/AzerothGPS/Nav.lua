@@ -2132,6 +2132,73 @@ end
 -- Counts trips (a new one set, the route cleared): a question about one, answered after another was set, does nothing.
 N.trip = 0
 
+-- A quest route's stop set again that the route has already (the same place, name and quest; made again by itself as
+-- a quest is finished, Kooki3z 2026-12-13): its walkable spot and height as worked out then (StopSnap, N.GuessStopZ:
+-- `snapped`, `zSource`), not looked up again. Its map's ground for each stop was most of the hitch as the quest route
+-- was made again, a tile of heights read for each (Ground.lua). `made`: N.StopsMade's. Returns the stop to copy.
+N.STOP_KEPT_FIELDS = { "x", "y", "z", "zSource", "groundZ", "guessZ", "snapped", "snapFrom", "noHeight" }
+function N.StopMadeKey(d, x, y)
+  return string.format("%s:%.1f:%.1f:%s:%s:%s", tostring(d.cont), x, y, tostring(d.name), tostring(d.quest),
+    tostring(d.turnin))
+end
+function N.StopsMade(list)
+  local made = {}
+  for _, o in ipairs(list or {}) do
+    -- (a quest route's, its height not one given with it (`own`): a stop of another kind at the same spot, a guide's
+    -- or a corpse's, has its own ways)
+    if o.questRoute and o.x and o.y and o.zSource ~= "own" and (o.snapped or o.zSource ~= nil) then
+      local f = o.snapFrom
+      made[N.StopMadeKey(o, f and f[1] or o.x, f and f[2] or o.y)] = o
+    end
+  end
+  return made
+end
+function N.StopAsMade(d, made)
+  if not (d and d.questRoute and d.x and d.y and not d.snapped and d.zSource == nil and d.z == nil) then return d end
+  local o = made and made[N.StopMadeKey(d, d.x, d.y)]
+  if not o then return d end
+  local c = {}
+  for k, v in pairs(d) do c[k] = v end
+  for _, k in ipairs(N.STOP_KEPT_FIELDS) do c[k] = o[k] end
+  return c
+end
+-- Stops about to be set (N.SetStops) with their walkable spots and heights worked out first, over the frames (a quest
+-- route made: each new stop's height a tile of the map's ground read, ~6 ms of a slow PC's frame each): a stop looked up
+-- a frame at most (N.StepPrepare, GPS.PumpSearches' every frame); those the route has already, as they were
+-- (N.StopAsMade). done(list) once ready; in the tests (Router.SYNC_WALKS) done(stops) at once, SetStops' Copy doing it
+-- all as before. The route shown stays till then. Not the Router's queue: behind a login's warm-up of the roads it
+-- waited a minute and more.
+N.preparing = nil -- { stops, made, out, i, done } of the one being prepared (a newer one replaces it)
+function N.PrepareStops(stops, done)
+  local R = ns.Router
+  if not (R.WARM and not R.SYNC_WALKS) then return done(stops) end -- (SetStops' Copy does it all, as before)
+  -- (`at`: none looked up in the frame asking, its own work done in it already)
+  N.preparing = { stops = stops, made = N.StopsMade(N.stops), out = {}, i = 1, done = done, at = GetTime() }
+  N.StepPrepare()
+end
+function N.StepPrepare()
+  local p = N.preparing
+  if not p then return end
+  while p.i <= #p.stops do
+    local d = p.stops[p.i]
+    local s = N.StopAsMade(d, p.made)
+    local look = s == d and d.x and d.y and not d.snapped and d.zSource == nil
+    if look and (p.looked == GetTime() or p.at == GetTime()) then return end -- (one a frame: the next frame's)
+    if look then
+      local ok, c = pcall(Copy, d) -- (Copy's lookups: StopSnap, the portal's height, N.GuessStopZ)
+      s = {}
+      for k, v in pairs(d) do s[k] = v end
+      if ok then
+        for _, k in ipairs(N.STOP_KEPT_FIELDS) do s[k] = c[k] end
+      end
+      p.looked = GetTime()
+    end
+    p.out[p.i], p.i = s, p.i + 1
+  end
+  N.preparing = nil
+  p.done(p.out)
+end
+
 function N.SetStops(stops, fastest, force, keep)
   if Locked(force) then return false end
   if not N.SameTrip(stops) then -- (another trip: its towns said again, N.CheckHostileRoute; it swims again, N.SkipSwim)
@@ -2183,11 +2250,12 @@ function N.SetStops(stops, fastest, force, keep)
   N.pauseWatch = nil
   local was = {} -- (the stops already in the route: not marked as by code when set again)
   for _, d in ipairs(N.stops) do was[d] = true end
+  local made = N.StopsMade(N.stops) -- (their spots and heights: not looked up again, N.StopAsMade)
   N.PlayerEdit()
   N.stops, N.loop, N.keepOrder = {}, false, keep and true or false
   for i, d in ipairs(stops) do
     if i > N.MAX_STOPS then break end
-    local c = Copy(d)
+    local c = Copy(N.StopAsMade(d, made))
     if N.byCode > 0 and not was[d] then c.byCode = true end
     c.icon = c.icon or N.MarkerFor(i)
     c.listed = N.keepOrder or nil
@@ -10615,6 +10683,70 @@ function N.OnLevelUp()
   return true
 end
 
+-- The fastest order of stops 2..n+1 from 1 (OrderStops' up to 7 stops): `cost[i][j]` the seconds from i to j (none
+-- below 0), `ok(j, used)` whether j may come next. Returns the order (a list of the stops' indexes) and its seconds;
+-- of orders as fast, the first trying them all in turn finds.
+function N.BestOrder(n, cost, ok)
+  local best, bestT
+  -- (each order's time summed as it's made, `t` so far from `prev`, and the least the stops left can add, `rest`:
+  -- each one's cheapest way in from anywhere. An order that can't beat the best found is dropped there, its rest
+  -- never tried; before any is found, one that can't beat `bound`, the nearest stop each time (as the rules let it).
+  -- The sums are total()'s, the same additions in the same order, no time is below 0, and a drop leaves a margin
+  -- (`slack`), so the order chosen is the one trying them all chose (none found: tried again without the bound).
+  -- Kooki3z 2026-12-13: a quest finished on a quest route of 7 stops tried all 5,040 orders in the frame, a hitch
+  -- of tens of ms on a slow PC)
+  local function slack(v) return v + math.abs(v) * 1e-9 + 1e-9 end
+  local bound
+  do
+    local u, prev, t = {}, 1, 0
+    for _ = 1, n do
+      local pick
+      for j = 2, n + 1 do
+        if not u[j] and ok(j, u) and (not pick or cost[prev][j] < cost[prev][pick]) then
+          pick = j
+        end
+      end
+      if not pick then t = nil break end
+      u[pick], t, prev = true, t + cost[prev][pick], pick
+    end
+    bound = t and slack(t)
+  end
+  local minIn, rest0 = {}, 0
+  for j = 2, n + 1 do
+    local m = math.huge
+    for i = 1, n + 1 do
+      if i ~= j and cost[i][j] < m then m = cost[i][j] end
+    end
+    minIn[j], rest0 = m, rest0 + m
+  end
+  local order, used = {}, {}
+  local function perm(k, prev, t, rest)
+    if k > n then
+      if not bestT or t < bestT then best, bestT = { unpack(order) }, t end
+      return
+    end
+    local cap = bestT and slack(bestT) or bound
+    for j = 2, n + 1 do
+      if not used[j] then
+        local t2 = t + cost[prev][j]
+        local r2 = rest - minIn[j]
+        -- (`r2` NaN, a stop with no way in: dropped by `t2` alone)
+        if not (cap and (t2 + r2 > cap or t2 > cap)) and ok(j, used) then
+          used[j], order[k] = true, j
+          perm(k + 1, j, t2, r2)
+          used[j] = false
+        end
+      end
+    end
+  end
+  perm(1, 1, 0, rest0)
+  if not best then
+    bound = nil
+    perm(1, 1, 0, rest0)
+  end
+  return best, bestT
+end
+
 function N.OrderStops(px, py, cont, onlyIfFaster, mode)
   local n = #N.stops
   local v0 = version
@@ -10723,22 +10855,7 @@ function N.OrderStops(px, py, cont, onlyIfFaster, mode)
   local best, bestT
   local function Order()
     if n <= 7 then
-      local order, used = {}, {}
-      local function perm(k)
-        if k > n then
-          local t = total(order)
-          if not bestT or t < bestT then best, bestT = { unpack(order) }, t end
-          return
-        end
-        for j = 2, n + 1 do
-          if not used[j] and inTurn(j, used) and ready(j, used) then
-            used[j], order[k] = true, j
-            perm(k + 1)
-            used[j] = false
-          end
-        end
-      end
-      perm(1)
+      best, bestT = N.BestOrder(n, cost, function(j, used) return inTurn(j, used) and ready(j, used) end)
     else
       best = {}
       local used, prev = {}, 1

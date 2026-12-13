@@ -22310,6 +22310,20 @@ function G.SetQuestRoute(stops, c)
     ns.Print(L["Quest Route: every quest found is one you left out."] .. " " .. L["To put quests back: Options > Routing > Quest Route."])
     return
   end
+  -- (the stops' spots and heights worked out first in the background, a stop at a time, the route shown till then:
+  -- made in the frame, a quest finished on a quest route (made again by itself) was a hitch of tens of ms on a slow
+  -- PC, Kooki3z 2026-12-13. A newer quest route asked for meanwhile, or another route set: this one dropped; a stop of
+  -- the quest route reached or done meanwhile is no reason to)
+  G.questRouteAsk = (G.questRouteAsk or 0) + 1
+  local N = ns.Nav
+  local ask, v = G.questRouteAsk, N.Version()
+  N.PrepareStops(kept, function(ready)
+    if ask ~= G.questRouteAsk or not ready then return end
+    if N.Version() ~= v and #N.stops > 0 and not N.OnQuestRoute() then return end
+    G.SetQuestRouteNow(ready, left, c)
+  end)
+end
+function G.SetQuestRouteNow(kept, left, c)
   if ns.Nav.SetStops(kept, true) == false then return end -- (asked first: a zone too high)
   ns.Nav.questRouteStale = nil
   -- (the quests finished now are in it, or have no turn-in to show: only those finished from here on pulse the icon)
@@ -22686,6 +22700,8 @@ function G.PumpSearches()
   if Sched then Sched.Tick() end -- (the decoded map data's linger and cap, Scheduler.lua; searches or not)
   -- (a farming loop's legs past the route's own: asked of the Router a few at a time, FarmLegs.lua; searched in its jobs)
   if ns.FarmLegs then ns.FarmLegs.Step() end
+  -- (a quest route's stops being made ready, a stop's lookups a frame: Nav.PrepareStops)
+  if ns.Nav.preparing then ns.Nav.StepPrepare() end
   if not ns.Router.HasWork() then
     lastPump = nil
     return false

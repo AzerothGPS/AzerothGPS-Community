@@ -2547,20 +2547,28 @@ function Lay.QuestNpcZ(qid, cont, x, y)
 end
 -- The NPCs who take quest `qid` in: the shipped ones' creature ids (Data/QuestNpcs.lua, `agps quest-npcs`: the CMaNGOS
 -- dump's creature_involvedrelation for the NPCs in Data/Npcs.lua, numbers only; read the first time), or nil.
+-- (each quest looked up in the text as it's asked for, and kept: read all at once, the first turn-in stop of a session
+-- was ~4.5 ms of a slow PC's frame, in the frame a quest route was made again as a quest was finished; Kooki3z
+-- 2026-12-13. `questEnders`: the quests looked up, false for none)
 function Lay.QuestEnders(qid)
   local packed = ns.QuestEndersPacked
   if Lay.questEndersFrom ~= packed or not Lay.questEnders then
-    local t = {}
-    if type(packed) == "string" then
-      for q, ids in packed:gmatch("(%d+) ([%d,]+)") do
-        local list = {}
-        for i in ids:gmatch("%d+") do list[#list + 1] = tonumber(i) end
-        t[tonumber(q)] = list
-      end
-    end
-    Lay.questEnders, Lay.questEndersFrom = t, packed
+    Lay.questEnders, Lay.questEndersFrom = {}, packed
+    Lay.questEndersText = type(packed) == "string" and "\n" .. packed .. "\n" or nil
   end
-  return qid and Lay.questEnders[qid] or nil
+  qid = tonumber(qid)
+  if not qid then return nil end
+  local got = Lay.questEnders[qid]
+  if got == nil then
+    local ids = Lay.questEndersText and Lay.questEndersText:match("\n" .. string.format("%d", qid) .. " ([%d,]+)")
+    got = false
+    if ids then
+      got = {}
+      for i in ids:gmatch("%d+") do got[#got + 1] = tonumber(i) end
+    end
+    Lay.questEnders[qid] = got
+  end
+  return got or nil
 end
 -- Where quest `qid` is turned in near (x, y) on level `cont` (its map spot): the spawn of an NPC who takes it in
 -- (Lay.QuestEnders, the shipped spawns) within QUEST_NPC_STOP_YD, the nearest; for a quest the data has none for, an
