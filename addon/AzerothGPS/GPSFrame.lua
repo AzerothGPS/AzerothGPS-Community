@@ -5921,7 +5921,7 @@ G.LOOP_CULL_SLACK = 1.5
 -- LOOP_PINS stops get their markers (each pin is a frame laid out on every redraw); the rest are the map's own herb and
 -- ore icons (Only the loop's nodes while farming: those alone) and the faint whole loop. `n`: the stops; how many pinned.
 G.LOOP_PINS = 12
-G.LOOP_WAYS_BIG = 60
+G.LOOP_LEG_MIN_PX_BIG = 6
 function G.PinnedStops(n)
   if ns.Nav.loop and n > ns.Nav.LOOP_BACKGROUND_MIN then return math.min(n, G.LOOP_PINS) end
   return n
@@ -5933,7 +5933,7 @@ function G.LoopLegsOn()
   return S().farmWholeLoop ~= false and ns.Nav.loop and #ns.Nav.stops > 1 and not G.center
     and not (G.MinimapMode and G.MinimapMode())
 end
-function G.LoopLegKey(a, b) return ns.Nav.NodeKey(a) .. ">" .. ns.Nav.NodeKey(b) end
+function G.LoopLegKey(a, b) return ns.Nav.StopKey(a) .. ">" .. ns.Nav.StopKey(b) end
 -- A route settled: its legs between two of the loop's stops kept (no loop: the kept ones let go).
 function G.HarvestLoopLegs(route)
   local N, c = ns.Nav, G.loopLegs
@@ -5965,6 +5965,8 @@ function G.HarvestLoopLegs(route)
       if not c.legs[key] then c.n = c.n + 1 end
       c.legs[key] = g
       c.v = c.v + 1
+      -- (and with the loop's legs routed in the background, FarmLegs.lua: a lap reuses it, the order weighs it)
+      if ns.FarmLegs then ns.FarmLegs.Put(stops[k - 1], stops[k], g.cont, g.pts) end
     end
   end
   if c.n > 2 * math.max(60, #stops) then c.legs, c.n, c.v = {}, 0, c.v + 1 end -- (never grows past two loops' worth)
@@ -5989,8 +5991,18 @@ function G.DrawLoopLegs(on, viewCont, cx, cy, zoom, rot, s, half)
   end
   local c, now = G.loopLegs, GetTime()
   local st = LL.state
+  local FL = ns.FarmLegs
+  local flv = FL and FL.v or 0
+  -- (legs routed in the background, FarmLegs.lua: laid again for them at most every FL.ROUTED_GAP seconds, and only
+  -- for one landed in the view (its box with LOOP_CULL_SLACK, as the legs are culled below); a zone's far side being
+  -- routed lays nothing)
+  if st and st.flv ~= flv and st.box and FL and FL.LandedIn
+      and not FL.LandedIn(st.flv, st.cont, st.box[1], st.box[2], st.box[3], st.box[4]) then
+    st.flv = flv
+  end
   local other = not st or not st.laid or st.cont ~= viewCont or st.zoom ~= zoom or st.s ~= s or st.ver ~= N.Version()
-    or st.cv ~= c.v or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
+    or (st.cv ~= c.v and not FL) or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
+    or (st.flv ~= flv and now - st.t >= (FL and FL.ROUTED_GAP or 1))
   local turned = st and st.laid and math.abs(st.rot - rot) > 0.0005
   if not other and turned and now - st.t < G.LOOP_REBUILD_GAP then -- (turning: laid again in a moment)
     loopLayer:Hide()
@@ -5999,7 +6011,7 @@ function G.DrawLoopLegs(on, viewCont, cx, cy, zoom, rot, s, half)
   end
   if other or turned then
     local t0 = ns.PerfStart and ns.PerfStart()
-    st = { cont = viewCont, zoom = zoom, s = s, rot = rot, ver = N.Version(), cv = c.v, ax = cx, ay = cy, t = now,
+    st = { cont = viewCont, zoom = zoom, s = s, rot = rot, ver = N.Version(), cv = c.v, flv = flv, ax = cx, ay = cy, t = now,
       laid = true, lays = (st and st.lays or 0) + 1, legs = 0, straight = 0, lines = 0 }
     LL.state = st
     local n, reach = 0, half * 2
@@ -6032,15 +6044,18 @@ function G.DrawLoopLegs(on, viewCont, cx, cy, zoom, rot, s, half)
     -- drifts, as ever. A kept leg's way may bow out past its ends: LOOP_CULL_SLACK of the view more)
     local wr = reach * G.LOOP_CULL_SLACK / s
     local x0, x1, y0, y1 = cx - wr, cx + wr, cy - wr, cy + wr
+    st.box = { x0, x1, y0, y1 }
     local function Off(a, b)
       if a.cont ~= viewCont or b.cont ~= viewCont then return false end
       return (a.x < x0 and b.x < x0) or (a.x > x1 and b.x > x1) or (a.y < y0 and b.y < y0) or (a.y > y1 and b.y > y1)
     end
-    -- (a zone's loop: the kept ways only for its next LOOP_WAYS_BIG legs; the far ones straight, no key made for them)
-    local ways = count > N.LOOP_BACKGROUND_MIN and G.LOOP_WAYS_BIG or count + 1
+    -- (each leg along its own route once worked out (FarmLegs.lua, either way round), else straight and fainter. A
+    -- zone's loop, hundreds of legs in view: their points closer than LOOP_LEG_MIN_PX_BIG one line)
+    if count > N.LOOP_BACKGROUND_MIN then min2 = math.max(min2, G.LOOP_LEG_MIN_PX_BIG ^ 2) end
     for k = N.PlannedStops() + 1, count + 1 do -- (the legs past the live ones, and the one closing the loop)
       local a, b = stops[k - 1], stops[k <= count and k or 1]
-      local leg = not Off(a, b) and (c.n > 0 and k <= ways and c.legs[G.LoopLegKey(a, b)] or nil)
+      -- (the route's own legs are FarmLegs' too, HarvestLoopLegs: one lookup; without FarmLegs, the harvested ones)
+      local leg = not Off(a, b) and ((FL and FL.n > 0 and FL.Get(a, b)) or (not FL and c.n > 0 and c.legs[G.LoopLegKey(a, b)]) or nil)
       local col = (leg ~= false) and (N.StopLegColor(b, true, 2) or G.LOOP_COLOR)
       st.legs = st.legs + 1
       if leg == false then
@@ -22464,6 +22479,8 @@ end
 function G.PumpSearches()
   local Sched = ns.Sched
   if Sched then Sched.Tick() end -- (the decoded map data's linger and cap, Scheduler.lua; searches or not)
+  -- (a farming loop's legs past the route's own: asked of the Router a few at a time, FarmLegs.lua; searched in its jobs)
+  if ns.FarmLegs then ns.FarmLegs.Step() end
   if not ns.Router.HasWork() then
     lastPump = nil
     return false
@@ -22482,6 +22499,20 @@ function G.PumpSearches()
   -- (a reroute's bigger slice only while its own jobs run: the searches queued after it go on at 1 ms. With the slice's
   -- rest given to them, walking by Brill's buildings off the route searched about a third more a second, issue #322)
   local rerouting = not bigger and ns.Nav.Rerouting and ns.Nav.Rerouting()
+  -- (a farming loop's legs being routed, FarmLegs.lua: a slice of their own, FarmLegs.SLICE_MS, only while nothing but
+  -- them (and the loop's other `low` jobs) waits; the route's own searches keep their plain 1 ms meanwhile: smooth over
+  -- quick, the whole loop routed a little later. Kooki3z: no FPS drop is worth a faster load)
+  if not bigger and not rerouting and ns.FarmLegs and ns.FarmLegs.Busy() and ns.Router.OnlyLow and ns.Router.OnlyLow() then
+    local ms = ns.FarmLegs.SliceMs(frameMs)
+    if Sched then ms = Sched.Grant("routes", ms) end
+    local p0 = debugprofilestop()
+    local done, fixed = ns.Router.Pump(p0 + ms, debugprofilestop)
+    if Sched then Sched.Spent("routes", debugprofilestop() - p0, ns.Router.HasWork()) end
+    if ns.Nav.RouteWork then ns.Nav.RouteWork(debugprofilestop() - p0) end
+    if done then ns.Nav.SearchDone(fixed) end
+    ns.PerfEnd("terrain search", t0)
+    return done
+  end
   local budget = G.PumpBudget(frameMs, bigger or rerouting)
   -- (its share of the frame's total for every background job: first in line, Scheduler.lua)
   if Sched then budget = Sched.Grant("routes", budget) end

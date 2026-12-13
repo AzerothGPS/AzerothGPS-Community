@@ -2483,15 +2483,19 @@ end
 -- point to one of them), the shorter side of the loop reversed; rounds till none shortens it (at most 50). Pauses at
 -- each slice's end in a background job (N.SetLoop's).
 function N.LoopOrderBig(pts, px, py)
-  local n = #pts
   local g = N.LoopGrid(pts, 2)
   local order = N.LoopGridGreedy(pts, g, px, py)
-  local function d(i, j)
+  -- (by the straight line here, quick; then by walking cost, N.LoopRefine)
+  N.LoopImprove(pts, order, function(i, j)
     local a, b = pts[i], pts[j]
     return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
-  end
-  -- each point's nearest LOOP_NEAR (from a fresh grid, the cells round it)
-  local g2, K = N.LoopGrid(pts, 4), N.LOOP_NEAR
+  end)
+  return N.LoopFrom(pts, order, px, py)
+end
+-- Each point's nearest LOOP_NEAR by the straight line (from a grid, the cells round it): { [i] = { j, ... } }.
+function N.LoopNear(pts)
+  local n, K = #pts, N.LOOP_NEAR
+  local g2 = N.LoopGrid(pts, 4)
   local near, size = {}, g2.size
   for i = 1, n do
     local p = pts[i]
@@ -2520,6 +2524,68 @@ function N.LoopOrderBig(pts, px, py)
     near[i] = list
     N.LoopPause(i, 2)
   end
+  return near
+end
+-- The walking cost between points i and j of a loop, not the straight line (Kooki3z 2026-12-10, The Barrens' hills:
+-- "seem the farming loop is just straight lines an doesn't consider the actual route"; neighbors picked across a
+-- cliff): the leg's own route's yards once worked out (FarmLegs.lua); else the terrain grid's cost of the straight
+-- line (Passability.SegmentCost: its swims dearer); a line it closes (a cliff face, a wall, rocks on the way) the
+-- terrain grid's own search between the two (FarmLegs' FL.WalkCost, kept for the session), none found LOOP_BLOCKED
+-- times its yards and more. Each pair worked out once. In a background job only (N.LoopRefine): a search pauses.
+N.LOOP_BLOCKED = { 4, 150 } -- (no way found: its yards times [1], plus [2])
+N.LOOP_SEARCH_YD = 300 -- (a blocked line longer than this: not searched, its yards times LOOP_FAR_BLOCKED; the 2-opt's
+-- far pairs are never joined anyway, and a search across a zone is long)
+N.LOOP_FAR_BLOCKED = 1.5
+N.LOOP_SEARCHES = 6 -- (searches at most a point of the loop, a refine: the rest as LOOP_FAR_BLOCKED)
+function N.LoopCostFn(pts)
+  local memo, n = {}, #pts
+  local searches = N.LOOP_SEARCHES * n
+  local P, FL = ns.Passability, ns.FarmLegs
+  return function(i, j)
+    if i > j then i, j = j, i end
+    local k = i * (n + 1) + j
+    local c = memo[k]
+    if c then return c end
+    local a, b = pts[i], pts[j]
+    local straight = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+    c = FL and FL.Len and FL.Len(a, b)
+    -- (an end down in a cave: the land's grid doesn't know its walls, so not its straight line's cost; the cave's floor
+    -- and ways in, FL.WalkCost, as a closed line's. Drywhisker Gorge's kobold cave, 1.4.11)
+    local cave = FL and FL.NodeCave and (FL.NodeCave(a) or FL.NodeCave(b))
+    if not c and a.cont == b.cont and P and P.SegmentCost then
+      local sc = not cave and P.SegmentCost(a.cont, a.x, a.y, b.x, b.y)
+      if sc then
+        c = math.max(straight, sc)
+      elseif FL and FL.WalkCost and straight <= N.LOOP_SEARCH_YD and (searches > 0 or FL.HasWalkCost(a, b)) then
+        if not FL.HasWalkCost(a, b) then searches = searches - 1 end
+        c = FL.WalkCost(a, b) or (straight * N.LOOP_BLOCKED[1] + N.LOOP_BLOCKED[2])
+      else
+        c = straight * N.LOOP_FAR_BLOCKED
+      end
+    end
+    c = c or straight
+    memo[k] = c
+    return c
+  end
+end
+-- 2-opt from `order` (changed in place), each point joined only to one of its nearest (N.LoopNear) by cost `d` (N.LoopCostFn);
+-- the shorter side of the loop reversed; rounds till none shortens it (at most 50). Pauses at each slice's end in a
+-- background job.
+function N.LoopImprove(pts, order, d, near)
+  local n = #pts
+  if n < 4 then return order end
+  near = near or N.LoopNear(pts)
+  local sorted = {}
+  local function Near(a) -- (its nearest by cost, cheapest first: none further on joins cheaper)
+    if not sorted[a] then
+      local list = near[a]
+      local c = {}
+      for _, j in ipairs(list) do c[j] = d(a, j) end
+      table.sort(list, function(x, y) return c[x] < c[y] end)
+      sorted[a] = true
+    end
+    return near[a]
+  end
   local pos = {}
   for k = 1, n do pos[order[k]] = k end
   local function Reverse(i, j) -- (positions i..j, cyclic, i before j going forward: the shorter side turned)
@@ -2539,9 +2605,9 @@ function N.LoopOrderBig(pts, px, py)
       local ia = pos[a]
       local sa = order[ia % n + 1]
       local dsa = d(a, sa)
-      for _, c in ipairs(near[a]) do
+      for _, c in ipairs(Near(a)) do
         local dac = d(a, c)
-        if dac >= dsa then break end -- (sorted: none further on joins shorter)
+        if dac >= dsa then break end
         local ic = pos[c]
         local sc = order[ic % n + 1]
         if c ~= sa and sc ~= a then
@@ -2556,10 +2622,10 @@ function N.LoopOrderBig(pts, px, py)
         end
       end
       steps = steps + 1
-      N.LoopPause(steps, 8)
+      N.LoopPause(steps, 4)
     end
   end
-  return N.LoopFrom(pts, order, px, py)
+  return order
 end
 -- A loop's first order, at once (a big loop's, shortened after in the background): round the points' middle by the
 -- angle, from the one nearest (px, py). n log n; a star more than a loop, for the few moments it shows.
@@ -2635,10 +2701,15 @@ function N.PrepareLoopStops()
 end
 -- The shortened order in (a background job's done): the loop the same nodes still, its stops set in the new order from
 -- the stop it's going to now (the arrival's turning kept), the way round whose next stop is nearer. Whether it went in.
-function N.LoopPlanned(seq, nodes, order)
-  if N.loopPlanning ~= seq then return false end
-  N.loopPlanning = nil
-  if ns.Farm and ns.Farm.OnPlanned then ns.Farm.OnPlanned() end
+-- (`refine`: N.LoopRefine's, the order by walking cost on a loop already planned: only while it's still that loop)
+function N.LoopPlanned(seq, nodes, order, refine)
+  if refine then
+    if N.loopSeq ~= seq or N.loopPlanning then return false end
+  else
+    if N.loopPlanning ~= seq then return false end
+    N.loopPlanning = nil
+    if ns.Farm and ns.Farm.OnPlanned then ns.Farm.OnPlanned() end
+  end
   if not (N.loop and order and #order == #N.stops) then return false end
   -- (each stop's node: its `loopIdx`, N.LoopStops'; else by its key)
   local at
@@ -2674,6 +2745,42 @@ function N.LoopPlanned(seq, nodes, order)
   return true
 end
 
+-- The loop's order again by walking cost (N.LoopCostFn: the legs' own routes where worked out, FarmLegs.lua; else the
+-- terrain grid's cost of the straight line, a cliff's line dear), from the order it has: 2-opt in a background job,
+-- low, after the route's own searches. Once the loop is planned, and again (at most LOOP_REFINES times) as its legs'
+-- routes come in, FL.Step. Never the loop's next stop changed: it stays first.
+N.LOOP_REFINES = 3
+N.loopRefines = 0
+-- (`now`: FarmLegs' own call, once the legs near the player are routed; without it, only the tests' way (SYNC_WALKS))
+function N.LoopRefine(now)
+  if not ns.FEATURE_FARMING then return false end -- (held for 1.4.11, Core.lua: the straight line's order, as in 1.4.9)
+  local R = ns.Router
+  if not (N.loop and #N.stops >= 4 and not N.loopPlanning and R and R.Background) then return false end
+  if not now and not R.SYNC_WALKS then return false end
+  if N.loopRefines >= N.LOOP_REFINES then return false end
+  N.loopRefines = N.loopRefines + 1
+  local seq, nodes, order = N.loopSeq, {}, {}
+  for k, d in ipairs(N.stops) do
+    d.loopIdx = k
+    nodes[k], order[k] = d, k
+  end
+  local function Run()
+    N.LoopImprove(nodes, order, N.LoopCostFn(nodes))
+    return order
+  end
+  if R.SYNC_WALKS then -- (the tests' way, routes worked out at once: at once too, when a test asks for it)
+    if not N.loopRefineSync then
+      N.loopRefines = N.loopRefines - 1
+      return false
+    end
+    N.LoopPlanned(seq, nodes, Run(), true)
+    return true
+  end
+  R.Background("farmrefine:" .. seq .. ":" .. N.loopRefines, Run, function(o) N.LoopPlanned(seq, nodes, o, true) end,
+    false, true, function() end)
+  return true
+end
+
 function N.SetLoop(nodes, px, py)
   if Locked() then return false end
   px, py = px or nodes[1].x, py or nodes[1].y
@@ -2688,6 +2795,7 @@ function N.SetLoop(nodes, px, py)
   local R = ns.Router
   local bg = #nodes > N.LOOP_BACKGROUND_MIN and R and R.Background and not R.SYNC_WALKS
   N.loopSeq = N.loopSeq + 1
+  N.loopRefines = 0
   N.loopPlanning = nil
   local order = bg and N.LoopRough(nodes, px, py) or N.LoopOrder(nodes, px, py)
   N.PlayerEdit()
@@ -2701,11 +2809,15 @@ function N.SetLoop(nodes, px, py)
     local seq, mine = N.loopSeq, {}
     for i, n in ipairs(nodes) do mine[i] = n end
     R.Background("farmloop:" .. seq, function() return N.LoopOrder(mine, px, py) end,
-      function(o) N.LoopPlanned(seq, mine, o) end, true, nil,
+      function(o)
+        N.LoopPlanned(seq, mine, o)
+        if N.loopSeq == seq then N.LoopRefine() end -- (then by walking cost)
+      end, true, nil,
       function() if N.loopPlanning == seq then N.loopPlanning = nil end end)
   end
   N.FarmSkipCooling() -- (Skip nodes reached in the last 10 minutes: on from the next one ready)
   Changed()
+  if not bg and N.loop then N.LoopRefine() end -- (by walking cost: in the background)
 end
 
 -- A node into a running farming loop (1.4.10, item 246: a farming target's loop, a node found gone; FarmTarget.lua's
@@ -2754,6 +2866,15 @@ function N.FarmNow() return time and time() or 0 end -- (`time()`: a fixed clock
 -- A node's key: its continent and spot to the yard.
 function N.NodeKey(d)
   return N.NodeKeyXY(d.cont, d.x, d.y)
+end
+-- N.NodeKey made once a stop (N.stopKeyMemo; again if the stop moved): a zone's loop asks for 1,000+ of them at a time.
+function N.StopKey(d)
+  local m = N.stopKeyMemo[d]
+  if not (m and m[1] == d.x and m[2] == d.y and m[3] == d.cont) then
+    m = { d.x, d.y, d.cont, N.NodeKey(d) }
+    N.stopKeyMemo[d] = m
+  end
+  return m[4]
 end
 function N.NodeKeyXY(cont, x, y)
   return string.format("%s:%d:%d", tostring(cont or 0), math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5))
@@ -2848,17 +2969,8 @@ function N.SyncLoopNodes()
   local keys
   if N.loop and #N.stops > 1 then
     keys = {}
-    local memo = N.stopKeyMemo
     for _, d in ipairs(N.stops) do
-      if d.x then
-        -- (each stop's key made once: a zone's loop, 1,000+ stops, came here on every node reached)
-        local m = memo[d]
-        if not (m and m[1] == d.x and m[2] == d.y and m[3] == d.cont) then
-          m = { d.x, d.y, d.cont, N.NodeKey(d) }
-          memo[d] = m
-        end
-        keys[m[4]] = true
-      end
+      if d.x then keys[N.StopKey(d)] = true end -- (each stop's key made once: on every node reached)
     end
   end
   local old, same = N.loopKeys, (keys == nil) == (N.loopKeys == nil)
@@ -11024,7 +11136,16 @@ function N.Steps()
     prev = d
   end
   if last < #N.stops then
-    steps[#steps + 1] = Format(L["|cff9d9d9dThen %d more stops round the loop (not routed yet)|r"], #N.stops - last)
+    -- (their legs routed in the background, FarmLegs.lua: how many still aren't, counting down)
+    local FL = ns.FarmLegs
+    local left = FL and FL.Unrouted and FL.Unrouted(last + 1)
+    if left == 0 then
+      steps[#steps + 1] = Format(L["|cff9d9d9dThen %d more stops round the loop|r"], #N.stops - last)
+    elseif left then
+      steps[#steps + 1] = Format(L["|cff9d9d9dThen %d more stops round the loop (%d not routed yet)|r"], #N.stops - last, left)
+    else
+      steps[#steps + 1] = Format(L["|cff9d9d9dThen %d more stops round the loop (not routed yet)|r"], #N.stops - last)
+    end
   end
   return steps
 end

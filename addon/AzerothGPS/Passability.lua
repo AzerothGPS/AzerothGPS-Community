@@ -2501,13 +2501,13 @@ end
 -- none nearby. `road1`/`road2`: that end is a road's point (a walk onto or off the roads), which keeps END_SLACK
 -- even in blocked ground: the road is walkable along its line, not the slope round it (Ironforge's gate road on its
 -- mountain shelf, all blocked cells: STOP_SLACK took a walk up the cliff from Misty Pine Refuge, 2026-10-08).
-local function Search(cont, x1, y1, x2, y2, road1, road2, priceRed, townEnds)
+local function Search(cont, x1, y1, x2, y2, road1, road2, priceRed, townEnds, pad)
   EnsureWalls()
   local g = ns.Terrain and ns.Terrain[cont]
   if not g then return nil end
   local c1, r1 = ToCell(g, x1, y1)
   local c2, r2 = ToCell(g, x2, y2)
-  local pad = P.PATH_PAD
+  pad = pad and math.max(2, math.floor(pad / g.cell + 0.5)) or P.PATH_PAD -- (`pad`: yards round the two, not PATH_PAD cells)
   local cmin, cmax = math.min(c1, c2) - pad, math.max(c1, c2) + pad
   local rmin, rmax = math.min(r1, r2) - pad, math.max(r1, r2) + pad
   if (cmax - cmin + 1) * (rmax - rmin + 1) > P.PATH_MAX_CELLS then return nil end
@@ -2808,8 +2808,10 @@ end
 -- by Tirisfal. (Priced always, walks crossing a zone they can't avoid wandered along its border: the zones' 33 yd grid.)
 P.RED_SEARCH_YD = 100
 -- `townEnds`: "s", "t" or "st", the walk's start or end is the trip's own, in the other faction's town (Search).
-function P.FindPath(cont, x1, y1, x2, y2, road1, road2, townEnds)
-  local c, path = Search(cont, x1, y1, x2, y2, road1, road2, false, townEnds)
+-- (`pad`: the yards searched round the two points' box, a farming loop's legs (FarmLegs.lua): a near way round or none;
+-- else PATH_PAD cells)
+function P.FindPath(cont, x1, y1, x2, y2, road1, road2, townEnds, pad)
+  local c, path = Search(cont, x1, y1, x2, y2, road1, road2, false, townEnds, pad)
   if c == nil then return nil end -- (one value, as before: callers count them)
   local Rt = ns.Router
   local g = ns.Terrain and ns.Terrain[cont]
@@ -2827,7 +2829,7 @@ function P.FindPath(cont, x1, y1, x2, y2, road1, road2, townEnds)
   end
   local ry = RedYards(path)
   if ry < P.RED_SEARCH_YD then return c, path end
-  local c2, path2 = Search(cont, x1, y1, x2, y2, road1, road2, true, townEnds)
+  local c2, path2 = Search(cont, x1, y1, x2, y2, road1, road2, true, townEnds, pad)
   if not (c2 and path2) then return c, path end
   local LF = Rt.LEVEL_FACTOR or 1
   if c2 + RedYards(path2) * (LF - 1) < c + ry * (LF - 1) then return c2, path2 end

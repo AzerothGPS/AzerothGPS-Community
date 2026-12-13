@@ -134,6 +134,7 @@ UIFont.lua
 Layers.lua
 FarmSession.lua
 FarmTarget.lua
+FarmLegs.lua
 QuestieData.lua
 MapExtras.lua
 CenterMap.lua
