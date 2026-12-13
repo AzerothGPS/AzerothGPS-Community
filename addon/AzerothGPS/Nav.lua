@@ -275,7 +275,8 @@ local function Save()
   local cdb = ns.CharDB and ns.db and ns.CharDB()
   if not cdb then return end
   local list = {}
-  if N.loop and #N.stops > N.LOOP_BACKGROUND_MIN then
+  -- (a small loop's too in the game, made ready in the background as a big one's, N.LoopPrepLater)
+  if N.loop and (#N.stops > N.LOOP_BACKGROUND_MIN or N.LoopPrepLater()) then
     -- (a zone's farming loop, hundreds of nodes: the stops themselves, not copies (N.PrepareLoopStops made the next few
     -- ready); saved on every node reached, 1,000+ copies were ~4 ms each time)
     for i, d in ipairs(N.stops) do list[i] = d end
@@ -2536,6 +2537,7 @@ N.LOOP_BLOCKED = { 4, 150 } -- (no way found: its yards times [1], plus [2])
 N.LOOP_SEARCH_YD = 300 -- (a blocked line longer than this: not searched, its yards times LOOP_FAR_BLOCKED; the 2-opt's
 -- far pairs are never joined anyway, and a search across a zone is long)
 N.LOOP_FAR_BLOCKED = 1.5
+N.LOOP_NO_WAY = { 10, 2000 } -- (a leg with no way found, FarmLegs' FL.IsFailed: its yards times this, plus this)
 N.LOOP_SEARCHES = 6 -- (searches at most a point of the loop, a refine: the rest as LOOP_FAR_BLOCKED)
 function N.LoopCostFn(pts)
   local memo, n = {}, #pts
@@ -2549,6 +2551,8 @@ function N.LoopCostFn(pts)
     local a, b = pts[i], pts[j]
     local straight = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
     c = FL and FL.Len and FL.Len(a, b)
+    -- (a leg the grid found no way for: dear, the order goes round by others, never along its straight line)
+    if not c and FL and FL.IsFailed and FL.IsFailed(a, b) then c = straight * N.LOOP_NO_WAY[1] + N.LOOP_NO_WAY[2] end
     -- (an end down in a cave: the land's grid doesn't know its walls, so not its straight line's cost; the cave's floor
     -- and ways in, FL.WalkCost, as a closed line's. Drywhisker Gorge's kobold cave, 1.4.11)
     local cave = FL and FL.NodeCave and (FL.NodeCave(a) or FL.NodeCave(b))
@@ -2624,9 +2628,67 @@ function N.LoopImprove(pts, order, d, near)
       steps = steps + 1
       N.LoopPause(steps, 4)
     end
+    -- (then a run of 1 to OR_OPT_MAX points moved, either way round, between two others near it: 2-opt alone leaves a
+    -- node or two visited on the way back, the loop doubling back over the same ground. Kooki3z 2026-12-11 by Northfold
+    -- Manor: "there seems to be backtracking here ... how is the red line I drew not the faster path?". His Arathi
+    -- iron and tin, 172 nodes, by walking cost: 75.2k yd with 2-opt alone, 67.4k with these)
+    if not improved and rounds < 50 then
+      for len = 1, N.OR_OPT_MAX do
+        for a = 1, n do
+          if n - len < 3 then break end
+          local i = pos[a]
+          local e = order[(i + len - 2) % n + 1]
+          local p, q = order[(i - 2) % n + 1], order[(i + len - 1) % n + 1]
+          local gain = d(p, a) + d(e, q) - d(p, q)
+          local inRun = {}
+          for k = 0, len - 1 do inRun[order[(i + k - 1) % n + 1]] = true end
+          local best, bc, bcn, flip = nil, nil, nil, false
+          for _, ends in ipairs({ a, e }) do
+            for _, c in ipairs(Near(ends)) do
+              if d(ends, c) >= gain then break end
+              if not inRun[c] then
+                for _, side in ipairs({ 0, -1 }) do -- (between c and the one after it, or the one before)
+                  local x = side == 0 and c or order[(pos[c] - 2) % n + 1]
+                  local y = order[pos[x] % n + 1]
+                  if not inRun[x] and not inRun[y] and not (x == p and y == q) then
+                    local add1 = d(x, a) + d(e, y) - d(x, y)
+                    local add2 = d(x, e) + d(a, y) - d(x, y)
+                    local add, f = add1, false
+                    if add2 < add1 then add, f = add2, true end
+                    if add < gain - 1e-6 and (not best or add < best) then best, bc, bcn, flip = add, x, y, f end
+                  end
+                end
+              end
+            end
+          end
+          if best then
+            local run, rest = {}, {}
+            for k = 0, len - 1 do run[#run + 1] = order[(i + k - 1) % n + 1] end
+            if flip then
+              for k = 1, math.floor(#run / 2) do run[k], run[#run + 1 - k] = run[#run + 1 - k], run[k] end
+            end
+            for k = 1, n do
+              local v = order[k]
+              if not inRun[v] then
+                rest[#rest + 1] = v
+                if v == bc then for _, r in ipairs(run) do rest[#rest + 1] = r end end
+              end
+            end
+            for k = 1, n do
+              order[k] = rest[k]
+              pos[rest[k]] = k
+            end
+            improved = true
+          end
+          steps = steps + 1
+          N.LoopPause(steps, 4)
+        end
+      end
+    end
   end
   return order
 end
+N.OR_OPT_MAX = 3 -- (the most points moved at once by LoopImprove's second pass)
 -- A loop's first order, at once (a big loop's, shortened after in the background): round the points' middle by the
 -- angle, from the one nearest (px, py). n log n; a star more than a loop, for the few moments it shows.
 function N.LoopRough(pts, px, py)
@@ -2674,31 +2736,103 @@ function N.LoopStops(nodes, order, old)
   local stops = {}
   -- (a big loop's: as they are, made ready (Copy: on walkable ground, their heights guessed, ~10k instructions each) only
   -- as they come up, N.PrepareLoopStops; 1,200 at once were ~80 ms)
-  local light = #order > N.LOOP_BACKGROUND_MIN
+  -- (a small one too in the game, N.LoopPrepLater: Kooki3z's 33 Arathi nodes made ready at once on Start Farming were
+  -- 20.7M Lua instructions in that one frame, StopSnap decoding the world grid's tiles; StutterAlert's 250 ms hitch,
+  -- 2026-12-11: "starting a farming loop needs to be smoother on the fps")
+  local big = #order > N.LOOP_BACKGROUND_MIN
+  local light = big or N.LoopPrepLater()
   local marks = N.MarkerOrder()
   for k, i in ipairs(order) do
     local n = nodes[i]
     local c = old and old[i] or (light and { x = n.x, y = n.y, cont = n.cont, name = n.name } or Copy(n))
     c.icon = marks[(k - 1) % #marks + 1] -- (N.MarkerFor's)
-    c.loopIdx = light and i or nil -- (its node in `nodes`: N.LoopPlanned)
+    c.loopIdx = big and i or nil -- (its node in `nodes`: N.LoopPlanned)
     stops[k] = c
   end
   return stops
 end
 -- A loop's next stops (those routed, and one more) made ready (Copy), each once: from Changed, so before the route is
 -- worked out and saved.
+-- A small loop's stops all made ready (N.PrepareLoopStops, in the game in the background): its legs are searched only
+-- then, from their walkable spots; one still in a cave's rock searched for ages and held the Router's queue. A big
+-- loop's, and outside the game's way, always.
+function N.LoopStopsReady()
+  for _, d in ipairs(N.stops) do
+    if not N.StopReady(d) then return false end
+  end
+  return true
+end
+function N.StopReady(d)
+  if not d or d.loopReady or d.snapped or #N.stops > N.LOOP_BACKGROUND_MIN then return true end
+  return not N.LoopPrepLater()
+end
+-- Whether a loop's stops are made ready in the background (the game's way: the Router's background jobs), not at once.
+function N.LoopPrepLater()
+  local R = ns.Router
+  return (R and R.Background and not R.SYNC_WALKS) and true or false
+end
 function N.PrepareLoopStops()
   local stops = N.stops
-  if #stops <= N.LOOP_BACKGROUND_MIN then return end
-  for k = 1, math.min(#stops, 2 + N.LOOP_AHEAD) do
-    local d = stops[k]
-    if not d.loopReady then
+  if #stops <= N.LOOP_BACKGROUND_MIN and not N.LoopPrepLater() then return end
+  local R = ns.Router
+  local routed = math.min(#stops, 2 + N.LOOP_AHEAD)
+  if not (R and R.Background and not R.SYNC_WALKS) then
+    for k = 1, routed do
+      local d = stops[k]
+      if not d.loopReady then
+        local c = Copy(d)
+        c.loopReady, c.loopIdx = true, d.loopIdx
+        stops[k] = c
+      end
+    end
+    return
+  end
+  -- (in the game: in a background job, a few more than those routed, so a stop is ready before the route reaches it.
+  -- Copy snaps it onto the world grid's walkable ground (StopSnap), and a tile decoded the first time there was ~2.8M
+  -- Lua instructions in the frame a node was reached (the zone frame budget's, world routing on); the job pauses in
+  -- the decoding. Kooki3z's standing rule: smooth frames over load time. Those routed already made ready: the route
+  -- worked out again for them, Changed)
+  if N.loopPrepSeq == N.loopSeq then return end
+  local list = {}
+  -- (a small loop's every stop in the end, LOOP_PREP_BATCH a job in its order: a leg and a stretch of the route wait
+  -- for their own two, FarmLegs' FL.Step and N.PlannedStops, N.StopReady)
+  local small = #stops <= N.LOOP_BACKGROUND_MIN
+  local upto = small and #stops or math.min(#stops, routed + N.LOOP_PREP_SPARE)
+  for k = 1, upto do
+    if not stops[k].loopReady and not (small and #list >= N.LOOP_PREP_BATCH) then list[#list + 1] = stops[k] end
+  end
+  if #list == 0 then return end
+  local seq = N.loopSeq
+  N.loopPrepSeq = seq
+  local function Free() if N.loopPrepSeq == seq then N.loopPrepSeq = nil end end
+  local ok = pcall(R.Background, "farmprep:" .. seq .. ":" .. tostring(list[1]), function()
+    local out = {}
+    for i, d in ipairs(list) do
       local c = Copy(d)
       c.loopReady, c.loopIdx = true, d.loopIdx
-      stops[k] = c
+      out[i] = c
     end
-  end
+    return out
+  end, function(out)
+    Free()
+    if N.loopSeq ~= seq or type(out) ~= "table" then return end
+    local again
+    for i, d in ipairs(list) do
+      for k = 1, small and #N.stops or math.min(#N.stops, routed + N.LOOP_PREP_SPARE + 2) do
+        if N.stops[k] == d then
+          N.stops[k] = out[i]
+          if k <= routed then again = true end
+          break
+        end
+      end
+    end
+    if again or small then Changed() else N.PrepareLoopStops() end
+  end, small and "now" or nil, not small or nil, Free) -- (a small loop's ahead of every job: its legs and route wait
+  -- on it, and a long search already going (another route's) held it for minutes)
+  if not ok then Free() end
 end
+N.LOOP_PREP_SPARE = 3 -- (a loop's stops made ready past those routed: the next ones in when a node's reached)
+N.LOOP_PREP_BATCH = 3 -- (a small loop's stops made ready a job: its legs routed as they're ready)
 -- The shortened order in (a background job's done): the loop the same nodes still, its stops set in the new order from
 -- the stop it's going to now (the arrival's turning kept), the way round whose next stop is nearer. Whether it went in.
 -- (`refine`: N.LoopRefine's, the order by walking cost on a loop already planned: only while it's still that loop)
@@ -2776,13 +2910,99 @@ function N.LoopRefine(now)
     N.LoopPlanned(seq, nodes, Run(), true)
     return true
   end
-  R.Background("farmrefine:" .. seq .. ":" .. N.loopRefines, Run, function(o) N.LoopPlanned(seq, nodes, o, true) end,
-    false, true, function() end)
+  -- (N.loopRefineBusy while it's queued: FarmLegs lets no node go meanwhile, FL.DropUnreachable)
+  N.loopRefineBusy = true
+  local ok = R.Background("farmrefine:" .. seq .. ":" .. N.loopRefines, Run, function(o)
+    N.loopRefineBusy = nil
+    N.LoopPlanned(seq, nodes, o, true)
+  end, false, true, function() N.loopRefineBusy = nil end)
+  if not ok then N.loopRefineBusy = nil end
   return true
 end
 
+-- A farming loop's stops at `list` (indexes) let go, FarmLegs' FL.DropUnreachable: no walkable way to them. The rest
+-- keep their order.
+-- A loop's stops for which `keep(d)` is false taken out, the next one first if it goes (FarmTarget's F.DropMet: an item's
+-- target met). Not when fewer than 2 would be left. How many went.
+function N.KeepLoopStops(keep)
+  if not (N.loop and keep) then return 0 end
+  local left = {}
+  for _, d in ipairs(N.stops) do
+    if keep(d) then left[#left + 1] = d end
+  end
+  local gone = #N.stops - #left
+  if gone == 0 or #left < 2 then return 0 end
+  N.stops = left
+  N.reorderDue = nil
+  Changed()
+  return gone
+end
+function N.DropLoopStops(list)
+  if not (N.loop and list and #list > 0) then return end
+  table.sort(list, function(a, b) return a > b end)
+  for _, i in ipairs(list) do
+    if i > 1 and N.stops[i] then table.remove(N.stops, i) end
+  end
+  N.loop = #N.stops > 1
+  Changed()
+end
+
+-- A node within reach of the other faction's guards or an elite area avoided (Router's R.HostileAt: the same rules and
+-- options as every route, "Avoid the other faction's guards", "Avoid elite enemy areas" and its levels). Kooki3z
+-- 2026-12-11, Horde in Arathi: "farming loops are still subject to avoiding elite/enemy faction areas, same routing as
+-- usual"; his loop went into Refuge Pointe for its nodes. A route's legs price the guards' reach, but a stop inside a
+-- town is exempt (its own way in): a loop's node there drew every leg in and out along it.
+-- (`side`: R.HostileSide()'s, asked once for many: it's the faction and the options read, ~300 Lua instructions; `red`:
+-- R.RedZones()'s, `here` the zone the player's in, exempt as a route's start zone is)
+-- And a node in a zone too high for the player (Router's R.RedZones: "Avoid zones too high", the same levels a route
+-- prices; the coordinator's follow-up to Kooki3z's report, 2026-12-11). The player's own zone never counts, as a
+-- route's start never does: a zone farmed on purpose keeps its nodes.
+function N.FarmNodeAvoided(n, side, red, here)
+  local R = ns.Router
+  if not (n and n.x and R) then return false end
+  if side == nil and R.HostileSide then side = R.HostileSide() or false end
+  if red == nil then red, here = N.FarmRedZones() end
+  local cont = n.cont
+  if ns.Hostile and not ns.Hostile[cont] and Geo.Base then cont = Geo.Base(cont) end
+  if red and R.ZoneAt then
+    local z = R.ZoneAt(cont, n.x, n.y)
+    if z and z ~= 0 and red[z] and z ~= here then return true end
+  end
+  if side and R.HostileAt and ns.Hostile then return R.HostileAt(cont, n.x, n.y, side) and true or false end
+  return false
+end
+-- The zones too high (R.RedZones, nil when none or the option's off) and the player's own zone.
+function N.FarmRedZones()
+  local R = ns.Router
+  local red = R and R.RedZones and R.RedZones() or false
+  if not red then return false, nil end
+  local px, py, cont = Geo.PlayerWorld()
+  if cont and ns.Zones and not ns.Zones[cont] and Geo.Base then cont = Geo.Base(cont) end
+  return red, px and cont and R.ZoneAt(cont, px, py) or nil
+end
+-- `nodes` less those avoided (N.FarmNodeAvoided), said in the debug log; all of them when none would be left.
+function N.FarmNodesAllowed(nodes)
+  local allowed, out = {}, 0
+  local R = ns.Router
+  local side = R and R.HostileSide and R.HostileSide() or false
+  local red, here = N.FarmRedZones()
+  if not (side or red) then return nodes, 0 end
+  for _, n in ipairs(nodes) do
+    if N.FarmNodeAvoided(n, side, red, here) then out = out + 1 else allowed[#allowed + 1] = n end
+  end
+  if out == 0 or #allowed == 0 then return nodes, 0 end
+  if ns.Debug and ns.Debug.Log then
+    ns.Debug.Log("farm loop nodes avoided", { avoided = out, allowed = #allowed,
+      why = "the other faction's guards, an elite area or a zone too high" })
+  end
+  return allowed, out
+end
 function N.SetLoop(nodes, px, py)
+  N.loopRefineBusy = nil
   if Locked() then return false end
+  local avoided
+  nodes, avoided = N.FarmNodesAllowed(nodes)
+  N.loopAvoided = avoided -- (how many were left out: the tests and the debug dump)
   px, py = px or nodes[1].x, py or nodes[1].y
   if #nodes > N.MAX_LOOP_STOPS then
     local near = {}
@@ -2915,6 +3135,34 @@ function N.FarmReached(d)
   N.PruneFarmReached(now)
   N.FarmStore(true)[N.NodeKey(d)] = now
 end
+-- A node gathered out of the loop's turn (FarmSession's F.OnGather: one the route was still to go to, a stop past the
+-- next): reached, as if the loop had come to it. It goes round to the end of the loop, so the route no longer goes back
+-- to it this lap (its leg and its place in the directions with it), and it comes up again next lap (a node respawns),
+-- its icon kept as one of the loop's. Kooki3z 2026-12-11 by Hammerfall: "once the destination is reached that route leg
+-- should be cleared ... UNLESS the route is actually sending the player back to those nodes". Before, only the next
+-- stop counted as reached; a node gathered further on kept its leg and the route went back for it. The next stop's own
+-- gather is its arrival (CheckArrival). Whether a stop moved.
+N.FARM_GATHER_YD = 12 -- (a gather this near a loop stop's node: that stop)
+function N.FarmGathered(p)
+  if not (N.loop and p and p.x and #N.stops > 2) then return false end
+  local best, bd
+  for k = 1, #N.stops do -- (the next stop nearest: its own arrival's, none moved)
+    local d = N.stops[k]
+    if d.x and (d.cont == p.cont or Geo.Base(d.cont) == Geo.Base(p.cont)) then
+      local x, y = Geo.ToContinent(p.cont, p.x, p.y, d.cont)
+      if x then
+        local dd = (d.x - x) ^ 2 + (d.y - y) ^ 2
+        if dd <= N.FARM_GATHER_YD ^ 2 and (not bd or dd < bd) then best, bd = k, dd end
+      end
+    end
+  end
+  if not best or best == 1 then return false end
+  local d = table.remove(N.stops, best)
+  N.FarmReached(d)
+  N.stops[#N.stops + 1] = d
+  Changed()
+  return true
+end
 -- The loop turned on to its next node not cooling down (its order kept: those passed go round to the end). Every one
 -- cooling down: the one ready soonest first, said once. Whether the stops moved (the caller's Changed()).
 function N.FarmSkipCooling()
@@ -2985,8 +3233,87 @@ function N.SyncLoopNodes()
       same = n == 0
     end
   end
+  -- (the same keys: the same table kept, so what's made from it stays, Layers' Lay.LoopNodes)
+  if same and keys and old then keys = old end
   N.loopKeys = keys
+  if not N.SyncLoopCooling() then same = false end
   if not same and ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
+end
+-- A farming loop's nodes reached and cooling down (N.FarmCoolLeft, the respawn time's option): off the map until they
+-- are due again, their icons (the map's node, the stop's marker; GPS window, world map, minimap) and their legs with
+-- them. Kooki3z 2026-12-11 by Hammerfall: "once the destination is reached that route leg should be cleared and the
+-- icon should clear the green check mark UNLESS the route is actually sending the player back to those nodes". A node
+-- reached went round to the loop's end (CheckArrival) and kept its marker, its map icon and the legs into and out of
+-- it, drawn as if the route went there next. The loop's next stop never counts (every node cooling: the one ready
+-- soonest is next). With the option off a reached node is due again next lap: it stays. Worked out when the stops
+-- change and when the soonest one is due again (N.Tick), never per frame. Whether the set is the same as before.
+N.loopCoolKeys = nil -- ({ [N.StopKey] = true }; nil: none)
+N.loopCoolUntil = nil -- (N.FarmNow() when the soonest of them is due again)
+N.loopCoolSeq = 0 -- (up by one when the set changes: the loop's legs laid again, GPSFrame's G.DrawLoopLegs)
+function N.SyncLoopCooling()
+  local cool, soonest
+  local store = N.loop and #N.stops > 1 and N.loopKeys and N.FarmCooldownOn() and N.FarmStore()
+  if store and next(store) then
+    -- (the few reached lately, not every stop: a zone's loop has 1,500, looked at on every node reached)
+    local now, sec, first = N.FarmNow(), N.FarmCooldownSec(), N.StopKey(N.stops[1])
+    for key, t in pairs(store) do
+      local due = type(t) == "number" and t + sec or nil
+      if due and due > now and key ~= first and N.loopKeys[key] then
+        cool = cool or {}
+        cool[key] = true
+        if not soonest or due < soonest then soonest = due end
+      end
+    end
+  end
+  local old, same = N.loopCoolKeys, (cool == nil) == (N.loopCoolKeys == nil)
+  if same and cool then
+    for k in pairs(cool) do if not old[k] then same = false break end end
+    for k in pairs(old) do if not cool[k] then same = false break end end
+  end
+  N.loopCoolKeys, N.loopCoolUntil = cool, soonest
+  if not same then N.loopCoolSeq = N.loopCoolSeq + 1 end
+  return same
+end
+-- A loop's stop reached and cooling down, not to be drawn (N.SyncLoopCooling); by its key (the map's node icons).
+function N.LoopCoolKey(key)
+  local c = N.loop and N.loopCoolKeys
+  return c and key and c[key] or nil
+end
+function N.StopCooling(d)
+  local c = N.loop and N.loopCoolKeys
+  return c and d and d.x and d ~= N.stops[1] and c[N.StopKey(d)] or nil
+end
+-- The soonest one due again: back on the map (N.Tick, once a second at most).
+function N.CheckLoopCooling()
+  local u = N.loopCoolUntil
+  if not (u and N.loop) or N.FarmNow() < u then return end
+  if not N.SyncLoopCooling() then
+    if ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
+    if ns.GPS and ns.GPS.Redraw then pcall(ns.GPS.Redraw) end
+  end
+end
+-- A farming loop's node down in a cave (Kooki3z 2026-12-11: "for nodes in caves, make them 50% opacity"): by its key
+-- (N.NodeKey; the map's herb and ore icons, Layers' Lay.Marks), or a stop of the loop (its marker). Nil when not, or
+-- not the loop's. Asked only for the icons drawn, each spot looked up once (N.caveMemo): a zone's 1,500 stops looked
+-- up on every change were ~130k Lua instructions on Start Farming.
+N.caveMemo = {} -- ([key] = true / false; a spot's cave doesn't change)
+function N.CaveAt(cont, x, y, key)
+  local m = N.caveMemo[key]
+  if m ~= nil then return m end
+  local FL = ns.FarmLegs
+  m = (FL and FL.CaveOf and FL.CaveOf(cont, x, y)) and true or false
+  N.caveMemo[key] = m
+  return m
+end
+function N.LoopCaveKey(key, cont, x, y)
+  local k = N.loop and N.loopKeys
+  if not (k and key and k[key]) then return nil end
+  return N.CaveAt(cont, x, y, key) or nil
+end
+function N.StopInCave(d)
+  if not (N.loop and N.loopKeys and d and d.x) then return nil end
+  local key = N.StopKey(d)
+  return N.loopKeys[key] and N.CaveAt(d.cont, d.x, d.y, key) or nil
 end
 -- The option turned on or off: the icons gathered again.
 function N.FarmLoopNodesChanged()
@@ -2997,7 +3324,14 @@ end
 -- How many stops the route is worked out through (and drawn): a few ahead. A long list
 -- (an imported guide) is routed PLAN_AHEAD stops at a time; reaching one brings in the next.
 function N.PlannedStops()
-  if N.loop then return N.loopPlanning and 1 or math.min(#N.stops, 1 + N.LOOP_AHEAD) end
+  -- (a small loop's stops still being made ready, N.LoopStopsReady: the next one only, the rest once they're on walkable
+  -- ground; a stretch between two still in a cave's rock was searched for ages)
+  if N.loop then
+    if N.loopPlanning then return 1 end
+    local limit, n = math.min(#N.stops, 1 + N.LOOP_AHEAD), 1
+    while n < limit and N.StopReady(N.stops[n]) and N.StopReady(N.stops[n + 1]) do n = n + 1 end
+    return n
+  end
   local st = ns.settings and ns.settings.gps
   local ahead = math.max(1, math.min(N.PLAN_AHEAD, math.floor(tonumber(st and st.stopsAhead) or 3)))
   return math.min(#N.stops, ahead)
@@ -10058,6 +10392,20 @@ function N.StretchesIn(r)
   return n
 end
 -- Whether the trip's stretches after the first are still being worked out (the route shown has only some of them).
+-- A farming loop's legs still being worked out on the ground (FarmLegs, drawn dashed meanwhile): how many are left and
+-- how many the loop has, or nil once every one is in (Kooki3z 2026-12-11, 1/38 stops with half the legs dashed: "while
+-- there are legs still being worked out, can we keep the calculating route notification up? this looks done"). The
+-- directions keep "Working out the route... 12 of 38 nodes" up (Kooki3z: "nodes", players don't know legs; a node
+-- counted once the way into it is in) and the loop's time as an estimate till the last is in;
+-- a reroute's new legs bring it back. FarmLegs' FL.Unrouted: counted again only when a leg lands or the stops change.
+function N.LoopLegsPending()
+  local FL = ns.FarmLegs
+  if not (N.loop and FL and FL.Unrouted and #N.stops > 1) then return nil end
+  local left = FL.Unrouted(2)
+  if not left or left <= 0 then return nil end
+  return left, #N.stops
+end
+
 function N.StretchesPending()
   return not N.degraded and LaterMissing() and N.route ~= nil and N.route.version == version and not N.route.flying
 end
@@ -11127,15 +11475,27 @@ function N.Steps()
   if N.loop and last > N.LOOP_BACKGROUND_MIN and last - planned > N.STEPS_UNROUTED_MAX then
     last = planned + N.STEPS_UNROUTED_MAX
   end
+  -- (a farming loop's leg routed in the background, FarmLegs.lua: its walk's yards, not "not routed yet". Till
+  -- 2026-12-11 every stop past the route's own said so, its leg routed or not: Kooki3z's 41-stop Arathi loop read 36
+  -- "not routed yet" a minute in)
+  local FL = N.loop and ns.FarmLegs
   for i = planned + 1, last do
     local d = N.stops[i]
-    local far = prev and Geo.Base(prev.cont) == Geo.Base(d.cont)
-      and math.sqrt((d.x - prev.x) ^ 2 + (d.y - prev.y) ^ 2) * N.WALK_FACTOR
-    steps[#steps + 1] = far and Format(L["|cff9d9d9dAbout %s to %s (not routed yet)|r"], N.FormatDistance(far), StopLabel(i, d, count))
-      or Format(L["|cff9d9d9dThen to %s (not routed yet)|r"], StopLabel(i, d, count))
-    prev = d
+    local leg = FL and prev and FL.Get(prev, d)
+    if N.StopCooling(d) then -- (reached, cooling down: not on the map, nor here, N.SyncLoopCooling)
+      leg, d = nil, nil
+    elseif leg and leg.len then
+      steps[#steps + 1] = "|cff9d9d9d" .. Format(L["Walk %s to %s"], N.FormatDistance(leg.len), StopLabel(i, d, count)) .. "|r"
+    else
+      local far = prev and Geo.Base(prev.cont) == Geo.Base(d.cont)
+        and math.sqrt((d.x - prev.x) ^ 2 + (d.y - prev.y) ^ 2) * N.WALK_FACTOR
+      steps[#steps + 1] = far and Format(L["|cff9d9d9dAbout %s to %s (not routed yet)|r"], N.FormatDistance(far), StopLabel(i, d, count))
+        or Format(L["|cff9d9d9dThen to %s (not routed yet)|r"], StopLabel(i, d, count))
+    end
+    prev = d or prev
   end
-  if last < #N.stops then
+  -- (a farming loop with its progress bar: the bar says the place in the loop instead, N.FarmBarInSteps)
+  if last < #N.stops and not N.FarmBarInSteps() then
     -- (their legs routed in the background, FarmLegs.lua: how many still aren't, counting down)
     local FL = ns.FarmLegs
     local left = FL and FL.Unrouted and FL.Unrouted(last + 1)
@@ -11151,6 +11511,42 @@ function N.Steps()
 end
 N.STEPS_UNROUTED_MAX = 20
 
+-- A farming loop's one lap, in yards: every leg round it, stop to stop and the last back to the first (the stops cooling
+-- down left out, as the steps leave them). A leg's own walk when routed (FarmLegs: the route's own legs are kept there
+-- too, G.HarvestLoopLegs), else the straight line's times WALK_FACTOR (the status says "~" while any is:
+-- N.LoopLegsPending). Worked out again only when the stops or the legs change, not as the player walks.
+function N.LapYards()
+  local FL = ns.FarmLegs
+  local v, flv = N.Version(), FL and FL.v
+  local m = N.lapMemo
+  if m and m.v == v and m.flv == flv and m.cool == N.loopCoolSeq and m.first == N.stops[1] then return m.yd end
+  local stops, count, yd = N.stops, #N.stops, 0
+  local first, prev
+  for k = 1, count do
+    local d = stops[k]
+    if not N.StopCooling(d) then
+      if prev then
+        yd = yd + (FL and FL.Len and FL.Len(prev, d) or N.LapGuess(prev, d))
+      end
+      first, prev = first or d, d
+    end
+  end
+  if first and prev and prev ~= first then -- (and round to the first again)
+    yd = yd + (FL and FL.Len and FL.Len(prev, first) or N.LapGuess(prev, first))
+  end
+  N.lapMemo = { v = v, flv = flv, cool = N.loopCoolSeq, first = stops[1], yd = yd }
+  return yd
+end
+function N.LapGuess(a, b)
+  if Geo.Base(a.cont) ~= Geo.Base(b.cont) then return 0 end
+  return math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) * N.WALK_FACTOR
+end
+
+-- A farming loop with its progress bar (FarmSession's F.Row): the bar in the steps' "... N more steps" place.
+function N.FarmBarInSteps()
+  return N.loop and ns.Farm and ns.Farm.Row and ns.Farm.Row() ~= nil or false
+end
+
 -- Steps text for the nav panel: the first `shown` steps numbered, then "... N more".
 -- Empty when the trip is a single walk.
 function N.StepsText(shown)
@@ -11163,8 +11559,11 @@ function N.StepsText(shown)
     lines[i] = string.format("%s%d. %s|r", i == 1 and "|cffffffff" or "|cffb0b0b0", i, steps[i])
   end
   if #steps > shown then
-    lines[#lines + 1] = string.format(#steps - shown > 1 and L["|cff808080... %d more steps|r"] or L["|cff808080... %d more step|r"],
-      #steps - shown)
+    -- (a farming loop: its progress bar in this line's place, GPSFrame's G.LayoutGroupRows)
+    if not N.FarmBarInSteps() then
+      lines[#lines + 1] = string.format(#steps - shown > 1 and L["|cff808080... %d more steps|r"] or L["|cff808080... %d more step|r"],
+        #steps - shown)
+    end
     if steps.teleportAt and steps.teleportAt > shown then lines[#lines + 1] = steps.teleportText end
   end
   return table.concat(lines, "\n")
@@ -12985,11 +13384,19 @@ function N.Status(px, py, cont)
     yards, ride, swim = r.totalYards, r.totalRide, r.totalSwim
     local planned = N.PlannedStops()
     line = (planned < #N.stops and not N.loop) and planned or "all"
+    -- (a farming loop: one lap's walk, every leg round it, not the route's: that goes only LOOP_AHEAD stops ahead,
+    -- Kooki3z's 134-node Arathi loop said "All stops: 1m 29s"; N.LapYards)
+    if N.loop then yards, ride, swim, line = N.LapYards(), 0, 0, "lap" end
   end
   local times = N.TimesLine(yards, ride, walk, mount, mounted, ability, swim)
+  -- (a farming loop's legs still being worked out: the notice on top, the whole loop's time only an estimate so far,
+  -- N.LoopLegsPending)
+  local legsLeft, legsAll = N.LoopLegsPending()
   -- (the trip's stretches still coming in: the times so far, "..." after them)
-  if multi and N.StretchesPending() then times = times .. "..." end
-  if line == "all" then
+  if multi and not N.loop and N.StretchesPending() then times = times .. "..." end
+  if line == "lap" then
+    line = Format(legsLeft and L["Lap: ~%s"] or L["Lap: %s"], times)
+  elseif line == "all" then
     line = Format(L["All stops: %s"], times)
   elseif line ~= "" then
     line = Format(L["Next %d stops: %s"], line, times)
@@ -13012,6 +13419,9 @@ function N.Status(px, py, cont)
   local into = N.IntoBuildingText(px, py, cont) -- (a stop up a floor with no road there: the way on, in words)
   if into then head = head .. "\n" .. into end
   if N.Checking() then head = head .. "\n|cff9d9d9d" .. N.CheckingText() .. "|r" end -- (the route shown faded meanwhile)
+  if legsLeft then
+    head = "|cffffd100" .. Format(L["Working out the route... %d of %d nodes"], legsAll - legsLeft, legsAll) .. "|r\n" .. head
+  end
   if d.boss and cont == d.cont and math.sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) <= N.BOSS_NEAR_YD then
     head = "|cffffd100" .. (d.name and Format(L["Defeat %s"], d.name) or L["Defeat the boss"]) .. "|r\n" .. head
   end
@@ -13170,6 +13580,7 @@ function N.Tick()
   end
   N.CheckHostileRoute() -- (the other faction's territory on a route settled since: said once)
   N.CheckRefused(GetTime())
+  N.CheckLoopCooling() -- (a farming loop's node reached a while ago due again: back on the map)
 end
 
 -- Heights in an underground city: its floors' height at (x, y) on `level` (the model's

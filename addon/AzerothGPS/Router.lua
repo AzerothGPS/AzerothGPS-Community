@@ -4462,7 +4462,15 @@ function R.Pump(deadline, now, keepOn, plain)
     slice.stop, slice.now = nil, nil
     if wasBuilding or building[j.co] then pumpBuilt = true end
     if not ok or coroutine.status(j.co) == "dead" then
-      table.remove(walkJobs, ji)
+      -- (by itself, not its place when it started: a job queued ahead of it while it ran (a walk from the player, a
+      -- `first` one) moved it on, and the one at its old place went off the queue unfinished and untold, its
+      -- `dropped` never run. A farming loop's leg then waited on for good, FarmLegs.lua, Drywhisker Gorge 2026-12-11)
+      if walkJobs[ji] ~= j then
+        for i = 1, #walkJobs do
+          if walkJobs[i] == j then ji = i break end
+        end
+      end
+      if walkJobs[ji] == j then table.remove(walkJobs, ji) end
       walkQueued[j.key] = nil
       if j.bg then
         if ok and j.done then j.done(c) end

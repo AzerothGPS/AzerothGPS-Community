@@ -2933,7 +2933,7 @@ local function BuildWindow()
       end)
     -- (1.4.10, item 246: the legs past the next few drawn too, faintly; GPSFrame's DrawLoopLegs)
     Key("farmWholeLoop")
-    check(L["Show the whole farming loop"], L["Draws every leg of a farming route's loop, the ones past the next few stops fainter. Legs not walked yet show as straight lines."],
+    check(L["Show the whole farming loop"], L["Draws the whole loop of a farming route, the part past the next few stops fainter. Paths still being worked out show as faint dashes."],
       function() return GPS().farmWholeLoop ~= false end,
       function(v)
         GPS().farmWholeLoop = v and true or false

@@ -98,10 +98,13 @@ def test_a_route_in_its_listed_order_or_a_loop_comes_back_so():
     N.Clear()
     R.Load(R.Find("Listed"))
     assert N.keepOrder and [s[3] for s in _stops(ns)] == ["Stop 1", "Stop 2", "Stop 3"]
-    nodes = lua.eval("{ { x = -9000.0, y = 400.0, cont = 0, name = 'A' }, { x = -9100.0, y = 450.0, cont = 0, name = 'B' },"
-                     " { x = -9050.0, y = 520.0, cont = 0, name = 'C' } }")
+    # (round the player: a farming loop leaves out nodes by the other faction's guards (N.FarmNodesAllowed), and the
+    # stops above sit at Stormwind's gates)
+    x, y, cont = tuple(ns.Geo.PlayerWorld())[:3]
+    nodes = lua.eval(f"{{ {{ x = {x + 40}, y = {y}, cont = {cont}, name = 'A' }}, {{ x = {x - 60}, y = {y + 50}, cont = {cont}, name = 'B' }},"
+                     f" {{ x = {x - 10}, y = {y + 120}, cont = {cont}, name = 'C' }} }}")
     N.SetLoop(nodes)
-    assert N.loop
+    assert N.loop and N.loopAvoided == 0
     R.Save("Farm")
     N.Clear()
     assert not N.loop

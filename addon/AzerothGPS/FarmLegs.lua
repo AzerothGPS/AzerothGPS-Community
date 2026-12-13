@@ -93,6 +93,13 @@ function FL.Get(a, b, t)
   end
   return nil
 end
+-- Whether the leg found no way (FL.Failed) and has none since (the route's own, G.HarvestLoopLegs, may bring one): never
+-- drawn straight, dear in the loop's order (N.LoopCostFn), and its node let go if it stays so (FL.DropUnreachable).
+function FL.IsFailed(a, b)
+  if not FL.anyFailed then return false end -- (none yet: a zone's loop asks for each of its 1,500 legs every lay)
+  return FL.Get(a, b, FL.atFailed) ~= nil and FL.Get(a, b) == nil
+end
+FL.TRIVIAL_YD = 8 -- (two nodes this close: their leg is the step between them, no search)
 -- Its yards (the loop's walking cost), or nil when not routed.
 function FL.Len(a, b)
   local g = FL.Get(a, b)
@@ -100,6 +107,7 @@ function FL.Len(a, b)
 end
 local function Failed(key, a, b) -- (no way found: kept straight)
   FL.failed[key] = true
+  FL.anyFailed = true
   At(a.x, a.y, b.x, b.y, true, FL.atFailed)
   At(b.x, b.y, a.x, a.y, true, FL.atFailed)
 end
@@ -171,8 +179,10 @@ end
 function FL.Reset()
   if FL.n > 0 or next(FL.failed) then FL.v = FL.v + FL.LANDED_MAX + 1 end -- (laid again: nothing landed to say where)
   FL.landed = { i = 0 }
-  FL.at, FL.atFailed = {}, {}
+  FL.at, FL.atFailed, FL.anyFailed = {}, {}, nil
   FL.legs, FL.n, FL.failed, FL.ask, FL.queue, FL.qv, FL.again, FL.cost = {}, 0, {}, {}, nil, nil, {}, {}
+  FL.walkMemo = {}
+  FL.doneV, FL.dropV = nil, nil
 end
 FL.ask = {} -- [key] = { a, b } asked of the Router, its search pending
 
@@ -287,6 +297,12 @@ function FL.CaveDoors(cave, cont)
   cave.doors = doors
   return doors
 end
+-- A way's points the other way round (x, y kept together).
+function FL.Reverse(pts)
+  local out, n = {}, #pts
+  for i = n - 1, 1, -2 do out[#out + 1], out[#out + 2] = pts[i], pts[i + 1] end
+  return out
+end
 local function Join(out, pts) -- (pts after out's, the shared point once)
   local from = 1
   if #out >= 2 and #pts >= 2 and out[#out - 1] == pts[1] and out[#out] == pts[2] then from = 3 end
@@ -294,7 +310,22 @@ local function Join(out, pts) -- (pts after out's, the shared point once)
   return out
 end
 -- On a cave's floor between two spots (each snapped to its floor): yards, points from (ax, ay) to (bx, by); or nil.
-local function InCave(cave, cont, ax, ay, bx, by)
+-- (each kept for the session by its ends, FL.walkMemo: a loop's order weighs every pair near a cave's node, and each
+-- went from that node to the same ways in again; ~1M Lua instructions a search, Drywhisker's 15 nodes 190M a reorder)
+FL.walkMemo = {}
+local function Memo(kind, key, fn, ...)
+  local k = string.format("%s:%s:%.1f:%.1f:%.1f:%.1f", kind, tostring(key), ...)
+  local m = FL.walkMemo[k]
+  if m == nil then
+    local c, path = fn(...)
+    m = c and { c, path } or false
+    FL.walkMemo[k] = m
+  end
+  if m then return m[1], m[2] end
+  return nil
+end
+FL.Memo = Memo
+local function InCaveRaw(cave, cont, ax, ay, bx, by)
   local P = ns.Passability
   local fax, fay = FL.CaveFloor(cave, cont, ax, ay)
   local fbx, fby = FL.CaveFloor(cave, cont, bx, by)
@@ -312,6 +343,9 @@ local function InCave(cave, cont, ax, ay, bx, by)
   Join(out, { bx, by })
   return c, out
 end
+local function InCave(cave, cont, ax, ay, bx, by)
+  return Memo("cave", cave.key, function(x1, y1, x2, y2) return InCaveRaw(cave, cont, x1, y1, x2, y2) end, ax, ay, bx, by)
+end
 -- A leg's way: yards and points (x, y, ...) from a to b, or nil when none is found. Over the land, the terrain grid's
 -- search in a box round the two (FL.Pad; `wide`: then once in its usual wider one); with an end down in a cave, by its
 -- floor and its ways in (above). In a background job: the searches pause.
@@ -319,9 +353,16 @@ function FL.Search(cont, a, b, wide)
   local P = ns.Passability
   if not (P and P.FindPath) then return nil end
   local ca, cb = FL.NodeCave(a), FL.NodeCave(b)
+  -- (none from a to b: the other way round, its points turned about. The search lets its start out of a closed cell
+  -- further than its stop into one (START_SLACK, STOP_SLACK): a cave's way in on the hillside was found from, not to,
+  -- and every leg into Drywhisker Gorge's cave stayed straight)
   local function Land(ax, ay, bx, by)
     local pad = FL.Pad({ x = ax, y = ay }, { x = bx, y = by })
     local c, path = P.FindPath(cont, ax, ay, bx, by, nil, nil, nil, pad)
+    if not (c and path) then
+      c, path = P.FindPath(cont, bx, by, ax, ay, nil, nil, nil, pad)
+      path = c and path and FL.Reverse(path) or nil
+    end
     if not (c and path) and wide then c, path = P.FindPath(cont, ax, ay, bx, by) end
     return c, path
   end
@@ -330,18 +371,22 @@ function FL.Search(cont, a, b, wide)
     local c, path = InCave(ca, cont, a.x, a.y, b.x, b.y)
     if c then return c, path end
   end
-  -- (out of a's cave by one of its ways in, over the land, into b's by one of its: the cheapest)
+  -- (out of a's cave by one of its ways in, over the land, into b's by one of its: the cheapest. The land's part starts
+  -- and ends at the way in itself, outside: the floor's edge by it is on the cave's cells, which the land's search
+  -- leaves to the cave's roads, so a leg from there found no way and stayed straight, Kooki3z 2026-12-11 in Drywhisker
+  -- Gorge. From the floor's edge only when the way in's own spot has none)
   local outs = ca and FL.CaveDoors(ca, cont) or { false }
   local ins = cb and FL.CaveDoors(cb, cont) or { false }
   local best, bestPts
   local inParts = {}
+  local function Step(fx, fy, wx, wy) -- (the floor's edge to the way in: yards)
+    return math.sqrt((wx - fx) ^ 2 + (wy - fy) ^ 2)
+  end
   for _, da in ipairs(outs) do
     local c1, p1 = 0, { a.x, a.y }
     if da then c1, p1 = InCave(ca, cont, a.x, a.y, da[1], da[2]) end
     if c1 and (not best or c1 < best) then
-      local sx, sy = da and da[1] or a.x, da and da[2] or a.y
       for j, db in ipairs(ins) do
-        local tx, ty = db and db[1] or b.x, db and db[2] or b.y
         local c3, p3 = 0, { b.x, b.y }
         if db then
           local got = inParts[j]
@@ -353,18 +398,37 @@ function FL.Search(cont, a, b, wide)
           if got then c3, p3 = got[1], got[2] else c3 = nil end
         end
         if c3 and (not best or c1 + c3 < best) then
-          local c2, p2
-          if (sx - tx) ^ 2 + (sy - ty) ^ 2 < 1 then c2, p2 = 0, { sx, sy, tx, ty } else c2, p2 = Land(sx, sy, tx, ty) end
-          if c2 and (not best or c1 + c2 + c3 < best) then
-            best = c1 + c2 + c3
-            bestPts = Join(Join(Join({}, p1), p2), p3)
+          -- (the land's part: way in to way in, else floor's edge to floor's edge)
+          for pass = 1, 2 do
+            local sx, sy = a.x, a.y
+            if da then sx, sy = da[pass == 1 and 3 or 1], da[pass == 1 and 4 or 2] end
+            local tx, ty = b.x, b.y
+            if db then tx, ty = db[pass == 1 and 3 or 1], db[pass == 1 and 4 or 2] end
+            local c2, p2
+            if (sx - tx) ^ 2 + (sy - ty) ^ 2 < 1 then
+              c2, p2 = 0, { sx, sy, tx, ty }
+            else -- (a way in's: the same for every node of the cave, kept)
+              c2, p2 = Memo(wide and "landw" or "land", cont, Land, sx, sy, tx, ty)
+            end
+            if c2 then
+              local extra = 0
+              if pass == 1 and da then extra = extra + Step(da[1], da[2], da[3], da[4]) end
+              if pass == 1 and db then extra = extra + Step(db[1], db[2], db[3], db[4]) end
+              if not best or c1 + c2 + c3 + extra < best then
+                best = c1 + c2 + c3 + extra
+                bestPts = Join(Join(Join({}, p1), p2), p3)
+              end
+              break
+            end
           end
         end
       end
     end
   end
   if best then return best, bestPts end
-  return nil
+  -- (no way by the caves' floors and ways in: a node in a part of the cave its grid doesn't join to its ways in (an
+  -- opening Caves.lua doesn't list). The land's own search between the two, its walls, rather than a straight line)
+  return Land(a.x, a.y, b.x, b.y)
 end
 
 -- A leg's answer from the Router: kept, or no way (straight), or still searched (asked again later, a few times).
@@ -451,11 +515,17 @@ function FL.Step()
     local k = FL.queue[FL.qi]
     FL.qi = FL.qi + 1
     local a, b = stops[k - 1], stops[k <= count and k or 1]
+    -- (a small loop's stops still being made ready, Nav's N.StopReady: a leg only once both its own are on walkable
+    -- ground; queued again when they are, the stops changed)
+    if a and b and N.StopReady and not (N.StopReady(a) and N.StopReady(b)) then a = nil end
     if a and b then
       local key = Key(a, b)
       if not (FL.legs[key] or FL.failed[key] or FL.ask[key]) then
+        local d2 = (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2
         if a.cont ~= b.cont then
           Failed(key, a, b)
+        elseif d2 <= FL.TRIVIAL_YD ^ 2 then
+          FL.Put(a, b, a.cont, { a.x, a.y, b.x, b.y }, math.sqrt(d2))
         else
           Ask({ key = key, a = a, b = b, cont = a.cont, o = Opts(a, b) })
           busy = busy + 1
@@ -463,7 +533,50 @@ function FL.Step()
       end
     end
   end
+  -- (every leg in, the order by walking cost done with them (CheckDone's on this very order, none of it pending): a
+  -- leg still with no way lets its node go, FL.DropUnreachable)
+  if busy == 0 and FL.qi > #FL.queue and not FL.again[1] and FL.doneV == v and FL.dropV ~= v
+      and not N.loopRefineBusy then
+    FL.dropV = v
+    FL.DropUnreachable()
+  end
   return true
+end
+
+-- A farming loop never goes in a straight line (Kooki3z 2026-12-11, a leg past Stromgarde Keep down over the cliffs to
+-- the Drowned Reef: "connections over non climbable terrain shouldn't be allowed"). A leg the grid finds no way for is
+-- never drawn (G.DrawLoopLegs), and dear in the order (N.LoopCostFn), so the order goes round it by others; the route
+-- itself takes the Router's way there (roads, the world grid), never a straight line. A node whose legs both ways still
+-- find none once the order is done with them is cut off on the grid: it goes from the loop, in the debug log. Never
+-- the next stop nor one the route already goes to (Nav.PlannedStops); never below 3 stops; DROP_PASSES at most a loop
+-- (a node let go joins its two neighbors, whose new leg is searched again; a cut-off corner of the zone never empties
+-- the loop). Returns how many went.
+FL.DROP_PASSES = 2
+FL.dropped = {}
+function FL.DropUnreachable()
+  local N = ns.Nav
+  local stops, count = N.stops, #N.stops
+  if not (N.loop and count > 3 and N.DropLoopStops) then return 0 end
+  if FL.dropSeq ~= N.loopSeq then FL.dropSeq, FL.dropPasses = N.loopSeq, 0 end
+  if FL.dropPasses >= FL.DROP_PASSES then return 0 end
+  FL.dropPasses = FL.dropPasses + 1
+  local live = N.PlannedStops()
+  local list = {}
+  for i = math.max(2, live + 1), count do
+    local prev, nxt = stops[i - 1], stops[i < count and i + 1 or 1]
+    if count - #list > 3 and FL.IsFailed(prev, stops[i]) and FL.IsFailed(stops[i], nxt) then
+      list[#list + 1] = i
+      local d = stops[i]
+      FL.dropped[#FL.dropped + 1] = { name = d.name, cont = d.cont, x = d.x, y = d.y }
+      if ns.Debug and ns.Debug.Log then
+        pcall(ns.Debug.Log, "farm loop node dropped", { name = d.name or false, cont = d.cont, x = d.x, y = d.y,
+          why = "no walkable way to either neighbor on the terrain grid" })
+      end
+    end
+  end
+  if #list == 0 then return 0 end
+  N.DropLoopStops(list)
+  return #list
 end
 
 -- Every leg of the loop routed: its order again by their yards (N.LoopRefine, a few times at most).
@@ -487,7 +600,14 @@ function FL.WalkCost(a, b)
   local c = FL.cost[key]
   if c == nil then
     c = false
-    if a.cont == b.cont then c = FL.Search(a.cont, a, b) or false end
+    if a.cont == b.cont then
+      local pts
+      c, pts = FL.Search(a.cont, a, b)
+      -- (its way kept as the leg's too: the order this picks lays and routes it from here, not searched again behind
+      -- the route's own jobs, Drywhisker Gorge 2026-12-11)
+      if c and pts and #pts >= 4 and not FL.legs[key] then FL.Put(a, b, a.cont, pts, c) end
+      c = c or false
+    end
     FL.cost[key] = c
   end
   return c or nil
