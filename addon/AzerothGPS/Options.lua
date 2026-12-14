@@ -426,7 +426,7 @@ O.NEW_TAGS = {
   -- (Performance: the knobs, O.KNOBS; Kooki3z: "more tweakable knobs")
   perfBackgroundMs = "1.4.12", perfRouteMs = "1.4.12", perfLoadMs = "1.4.12", perfLinkMs = "1.4.12",
   perfWaterMs = "1.4.12", perfOutlineMs = "1.4.12", perfGlideHz = "1.4.12", perfMinimapHz = "1.4.12",
-  perfLoopAhead = "1.4.12", perfStillSeconds = "1.4.12",
+  perfLoopAhead = "1.4.12", perfStillSeconds = "1.4.12", perfLoadLater = "1.4.12",
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
@@ -840,7 +840,7 @@ end
 -- To wire in another constant: O.AddKnob{ key = "perfSomething", label = L["..."], tip = L["..."], min, max, step,
 -- fmt = O.KNOB_MS (or O.KNOB_HZ, O.KNOB_N), smooth = v, fast = v, section = "work" / "redraw" / "routes",
 -- targets = { { ns.Module, "CONSTANT" }, ... } } (the first is the knob's value, the others are scaled with it: their
--- own value times v / base), its key in ns.DEFAULTS.gps (false), Options' NEW_TAGS and test_options' NEW and HOME, and
+-- own value times v / base, kept within the target's own `lo` and `hi` if it has them), its key in ns.DEFAULTS.gps (false), Options' NEW_TAGS and test_options' NEW and HOME, and
 -- its label and tip in every locale. Added before the options window is first built, it gets its slider there.
 O.KNOBS = {}
 O.KNOB_BY_KEY = {}
@@ -853,13 +853,15 @@ function O.KNOB_N(v) return tostring(v) end
 function O.KNOB_S(v) return Format(L["%d s"], v) end
 local knobApplied = {} -- key -> true while its constants hold another value than the base
 function O.AddKnob(k)
-  local live = {}
+  -- (a knob is a number's, or an on/off's: `bool`, its targets true or false, a checkbox; the player's own then "on" or
+  -- "off", false still following the preset)
+  local live, want = {}, k.bool and "boolean" or "number"
   for _, t in ipairs(k.targets or {}) do
-    if type(t[1]) == "table" and type(t[1][t[2]]) == "number" then
-      live[#live + 1] = { tbl = t[1], field = t[2], orig = t[1][t[2]] }
+    if type(t[1]) == "table" and type(t[1][t[2]]) == want then
+      live[#live + 1] = { tbl = t[1], field = t[2], orig = t[1][t[2]], lo = t.lo, hi = t.hi }
     end
   end
-  if #live == 0 then return nil end -- (its module isn't loaded: no knob)
+  if #live == 0 then return nil end -- (its module or constant isn't there: no knob)
   k.live, k.base = live, live[1].orig
   if O.KNOB_BY_KEY[k.key] then -- (added again: the new one in its place)
     for i, old in ipairs(O.KNOBS) do
@@ -871,10 +873,16 @@ function O.AddKnob(k)
   return k
 end
 local function Clamp(k, v)
+  if k.bool then return v end
   return math.max(k.min, math.min(k.max, v))
 end
 -- The knob's value under preset `p` ("smooth", "balanced", "fast"; another: Balanced).
 function O.KnobPresetValue(k, p)
+  if k.bool then
+    if p == "smooth" and k.smooth ~= nil then return k.smooth end
+    if p == "fast" and k.fast ~= nil then return k.fast end
+    return k.base
+  end
   local lo, hi = math.min, math.max
   if k.inverse then lo, hi = math.max, math.min end -- (a knob where higher is smoother: seconds between looks)
   if p == "smooth" then return lo(k.smooth or k.base, k.base) end
@@ -886,7 +894,9 @@ function O.KnobValue(k)
   if type(k) == "string" then k = O.KNOB_BY_KEY[k] end
   if not k then return nil end
   local v = GPS()[k.key]
-  if type(v) == "number" then return Clamp(k, v) end
+  if k.bool then
+    if v == "on" or v == "off" then return v == "on" end
+  elseif type(v) == "number" then return Clamp(k, v) end
   return O.KnobPresetValue(k, GPS().perfPreset)
 end
 -- Every knob's value onto its constants (at login, on a profile change, after any change in the options).
@@ -897,8 +907,8 @@ function O.ApplyKnobs()
     if v ~= k.base or knobApplied[k.key] then
       for i, t in ipairs(k.live) do
         if v == k.base then t.tbl[t.field] = t.orig
-        elseif i == 1 then t.tbl[t.field] = v
-        else t.tbl[t.field] = t.orig * v / k.base end
+        elseif i == 1 or k.bool then t.tbl[t.field] = v
+        else t.tbl[t.field] = math.max(t.lo or -math.huge, math.min(t.hi or math.huge, t.orig * v / k.base)) end
       end
       knobApplied[k.key] = v ~= k.base or nil
     end
@@ -907,7 +917,12 @@ end
 function O.SetKnob(key, v)
   local k = O.KNOB_BY_KEY[key]
   if not k then return end
-  GPS()[key] = type(v) == "number" and Clamp(k, v) or false
+  -- (nil, or false for a number's: following the preset again)
+  if k.bool then
+    if v == nil then GPS()[key] = false else GPS()[key] = v and "on" or "off" end
+  else
+    GPS()[key] = type(v) == "number" and Clamp(k, v) or false
+  end
   O.ApplyKnobs()
   if key == "perfLoopAhead" and ns.Nav and ns.Nav.Invalidate then ns.Nav.Invalidate(true) end
 end
@@ -933,7 +948,7 @@ function O.PresetNow()
   local p = st.perfPreset
   if p ~= "smooth" and p ~= "fast" then p = "balanced" end
   for _, k in ipairs(O.KNOBS) do
-    if type(st[k.key]) == "number" then return "custom" end
+    if st[k.key] ~= false and st[k.key] ~= nil then return "custom" end
   end
   local want = O.PresetSettings(p)
   for _, key in ipairs(O.PERF_KEYS) do
@@ -953,7 +968,8 @@ end
 
 -- The knobs (lower: smoother, the work takes longer; higher: quicker, more FPS drop). Smooth, Balanced (the code's
 -- constant), Fast. Measured on the slow client's clock (test_perf_knobs.py): Smooth's worst frame under Fast's.
-do
+-- O.RegisterKnobs: run as the file loads; again only with every knob at Balanced (it reads the bases afresh).
+function O.RegisterKnobs()
   local S, G, R, N = ns.Sched, ns.GPS, ns.Router, ns.Nav
   -- Background work per frame: every background job together (Scheduler.lua's S.TOTAL_MS, 6)
   O.AddKnob({ key = "perfBackgroundMs", section = "work", min = 2, max = 10, step = 1, fmt = O.KNOB_MS,
@@ -965,9 +981,10 @@ do
     smooth = 0.5, fast = 2, targets = { { G, "KEEP_MS" }, { G, "KEEP_SHARE" } },
     label = L["Route upkeep per frame"],
     tip = L["Searches that keep your route up to date as you go: walks around obstacles and the stretches between stops. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."] })
-  -- New routes and loading per frame: the bigger slice (G.WARM_MS 5, its share of the frame with it)
+  -- New routes and loading per frame: the bigger slice (G.WARM_MS 5, its share of the frame with it), and once in, the
+  -- whole frame the bigger slices fill up to (G.FRAME_CAP_MS 12, #1438): Smooth 8 ms, Fast 14 (a little more), never past those
   O.AddKnob({ key = "perfLoadMs", section = "work", min = 1, max = 10, step = 1, fmt = O.KNOB_MS,
-    smooth = 2, fast = 8, targets = { { G, "WARM_MS" }, { G, "WARM_SHARE" } },
+    smooth = 2, fast = 8, targets = { { G, "WARM_MS" }, { G, "WARM_SHARE" }, { G, "FRAME_CAP_MS", lo = 8, hi = 14 } },
     label = L["New routes and road loading per frame"],
     tip = L["The bigger slice used while a new route or a reroute is worked out, and while the road data loads after a /reload. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."] })
   -- Links off the roads at once: Router's R.NODE_LINK_MS (12), worked out in the frame of a route calculation
@@ -983,9 +1000,12 @@ do
   -- Map outlines per frame: the center map's, the quest areas' and the walls' tracing (2 ms each)
   O.AddKnob({ key = "perfOutlineMs", section = "work", min = 0.5, max = 4, step = 0.5, fmt = O.KNOB_MS,
     smooth = 1, fast = 3,
-    targets = { { ns.CenterMap, "SLICE_MS" }, { ns.Layers, "AREA_BUDGET_MS" }, { G, "EDGE_MS" } },
+    -- (and the stutter lane's: a new route's slopes and profile look-ups in a redraw, G.ROUTE_LOOK_MS, PR #1401; the
+    -- tiles' slices, G.QUAD_SLICE_MS, its next: scaled with it once they're in)
+    targets = { { ns.CenterMap, "SLICE_MS" }, { ns.Layers, "AREA_BUDGET_MS" }, { G, "EDGE_MS" }, { G, "ROUTE_LOOK_MS" },
+      { G, "QUAD_SLICE_MS" } },
     label = L["Map outlines per frame"],
-    tip = L["Tracing quest areas, walls and the center map's outlines. Lower: smoother, outlines show up later. Higher: faster outlines, more FPS drop."] })
+    tip = L["Tracing quest areas, walls and the center map's outlines, and looking up a new route's slopes and heights. Lower: smoother, outlines and slopes show up later. Higher: faster, more FPS drop."] })
   -- Map refreshes while walking: GPSFrame's G.GLIDE_HZ (5); the map slides every frame between them
   O.AddKnob({ key = "perfGlideHz", section = "redraw", min = 2, max = 10, step = 1, fmt = O.KNOB_HZ,
     smooth = 3, fast = 5, targets = { { G, "GLIDE_HZ" } },
@@ -1008,6 +1028,16 @@ do
     smooth = 2, fast = 6, targets = { { N, "LOOP_AHEAD" } },
     label = L["Farming loop stops routed ahead"],
     tip = L["How many of a farming loop's stops are worked out ahead as it goes round. Lower: smoother, the next stops are routed later. Higher: faster routes, more FPS drop."] })
+  -- Load map data in the background (the load-hitch lane, PRs #1396, #1390, #1391): the walls (Passability's
+  -- P.WALLS_LATER), the lava (P.LAVA_LATER) and a dungeon's usual way through (G.SUGGESTED_LATER) worked out in the
+  -- background's slices, never in a frame. On by every preset (no FPS drop is worth a faster load, Kooki3z); off is
+  -- the player's own, as before 1.4.12. Their pauses' counts (P.LAVA_PACE, R.VOID_BREATHE, ns.SAVED_COUNT_PACE) aren't
+  -- knobs: the slice's own clock ends a slice (the work per frame above sets it); they only say how often it's looked at.
+  O.AddKnob({ key = "perfLoadLater", section = "work", bool = true,
+    targets = { { ns.Passability, "WALLS_LATER" }, { ns.Passability, "LAVA_LATER" }, { G, "SUGGESTED_LATER" },
+      { ns.Layers, "NODES_LATER" }, { O, "PREBUILD" } },
+    label = L["Load map data in the background"],
+    tip = L["Walls, lava, a dungeon's usual way through, herb and ore spots and this window are worked out in small slices after login or on entering, never in one frame. On: smoother. Off: faster routes, more FPS drop."] })
 end
 -- The addon's share of the time, from its work (ms) over `secs` seconds of play.
 function O.UsageText(ms, secs)
@@ -1725,6 +1755,7 @@ function O.TabOrder()
 end
 
 local function BuildWindow()
+  if O.prebuild and coroutine.running() ~= O.prebuild.co then return O.FinishPrebuild() end -- (being built ahead: the rest now)
   O.settingControls, O.pages = {}, {}
   O.newTags = { items = {}, sections = {}, tabs = {} }
   trackKey = nil
@@ -1913,6 +1944,7 @@ local function BuildWindow()
   end
   -- (`id`: a built-in page's English name, what O.ShowPage asks for in every language; `name` as shown)
   local function Page(name, heading, id)
+    O.BuildBreathe(f)
     FinishPage()
     local sf = CreateFrame("ScrollFrame", nil, area, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", area, "TOPLEFT", 0, -2)
@@ -3879,6 +3911,7 @@ local function BuildWindow()
     local rows = {}
     for _, t in ipairs(ns.Transports or {}) do
       if t[8] == kind[1] and ns.Nav.TransportUsable(t) then rows[#rows + 1] = t end
+      O.BuildBreathe(f)
     end
     if #rows > 0 then
       local sub = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -4304,7 +4337,7 @@ local function BuildWindow()
     row.boxes = boxes
     return row
   end
-  for _, t in ipairs(slots) do MakeRow(t) end
+  for _, t in ipairs(slots) do MakeRow(t) O.BuildBreathe(f) end
   tbl.laidOut = #slots -- (the rows the page was laid out with: the built-in buttons')
   place(tbl, #slots * 24)
   -- (the rows past the ones laid out now: the searches on the map, as many more as there are)
@@ -4493,6 +4526,10 @@ local function BuildWindow()
   -- A knob's slider (O.KNOBS): the value in use (the preset's until moved), set as the player's own.
   local function KnobSlider(k)
     Key(k.key)
+    if k.bool then
+      check(k.label, k.tip, function() return O.KnobValue(k) end, function(v) O.SetKnob(k.key, v and true or false) end)
+      return
+    end
     slider(k.label, k.min, k.max, k.step, k.fmt, function() return O.KnobValue(k) end,
       function(v) O.SetKnob(k.key, v) end, nil, k.tip)
   end
@@ -4949,9 +4986,9 @@ local function BuildWindow()
   end
   O.builtInPages = builtIn
   LayoutTabs()
-  for _, entry in ipairs(O.plugins) do O.BuildPluginPage(entry) end
+  for _, entry in ipairs(O.plugins) do O.BuildPluginPage(entry) O.BuildBreathe(f) end
   help.built = true
-  for _, entry in ipairs(O.helpSections) do O.BuildHelpSection(entry) end
+  for _, entry in ipairs(O.helpSections) do O.BuildHelpSection(entry) O.BuildBreathe(f) end
 
   -- footer
   -- (asked first, 2026-11-11: "add a confirm ... popup for resetting all options to defaults")
@@ -5356,7 +5393,9 @@ local function BuildWindow()
     end
     O[name] = function(...) return After(fn(...)) end
   end
+  O.BuildBreathe(f)
   ShowPage(currentPage)
+  O.BuildBreathe(f)
   O.RefreshNewTags()
   f:Hide()
   return f
@@ -5392,6 +5431,7 @@ function O.AddPage(owner, title, build)
     entry = { owner = owner, title = title, build = build }
     O.plugins[#O.plugins + 1] = entry
   end
+  if O.prebuild then O.FinishPrebuild() end -- (being built ahead: finished first, its pages then whole)
   if window and O.BuildPluginPage then O.BuildPluginPage(entry) end -- (the window built already: added now)
   return true
 end
@@ -5552,6 +5592,60 @@ function O.AskRemoveUnconfirmed()
 end
 
 function O.CurrentPage() return currentPage end -- (the page showing, by its place in the list)
+-- (1.4.12, the load hitches) The window built ahead, a while after the login and out of a fight, a part a frame
+-- (O.PREBUILD_MS each: O.BuildBreathe between its pages and rows), hidden; opened meanwhile, the rest is built at once.
+-- Built in its first opening's frame it was 47 ms on the slow client.
+O.PREBUILD = true
+O.PREBUILD_AFTER = 10 -- s after the login
+O.PREBUILD_MS = 4 -- ms of a frame
+function O.BuildBreathe(f)
+  local pb = O.prebuild
+  if not (pb and pb.stop and coroutine.running() == pb.co) then return end
+  if f and f:IsShown() then f:Hide() end -- (not seen till it's whole and opened)
+  local clock = debugprofilestop
+  if clock and clock() >= pb.stop then coroutine.yield() end
+end
+function O.FinishPrebuild()
+  local pb = O.prebuild
+  if not pb then return window end
+  O.prebuild = nil
+  pb.stop = nil -- (no more pauses)
+  local ok, res = true, nil
+  while ok and coroutine.status(pb.co) ~= "dead" do ok, res = coroutine.resume(pb.co) end
+  if ok and res then window = res
+  elseif not ok and geterrorhandler then geterrorhandler()(res) end
+  return window or BuildWindow()
+end
+function O.Prebuild()
+  if window or O.prebuild or not O.PREBUILD or not (C_Timer and C_Timer.After and debugprofilestop) then return false end
+  if InCombatLockdown and InCombatLockdown() then -- (later: never in a fight)
+    C_Timer.After(O.PREBUILD_AFTER, O.Prebuild)
+    return false
+  end
+  local pb = { co = coroutine.create(BuildWindow) }
+  O.prebuild = pb
+  local function step()
+    if O.prebuild ~= pb then return end -- (finished at once meanwhile: opened)
+    if InCombatLockdown and InCombatLockdown() then return C_Timer.After(1, step) end
+    pb.stop = debugprofilestop() + O.PREBUILD_MS
+    local ok, res = coroutine.resume(pb.co)
+    pb.stop = nil
+    if not ok then
+      O.prebuild = nil
+      if geterrorhandler then geterrorhandler()(res) end
+      return
+    end
+    if coroutine.status(pb.co) == "dead" then
+      O.prebuild = nil
+      if not window then window = res end
+      return
+    end
+    C_Timer.After(0, step)
+  end
+  step()
+  return true
+end
+
 function O.Toggle()
   window = window or BuildWindow()
   window:SetShown(not window:IsShown())
@@ -5702,4 +5796,13 @@ function O.Init()
   O.button = BuildButton()
   O.UpdateButton()
   pcall(RegisterGameOptions)
+  if C_Timer and C_Timer.After then C_Timer.After(O.PREBUILD_AFTER, O.Prebuild) end
+end
+
+-- The performance knobs, registered at the file's end: their constants are all in by now, this file's own too
+-- (O.PREBUILD, above).
+O.RegisterKnobs()
+-- (a knob whose constants aren't there has no row, so no New tag)
+for _, key in ipairs({ "perfLoadLater" }) do
+  if not O.KNOB_BY_KEY[key] then O.NEW_TAGS[key] = nil end
 end

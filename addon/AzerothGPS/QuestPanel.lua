@@ -231,8 +231,10 @@ function QP.Frame()
   end)
   f:SetScript("OnUpdate", function(_, dt) QP.OnUpdate(dt) end)
   if ns.TimeScript then ns.TimeScript(f, "OnUpdate", "quest panel") end
-  f:SetScript("OnEvent", function() if f:IsShown() and QP.id then QP.Fill(QP.id, true) end end)
-  f:RegisterEvent("QUEST_LOG_UPDATE") -- (its objectives' progress as it changes)
+  -- (its objectives' progress as it changes: a kill fires QUEST_LOG_UPDATE two or three times, filled once, at the
+  -- frame's end, QP.OnUpdate)
+  f:SetScript("OnEvent", function() if f:IsShown() and QP.id then QP.fillDue = true end end)
+  f:RegisterEvent("QUEST_LOG_UPDATE")
   -- (unseen with the map it's on: closed with it, never back as the map opens again)
   f:SetScript("OnHide", function(self)
     QP.id, QP.drag = nil, nil
@@ -247,6 +249,10 @@ end
 -- Each frame while it's open: dragged; every CHECK_EVERY its map still up (closed with it) and its level kept over the
 -- world map's icons and our HUD, which the world map's tick moves.
 function QP.OnUpdate(dt)
+  if QP.fillDue then
+    QP.fillDue = nil
+    if QP.id then QP.Fill(QP.id, true) end
+  end
   if QP.drag then QP.DragTo() end
   QP.since = (QP.since or 0) + (dt or 0)
   if QP.since < QP.CHECK_EVERY then return end

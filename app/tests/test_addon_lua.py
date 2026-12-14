@@ -1286,7 +1286,7 @@ def test_quest_areas_inside_as_few_rectangles(env):
     L.TraceAll()
     got = []
     L.EachArea(1, cx, cy, 1e6, maps, lua.eval("function() end"),
-               lambda x1, y1, x2, y2: got.append((x1, y1, x2, y2)))
+               lambda x1, y1, x2, y2, *q: got.append((x1, y1, x2, y2)))
     ox, oy, _ = L.MapToWorld(1411, 0.4, 0.6)
     rx, ry = 0.1 * (b[3] - b[1]), 0.1 * (b[4] - b[2])
     assert 10 < len(got) < 120

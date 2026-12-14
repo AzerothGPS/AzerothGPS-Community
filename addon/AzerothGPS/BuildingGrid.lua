@@ -251,13 +251,18 @@ end
 BG.DROP_CLIMB_COST = 0.5 -- (a drop link's cost: its length and each yard down this many more, the world grid's WG.CLIMB_COST)
 -- Grid `c`'s drop links (decoded `d.drops`) as the city grid's own (kind 4, `drop` its fall: CityGrid.lua's search
 -- takes one only within the player's safe drop, a fall spell's when one is ready; FallSpells' steps and cast button by
--- Router.NoteDrop), in its frame. Returns how many.
-function BG.AddDrops(c, d)
+-- Router.NoteDrop), in its frame. Returns how many. `breathe`: the background job's pause (BG.Later's), every
+-- BG.DROPS_BREATHE drops (1.4.12: a fine patch's thousands of drops were one 20 ms slice of a multi-stop route's first
+-- search on the slow client, the patch's decoding and walls pausing round it).
+BG.DROPS_BREATHE = 256
+function BG.AddDrops(c, d, breathe)
   local list = d and d.drops
   if not (list and list[1]) then return 0 end
   local CG = ns.CityGrid
   local h, n = c.h, 0
-  for _, q in ipairs(list) do
+  local every = BG.DROPS_BREATHE
+  for qi, q in ipairs(list) do
+    if breathe and every then breathe(qi, every) end
     local s, ci, dir, k = q[1], q[2], q[3], q[4]
     if ci and DX[dir] then
       local i, j = floor(ci / h), ci % h
@@ -370,7 +375,8 @@ function BG.Grid(p, breathe)
     w = d.w, h = d.h, zmin = d.zmin, zq = d.zq, offs = d.offs, block = d.block, n = d.n, cells = d.cells, s = d.s,
     base = d.base, flags = d.flags, links = {}, out = {}, first = {}, firstN = 0, nBaked = 0, place = p, building = true }
   c.xmax, c.ymax = c.x0 + c.w * c.cell, c.y0 + c.h * c.cell
-  BG.AddDrops(c, d)
+  BG.AddDrops(c, d, breathe)
+  if p.grid then return p.grid end -- (made by another meanwhile)
   p.grid = c
   return c
 end

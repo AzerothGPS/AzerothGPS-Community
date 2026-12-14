@@ -1448,6 +1448,15 @@ function A.CombatFade()
   return A.combatFade
 end
 
+-- Whether a fight starting or ending changes the arrow (Core's CombatChanged): Hide the direction arrow in combat, its
+-- own opacity in combat, or its combat fade under way or done. (Click-through in combat is the update's.)
+function A.CombatNeedsApply()
+  local st = S()
+  local cf = A.combatFade
+  if st.combatHideArrow or (cf and (cf.hide or cf.k < 1)) then return true end
+  return (st.arrowCombatAlpha or 1) ~= 1
+end
+
 function A.Apply()
   if not frame then return end
   local st = S()

@@ -6,12 +6,6 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### New
 
-- Shopping list: keep a list of items to stock up on (food, water, ammo, reagents and more), with a Shopping List button in town.
-- Shopping List button: routes to the fewest, nearest vendors that sell what your list is missing; click again to take them off.
-- Shopping list: optional auto buy at vendors you open (off by default, within a spending limit) and a repair stop when your gear is worn.
-- Leaving town with your shopping list short: the directions say so, with a Shop First button.
-- Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
-- Shopping list: edit your list in its own window (Edit List in Options > Routing, Shift-click the Shopping List button, or /agps shop), with a search of what vendors sell.
 - Options > Performance: Smooth, Balanced and Fast presets at the top, replacing Use Low-End Settings (Balanced is the same as before).
 - Options > Performance: new sliders for how much of each frame route work, road loading and map outlines may take, and how often the map and minimap refresh, each saying what it trades.
 - Options > Performance: "Ease off when the frame rate drops" (off by default) gives background work smaller slices while the game runs slowly.
@@ -22,15 +16,60 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Route parts on another level (outside while you're underground or in a city level, or the other way round) are drawn solid and faded instead of thin and dotted.
 - Smoother frames: the map's icons no longer do work every frame unless a dock's countdown tooltip is up.
 - Smoother frames: standing still, the map no longer moves its layers into the place they already are every frame.
+- Quest areas: every quest's areas get a color of their own (the same colors as Colorized Quest Areas; a quest on your route takes its raid icon's color), and for a quest with more than one area the route goes to whichever is nearest, not the quest icon.
+- Smoother frames while a route is worked out: checking a route for water no longer makes throwaway data at every step, so the game pauses less often to clean up.
+- Smoother frames while a route is worked out: finding the roads nearest each stop makes about a third less throwaway data.
+- Smoother frames after a level up or a death: rebuilding the road network in the background makes about half as much throwaway data.
+- Smoother frames while a route is worked out: reading the world grid for a new area makes far less throwaway data.
+- Smoother frames while a route is worked out: reading the ground's heights for a new area, and setting up walls, now pause between frames instead of running in one go.
+- Smoother walking on long routes into a capital: the regular route check no longer causes a hitch every few seconds.
+- Smoother walking on long routes: when the route is checked again, its longest steps now pause between frames.
+- Smoother walking in Ironforge and other capitals: working out a route to a stop on another floor no longer causes a hitch.
+- No stutter when the map's outline is redrawn, such as after leaving a dungeon.
+- Smoother flying and riding with enemy and elite areas on the map: the areas ahead are worked out between frames.
+- No hitch after landing from a flight while the route ahead is worked out again past zones too high for you.
+- No hitch the first time a route is worked out through a detailed spot like a camp or town with ledges to drop from.
 
 ### Fixed
 
+- Setting several stops at once (a saved route or an import) no longer freezes the game for a second or more.
+- Smoother frames after a death or a level-up while the routes are worked out again for your new side.
 - Undercity: no more stutter every few seconds standing still with the map open where the floors overlap.
-- Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
-- Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
-- Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
+- No stutter after login while the lava on the map is read.
 - No stutter a few seconds after login while the size of your saved data is checked.
 - Smoother login and /reload: the map no longer stutters on its first draw while walls and wall erasers load.
+- No stutter on entering a dungeon while its usual way through is worked out.
+- Quest areas no longer come out cut off by a straight edge when found late (traced only near you).
+- Fewer hitches while a route is worked out to or from an elite area.
+- No more hitch the moment a new route appears; its slope shading and height profile fill in over the next moments.
+- No stutter after login or after gathering a node while your saved herbs and ore are sorted for the map.
+- No stutter just after login while the map's square is readied for opening.
+- Options opens without a stutter the first time: it is readied in the background after login.
+- Less stutter just after login while the map's square is drawn ahead for opening.
+- Smoother walking on a long route: the map's redraws spend less time on the route's red stretches through enemy towns.
+- Quest routes: no more CPU spike after each kill, and no hitch when a quest area is redrawn after an objective is done.
+- Smoother walking on a long route: the map no longer re-reads the whole route each time you take a step along it.
+- Smoother walking on a long route: the next turns in the map's directions and the arrow window are kept up without redoing the whole walk every few steps.
+- Growing the map out of the minimap and back with a route is smoother: the route line no longer gets rebuilt in the same frames.
+- Undercity: no more hitch when the map that replaces your minimap grows or shrinks; big city maps now draw over a few frames.
+- No stutter every several seconds while walking a long route, as the route is checked again.
+- Fewer hitches walking in Ironforge and other big indoor maps.
+- Undercity: the map no longer flickers black around the city when it grows, shrinks or redraws as you walk.
+- Smoother walking on a long route while it is checked again in the background.
+- The route line costs less to draw while you walk a long route.
+- Smoother flights: the map no longer stutters on every redraw while you're on a flight path.
+- Memory use no longer climbs to hundreds of MB over a long session; unused memory is given back in small steps (not during fights).
+- Fewer hitches while the road network is rebuilt after you die or level up, for example on a corpse run.
+- No hitch every 50 yards while the route checks for flight paths to learn along the way (seen in Thunder Bluff).
+- While you walk, the route line already drawn is moved with the map instead of drawn again.
+- No hitch stepping off a boat when the next stretch of the route crosses water.
+- No hitch on the map right after a level-up.
+- Smoother farming loops and vendor routes: checking for enemy towns along the way is much quicker.
+- No hitch when a route worked out in the background is taken up: it waits for a frame with time to spare.
+- Fewer hitches while routes are rebuilt after you die or level up.
+- Smoother map panning with herbs or ore picked in Find Herbs and Ore: the map no longer looks through every node each time it's drawn.
+- Smoother walking into Ironforge and other cities under a mountain while a route is worked out.
+- No hitch on the first map draw after logging in or picking herbs or ore in Find Herbs and Ore.
 
 ## 1.4.11
 

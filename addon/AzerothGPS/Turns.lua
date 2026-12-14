@@ -1246,6 +1246,10 @@ end
 local function FullOf(route, first)
   local full, c, cum = route.fullFirst, route.consumed, route.cum
   if not (full and c and cum and first and first.pts and full.pts and #first.pts >= 4) then return nil end
+  -- (Nav's own trim, Nav.trimmedOf: the whole part's points from its own on; its length not summed again each ask, the
+  -- whole walk point by point, a few times a second walking, 1.4.12)
+  local tr = first ~= full and ns.Nav and ns.Nav.trimmedOf and ns.Nav.trimmedOf[first]
+  if tr and tr[1] == full and #full.pts - #first.pts == 2 * tr[2] then return full, c end
   if first ~= full then
     -- (the route's first part the full one trimmed: its end the same, its start the point `consumed` along it)
     local fp, tp = full.pts, first.pts
@@ -1411,6 +1415,55 @@ function T.Steady(ms, now, trip)
   return ms
 end
 
+-- The walk ahead of a followed route (its first part trimmed to the player, Nav.trimmedOf) cut from the whole walk's path
+-- (T.AheadFull's, kept) instead of made again point by point: what T.Path(route) gives, its yards along taken from the
+-- whole walk's (the same to a hair). Nil where it can't be (T.Path then). Each trim (every Nav.TRIM_MOVED_YD walked) made
+-- the whole walk's path again for the arrow and the map's panel: on a 21 km walk 2.3 ms of a redraw every half second
+-- on the slow client's clock, 1.4.12. T.pathFromFull false: made again, as before.
+T.pathFromFull = true
+function T.FollowedPath(route)
+  local k, full = fullKept, route and route.fullFirst
+  local first = route and route.parts and route.parts[1]
+  local tr = first and ns.Nav and ns.Nav.trimmedOf and ns.Nav.trimmedOf[first]
+  if not (T.pathFromFull and k and full and k[1] == route and k[2] == full and tr and tr[1] == full) then return nil end
+  local fp, off = k[4], tr[2]
+  local fpts, tpts = full.pts, first.pts
+  if not (fp and fp.pts and fp.srcI) then return nil end
+  if #fpts - #tpts ~= 2 * off or first.kinds[1] == (ns.Nav and ns.Nav.KIND_TRANSPORT or 2) then return nil end
+  -- (the whole walk's piece ending at the whole part's point off + 2, this part's second: piece off + 1 when no point of
+  -- it was dropped as the one before's twin)
+  local J = off + 1
+  local sp, si, pp = fp.srcPart, fp.srcI, fp.pts
+  if not (sp[J] == full and si[J] == J and pp[2 * J + 1] == fpts[2 * J + 1] and pp[2 * J + 2] == fpts[2 * J + 2]
+      and tpts[3] == fpts[2 * J + 1] and tpts[4] == fpts[2 * J + 2]) then
+    return nil
+  end
+  local qx, qy = tpts[1], tpts[2]
+  local ex, ey = pp[2 * J + 1], pp[2 * J + 2]
+  if math.abs(ex - qx) <= 0.01 and math.abs(ey - qy) <= 0.01 then return nil end -- (at a point: T.Path's own way)
+  local pts, kinds, cum = { qx, qy, ex, ey }, { first.kinds[1] }, { 0, Dist(qx, qy, ex, ey) }
+  local zs = { first.zs and first.zs[1] or false, fp.zs[J + 1] }
+  local fz = { first.fz and first.fz[1] or false, fp.fz[J + 1] }
+  local srcPart, srcI = { first }, { 1 }
+  local fk, fc, fzs, ffz = fp.kinds, fp.cum, fp.zs, fp.fz
+  local base, c2 = fc[J + 1], cum[2]
+  local d = 1 - J -- (the whole walk's piece j is this one's j + d)
+  for j = J + 1, #fk do
+    local n = j + d
+    kinds[n] = fk[j]
+    local p = sp[j]
+    if p == full then
+      srcPart[n], srcI[n] = first, si[j] - off
+    elseif p then
+      srcPart[n], srcI[n] = p, si[j]
+    end
+    cum[n + 1] = c2 + (fc[j + 1] - base)
+    pts[2 * n + 1], pts[2 * n + 2] = pp[2 * j + 1], pp[2 * j + 2]
+    zs[n + 1], fz[n + 1] = fzs[j + 1], ffz[j + 1]
+  end
+  return { pts = pts, kinds = kinds, cum = cum, cont = fp.cont, ends = fp.ends, zs = zs, fz = fz, srcPart = srcPart,
+    srcI = srcI, ride = fp.ride, from = fp.from, total = cum[#cum] }
+end
 function T.Ahead(route, stopLabel)
   if not route then return nil, {} end
   local key = stopLabel or ""
@@ -1420,7 +1473,7 @@ function T.Ahead(route, stopLabel)
     local ms = T.AheadFull(route, stopLabel)
     if ms then
       if not (aheadKept and aheadKept[1] == route and aheadKept[2] == first) then
-        aheadKept = { route, first, T.Path(route), nil, key, labels = {}, full = true }
+        aheadKept = { route, first, T.FollowedPath(route) or T.Path(route), nil, key, labels = {}, full = true }
       end
       T.standIn = ms
       return aheadKept[3], T.Steady(ms, GetTime and GetTime() or 0, route.version)

@@ -371,6 +371,24 @@ local function TileBytes(t) return #t.s + #t.cells + 16 * #t.base + 400 end
 -- Decodes tile `key` of grid `c` (see worldbake.encode_tiles): { cells (a character a cell: its count), s (SURF
 -- characters a surface: a record without its links has them as the heights give them, IMPLIED), base (the first
 -- surface of every BASE cells) }, or false where the grid has nothing. Its region loaded first when it isn't.
+-- (a decoding's own lists, kept for the next: a tile made about 2 MB of them, garbage once it was decoded, for 46 KB
+-- kept; a new route's tiles were the most of its garbage once its roads were built. One set for each decoding at once
+-- (each pauses: another job may decode meanwhile), given back with the tiles (TrimTiles to 0) and whenever the
+-- background queue runs dry (Router's R.Pump): kept, a set held ~1.2 MB between routes, over the session's memory
+-- budget (test_memory_session). 1.4.12 frame cost)
+local tilePool = {}
+local function Scratch()
+  local S = tilePool[#tilePool]
+  if S then
+    tilePool[#tilePool] = nil
+    return S
+  end
+  return { counts = {}, recs = {}, hs = {}, lks = {}, vs = {}, firsts = {}, out = {}, parts = {}, prev = {}, cur = {} }
+end
+WG.ScratchSets = function() return #tilePool end -- (the tests)
+function WG.DropScratch()
+  if tilePool[1] then tilePool = {} end
+end
 function WG.Tile(c, key)
   local t = c.tiles[key]
   if t then
@@ -403,9 +421,10 @@ function WG.Tile(c, key)
   local bar3 = raw:find("|", bar2 + 1, true)
   local per = c.per
   local n = per * per
-  -- (each part's tokens, REP repeating the one before)
-  local function Tokens(i, j, width)
-    local out, k, last = {}, 0, nil
+  local S = Scratch()
+  -- (each part's tokens, REP repeating the one before, into `out` (the scratch set's): their count)
+  local function Tokens(i, j, width, out)
+    local k, last = 0, nil
     while i < j do
       local b = byte(raw, i)
       if b == REP then
@@ -421,24 +440,27 @@ function WG.Tile(c, key)
       end
       if Rt.Breathe and k % 2000 == 0 then Rt.Breathe(k, 2000) elseif k % TILE_CHECK == 0 then Over() end
     end
-    return out
+    return k
   end
-  local counts = Tokens(1, bar, function() return 1 end)
-  local recs = Tokens(bar + 1, bar2, function() return 2 end)
-  local hs = Tokens(bar2 + 1, bar3, function(b) return DEC[b] == ZESC and 4 or 1 end)
-  local lks = Tokens(bar3 + 1, #raw + 1, function(b) return b == ZERO and 1 or 5 end)
+  local counts, recs, hs, lks = S.counts, S.recs, S.hs, S.lks
+  -- (the counts read past their last as none, as a list of their own had them: the last decoding's cleared)
+  for i = Tokens(1, bar, function() return 1 end, counts) + 1, n do counts[i] = nil end
+  Tokens(bar + 1, bar2, function() return 2 end, recs)
+  Tokens(bar2 + 1, bar3, function(b) return DEC[b] == ZESC and 4 or 1 end, hs)
+  Tokens(bar3 + 1, #raw + 1, function(b) return b == ZERO and 1 or 5 end, lks)
   -- (the heights: each against its prediction, the same surface of the cell before in the column, else that cell's
   -- last, else the last; worldbake.encode_tiles)
-  local vs, firsts = {}, {}
-  local q, prevCell, last = 0, {}, nil
+  -- (the cell before's heights in `prev`, its first prevN; this cell's into `cur`, then the two swapped)
+  local vs, firsts = S.vs, S.firsts
+  local q, last = 0, nil
+  local prev, cur, prevN = S.prev, S.cur, 0
   for ci = 0, n - 1 do
     local cnt = counts[ci + 1] or 0
     firsts[ci] = q
-    if ci % per == 0 then prevCell = {} end
+    if ci % per == 0 then prevN = 0 end
     if cnt == 0 then
-      prevCell = {}
+      prevN = 0
     else
-      local cur = {}
       for k = 1, cnt do
         q = q + 1
         local h = hs[q]
@@ -446,21 +468,21 @@ function WG.Tile(c, key)
         if type(h) == "string" then
           v = (DEC[byte(h, 2)] * 64 + DEC[byte(h, 3)]) * 64 + DEC[byte(h, 4)]
         else
-          local pred = prevCell[k] or prevCell[#prevCell] or last or 0
+          local pred = (k <= prevN and prev[k]) or (prevN > 0 and prev[prevN]) or last or 0
           v = pred + h - 31
         end
         last = v
         cur[k] = v
         vs[q] = v
       end
-      prevCell = cur
+      prev, cur, prevN = cur, prev, cnt
     end
     if Rt.Breathe and ci % 1000 == 0 then Rt.Breathe(ci, 1000) elseif ci % TILE_CHECK == 0 then Over() end
   end
   -- (the links: those the heights give, worldbake.implied_rows: per direction the neighbor cell's surface nearest in
   -- height, the lower on a tie, within `implied` steps and in this tile; plus the written difference, mod 8)
   local imp = c.implied
-  local out = {}
+  local out = S.out
   local done = 0
   local L = {}
   for ci = 0, n - 1 do
@@ -508,7 +530,7 @@ function WG.Tile(c, key)
     end
   end
   -- (the cells' counts as one string, and the first surface of every BASE cells)
-  local parts, base, acc = {}, {}, 0
+  local parts, base, acc = S.parts, {}, 0
   for qi = 1, n do
     if (qi - 1) % BASE == 0 then base[#base + 1] = acc end
     local v = counts[qi] or 0
@@ -517,10 +539,16 @@ function WG.Tile(c, key)
   end
   -- (a pause first if the slice is over: the joins and the collector's step below can't pause)
   if Rt.SliceOver and Rt.SliceOver() then coroutine.yield() end
+  S.prev, S.cur = prev, cur
   -- (another search may have decoded it meanwhile, in its own slices)
-  if c.tiles[key] then return c.tiles[key] end
+  if c.tiles[key] then
+    tilePool[#tilePool + 1] = S
+    return c.tiles[key]
+  end
+  local cells, s = table.concat(parts, "", 1, n), table.concat(out, "", 1, q * 8)
+  tilePool[#tilePool + 1] = S
   local gx0, gy0 = Origin(c, key)
-  t = { key = key, cells = table.concat(parts), s = table.concat(out), base = base, gx0 = gx0, gy0 = gy0, n = q }
+  t = { key = key, cells = cells, s = s, base = base, gx0 = gx0, gy0 = gy0, n = q }
   t.bytes = TileBytes(t)
   WG.tick = WG.tick + 1
   t.used = WG.tick
@@ -555,12 +583,29 @@ end
 WG.GcSteps = GcSteps
 function WG.GcStep()
   if WG.GC_STEP and WG.GC_STEP > 0 then GcSteps(WG.GC_STEP) end
-  -- (the heap grown GC_GROWTH_MB since the last cycle ended: a cycle run to its end in the background, item 59)
+  WG.GcGrowthCheck()
+end
+-- (the heap grown GC_GROWTH_MB since the last cycle ended: a cycle run to its end in the background, item 59. Looked at
+-- after a tile decoded, and once every GC_CHECK_S besides (WG.gcWatch): the garbage of the redraws, the searches with no
+-- tile decoded, the quests' and farming's updates was left to the game's own steps, the addon's memory at 556 MB
+-- against 71 MB after, Kooki3z's StutterAlert on 1.4.11. Item 1412-stutter)
+function WG.GcGrowthCheck()
   local ok, kb = pcall(collectgarbage, "count")
   if ok and kb then
     WG.gcBase = WG.gcBase or kb
     if kb - WG.gcBase > WG.GC_GROWTH_MB * 1024 then WG.GcCycle() end
   end
+end
+WG.GC_CHECK_S = 1
+if CreateFrame then
+  WG.gcWatch = CreateFrame("Frame")
+  local since = 0
+  WG.gcWatch:SetScript("OnUpdate", function(_, dt)
+    since = since + (dt or 0)
+    if since < WG.GC_CHECK_S then return end
+    since = 0
+    WG.GcGrowthCheck()
+  end)
 end
 -- The collector stepped (GC_CYCLE_STEP a slice, low in the background queue) until it finishes a cycle, so the searches'
 -- tables are given back within a few frames, not when the game's own steps get round to it. Item 59, Kooki3z 2026-11-24
@@ -572,6 +617,8 @@ function WG.GcCycle()
   if not (Rt and Rt.Background) or Rt.SYNC_WALKS then return false end
   return Rt.Background("worldgrid-gc", function()
     for _ = 1, 10000 do
+      -- (none of its steps in a fight: its frames are the player's)
+      while InCombatLockdown and InCombatLockdown() do coroutine.yield() end
       if GcSteps(WG.GC_CYCLE_STEP) then break end
       coroutine.yield()
     end
@@ -591,6 +638,7 @@ end
 -- The decoded tiles trimmed to at most `target` bytes, the least recently used dropped first, never `keep`. (A search
 -- holding a tile dropped reads on from its own reference; the next one decodes it again.)
 function WG.TrimTiles(target, keep)
+  if target <= 0 then tilePool = {} end -- (every tile given back: the decodings' lists too)
   while WG.TileBytesKept() > target do
     local oc, old, ou
     for _, c2 in pairs(WG.conts) do
@@ -683,6 +731,59 @@ function WG.SurfacesAt(c, x, y, z, decoded)
   end
   if z then table.sort(out, function(a, b) return abs(a.z - z) < abs(b.z - z) or (abs(a.z - z) == abs(b.z - z) and a.id < b.id) end) end
   return out
+end
+-- The one surface at (x, y) nearest height `z`, as WG.SurfacesAt(c, x, y, z)[1] (the same cells looked at, the same
+-- order: nearest z, then id): its z, flags and id, or nil with none. Nothing made: SurfacesAt's list and a table for
+-- each surface, at every 2 yd sample of a route's swims (Nav's N.GridWaterSpans) and the pulled way's heights
+-- (SurfaceNear), were most of a route's garbage once its roads were built; 1.4.12 frame cost.
+local nsZ, nsF, nsId, nsD -- (WG.NearestSurface's best so far: no closures, nothing made a call)
+local function NsTile(c, key, decoded)
+  if not key then return nil end
+  if decoded then return c.tiles[key] end
+  return WG.Tile(c, key)
+end
+local function NsScan(c, cx, cy, z, decoded)
+  local key, ci = CellKey(c, cx, cy)
+  local t = NsTile(c, key, decoded)
+  if not t then return false end
+  local n = Count(t, ci)
+  if n == 0 then return false end
+  local f = First(t, ci)
+  -- (set afresh here, after the tile's look, which may pause the job: another job's call meanwhile can't mix in)
+  nsZ, nsF, nsId, nsD = nil, nil, nil, nil
+  for k = 0, n - 1 do
+    local sidx = f + k
+    local sz = Z(c, t, sidx)
+    local id = key * SHIFT + sidx
+    local d = z and abs(sz - z) or 0
+    if not nsD or d < nsD or (d == nsD and id < nsId) then nsZ, nsF, nsId, nsD = sz, Flags(t, sidx), id, d end
+  end
+  return true
+end
+function WG.NearestSurface(c, x, y, z, decoded)
+  local gx, gy = floor(x / c.cell), floor(y / c.cell)
+  -- (each answer read straight after the scan that made it: no pause between)
+  if NsScan(c, gx, gy, z, decoded) then return nsZ, nsF, nsId end
+  for r = 1, WG.NEAR_CELLS do
+    local bx, by, bd2
+    for di = -r, r do
+      for dj = -r, r do
+        if max(abs(di), abs(dj)) == r then
+          local key, ci = CellKey(c, gx + di, gy + dj)
+          local t = NsTile(c, key, decoded)
+          if t and Count(t, ci) > 0 then
+            local d2 = di * di + dj * dj
+            if not bd2 or d2 < bd2 then bx, by, bd2 = gx + di, gy + dj, d2 end
+          end
+        end
+      end
+    end
+    if bx then
+      if NsScan(c, bx, by, z, decoded) then return nsZ, nsF, nsId end
+      return nil
+    end
+  end
+  return nil
 end
 -- The water's surfaces (F_SWIM) a player the game says swims at (x, y) is on: the spot's own cell's (`all`, its
 -- surfaces when looked up already), else the nearest ring of cells within SWIM_NEAR_CELLS with any, nearest first; each
@@ -3276,9 +3377,9 @@ local function EdgeSamples(e, x0, y0, x1, y1)
 end
 -- A surface's height at (x, y), the nearest to z, and whether it's water.
 local function SurfaceNear(c, x, y, z)
-  local ss = WG.SurfacesAt(c, x, y, z)
-  if not ss[1] then return z, false end
-  return ss[1].z, IS_SWIM[ss[1].f] or false
+  local sz, sf = WG.NearestSurface(c, x, y, z)
+  if not sz then return z, false end
+  return sz, IS_SWIM[sf] or false
 end
 -- Points k0..k1 of the pulled way (pts flat, kinds, hs; a run of walking and road pieces) along a road near them, when
 -- cheaper: { i, j, pts = { { x, y, z, kind }, ... } }: the way leaves point i for the new points and comes back at

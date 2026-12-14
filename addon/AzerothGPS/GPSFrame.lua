@@ -596,17 +596,30 @@ G.MAX_SEGMENTS = 1500
 G.EDGE_SAMPLES = 48 -- samples across the view's half width, at least
 G.EDGE_SAMPLES_INSTANCE = 128 -- ... in a dungeon's map (its outline is the map: its halls are narrow)
 G.EDGE_MS = 2 -- ms of a frame spent working a new outline out (the old one stays meanwhile)
+G.EDGE_BREATHE = 16 -- (1.4.12) samples between looks at the clock, working an outline out
 local edgeCache, edgeJob = {}, nil
 function G.ClearEdges() edgeCache, edgeJob = {}, nil end -- (walls or wall erasers changed)
+-- The outline's work pauses when its share of the frame is spent (G.edgeStop, set by G.PumpEdges): a row a resume was
+-- 30-40 ms outdoors and 108 ms in a dungeon's map (its 128 samples), the borders after them 250 ms in one go on leaving
+-- a dungeon (1.4.12, the load hitches).
+-- (G.edgeStop, not a local: the file's main chunk is at Lua's 200 locals)
 local function EdgeWork(cont, g, P, step, x0, x1, y0, y1)
+  local function EdgeBreathe()
+    local clock, stop = debugprofilestop, G.edgeStop
+    if stop and clock and clock() >= stop then coroutine.yield() end
+  end
   local nx, ny = math.floor((x1 - x0) / step), math.floor((y1 - y0) / step)
   local blocked = {}
+  local every = G.EDGE_BREATHE
   for i = 0, nx - 1 do
     local row = {}
     local x = x0 + (i + 0.5) * step
-    for j = 0, ny - 1 do row[j] = P.At(cont, x, y0 + (j + 0.5) * step) == 2 end
+    for j = 0, ny - 1 do
+      row[j] = P.At(cont, x, y0 + (j + 0.5) * step) == 2
+      if j % every == every - 1 then EdgeBreathe() end
+    end
     blocked[i] = row
-    coroutine.yield()
+    EdgeBreathe()
   end
   local segs = {}
   local function line(ax, ay, bx, by)
@@ -625,6 +638,7 @@ local function EdgeWork(cont, g, P, step, x0, x1, y0, y1)
         run = nil
       end
     end
+    EdgeBreathe()
   end
   segs.fill, segs.step = fill, step
   -- borders across x (between rows i and i + 1), merged along y; then across y
@@ -640,6 +654,7 @@ local function EdgeWork(cont, g, P, step, x0, x1, y0, y1)
         run = nil
       end
     end
+    EdgeBreathe()
   end
   for j = 0, ny - 2 do
     local y = y0 + (j + 1) * step
@@ -652,6 +667,7 @@ local function EdgeWork(cont, g, P, step, x0, x1, y0, y1)
         run = nil
       end
     end
+    EdgeBreathe()
   end
   return segs
 end
@@ -703,6 +719,7 @@ function G.PumpEdges()
   -- (its share of the frame's total for every background job, Scheduler.lua)
   local Sched = clock and ns.Sched
   local ms = Sched and Sched.Grant("edges", G.EDGE_MS) or G.EDGE_MS
+  G.edgeStop = t0 and t0 + ms
   repeat
     local ok, res = coroutine.resume(edgeJob.co, (unpack or table.unpack)(edgeJob.args))
     if not ok then
@@ -1389,7 +1406,18 @@ end
 -- order: a route's first draw asked G.InteriorUnder for each of its pieces, each a look over every place of the
 -- continent, 12 ms of a frame in Stormwind on the slow client's clock (1.4.6).
 G.INTERIOR_BUCKET_YD = 200
-G.interiorBuckets = setmetatable({}, { __mode = "k" })
+-- (1.4.12, the load hitches) The second maps (the square's copy, the extra window, the center map) share the first's
+-- caches of the game's data (G.SharedMemo): the square's copy, drawn once hidden after the login, built them all again,
+-- most of its 14 ms first redraw on the slow client.
+function G.SharedMemo(name, make)
+  local real = G.clone and ns.realGPS
+  local t = real and real.sharedMemos and real.sharedMemos[name]
+  if not t then t = make() end
+  G.sharedMemos = G.sharedMemos or {}
+  G.sharedMemos[name] = t
+  return t
+end
+G.interiorBuckets = G.SharedMemo("interiorBuckets", function() return setmetatable({}, { __mode = "k" }) end)
 function G.InteriorBucket(list, x, y)
   local B = G.INTERIOR_BUCKET_YD
   local idx = G.interiorBuckets[list]
@@ -2162,6 +2190,25 @@ function G.InteriorOutline(quads, rings) -- (`rings`: nil G.OutlineRings', or a 
     end
   end
   return quads
+end
+-- (the map growing out of the square or back, the second map shown or put away: for G.TILES_KEEP_S after, the tiles
+-- laid last or the lay before (G.prevLaidTiles) are drawn again if laid for this very view: the same key, size, scale,
+-- turn and middle, however long ago and whatever was redrawn since. The expand key in Undercity laid the city's map out
+-- afresh on each press, both maps (4.7 ms each on the slow client's clock of a 31 ms frame with a route, #1409's head),
+-- though only between the same two views; Kooki3z 2026-12-13. G.TILES_KEEP_S 0: laid out again, as before)
+G.TILES_KEEP_S = 1
+function G.KeepTilesAWhile()
+  G.tilesKeepUntil = G.TILES_KEEP_S > 0 and GetTime() + (G.MINIMAP_TWEEN or 0) + G.TILES_KEEP_S or nil
+end
+function G.TilesForView(laidFor, cx, cy, rot, s, half)
+  for _, t in ipairs({ G.laidTiles or false, G.prevLaidTiles or false }) do
+    if t and t.laidSig == laidFor and t.quads and t.s == s and t.half == half and not t.drawn
+        and math.abs(t.rot - rot) < G.STILL_ROT and math.abs((cx - t.x) * s) < G.STILL_PX
+        and math.abs((cy - t.y) * s) < G.STILL_PX then
+      if t == G.laidTiles then t.at, t.version = GetTime(), G.drawVersion end
+      return t.quads
+    end
+  end
 end
 -- Whether tiles laid for `laidFor` (TilesKept's key) are kept while the view moves (the layer they're on slid instead):
 -- the land's and the zones' (laid out to 1.42 x the zoom round their center), and an inside map's or a cave's over the
@@ -3480,17 +3527,17 @@ end
 -- The usual way through a dungeon, drawn on its map: from its (first) way in, boss by boss in
 -- the usual order, along its roads. World points { x, y, ... }; worked out when first shown
 -- (again every 2 s while a terrain search it needs runs), then kept.
+do -- (its own block: the file's main chunk is at Lua's 200 locals)
 local suggested = {}
-function G.SuggestedPath(inst)
-  local wing = G.InstanceWing(inst) -- (a wing's: from its way in, its bosses)
-  local key = wing and (inst .. ":" .. wing) or inst
-  local c = suggested[key]
-  local now = GetTime and GetTime() or 0
-  if c and (c.done or now - c.at < 2) then return c.pts, c.zs, c.legs end
-  local info = ns.Instances and ns.Instances[inst]
+-- (1.4.12, entering a dungeon: the map's first redraw inside worked the way out in its frame, the dungeon's roads built
+-- (Router's BuildGraph) and a route to each boss, 200 ms on the slow client's clock in Ragefire Chasm. Now, in a frame of
+-- the game's, it's worked out in a background job (the Router's slices) and drawn when it lands; the old one, or none,
+-- meanwhile. SUGGESTED_LATER false: in the frame, as before.)
+G.SUGGESTED_LATER = true
+-- (the way through `inst` (wing `wing`, its way in `e`): world points, heights, legs, and whether a search is still out.
+-- `call(f, ...)`: how each route is asked (a pcall in a frame; plainly in a job, which may then pause)
+local function SuggestedWork(inst, wing, e, call)
   local R = ns.Router
-  local e = info and G.WingEntrance(inst, wing)
-  if not (e and R and R.Route) then return {} end
   local pts, zs, pending = {}, {}, false
   local legs = {} -- { { first point, last point, boss row }, ... }: the way to each boss in turn
   local x, y, z = e[4], e[5], e[6]
@@ -3499,7 +3546,7 @@ function G.SuggestedPath(inst)
     -- (from floor to floor: the heights say which, the stairs between them in the route; no
     -- spot, no stretch)
     local ok, r = false, nil
-    if b[3] then ok, r = pcall(R.Route, inst, x, y, b[3], b[4], { offroad = false, z = z, tz = b[5] }) end
+    if b[3] then ok, r = call(R.Route, inst, x, y, b[3], b[4], { offroad = false, z = z, tz = b[5] }) end
     if ok and r and r.pts then
       pending = pending or r.pending
       for i = 1, #r.pts - 1, 2 do
@@ -3510,8 +3557,38 @@ function G.SuggestedPath(inst)
     legs[#legs + 1] = { first, #pts / 2, b }
     if b[3] then x, y, z = b[3], b[4], b[5] end
   end
+  return pts, zs, legs, pending
+end
+local function Plain(f, ...) return true, f(...) end
+function G.SuggestedPath(inst)
+  local wing = G.InstanceWing(inst) -- (a wing's: from its way in, its bosses)
+  local key = wing and (inst .. ":" .. wing) or inst
+  local c = suggested[key]
+  local now = GetTime and GetTime() or 0
+  if c and (c.done or now - c.at < 2) then return c.pts, c.zs, c.legs end
+  local info = ns.Instances and ns.Instances[inst]
+  local R = ns.Router
+  local e = info and G.WingEntrance(inst, wing)
+  if not (e and R and R.Route) then return {} end
+  local co, isMain = coroutine.running()
+  if G.SUGGESTED_LATER and R.Background and R.WARM and not R.SYNC_WALKS and (co == nil or isMain) then
+    local was = c or { pts = {}, zs = {}, legs = {} }
+    was.at = now -- (asked again in 2 s at the soonest, as a search still out)
+    suggested[key] = was
+    R.Background("suggested:" .. tostring(key), function()
+      local pts, zs, legs, pending = SuggestedWork(inst, wing, e, Plain)
+      suggested[key] = { pts = pts, zs = zs, legs = legs, at = GetTime and GetTime() or 0, done = not pending }
+      return true
+    end, function()
+      if ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
+      if G.Redraw then pcall(G.Redraw) end
+    end, true)
+    return was.pts, was.zs, was.legs
+  end
+  local pts, zs, legs, pending = SuggestedWork(inst, wing, e, pcall)
   suggested[key] = { pts = pts, zs = zs, legs = legs, at = now, done = not pending }
   return pts, zs, legs
+end
 end
 
 -- The run so far in a dungeon: the first boss in the usual order still up (its index in
@@ -3650,12 +3727,14 @@ local LeaveOpened -- (below: right-click out of such a map)
 -- to 1.42 x the zoom, so a small pan is already covered; the user's 1.1.3 timings: placing the same tiles
 -- again was 3.5 ms a redraw on a 1054-wide map).
 local function Acquire(i)
-  local t = pool[i]
+  local L = G.quadLayer
+  local p = L and L.agpsPool or pool -- (each of the two tile layers its own: G.BeginBackLay)
+  local t = p[i]
   if not t then
-    t = (G.quadLayer or tileLayer):CreateTexture(nil, "ARTWORK")
+    t = (L or tileLayer):CreateTexture(nil, "ARTWORK")
     if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
     if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
-    pool[i] = t
+    p[i] = t
   end
   return t
 end
@@ -3766,8 +3845,115 @@ end
 
 -- `dRot` (the center map turning, G.TurnedTiles): `quads` are the ones it drew last (G.centerDrawn), each turned by
 -- that much more round the layer's middle, nothing laid out or cut again.
-local function DrawQuads(quads, dRot)
+-- (a fresh lay's tiles placed within G.QUAD_SLICE_MS a frame, in the game: the rest, hidden till then, on the frames
+-- after, in their order (the art first, the outline round it after). Undercity's map in the expanded window was 1,550
+-- (its art and the thin edge round it, G.InteriorOutline), placed in one frame by each of the two maps on the window's
+-- grow and shrink, a 70 ms frame on the slow client's clock: Kooki3z's StutterAlert, 2026-12-13, a hitch on each press
+-- of the expand key in Undercity. A turn's (`dRot`) all at once, as before: it never stops moving. The tests' way
+-- (Router.SYNC_WALKS): all at once. Item 1412-stutter)
+G.QUAD_SLICE_MS = 4
+G.STAGGER_MAPS = true -- (the two maps' full redraws in different frames: G.Update's caller)
+ns.mapDrawn = ns.mapDrawn or {} -- (which map redrew in full in which frame: the first map's table, the second's too)
+-- (a lay's next slice put off till after the redraw in a frame that may redraw: not the slice and a fresh lay both, on top
+-- of each other; a frame whose redraw is skipped after all places it then, G.PumpPutOff. false: before it, as before)
+G.PUMP_QUADS_AFTER = true
+function G.PumpPutOff() -- (the slice put off, G.PUMP_QUADS_AFTER: placed now, after the redraw or with it skipped)
+  if not G.quadsPumpWait then return end
+  G.quadsPumpWait = nil
+  local ok, err = pcall(G.PumpQuads)
+  if not ok then G.LogError("map tiles", err) end
+end
+G.QUAD_SLICE_CHECK = 24 -- (the clock looked at every this many tiles placed)
+function G.QuadSliced()
+  local R = ns.Router
+  return R and R.WARM and not R.SYNC_WALKS and debugprofilestop and true or false
+end
+-- (G.QUAD_SLICE_MS is one frame's for both maps' tiles, their lay worked out included: on the expand key the second map's
+-- lay and its first slice, the first map's slice and the second's pending one all landed in one frame, 31 ms on the slow
+-- client's clock with a route, #1409's head. The frame's share left, ms; G.TileSpent counts what was used)
+function G.TileBudgetLeft()
+  local md, fno = ns.mapDrawn, ns.PerfFrameNo and ns.PerfFrameNo()
+  if not fno then return G.QUAD_SLICE_MS end
+  if md.tileFrame ~= fno then md.tileFrame, md.tileMs = fno, 0 end
+  return G.QUAD_SLICE_MS - md.tileMs
+end
+function G.TileSpent(ms)
+  G.TileBudgetLeft() -- (this frame's count, begun if it wasn't)
+  local md = ns.mapDrawn
+  md.tileMs = (md.tileMs or 0) + ms
+end
+-- Draws `quads` (G.quadLayer's tiles) from the `from`th on (those before it placed by the slice before: G.PumpQuads);
+-- true when all are placed, false when some wait for the next frame (sliced).
+-- (a sliced lay is placed on the second tile layer, hidden, the tiles shown as they were on the first till it's all
+-- placed: then the two swap, G.FinishBackLay. Placed on the one shown, hidden till their turn, the ground round
+-- Undercity went black for 2-3 frames on each grow and shrink and every few steps walked, the city's art alone on
+-- black: Kooki3z's video 2026-12-13 20:29. G.QUAD_DOUBLE false: on the one shown, as #1409 first did)
+G.QUAD_DOUBLE = true
+-- (`floorSig`: the new lay's floor, laidTiles.floor: its laidSig but for an inside one's room. The one shown is kept only for the same one: another floor or place, its tiles
+-- are never shown over the new lay, Kooki3z's first frame of the grow there was the floor below's)
+function G.BeginBackLay(floorSig)
+  local A, B = G.quadLayer, G.quadLayerB
+  if not (G.QUAD_DOUBLE and A and B) then return end
+  if G.quadLayerOld then -- (a lay on it already: on into the same one, the old one dropped for another floor)
+    if not (G.oldLaid and G.oldLaid.floor == floorSig) then G.FinishBackLay() end
+    return
+  end
+  if (A.agpsUsed or 0) == 0 or not A:IsShown() then return end -- (nothing shown: straight onto it)
+  local lt, v = G.laidTiles, G.nextLayView
+  if not (floorSig and lt and lt.floor == floorSig) then return end
+  -- (laid again for the same view, standing still (TILE_REFRESH): on the one shown, its tiles placed identically
+  -- left as they are; on the hidden one every tile was placed again, 0.35 ms a frame standing in Undercity)
+  if v and lt.s == v.s and lt.half == v.half and math.abs(lt.rot - v.rot) < G.STILL_ROT
+      and math.abs((v.x - lt.x) * v.s) < G.STILL_PX and math.abs((v.y - lt.y) * v.s) < G.STILL_PX then
+    return
+  end
+  G.quadLayerOld, G.oldLaid = A, G.laidTiles
+  G.quadLayer, G.quadLayerB = B, A
+  B:Hide()
+  B:SetScale(1)
+  B.agpsK = nil
+  B:SetAlpha(G.quadAlpha or 1)
+end
+function G.FinishBackLay()
+  local old = G.quadLayerOld
+  G.quadLayerOld, G.oldLaid = nil, nil
+  if G.quadLayer then G.quadLayer:Show() end
+  if old then
+    old:Hide()
+    old:SetScale(1)
+    old.agpsK = nil
+  end
+end
+-- The layer being swapped out (G.BeginBackLay), still shown: where the view now has its lay's middle, scaled from its
+-- scale to the view's (the window grown or shrunk meanwhile).
+function G.PlaceOldLayer(cx, cy, s, rot)
+  local L, o = G.quadLayerOld, G.oldLaid
+  if not (L and o and o.s and o.s > 0 and o.x) then return end
+  local k = s / o.s
+  local dx, dy = Geo.ScreenOffset(cx, cy, o.x, o.y)
+  dx, dy = Geo.Rotate(dx * s, dy * s, rot)
+  if L.agpsK ~= k then
+    L:SetScale(k)
+    L.agpsK = k
+  end
+  L:SetPoint("CENTER", canvas, "CENTER", dx / k, dy / k)
+end
+local function DrawQuads(quads, dRot, from)
+  if not from then
+    if not dRot and not G.center and G.QuadSliced() then G.BeginBackLay(G.nextLaySig)
+    elseif G.quadLayerOld then G.FinishBackLay() end -- (placed whole now: on the one shown)
+  end
   local parent = G.quadLayer or canvas
+  local laid = quads -- (as laid, for the next slice: the center map's walkable cut below is made from it again)
+  -- (not the center map's: its tiles are cut to the walkable ground from the lay each draw, CenterWalkableQuads, so a
+  -- slice resumed there cut them all again; it has its own budget, CenterMap.lua)
+  local slice = not dRot and not G.center and G.QuadSliced()
+  local t0 = slice and debugprofilestop()
+  local budget = slice and G.TileBudgetLeft()
+  local placed, over = 0, false
+  local resume
+  if slice and budget <= 0 then over, resume = true, from or 1 end -- (the frame's share used: all on the next frames)
+  local overPool = G.quadLayer and G.quadLayer.agpsPool or pool -- (Acquire's)
   -- (the center map: no ground art unless asked for (Kooki3z: "if going into an interior it should do the raise the roof
   -- effect like our minimap does")
   -- (with it, in a building or cave its inside map as the GPS map's, the roof raised; only with the art: Kooki3z, "raise
@@ -3781,72 +3967,118 @@ local function DrawQuads(quads, dRot)
   if G.center then G.centerDrawn = quads end
   local dc, ds = 1, 0
   if dRot then dc, ds = math.cos(dRot), math.sin(dRot) end
-  for i, q in ipairs(quads) do
-    local t = Acquire(i)
-    if q.color then -- (the edge blend's masks under the tiles: G.LayoutMinimap)
-      if t.fid ~= "color" then
-        t:SetColorTexture(q.color[1], q.color[2], q.color[3], 1)
-        t.fid = "color"
+  for i = from or 1, #quads do
+    local q = quads[i]
+    if over and G.quadLayerOld then break end -- (on the hidden layer: the rest placed before it's shown)
+    -- (past this frame's slice a texture isn't made only to be hidden: none yet is none shown; it's made when its turn
+    -- comes. Ironforge's first lay on a layer made all its ~900 in its first slice's frame, 19.7 ms on the slow client)
+    local t
+    if over then t = overPool[i] else t = Acquire(i) end
+    if over then
+      -- (past this frame's slice: one placed already as it is now stays; else hidden till its turn)
+      if t and t.qShown and not (t.qx == q[2] and t.qy == q[3] and t.qp == parent and t.qw == q[4] and t.qh == q[5]
+          and t.fid == (q.color and "color" or q[1]) and t.u0 == q[7] and t.u1 == q[8] and t.v0 == q[9]
+          and t.v1 == q[10] and t.qr == q[6] * G.rotSign) then
+        t:Hide()
+        t.qShown = nil
       end
-    elseif t.fid ~= q[1] then
-      t:SetTexture(q[1])
-      t.fid = q[1]
-      t.u0, t.qr = nil, nil -- (a new file: its crop and turn set again)
-    end
-    if q.grad then -- (its feathers: G.EdgeFeathers)
-      G.SetAlphaGradient(t, q.grad)
-      t.grad = true
-    elseif q.tint then -- (an interior's dark ground: G.InteriorGround)
-      local c = q.tint
-      if t.grad ~= "tint" or t.tr ~= c[1] or t.tg ~= c[2] or t.tb ~= c[3] or t.ta ~= c[4] then
-        t:SetVertexColor(c[1], c[2], c[3], c[4])
-        t.tr, t.tg, t.tb, t.ta = c[1], c[2], c[3], c[4]
+    else
+      if q.color then -- (the edge blend's masks under the tiles: G.LayoutMinimap)
+        if t.fid ~= "color" then
+          t:SetColorTexture(q.color[1], q.color[2], q.color[3], 1)
+          t.fid = "color"
+        end
+      elseif t.fid ~= q[1] then
+        t:SetTexture(q[1])
+        t.fid = q[1]
+        t.u0, t.qr = nil, nil -- (a new file: its crop and turn set again)
       end
-      t.grad = "tint"
-    elseif t.grad then
-      t:SetVertexColor(1, 1, 1, 1)
-      t.grad = nil
-    end
-    if q.grad then t.tr = nil end -- (a gradient's colors: the tint set again after one)
-    -- (each of a tile's values set only when it changed: a turn lays the same tiles again at another angle, their sizes,
-    -- crops and layers as they were; the center map turning with the player, issue: "center map causes major fps drop")
-    local qx, qy = q[2], q[3]
-    if dRot then qx, qy = qx * dc - qy * ds, qx * ds + qy * dc end -- (Geo.Rotate's)
-    if t.qx ~= qx or t.qy ~= qy or t.qp ~= parent then
-      if t.qp ~= parent then t:ClearAllPoints() end -- (one point only, CENTER: set again, it replaces itself)
-      t:SetPoint("CENTER", parent, "CENTER", qx, qy)
-      t.qx, t.qy, t.qp = qx, qy, parent
-    end
-    if t.qw ~= q[4] or t.qh ~= q[5] then
-      t:SetSize(q[4], q[5])
-      t.qw, t.qh = q[4], q[5]
-    end
-    if t.u0 ~= q[7] or t.u1 ~= q[8] or t.v0 ~= q[9] or t.v1 ~= q[10] then
-      t:SetTexCoord(q[7], q[8], q[9], q[10])
-      t.u0, t.u1, t.v0, t.v1 = q[7], q[8], q[9], q[10]
-    end
-    local r = (q[6] + (dRot or 0)) * G.rotSign
-    if t.qr ~= r then
-      t:SetRotation(r)
-      t.qr = r
-    end
-    local layer = q.layer or "ARTWORK"
-    if t.ql ~= layer or t.qs ~= q[11] then
-      t:SetDrawLayer(layer, q[11])
-      t.ql, t.qs = layer, q[11]
-    end
-    if q.mask or t.agpsMaskOn then G.SetQuadMask(t, q.mask, parent, q) end
-    if cmask and t.agpsCenterMask ~= cmask then G.CenterMaskOn(t, cmask) end -- (the center map: its art faded to its edge)
-    if not t.qShown then
-      t:Show()
-      t.qShown = true
+      if q.grad then -- (its feathers: G.EdgeFeathers)
+        G.SetAlphaGradient(t, q.grad)
+        t.grad = true
+      elseif q.tint then -- (an interior's dark ground: G.InteriorGround)
+        local c = q.tint
+        if t.grad ~= "tint" or t.tr ~= c[1] or t.tg ~= c[2] or t.tb ~= c[3] or t.ta ~= c[4] then
+          t:SetVertexColor(c[1], c[2], c[3], c[4])
+          t.tr, t.tg, t.tb, t.ta = c[1], c[2], c[3], c[4]
+        end
+        t.grad = "tint"
+      elseif t.grad then
+        t:SetVertexColor(1, 1, 1, 1)
+        t.grad = nil
+      end
+      if q.grad then t.tr = nil end -- (a gradient's colors: the tint set again after one)
+      -- (each of a tile's values set only when it changed: a turn lays the same tiles again at another angle, their sizes,
+      -- crops and layers as they were; the center map turning with the player, issue: "center map causes major fps drop")
+      local qx, qy = q[2], q[3]
+      if dRot then qx, qy = qx * dc - qy * ds, qx * ds + qy * dc end -- (Geo.Rotate's)
+      if t.qx ~= qx or t.qy ~= qy or t.qp ~= parent then
+        if t.qp ~= parent then t:ClearAllPoints() end -- (one point only, CENTER: set again, it replaces itself)
+        t:SetPoint("CENTER", parent, "CENTER", qx, qy)
+        t.qx, t.qy, t.qp = qx, qy, parent
+      end
+      if t.qw ~= q[4] or t.qh ~= q[5] then
+        t:SetSize(q[4], q[5])
+        t.qw, t.qh = q[4], q[5]
+      end
+      if t.u0 ~= q[7] or t.u1 ~= q[8] or t.v0 ~= q[9] or t.v1 ~= q[10] then
+        t:SetTexCoord(q[7], q[8], q[9], q[10])
+        t.u0, t.u1, t.v0, t.v1 = q[7], q[8], q[9], q[10]
+      end
+      local r = (q[6] + (dRot or 0)) * G.rotSign
+      if t.qr ~= r then
+        t:SetRotation(r)
+        t.qr = r
+      end
+      local layer = q.layer or "ARTWORK"
+      if t.ql ~= layer or t.qs ~= q[11] then
+        t:SetDrawLayer(layer, q[11])
+        t.ql, t.qs = layer, q[11]
+      end
+      if q.mask or t.agpsMaskOn then G.SetQuadMask(t, q.mask, parent, q) end
+      if cmask and t.agpsCenterMask ~= cmask then G.CenterMaskOn(t, cmask) end -- (the center map: its art faded to its edge)
+      if not t.qShown then
+        t:Show()
+        t.qShown = true
+      end
+      if slice then
+        placed = placed + 1
+        if placed % G.QUAD_SLICE_CHECK == 0 and debugprofilestop() - t0 > budget then over, resume = true, i + 1 end
+      end
     end
   end
-  for i = #quads + 1, poolUsed do
-    pool[i]:Hide()
-    pool[i].qShown = nil
+  local L = G.quadLayer
+  local lp = L and L.agpsPool or pool
+  for i = #quads + 1, L and L.agpsUsed or poolUsed do
+    local t = lp[i] -- (nil: a pass on the hidden layer stopped before it was made)
+    if t then
+      t:Hide()
+      t.qShown = nil
+    end
   end
   poolUsed = #quads
+  if L then L.agpsUsed = #quads end
+  if slice then G.TileSpent(debugprofilestop() - t0) end
+  if not over and G.quadLayerOld then G.FinishBackLay() end
+  if over then
+    G.quadsPending, G.quadsPendingFrom = laid, resume -- (the rest on the next frame: G.PumpQuads)
+  else
+    G.quadsPending = nil -- (all placed; or another lay's, put away)
+  end
+  return not over
+end
+-- The next slice of a fresh lay's tiles (DrawQuads sliced), from the map's OnUpdate each frame: the tiles laid last
+-- (G.laidTiles) still to place, on from where the last slice stopped; no redraw of the rest of the map for it.
+function G.PumpQuads()
+  local p, lt = G.quadsPending, G.laidTiles
+  if not p then return end
+  if not (lt and lt.quads == p) or G.turnedTiles then -- (laid again since: theirs)
+    G.quadsPending = nil
+    if G.quadLayerOld then G.FinishBackLay() end
+    return
+  end
+  if G.TileBudgetLeft() <= 0 then return end -- (the frame's share used by the other map: the next frame)
+  DrawQuads(p, nil, G.quadsPendingFrom)
 end
 
 -- Line records for the current redraw, reused from frame to frame (no garbage):
@@ -3873,8 +4105,88 @@ local function AddSeg(ax, ay, bx, by, c, w, a, keep, dotted, sub)
     sg[11], sg[12] = false, nil
   end
   sg[13] = false
+  sg[14] = false -- (the route's own, G.Update's route block: kept for the next redraw, G.KeepRouteLines)
+  -- (a route stretch's lines being kept, G.KeepStretch: in the view's ground yards, to be placed again next redraw)
+  local kr = G.keepRec
+  if kr then
+    local v = G.keepView
+    local c, sn, sc, vx, vy = v[1], v[2], v[3], v[4], v[5]
+    local n = kr.n + 1
+    kr.n = n
+    kr[n] = { vx + (-ax * sn + ay * c) / sc, vy - (ax * c + ay * sn) / sc, vx + (-bx * sn + by * c) / sc,
+      vy - (bx * c + by * sn) / sc, sg[5], sg[6], sg[7], sg[8], sg[9], sg[10], sg[11], sg[12] }
+  end
+end
+-- A kept route line `q` (G.keepRec's) placed again, its ends (ax, ay)-(bx, by) on the screen now.
+function G.KeptSeg(ax, ay, bx, by, q)
+  segN = segN + 1
+  local sg = segPool[segN]
+  if not sg then
+    sg = {}
+    segPool[segN] = sg
+  end
+  sg[1], sg[2], sg[3], sg[4], sg[5], sg[6], sg[7], sg[8], sg[9] = ax, ay, bx, by, q[5], q[6], q[7], q[8], q[9]
+  sg[10], sg[11], sg[12], sg[13], sg[14] = q[10], q[11], q[12], false, false
 end
 function G.DrawnSegs() return segPool, segN end -- (the tests: the last redraw's lines)
+-- The map grown out of the minimap's square or shrunk back (G.SetMinimapExpanded): the route's lines as they were drawn
+-- just before, moved and scaled onto the new view in the redraw that follows, instead of worked out again piece by piece
+-- in that frame; worked out for real in the redraw after (a frame or two on). The grow's frame lays the map's art out
+-- again at the new scale, and the square's second map shows for the first time (G.SquareKeptOut): with a route, each
+-- built its line too, 5-8 ms of each of those frames on the slow client's clock (Undercity, Kooki3z: a stutter on each
+-- expand or collapse, 1.4.12). The window's new edges show only the lines that were in the square till then, for those
+-- frames. G.keepRoute false: worked out at once, as before.
+G.keepRoute = true
+G.KEEP_ROUTE_SECS = 0.5 -- (kept no longer than this: a redraw that late works the line out)
+function G.KeepRouteLines()
+  if not (G.keepRoute and G.markView and ns.Nav and ns.Nav.route) or G.clone then return end
+  local mv, recs = G.markView, {}
+  for i = 1, segN do
+    local sg = segPool[i]
+    if sg[14] then
+      local r = {}
+      for k = 1, 13 do r[k] = sg[k] end
+      recs[#recs + 1] = r
+    end
+  end
+  ns.routeKeep = { recs = recs, x = mv.x, y = mv.y, s = mv.s, rot = mv.rot, cont = G.shownCont, route = ns.Nav.route,
+    version = ns.Nav.Version(), at = GetTime(), used = {} }
+end
+-- The kept lines put in this redraw's (moved round (cx, cy), at scale `s`, turned `rot`), once for this map (the first
+-- map, or the square's second); false when there are none for it (another route, view or time): the line worked out.
+function G.AddKeptRoute(route, viewCont, cx, cy, s, rot)
+  local k = ns.routeKeep
+  if not (k and G.keepRoute and (G.square or not G.clone) and not k.used[G] and k.route == route and k.cont == viewCont
+      and k.version == ns.Nav.Version() and GetTime() - k.at <= G.KEEP_ROUTE_SECS and k.s and k.s > 0) then
+    return false
+  end
+  k.used[G] = true
+  -- (screen units round the old middle to the new: x' = A x + b, A the turn and scale between, b where the old middle is now)
+  local f = s / k.s
+  local ux, uy = Geo.Rotate(1, 0, -k.rot)
+  local a11, a21 = Geo.Rotate(ux * f, uy * f, rot)
+  local vx, vy = Geo.Rotate(0, 1, -k.rot)
+  local a12, a22 = Geo.Rotate(vx * f, vy * f, rot)
+  local ex, ey = Geo.ScreenOffset(cx, cy, k.x, k.y)
+  local bx, by = Geo.Rotate(ex * s, ey * s, rot)
+  for _, r in ipairs(k.recs) do
+    segN = segN + 1
+    local sg = segPool[segN]
+    if not sg then
+      sg = {}
+      segPool[segN] = sg
+    end
+    local x1, y1, x2, y2 = r[1], r[2], r[3], r[4]
+    sg[1], sg[2] = a11 * x1 + a12 * y1 + bx, a21 * x1 + a22 * y1 + by
+    sg[3], sg[4] = a11 * x2 + a12 * y2 + bx, a21 * x2 + a22 * y2 + by
+    for j = 5, 11 do sg[j] = r[j] end
+    sg[12] = r[12] and r[12] * f or nil -- (the dashes' units along: scaled alike)
+    sg[13], sg[14] = r[13], false
+  end
+  -- (the line worked out for real at this map's next redraw, at its own rate: not forced into the next frame, where the
+  -- other map's first redraw or the art's rest may be)
+  return true
+end
 -- The map's own, for the map editor (the dev addon's, through AzerothGPS_Extend; never shipped): the view drawn last,
 -- the file's grouped locals, the layers and frames it draws on and reads, the left-drag in progress, a redraw on the next
 -- frame, and a line on the map (AddSeg, during a redraw).
@@ -4745,23 +5057,99 @@ function G.RouteChunks(part, view)
   byView[view] = ch
   return ch
 end
+-- (a followed route's first part, trimmed to the player every Nav.TRIM_MOVED_YD walked: a new part each time, its points
+-- after the first the whole part's, Nav.trimmedOf. Cut into chunks afresh, every point of its walk was taken to the view's
+-- coordinates again a few times a second, 0.3-0.7 ms of each redraw walking a long route on the slow client's clock, more
+-- the longer the walk. Now its pieces after the first are read from the whole part's chunks, kept; its first, from the
+-- player, on its own. The pieces near the view are the same, given as the trimmed part's own (`part`, `i`, its yards
+-- along). G.trimChunks: false, cut afresh as before. 1.4.12)
+G.trimChunks = true
+G.trimCache = setmetatable({}, { __mode = "k" }) -- [trimmed part] = { [view] = G.TrimmedChunks' or false }
+-- The trimmed part's own: its first point in the view's coordinates, its first piece's length, the whole part's yards
+-- to its second point; nil where it can't be read from the whole part's.
+function G.TrimmedChunks(part, view)
+  local tr = G.trimChunks and ns.Nav and ns.Nav.trimmedOf and ns.Nav.trimmedOf[part]
+  local full, off = tr and tr[1], tr and tr[2]
+  if not (full and full.pts and part.pts and full.cont == part.cont and #full.pts - #part.pts == 2 * off) then return nil end
+  local byView = G.trimCache[part]
+  if not byView then
+    byView = {}
+    G.trimCache[part] = byView
+  end
+  local tc = byView[view]
+  if tc ~= nil then return tc or nil end
+  tc = false
+  local fch = G.RouteChunks(full, view)
+  local k0 = off + 2 -- (the whole part's point that is this one's second)
+  local qx, qy = Geo.ToContinent(part.cont, part.pts[1], part.pts[2], view)
+  if qx and k0 <= #fch.xs then
+    local xs, ys = fch.xs, fch.ys
+    local base
+    for _, c in ipairs(fch.list) do
+      if c[1] <= k0 and k0 <= c[2] then
+        base = c[7]
+        for j = c[1], k0 - 1 do base = base + math.sqrt((xs[j + 1] - xs[j]) ^ 2 + (ys[j + 1] - ys[j]) ^ 2) end
+        break
+      end
+    end
+    if base then
+      tc = { full = fch, k0 = k0, off = off, qx = qx, qy = qy, base = base,
+        d1 = math.sqrt((xs[k0] - qx) ^ 2 + (ys[k0] - qy) ^ 2) }
+    end
+  end
+  byView[view] = tc
+  return tc or nil
+end
+-- G.EachSegmentNear's for a trimmed part (G.TrimmedChunks' `tc`); returns its yards.
+function G.TrimmedNear(part, tc, x, y, radius, fn, before)
+  local fch = tc.full
+  local xs, ys, kinds, fz = fch.xs, fch.ys, part.kinds, part.fz
+  local k0, off, d1 = tc.k0, tc.off, tc.d1
+  local x0, y0, x1, y1 = x - radius, y - radius, x + radius, y + radius
+  local qx, qy, ex, ey = tc.qx, tc.qy, xs[k0], ys[k0]
+  if math.max(qx, ex) >= x0 and math.min(qx, ex) <= x1 and math.max(qy, ey) >= y0 and math.min(qy, ey) <= y1 then
+    G.segsSeen = G.segsSeen + 1
+    fn(qx, qy, ex, ey, kinds[1], part.stop, part.cont, before, fz and fz[1] or nil, fz and fz[2] or nil, part, 1)
+  end
+  local shift = before + d1 - tc.base -- (the whole part's yards along, as this one's)
+  for _, c in ipairs(fch.list) do
+    if c[2] > k0 and c[4] >= x0 and c[3] <= x1 and c[6] >= y0 and c[5] <= y1 then
+      local j0, along = c[1], c[7]
+      if j0 < k0 then j0, along = k0, tc.base end
+      along = along + shift
+      for j = j0, c[2] - 1 do
+        local i = j - off
+        local ax, ay, bx, by = xs[j], ys[j], xs[j + 1], ys[j + 1]
+        G.segsSeen = G.segsSeen + 1
+        fn(ax, ay, bx, by, kinds[i], part.stop, part.cont, along, fz and fz[i] or nil, fz and fz[i + 1] or nil, part, i)
+        along = along + math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+      end
+    end
+  end
+  return d1 + fch.total - tc.base
+end
 function G.EachSegmentNear(route, view, x, y, radius, fn)
   local before = 0 -- (the yards of the parts before this one)
   for _, part in ipairs(route.parts or {}) do
-    local ch = G.RouteChunks(part, view)
-    local xs, ys, kinds, fz = ch.xs, ch.ys, part.kinds, part.fz -- (fz: each point's floor, a building's or a capital's)
-    for _, c in ipairs(ch.list) do
-      if c[4] >= x - radius and c[3] <= x + radius and c[6] >= y - radius and c[5] <= y + radius then
-        local along = before + c[7]
-        for i = c[1], c[2] - 1 do
-          local x1, y1, x2, y2 = xs[i], ys[i], xs[i + 1], ys[i + 1]
-          G.segsSeen = G.segsSeen + 1
-          fn(x1, y1, x2, y2, kinds[i], part.stop, part.cont, along, fz and fz[i] or nil, fz and fz[i + 1] or nil, part, i)
-          along = along + math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+    local tc = G.TrimmedChunks(part, view)
+    if tc then
+      before = before + G.TrimmedNear(part, tc, x, y, radius, fn, before)
+    else
+      local ch = G.RouteChunks(part, view)
+      local xs, ys, kinds, fz = ch.xs, ch.ys, part.kinds, part.fz -- (fz: each point's floor, a building's or a capital's)
+      for _, c in ipairs(ch.list) do
+        if c[4] >= x - radius and c[3] <= x + radius and c[6] >= y - radius and c[5] <= y + radius then
+          local along = before + c[7]
+          for i = c[1], c[2] - 1 do
+            local x1, y1, x2, y2 = xs[i], ys[i], xs[i + 1], ys[i + 1]
+            G.segsSeen = G.segsSeen + 1
+            fn(x1, y1, x2, y2, kinds[i], part.stop, part.cont, along, fz and fz[i] or nil, fz and fz[i + 1] or nil, part, i)
+            along = along + math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+          end
         end
       end
+      before = before + ch.total
     end
-    before = before + ch.total
   end
 end
 -- The route shaded by its slope (Kooki3z 2026-11-20: "since we have height indication now, can we use shades of
@@ -4788,6 +5176,26 @@ G.SLOPE_KINDS = { [0] = true, [1] = true, [3] = true } -- (road, off-road, a lat
 G.slopeCache = setmetatable({}, { __mode = "k" }) -- [part.pts] = { cont, zs, fz, n, cum, lv = { [i] = level } }
 G.slopeColors = setmetatable({}, { __mode = "k" }) -- [base color] = { [level] = shaded color }
 G.slopeSamples = 0
+-- A new route's look-ups in the map's redraws (its stretches' slopes here, its height profile: MapExtras' MX.Profile):
+-- within G.ROUTE_LOOK_MS of a redraw (the Scheduler's "looks" job, under its total a frame), the rest on the next
+-- redraws, the stretches not looked at yet drawn plain meanwhile. They were all done in the frame the route landed in,
+-- with the flight masters by it (Nav.LearnOnRoute): 40-56 ms on the slow client's clock under every Performance preset
+-- (the knobs lane's lead, #1393, 1.4.12). The tests' way (Router.SYNC_WALKS): all at once, as before.
+G.ROUTE_LOOK_MS = 2
+if ns.Sched and ns.Sched.Register then ns.Sched.Register("looks", 2.5, G.ROUTE_LOOK_MS) end
+function G.LooksSliced()
+  local R = ns.Router
+  return R and R.WARM and not R.SYNC_WALKS and debugprofilestop and true or false
+end
+-- Whether a look may run now (this redraw's slice not spent; outside a redraw always); not: one is left for the next.
+function G.LookRoom()
+  if not G.lookBudget or G.lookUsed < G.lookBudget then return true end
+  G.looksLeft = true
+  return false
+end
+function G.LookSpent(ms)
+  if G.lookBudget then G.lookUsed = G.lookUsed + ms end
+end
 function G.SlopeShadeOn()
   return S().routeSlopeShade ~= false
 end
@@ -4851,6 +5259,8 @@ function G.SlopeLevel(part, i)
   local e = G.SlopeEntry(part)
   local v = e.lv[i]
   if v then return v end
+  if not G.LookRoom() then return 0 end -- (plain till a redraw with room: G.ROUTE_LOOK_MS)
+  local t0 = G.lookBudget and debugprofilestop()
   v = 0
   local cum = e.cum
   if i >= 1 and cum[i + 1] then
@@ -4872,6 +5282,7 @@ function G.SlopeLevel(part, i)
     end
   end
   e.lv[i] = v
+  if t0 then G.LookSpent(debugprofilestop() - t0) end
   return v
 end
 -- Stretch `i` of `route`'s `part`: its shade. The first part as followed (Nav trims it to the player each step, new
@@ -4898,6 +5309,64 @@ function G.RouteTrimYards(route)
   local c = G.SlopeEntry(full).cum[2 + off]
   if not c then return 0 end
   return c - math.sqrt((p[3] - p[1]) ^ 2 + (p[4] - p[2]) ^ 2)
+end
+-- A followed route's first part (Nav trims it to the player each step) and the whole first part it was cut from, with
+-- how many pieces were cut: its piece i > 1 is the whole part's i + off (G.RouteSlopeLevel's, G.FloorFade's,
+-- InsideFade's and Nav's own lookups, done once a redraw). Nil for any other route.
+G.trimMap = true -- (off: each look looks it up itself, as before; the tests)
+-- Walking, each redraw drew every stretch of the route near the view again, though only the view moved: each one's
+-- looks (its floor's, its side's, its slope's, the guards' and the swims') worked out again, and its lines. Now a
+-- stretch's lines are kept in the ground's yards (AddSeg, G.keepRec) and placed again on the screen next redraw, where
+-- nothing they're drawn by changed: the same route, zoom, level shown, stops (where they are, their floors), looks and
+-- colors, sketch fade, the player's side of an entrance (InsideFade) and the other faction's side (G.KeepRouteSet's
+-- key; any change: all drawn afresh), and the stretch's floor key (its own). A swim's waves, a jump's coil and lines
+-- dashed one by one aren't kept (drawn by the screen and its edge), nor the followed first part's cut stretch, nor a
+-- rainbow's (by its yards along, which move as the player walks). Turning the map moves them as they are. All drawn
+-- afresh at least every KEEP_ROUTE_LINES_SECS besides. `/agps debug lines` (G.lineKeep false): never kept.
+G.lineKeep = true
+G.KEEP_ROUTE_LINES_SECS = 2
+G.keepView = { 1, 0, 1, 0, 0 } -- (the redraw's turn's cosine and sine, its scale, its middle: AddSeg's ground yards)
+G.keptStretches = 0 -- (stretches placed again from kept lines: the tests)
+G.routeKeep = nil -- { key, at, [part] = { [i] = kept lines } }
+-- The kept lines' table for this redraw (`route` drawn at scale `s` in `viewCont`, `shown` the level shown, `multi`
+-- several stops, `questing`, `givenUp`, `look` the route's look), emptied when anything it's drawn by changed; nil with
+-- G.lineKeep off.
+function G.KeepRouteSet(route, s, viewCont, shown, multi, questing, givenUp, look)
+  if not G.lineKeep then
+    G.routeKeep = nil
+    return nil
+  end
+  local N, IF = ns.Nav, ns.InsideFade
+  local stops = N.stops or {}
+  local parts = { tostring(route), route.version or "", s, viewCont or "", shown or "", multi and 1 or 0,
+    questing and 1 or 0, givenUp and 1 or 0, G.routeFade or 1, tostring(look), tostring(IF and IF.side),
+    IF and IF.gen or 0, tostring(N.EnemySide and N.EnemySide()), N.RouteColorMode(), N.RouteAllStops() and 1 or 0,
+    G.SlopeShadeOn() and 1 or 0, G.WalksSolid() and 1 or 0, G.dashTexture and 1 or 0, #stops,
+    tostring(N.SwimSpans), tostring(N.HostileSpans), tostring(G.SlopeColor) } -- (the looks' own, swapped by a test)
+  -- (a stop's floor only once it's been worked out (Nav.StopFloorOf, d.floor): working out every stop's here, a farming
+  -- loop's ~1,500 at once, was 0.9M instructions in one frame; the redraw that first works one out changes the key)
+  for k = 1, #stops do
+    local d = stops[k]
+    parts[#parts + 1] = tostring(d) .. ":" .. tostring(d.x) .. ":" .. tostring(d.y) .. ":" .. tostring(d.cont) .. ":"
+      .. tostring(d.icon) .. ":" .. tostring(d.corpse) .. ":" .. tostring(d.floor ~= nil and N.StopFloor(d) or false)
+  end
+  local key = table.concat(parts, "|")
+  local now = GetTime()
+  local k = G.routeKeep
+  if not k or k.key ~= key or now - k.at > G.KEEP_ROUTE_LINES_SECS or now < k.at then
+    k = setmetatable({ key = key, at = now }, { __mode = "k" })
+    G.routeKeep = k
+  end
+  return k
+end
+function G.TrimMap(route)
+  if not G.trimMap then return nil end
+  local full = route and route.fullFirst
+  local part = route and route.parts and route.parts[1]
+  if not (full and part and full ~= part and full.pts and part.pts and full.cont == part.cont) then return nil end
+  local off = (route.followIdx or 1) - 1
+  if #full.pts - #part.pts ~= 2 * off then return nil end
+  return part, full, off
 end
 -- `col` (a color index or { r, g, b }) for stretch `i` of `route`'s `part`, of `kind`: shaded by its slope.
 function G.SlopeColor(route, part, i, kind, col)
@@ -5132,6 +5601,7 @@ function G.MergeSegs(pool, n, ppu)
     local o = pool[out]
     if o ~= s then
       for k = 5, 12 do o[k] = s[k] end
+      o[14] = s[14]
       o[1], o[2] = x1, y1
     end
     o[3], o[4] = x2, y2
@@ -5283,7 +5753,9 @@ G.eliteStrips, G.eliteStripN = {}, 0
 G.avRowL, G.avRowR = {}, {} -- (by row: the left ends, the right ends; reused)
 -- `clipR` (the round center map's radius): only what's inside that circle (nothing past it is seen), circles and
 -- spans wholly outside it left out.
-function G.AvoidedRows(circles, row, lim, out, clipR, phase)
+-- (`pause`: called with a count now and then, a background job's pause (G.PrelayAvoided); `scratchL`, `scratchR`: its
+-- own rows' lists instead of G.avRowL, G.avRowR, which a redraw meanwhile uses)
+function G.AvoidedRows(circles, row, lim, out, clipR, phase, pause, scratchL, scratchR)
   local spare = out
   out = out or {}
   local nOut = 0
@@ -5313,21 +5785,30 @@ function G.AvoidedRows(circles, row, lim, out, clipR, phase)
   y1 = math.min(y1, lim)
   if y1 <= y0 then return Done() end
   local n = math.ceil((y1 - y0) / row - 0.5)
-  local byL, byR, cnt = G.avRowL, G.avRowR, {} -- (cnt[k]: row k's spans this call)
+  local byL, byR, cnt = scratchL or G.avRowL, scratchR or G.avRowR, {} -- (cnt[k]: row k's spans this call)
   local sqrt, abs, mx, mn = math.sqrt, math.abs, math.max, math.min
   local R2 = clipR and clipR * clipR
-  for _, c in ipairs(circles) do
-    local cx, cy, r = c[1], c[2], c[3]
+  -- (each circle's rows cut with no calls: the row's height, |d| and the clamps inline. 3,600 circle rows of the flight
+  -- to Undercity's 62 elite circles were ~60 Lua instructions each, ~12 ms of a 21.9 ms redraw on the slow client;
+  -- the same rows, 1.4.12)
+  local mid, nlim = y0 + row / 2, -lim
+  for c = 1, #circles do
+    if pause then pause(c) end
+    local ci = circles[c]
+    local cx, cy, r = ci[1], ci[2], ci[3]
     local k0 = mx(0, math.ceil((cy - r - y0) / row - 0.5))
     local k1 = mn(n - 1, math.floor((cy + r - y0) / row - 0.5))
     if clipR and sqrt(cx * cx + cy * cy) - r >= clipR then k1 = -1 end -- (wholly outside it)
+    local rr = r * r
     for k = k0, k1 do
-      local yk = y0 + row / 2 + k * row
-      local d = yk - cy
-      if abs(d) < r then
-        local w = sqrt(r * r - d * d)
-        local a, b = mx(cx - w, -lim), mn(cx + w, lim)
+      local d = mid + k * row - cy
+      if d < r and -d < r then
+        local w = sqrt(rr - d * d)
+        local a, b = cx - w, cx + w
+        if a < nlim then a = nlim end
+        if b > lim then b = lim end
         if R2 then -- (outside the circle's chord at this row: not seen)
+          local yk = mid + k * row
           local e2 = R2 - yk * yk
           if e2 <= 0 then
             b = a
@@ -5351,6 +5832,7 @@ function G.AvoidedRows(circles, row, lim, out, clipR, phase)
   end
   local sort = table.sort
   for k = 0, n - 1 do
+    if pause then pause(k) end
     local m = cnt[k]
     if m then
       local L, Rr = byL[k], byR[k]
@@ -5514,23 +5996,33 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
   -- size: laid again round the view)
   local A, ox, oy = anchor and G.avLay, 0, 0
   local margin = anchor and (half or 0) * G.AVOIDED_PAN_SHARE or 0
+  local pre -- (the next lay, worked out in the background already: G.PrelayAvoided)
   if A and A.s == s and A.rot == rot and A.half == half and A.cont == cont then
     local dx, dy = Geo.ScreenOffset(cx, cy, A.ax, A.ay)
     ox, oy = Geo.Rotate(dx * s, dy * s, rot)
-    if math.abs(ox) > margin or math.abs(oy) > margin then A = nil end
+    local far = math.max(math.abs(ox), math.abs(oy))
+    if far > margin then
+      A = nil
+      pre = G.TakePrelayAvoided(cx, cy, cont, rot, s, half, margin)
+    elseif G.AVOIDED_PRELAY and far > margin * G.AVOIDED_PRELAY_SHARE then
+      G.PrelayAvoided(cx, cy, cont, rot, s, half, margin)
+    end
   else
     A = nil
   end
   local ax, ay = cx, cy
   if A then ax, ay = A.ax, A.ay else ox, oy = 0, 0 end
+  if pre then -- (round its spot, the view within its margin: the anchor placed off the view's middle, as when kept)
+    ax, ay = pre.ax, pre.ay
+    local dx, dy = Geo.ScreenOffset(cx, cy, ax, ay)
+    ox, oy = Geo.Rotate(dx * s, dy * s, rot)
+  end
   local limA = lim + margin
   local zones = {}
-  if st and st.showAvoided ~= false and N and N.EnemyZonesIn and s and s > 0 then
-    local yd = limA / s -- (the visible area, turned or not: the box round its corners)
-    -- (only those near the player or the route: N.EnemyZonesShown)
-    local px, py, pc = Geo.PlayerWorld()
-    if not (pc == cont or (pc and Geo.Base and Geo.Base(pc) == cont)) then px, py = nil, nil end
-    zones = N.EnemyZonesShown(cont, ax - yd, ay - yd, ax + yd, ay + yd, px, py, N.route)
+  if pre then
+    zones = pre.zones
+  elseif st and st.showAvoided ~= false and N and N.EnemyZonesIn and s and s > 0 then
+    zones = G.AvoidedZonesFor(ax, ay, cont, s, limA)
   end
   if A and G.AvoidedSameZones(A.zones, zones) then -- (the same, laid as they are: only the anchor moves)
     anchor:SetPoint("CENTER", G.markLayer, "CENTER", ox, oy)
@@ -5588,15 +6080,94 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
     local _, sy = Geo.Rotate(wx * s, wy * s, rot or 0)
     phase = sy % G.AVOIDED_ROW_PX
   end
-  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, rowLim, 1, anchor, phase)
-  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, rowLim, 2, anchor, phase)
+  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, circles, G.AVOIDED_COLOR, rowLim, 1, anchor, phase,
+    pre and pre.red)
+  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, gold, G.ELITE_COLOR, rowLim, 2, anchor, phase,
+    pre and pre.gold)
   if anchor then
-    anchor:SetPoint("CENTER", G.markLayer, "CENTER", 0, 0)
+    anchor:SetPoint("CENTER", G.markLayer, "CENTER", ox, oy)
     G.avLay = { ax = ax, ay = ay, s = s, rot = rot, half = half, cont = cont, used = used, zones = G.AvoidedZoneList(zones) }
   else
     G.avLay = nil
   end
   return used
+end
+-- The zones shown round (ax, ay) of `cont` laid out to `limA` pixels at scale `s` (G.LayAvoided's): only those near the
+-- player or the route, N.EnemyZonesShown.
+function G.AvoidedZonesFor(ax, ay, cont, s, limA)
+  local N = ns.Nav
+  local yd = limA / s -- (the visible area, turned or not: the box round its corners)
+  local px, py, pc = Geo.PlayerWorld()
+  if not (pc == cont or (pc and Geo.Base and Geo.Base(pc) == cont)) then px, py = nil, nil end
+  return N.EnemyZonesShown(cont, ax - yd, ay - yd, ax + yd, ay + yd, px, py, N.route)
+end
+-- The next lay worked out ahead in a background job (1.4.12): the view moving on past AVOIDED_PRELAY_SHARE of the margin
+-- from the anchor, the lay round its spot then (its zones, their circles and the union's rows, G.AvoidedRows pausing),
+-- taken when the view passes the margin (G.LayAvoided) if it's for the same scale, turn, size and continent, the view
+-- within its margin and it's no older than AVOIDED_PRELAY_KEEP s. Flying Tarren Mill to Undercity zoomed in, each lay
+-- of the 62 elite circles came there was ~16 ms of a 21.9 ms redraw on the slow client. AVOIDED_PRELAY false: laid in
+-- the redraw that needs it, as before.
+G.AVOIDED_PRELAY, G.AVOIDED_PRELAY_SHARE, G.AVOIDED_PRELAY_KEEP = true, 0.5, 3
+G.AVOIDED_PRELAY_PAUSE = 4 -- (circles or rows between looks at the slice's clock)
+G.avPre = nil -- { ax, ay, s, rot, half, cont, show, at, zones, red, gold }
+function G.PrelayAvoided(cx, cy, cont, rot, s, half, margin)
+  local R, N = ns.Router, ns.Nav
+  local st = ns.settings and ns.settings.gps
+  if not (R and R.Background and N and N.EnemyZonesIn and s and s > 0) then return end
+  local p = G.avPre
+  if p and p.s == s and p.rot == rot and p.half == half and p.cont == cont then -- (one round about here: kept)
+    local dx, dy = Geo.ScreenOffset(cx, cy, p.ax, p.ay)
+    local qx, qy = Geo.Rotate(dx * s, dy * s, rot)
+    if math.max(math.abs(qx), math.abs(qy)) <= margin * G.AVOIDED_PRELAY_SHARE then return end
+  end
+  local show = not (st and st.showAvoided == false)
+  local limA = (half or 0) * 1.5 + margin
+  local job = { ax = cx, ay = cy, s = s, rot = rot, half = half, cont = cont, show = show }
+  local queued = R.Background("avoided-prelay", function()
+    local every = G.AVOIDED_PRELAY_PAUSE
+    local function pause(i)
+      if i % every == 0 and R.SliceOver and R.SliceOver() then coroutine.yield() end
+    end
+    local zones = show and G.AvoidedZonesFor(cx, cy, cont, s, limA) or {}
+    local circles, gold = {}, {}
+    for i, z in ipairs(zones) do
+      pause(i)
+      local size = 2 * z[3] * s
+      if size >= G.AVOIDED_MIN_PX then
+        local dx, dy = Geo.ScreenOffset(cx, cy, z[1], z[2])
+        dx, dy = Geo.Rotate(dx * s, dy * s, rot)
+        if math.abs(dx) - size / 2 <= limA and math.abs(dy) - size / 2 <= limA then
+          local into = z[5] and gold or circles
+          into[#into + 1] = { dx, dy, size / 2 }
+        end
+      end
+    end
+    local wx, wy = Geo.ScreenOffset(cx, cy, 0, 0)
+    local _, sy = Geo.Rotate(wx * s, wy * s, rot or 0)
+    local phase = sy % G.AVOIDED_ROW_PX
+    job.zones = zones
+    job.red = G.AvoidedRows(circles, G.AVOIDED_ROW_PX, limA, {}, nil, phase, pause, {}, {})
+    job.gold = G.AvoidedRows(gold, G.AVOIDED_ROW_PX, limA, {}, nil, phase, pause, {}, {})
+    return true
+  end, function()
+    job.at = GetTime()
+  end)
+  -- (asked for: no other till it's done or the view moves on past it; one still running for an older spot: asked again
+  -- on a later redraw)
+  if queued then G.avPre = job end
+end
+function G.TakePrelayAvoided(cx, cy, cont, rot, s, half, margin)
+  local p = G.avPre
+  local st = ns.settings and ns.settings.gps
+  if not (p and p.at and p.red and p.s == s and p.rot == rot and p.half == half and p.cont == cont
+      and p.show == not (st and st.showAvoided == false) and GetTime() - p.at <= G.AVOIDED_PRELAY_KEEP) then
+    return nil
+  end
+  local dx, dy = Geo.ScreenOffset(cx, cy, p.ax, p.ay)
+  local qx, qy = Geo.Rotate(dx * s, dy * s, rot)
+  if math.max(math.abs(qx), math.abs(qy)) > margin then return nil end
+  G.avPre = nil
+  return p
 end
 -- The anchor the enemy areas hang off (G.LayAvoided): an empty frame on the marks' layer, so it glides with them.
 function G.AvoidedAnchor()
@@ -5632,13 +6203,13 @@ end
 -- The union of `circles` (screen pixels) filled in `color` at AVOIDED_ALPHA on the strips of `pool` (`shown` of them up
 -- before), `sub` their sublevel; returns how many are up now.
 G.avRowsOut, G.avPieces = {}, {} -- (the rows and a row's pieces: reused each redraw)
-function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub, anchor, phase)
+function G.LayAvoidedStrips(pool, shown, circles, color, lim, sub, anchor, phase, rows) -- (`rows`: made already)
   local n = 0
   if circles[1] and lineLayer and G.markLayer then
     local ml = anchor or G.markLayer -- (G.LayAvoided's anchor, else round the view)
     local cf = G.center and G.cf
     local clipR = cf and cf.round and cf.R > 0 and cf.R or nil -- (the round center map: only inside its circle)
-    for _, rw in ipairs(G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim, G.avRowsOut, clipR, phase)) do
+    for _, rw in ipairs(rows or G.AvoidedRows(circles, G.AVOIDED_ROW_PX, lim, G.avRowsOut, clipR, phase)) do
       -- (the center map: a row reaching its soft edge cut into pieces, each at its middle's fade; Kooki3z, in BRD:
       -- "the elite/enemy-area circles don't respect the circle (and corner) edge fade". One piece, whole, elsewhere)
       local pieces = G.center and G.CenterRowPieces(rw[2], rw[3], rw[1], G.avPieces) or nil
@@ -5831,6 +6402,7 @@ end
 -- size. The areas stayed at the square's scale, small round the player, until the timed refresh some 2 s later, while
 -- the minimap was right all along: Kooki3z 2026-12-05, 1.4.9.)
 local areaLayer, areaLines, areaUsed, areaState = nil, {}, 0, nil
+G.areaLines = areaLines -- (the outlines' lines, as G.areaFills: the tests read them)
 local AREA_REFRESH = 2
 local AREA_COLOR = { 0.45, 0.6, 1 } -- the minimap's quest-area blue (as ROAD_COLORS[6])
 -- The inside of each area tinted faintly in the same blue (asked 2026-10-08: being inside a big area showed nothing,
@@ -5838,6 +6410,182 @@ local AREA_COLOR = { 0.45, 0.6, 1 } -- the minimap's quest-area blue (as ROAD_CO
 -- them (only when they're drawn again, not every frame).
 G.AREA_FILL_ALPHA = 0.14
 G.areaFills, G.areaFillUsed = {}, 0
+-- Quest areas' own colors (1.4.12). Kooki3z: "for quest areas that have more than 1 location ... color code those as a
+-- light color ... so they match and easily stand out"; "just however many is in the zone, each gets its own color"; and
+-- "if a quest route is made, have the quest area colors match the raid icon color used for the route. If the same raid
+-- icon is needed again, use a different shade but same color for those quest areas".
+-- * A quest that's a stop on the route: all its areas (one part or more: the area is that stop's) in a light tint of
+--   its stop's raid icon color (Nav.MARKER_COLORS); a raid icon used again further on (more stops than icons) another
+--   shade of it each time (AREA_SHADES: lighter and darker steps), so the two read as that icon's yet apart.
+-- * Every other quest, one area or more (Kooki3z on 1.4.12's test build: "for all quest areas ... they all should get
+--   a unique color, 1 area or not"; confirmed: one color per quest, its areas sharing it): its own color, never two
+--   quests alike, as the Colorized Quest Areas addon gives them (its 0.1.2 palette and rule, so the two match):
+--   AREA_TINTS' twelve, then as many more as needed round the color wheel (G.AreaTint). Each quest keeps its color
+--   index, per character over a /reload too (G.AreaTintStore): the set is every open quest with a traced area (on any
+--   map, not only the view), by quest id; a quest keeps its index unless a lower id took it already; a new one takes
+--   the lowest index that's free and not kept by a quest still in the log without its area traced. Quests that left
+--   the log let theirs go. While the route uses raid icons near a quest's color (AREA_TINT_CLASH), that quest borrows
+--   the lowest free color clear of them for the while, its own back once the route is done or cleared.
+-- One color per quest through one helper (G.AreaTintKey): a color per area would change it alone (and the areas' parts
+-- given to the drawing). Filled and outlined lightly (AREA_MULTI_FILL_ALPHA, AREA_MULTI_THICK). Worked out when the
+-- areas are drawn again (the stops changing draws them again), never per frame; the map, world-map mode and the minimap.
+G.AREA_TINTS = { -- (Colorized Quest Areas 0.1.2's, index 1 to 12)
+  { 0.55, 1, 0.7 }, -- mint
+  { 1, 0.72, 0.5 }, -- peach
+  { 1, 0.96, 0.6 }, -- lemon
+  { 1, 0.7, 0.8 }, -- rose
+  { 0.5, 0.98, 0.92 }, -- aqua
+  { 0.8, 1, 0.45 }, -- lime
+  { 0.98, 0.55, 0.98 }, -- orchid
+  { 0.92, 0.84, 0.65 }, -- sand
+  { 1, 0.55, 0.55 }, -- coral
+  { 0.75, 0.85, 0.55 }, -- sage
+  { 1, 0.85, 0.4 }, -- apricot
+  { 0.85, 0.7, 1 }, -- lilac
+}
+-- Color index k: AREA_TINTS', past them the golden-angle walk round the wheel (n = k - 12; hue frac(n * 0.618...) of 280
+-- degrees, the blue band 184 to 264 skipped; saturation 0.45 for even n, else 0.6; full value). One table each, kept.
+G.areaTintMore = {}
+function G.AreaTint(k)
+  local t = G.AREA_TINTS[k] or G.areaTintMore[k]
+  if t then return t end
+  local n = k - #G.AREA_TINTS
+  local f = n * 0.6180339887
+  local h = (f - math.floor(f)) * 280
+  if h >= 184 then h = h + 80 end
+  local sat = n % 2 == 0 and 0.45 or 0.6
+  local i = math.floor(h / 60) % 6
+  local x = h / 60 - math.floor(h / 60)
+  local p, q, r = 1 - sat, 1 - x * sat, 1 - (1 - x) * sat
+  t = ({ { 1, r, p }, { q, 1, p }, { p, 1, r }, { p, q, 1 }, { r, p, 1 }, { 1, p, q } })[i + 1]
+  G.areaTintMore[k] = t
+  return t
+end
+-- What a color is kept by: the quest (one color for all its areas, Kooki3z 2026-12-13).
+function G.AreaTintKey(questID) return questID end
+G.AREA_TINT_CLASH = 0.75 -- (a palette color this close to a raid icon color the route uses, summed over r, g, b: left out)
+G.AREA_SHADES = { 0.35, 0.7, -0.25, 0.55, 0.1, -0.45 } -- (each use of a raid icon in turn: towards white, < 0: black)
+-- (Kooki3z on 1.4.12's test build: "these are too view blocking, need lower opacity": no heavier than the plain blue
+-- areas, the ground and roads plain through them, the outline not up against the route's line. Was a 0.22 fill and a
+-- 4 px outline at 0.9)
+G.AREA_MULTI_FILL_ALPHA = 0.1 -- (the plain blue's: G.AREA_FILL_ALPHA, 0.14; these light colors read brighter)
+G.AREA_MULTI_THICK = 2
+G.AREA_MULTI_LINE_ALPHA = 0.6 -- (the plain blue's outline: 3 px at AREA_LINE_ALPHA)
+G.AREA_LINE_ALPHA = 0.9
+G.areaTintOf = {} -- [questID] = its AREA_TINTS index (G.AreaTintStore's table once the character's saved data is in)
+G.AREA_TINT_PRUNE = 60 -- (seconds between lettings go of the quests no longer in the log)
+-- The kept colors: per character (ns.CharDB().questAreaTints), so a /reload keeps them; the quests that left the log let
+-- go now and then.
+function G.AreaTintStore()
+  local cdb = ns.CharDB and ns.CharDB()
+  if cdb then
+    if type(cdb.questAreaTints) ~= "table" then cdb.questAreaTints = {} end
+    local t = cdb.questAreaTints
+    if G.areaTintOf ~= t then
+      for id, k in pairs(G.areaTintOf) do if t[id] == nil then t[id] = k end end
+      G.areaTintOf = t
+    end
+    local now = GetTime()
+    if not G.areaTintPruned or now - G.areaTintPruned > G.AREA_TINT_PRUNE then
+      G.areaTintPruned = now
+      local inLog = {}
+      for _, id in ipairs(ns.Layers.LogQuests and ns.Layers.LogQuests() or {}) do inLog[id] = true end
+      if next(inLog) then
+        for id in pairs(t) do if not inLog[id] then t[id] = nil end end
+      end
+    end
+  end
+  return G.areaTintOf
+end
+G.areaShades = {} -- [raid icon * 10 + use] = its shade (one table each, kept)
+function G.IconShade(icon, use)
+  local key = icon * 10 + use
+  local t = G.areaShades[key]
+  if not t then
+    local c = ns.Nav.MARKER_COLORS[icon] or ns.Nav.MARKER_COLORS[ns.Nav.SQUARE]
+    local sh = G.AREA_SHADES
+    local k = sh[(use - 1) % #sh + 1]
+    if k >= 0 then
+      t = { c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k }
+    else
+      t = { c[1] * (1 + k), c[2] * (1 + k), c[3] * (1 + k) }
+    end
+    G.areaShades[key] = t
+  end
+  return t
+end
+-- The route's quests' colors: { [questID] = shade }, and the raid icons in use { [icon] = true }.
+function G.RouteAreaTints()
+  local N = ns.Nav
+  local out, icons, uses = {}, {}, {}
+  for i, d in ipairs(N and N.stops or {}) do
+    if d.quest and out[d.quest] == nil then
+      local icon = tonumber(d.icon) or N.MarkerFor(i)
+      uses[icon] = (uses[icon] or 0) + 1
+      icons[icon] = true
+      out[d.quest] = G.IconShade(icon, uses[icon])
+    end
+  end
+  return out, icons
+end
+-- Whether color index k is near a raid icon color in `icons` (the route's).
+function G.TintClashes(k, icons)
+  local c, mc = G.AreaTint(k), ns.Nav.MARKER_COLORS
+  for icon in pairs(icons) do
+    local m = mc[icon]
+    if m and math.abs(c[1] - m[1]) + math.abs(c[2] - m[2]) + math.abs(c[3] - m[3]) < G.AREA_TINT_CLASH then return true end
+  end
+  return false
+end
+-- The quests' colors (`ids`: every open quest with a traced area, Layers.AreaQuests; `icons`: the raid icons the
+-- route uses, or nil): { [questID] = color }; any other quest false.
+function G.AssignAreaTints(ids, icons)
+  local of = G.AreaTintStore()
+  local sorted, inSet = {}, {}
+  for _, id in ipairs(ids) do
+    local key = G.AreaTintKey(id)
+    if not inSet[key] then inSet[key], sorted[#sorted + 1] = true, key end
+  end
+  table.sort(sorted)
+  local taken, fresh = {}, {}
+  for _, key in ipairs(sorted) do -- (kept indexes, the lower ids first)
+    local k = of[key]
+    if type(k) == "number" and k >= 1 and not taken[k] then taken[k] = key else fresh[#fresh + 1] = key end
+  end
+  for key, k in pairs(of) do -- (kept by a quest in the log whose area isn't traced now: not given away)
+    if not inSet[key] and type(k) == "number" then taken[k] = taken[k] or false end
+  end
+  local function Free(skip)
+    local k = 1
+    while taken[k] ~= nil or (skip and skip(k)) do k = k + 1 end
+    return k
+  end
+  for _, key in ipairs(fresh) do
+    local k = Free()
+    of[key], taken[k] = k, key
+  end
+  local out = {}
+  local clash = icons and next(icons) and function(k) return G.TintClashes(k, icons) end
+  for _, key in ipairs(sorted) do
+    local k = of[key]
+    if clash and clash(k) then -- (near the route's colors: another for the while, its own kept)
+      k = Free(clash)
+      taken[k] = key
+    end
+    out[key] = G.AreaTint(k)
+  end
+  return setmetatable(out, { __index = function() return false end })
+end
+function G.QuestAreaTints()
+  local route, icons = G.RouteAreaTints()
+  local ids = {}
+  for _, id in ipairs(ns.Layers.AreaQuests and ns.Layers.AreaQuests() or {}) do
+    if not route[id] then ids[#ids + 1] = id end
+  end
+  local out = G.AssignAreaTints(ids, icons)
+  for id, c in pairs(route) do rawset(out, id, c) end
+  return out
+end
 
 local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
   if not on then
@@ -5852,20 +6600,27 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
   local stale = not st or st.cont ~= viewCont or st.zoom ~= zoom or st.s ~= s or math.abs(st.rot - rot) > 0.0005
     or st.version ~= ns.Layers.version or st.maps ~= mapsKey or now - st.t > AREA_REFRESH
     or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
+    or st.nav ~= ns.Nav.Version() -- (the stops changed: the route's quests' colors, G.QuestAreaTints)
   if stale then
     local t0 = ns.PerfStart and ns.PerfStart()
-    st = { cont = viewCont, zoom = zoom, s = s, rot = rot, version = ns.Layers.version, maps = mapsKey, t = now, ax = cx, ay = cy }
+    st = { cont = viewCont, zoom = zoom, s = s, rot = rot, version = ns.Layers.version, maps = mapsKey, t = now, ax = cx,
+      ay = cy, nav = ns.Nav.Version() }
     areaState = st
     local n, nf = 0, 0
-    local function fill(x1, y1, x2, y2) -- (a rectangle of an area's inside, as a tile is placed: G.CropQuad)
+    local tints = G.QuestAreaTints()
+    local function fill(x1, y1, x2, y2, qid) -- (a rectangle of an area's inside, as a tile is placed: G.CropQuad)
       local dx, dy = Geo.ScreenOffset(cx, cy, (x1 + x2) / 2, (y1 + y2) / 2)
       local ax, ay = Geo.Rotate(dx * s, dy * s, rot)
       nf = nf + 1
       local t = G.areaFills[nf]
       if not t then
         t = areaLayer:CreateTexture(nil, "BACKGROUND") -- (under the outlines, as they are under the routes)
-        t:SetColorTexture(AREA_COLOR[1], AREA_COLOR[2], AREA_COLOR[3], G.AREA_FILL_ALPHA)
         G.areaFills[nf] = t
+      end
+      local c = qid and tints[qid] or AREA_COLOR -- (its quest's light tint, or the blue: set only when it changes)
+      if t.agpsTint ~= c then
+        t:SetColorTexture(c[1], c[2], c[3], c == AREA_COLOR and G.AREA_FILL_ALPHA or G.AREA_MULTI_FILL_ALPHA)
+        t.agpsTint = c
       end
       t:ClearAllPoints()
       t:SetPoint("CENTER", areaLayer, "CENTER", ax, ay)
@@ -5873,7 +6628,7 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
       t:SetRotation(rot * G.rotSign)
       t:Show()
     end
-    ns.Layers.EachArea(viewCont, cx, cy, zoom * 2.5, maps, function(x1, y1, x2, y2)
+    ns.Layers.EachArea(viewCont, cx, cy, zoom * 2.5, maps, function(x1, y1, x2, y2, qid)
       local dx1, dy1 = Geo.ScreenOffset(cx, cy, x1, y1)
       local dx2, dy2 = Geo.ScreenOffset(cx, cy, x2, y2)
       local ax, ay = Geo.Rotate(dx1 * s, dy1 * s, rot)
@@ -5882,9 +6637,13 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
       local l = areaLines[n]
       if not l then
         l = areaLayer:CreateLine(nil, "OVERLAY")
-        l:SetColorTexture(AREA_COLOR[1], AREA_COLOR[2], AREA_COLOR[3], 0.9)
-        l:SetThickness(3)
         areaLines[n] = l
+      end
+      local c = qid and tints[qid] or AREA_COLOR
+      if l.agpsTint ~= c then
+        l:SetColorTexture(c[1], c[2], c[3], c == AREA_COLOR and G.AREA_LINE_ALPHA or G.AREA_MULTI_LINE_ALPHA)
+        l:SetThickness(c == AREA_COLOR and 3 or G.AREA_MULTI_THICK)
+        l.agpsTint = c
       end
       l:SetStartPoint("CENTER", areaLayer, ax, ay)
       l:SetEndPoint("CENTER", areaLayer, bx, by)
@@ -8198,6 +8957,7 @@ function G.UpdateMinimapRoute(force)
   -- width's diagonal, and each piece wholly past it on one side skipped before its guards and swims are looked at:
   -- issue #1048, the whole width round the player was 4 times the pieces shown, 2 ms a draw walking in the game)
   local reach = yards * G.MINIMAP_ROUTE_REACH
+  N.DrawSide(true) -- (the other faction's side once for all the pieces: Nav.HostileSpans)
   G.EachSegmentNear(r, cont, px, py, reach, function(x1, y1, x2, y2, kind, stop, partCont, _, _, _, part, i)
     if paused or (stop or 1) ~= 1 or partCont ~= level then return end -- (the way to the next stop, on this level)
     if (x1 > px + reach and x2 > px + reach) or (x1 < px - reach and x2 < px - reach)
@@ -8217,6 +8977,7 @@ function G.UpdateMinimapRoute(force)
       Piece(x1, y1, x2, y2, kind, G.SlopeColor(r, part, i, kind, col)) -- (lighter uphill, darker downhill)
     end
   end)
+  N.DrawSide()
   -- (a farming loop: its legs worked out past the way to the next stop, near the player, in the route's look, as on the
   -- map (G.LoopRoutedColor); not those into or out of a node cooling down, Nav's N.StopCooling)
   local FL = N.loop and not paused and ns.FarmLegs
@@ -11126,8 +11887,67 @@ function G.SetCloneActive(on)
     if not ok then G.LogError("second map", err) end
   end
 end
+-- (1.4.12, the load hitches) Made ahead (G.PrewarmSquareCopy), its G.Init runs in parts, a frame each
+-- (G.InitBreathe), not in one frame of ~19 ms (27 with its making) on the slow client half a second after the login.
+-- Asked for meanwhile (the window grows out of the square), it is finished at once.
+G.SQUARE_COPY_PARTS = true
+function G.InitBreathe()
+  local co = G.initCo
+  if co and coroutine.running() == co then
+    if frame then frame:Hide() end -- (nothing of it runs till it's whole: G.ApplySettings, last, shows it as it should be)
+    coroutine.yield()
+  end
+end
+function G.FinishSquareCopy(p)
+  G.squareCopyPart = nil
+  p.made.initCo = nil -- (no more pauses: the rest at once)
+  local ok, err = true, nil
+  while ok and coroutine.status(p.co) ~= "dead" do ok, err = coroutine.resume(p.co) end
+  if ok then
+    ns.mapClone = p.made
+  else
+    G.LogError("second map", err)
+    ns.MakeMapClone = nil -- (not tried again each frame)
+  end
+  return ns.mapClone
+end
+function G.MakeSquareCopyInParts(done)
+  if G.squareCopyPart then return end
+  if G.clone or ns.mapClone or not ns.MakeMapClone
+      or not (G.SQUARE_COPY_PARTS and debugprofilestop and C_Timer and C_Timer.After) then
+    return done(G.MakeSquareCopy())
+  end
+  local ok, made = pcall(ns.MakeMapClone)
+  if not (ok and made) then
+    if not ok then G.LogError("second map", made) end
+    ns.MakeMapClone = nil
+    return done(nil)
+  end
+  local co = coroutine.create(made.Init)
+  made.initCo = co
+  local p = { made = made, co = co, done = done }
+  G.squareCopyPart = p
+  local function step()
+    if G.squareCopyPart ~= p then return end -- (finished at once meanwhile: G.MakeSquareCopy)
+    local ok2, err = coroutine.resume(co)
+    if not ok2 then
+      G.squareCopyPart, made.initCo = nil, nil
+      G.LogError("second map", err)
+      ns.MakeMapClone = nil
+      return done(nil)
+    end
+    if coroutine.status(co) == "dead" then
+      G.squareCopyPart, made.initCo = nil, nil
+      ns.mapClone = made
+      return done(made)
+    end
+    C_Timer.After(0, step)
+  end
+  step()
+end
 -- The second map made (a whole map of its own: 50-75 ms of Lua), hidden till G.SetCloneActive shows it. nil if it failed.
 function G.MakeSquareCopy()
+  if G.squareCopyPart and not ns.mapClone then return G.FinishSquareCopy(G.squareCopyPart) end
   if G.clone or ns.mapClone or not ns.MakeMapClone then return ns.mapClone end
   local ok, made = pcall(ns.MakeMapClone)
   if ok and made then
@@ -11155,7 +11975,9 @@ local function SquareCopyWaits()
   return (A and A.loaded == nil and ns.AtlasChunks ~= nil) or (InCombatLockdown and InCombatLockdown()) or false
 end
 function G.PrewarmSquareCopy()
-  if G.clone or G.extra or G.center or ns.mapClone or not ns.MakeMapClone or G.squareCopyQueued then return false end
+  if G.clone or G.extra or G.center or ns.mapClone or not ns.MakeMapClone or G.squareCopyQueued or G.squareCopyPart then
+    return false
+  end
   if not (G.mmState.on and G.MinimapKeepsSquare()) or not (C_Timer and C_Timer.After) then return false end
   if (G.squareCopyTries or 0) >= G.SQUARE_COPY_TRIES then return false end
   G.squareCopyQueued = true
@@ -11166,7 +11988,7 @@ function G.PrewarmSquareCopy()
       G.squareCopyTries = (G.squareCopyTries or 0) + 1
       return G.PrewarmSquareCopy() -- (later)
     end
-    local c = G.MakeSquareCopy()
+    G.MakeSquareCopyInParts(function(c)
     -- (and drawn once, hidden, a frame later: its first redraw lays out its layers, its icons' pools, the enemy
     -- areas' strips and the caves' mouths from nothing, 37 ms, in the frame the window first grew out of it; and
     -- its frames' mouse turned off as the square's are always (G.UpdateFade's click-through, 11 ms a few frames on))
@@ -11179,6 +12001,7 @@ function G.PrewarmSquareCopy()
         end
       end)
     end
+    end)
   end)
   return true
 end
@@ -11710,6 +12533,7 @@ function G.SetActive(on)
   if not G.clone or not frame then return end
   local real = ns.realGPS
   G.cloneActive = on
+  G.KeepTilesAWhile() -- (its settings' redraw below: its tiles as they were if laid for the view as it is)
   if on then
     G.mmState.home = real.mmState.home
     G.ownFrameLook, G.ownRouteLook = real.ownFrameLook, real.ownRouteLook
@@ -12238,9 +13062,11 @@ function G.SetMinimapExpanded(on, own)
   -- (back into the square: Find Herbs and Ore closes with it, asked 2026-11-19; it was opened for the map now gone)
   if not on and ns.Layers and ns.Layers.finder and ns.Layers.finder:IsShown() then ns.Layers.finder:Hide() end
   local t0 = on and ns.PerfStart and ns.PerfStart() -- ("map opening: key frame (AzerothGPS)", /agps debug perf)
+  G.KeepRouteLines() -- (the route's line as it is now, for the next redraws of both maps: G.AddKeptRoute)
   local l0, b0, w0, h0 = frame:GetRect()
   if on then m.keepOut = G.MinimapKeepsSquare() or nil end -- (the square kept meanwhile: G.SquareKeptOut)
   m.expanded = on
+  G.KeepTilesAWhile() -- (between the window's view and the square's: G.TilesForView)
   -- (back into the square: the square is never a dungeon's map or any map looked at, it's on the player; a dungeon's
   -- map opened from its entrance, or the one the player is in, shows on the opened map only. 1.2.1, asked 2026-11-11:
   -- "Collapsing the map with dungeon map up never replaces the minimap with the dungeon map")
@@ -13170,6 +13996,7 @@ function G.GlidePan()
   -- (each layer has its one CENTER point on the canvas: SetPoint replaces it, no ClearAllPoints first; nothing made
   -- each frame, no closures or tables: this runs every frame of a walk, issue #1039)
   G.GlideLayer(G.quadLayer, cx, cy, lt.x, lt.y, s, rot)
+  if G.quadLayerOld then G.PlaceOldLayer(cx, cy, s, rot) end
   if G.GlideSame(G.laidIcons, s, half, rot) then G.GlideLayer(poiLayer, cx, cy, G.laidIcons.x, G.laidIcons.y, s, rot) end
   if G.GlideSame(G.markView, s, half, rot) then
     G.GlideLayer(G.markLayer, cx, cy, G.markView.x, G.markView.y, s, rot)
@@ -14083,7 +14910,22 @@ function G.UpdateNavPanel(px, py, cont, hidden, route, dest)
   if not G.clone and ns.Setup and ns.Setup.RefreshTips then ns.Setup.RefreshTips(G) end
 end
 
-function G.Update()
+-- The map's redraw (G.UpdateNow) with its slice for a new route's look-ups (G.ROUTE_LOOK_MS); some left: the next
+-- redraw comes at G.RedrawHz, not after the idle wait.
+function G.Update(...)
+  local Sched = ns.Sched
+  G.lookBudget = G.LooksSliced() and (Sched and Sched.Grant and Sched.Grant("looks", G.ROUTE_LOOK_MS) or G.ROUTE_LOOK_MS)
+    or nil
+  G.lookUsed, G.looksLeft = 0, nil
+  local a, b, c, d = G.UpdateNow(...)
+  if G.lookBudget then
+    if Sched and Sched.Spent then Sched.Spent("looks", G.lookUsed, G.looksLeft) end
+    if G.looksLeft then G.overlayDue = true end
+  end
+  G.lookBudget = nil
+  return a, b, c, d
+end
+function G.UpdateNow()
   local st = S()
   -- (in the world map: our frame's size against the canvas's scale first, then our canvas as it always is, before
   -- anything is laid out; No Map over OpenMap's moves both between redraws, G.NoMapCanvasMoved)
@@ -14216,8 +15058,10 @@ function G.Update()
   -- they sit on (G.quadLayer) is moved once instead of every tile placed again.
   local lt = G.laidTiles
   local wantSig
+  G.layFloor = nil -- (an inside lay's floor, set where it's laid out)
   G.turnedTiles = nil
-  local function TilesKept(laidFor)
+  local TilesKept
+  local function TilesKeptNow(laidFor)
     wantSig = laidFor
     -- (laid for this very view, still: kept TILE_REFRESH_STILL; issue #191, laying them again was most of an idle redraw)
     local laidHere = still and lt and math.abs((cx - lt.x) * s) < G.STILL_PX and math.abs((cy - lt.y) * s) < G.STILL_PX
@@ -14230,6 +15074,10 @@ function G.Update()
     local fine = lt and lt.laidSig == laidFor and lt.quads
       and now - lt.at < ((laidHere or (turned and G.center)) and G.TILE_REFRESH_STILL or G.TILE_REFRESH)
       and lt.s == s and lt.half == half and lt.version == G.drawVersion and (turned or math.abs(lt.rot - rot) < G.STILL_ROT)
+    if not fine and G.tilesKeepUntil and now <= G.tilesKeepUntil then
+      local k = G.TilesForView(laidFor, cx, cy, rot, s, half)
+      if k then return k end
+    end
     if not fine then return nil end
     if turned then -- (still covering the round map's view, its middle moved on: G.TurnedTiles)
       local zoomYd = half / s
@@ -14250,6 +15098,12 @@ function G.Update()
       if math.abs(cx - lt.x) + wx > R or math.abs(cy - lt.y) + wy > R then return nil end
     end
     return lt.quads
+  end
+  -- (a lay worked out afresh: from here to its drawing it's the frame's tile share's, G.TileSpent)
+  TilesKept = function(laidFor)
+    local q = TilesKeptNow(laidFor)
+    G.layFrom = not q and G.QuadSliced() and debugprofilestop() or nil
+    return q
   end
   -- The continent whose coordinates this view uses (browsing may show the other one).
   local viewCont = ViewCont(cont)
@@ -14532,6 +15386,10 @@ function G.Update()
     -- (No Change: the building's own art outlined alone, never its world map's parchment over the map under it)
     view.interiorMap = not terrain and not noMap and G.InteriorMapFor(cont, { place }, pickBand or room and { place[4] + room[3], place[4] + room[6] }, cx, cy) or nil
     local ground = view.interiorSpot ~= nil or terrain or noMap -- (the interiors' edge blend, issue #85)
+    -- (its floor, for the lay kept shown while the next is placed, G.BeginBackLay: the room alone changes every few
+    -- steps along one of Undercity's rings, the same art laid; another art band or map is another floor)
+    G.layFloor = "in:" .. tostring(place[1]) .. ":" .. tostring(pickBand and pickBand[1]) .. ":"
+      .. tostring(view.interiorMap and view.interiorMap.ui) .. (terrain and ":terrain" or noMap and ":bare" or ground and ":ground" or "")
     quads = TilesKept("in:" .. tostring(place[1]) .. ":" .. tostring(room) .. ":" .. tostring(view.interiorMap and view.interiorMap.ui)
         .. (G.alsoInside and (":also:" .. tostring(G.alsoInsideKey)) or "")
         .. (terrain and ":terrain" or noMap and ":bare" or ground and ":ground" or ""))
@@ -14597,8 +15455,17 @@ function G.Update()
     if not view.interiorEdge then G.SeamArt(nil) end
   end
   if quads ~= (lt and lt.quads) then -- (laid out afresh: drawn, round this center)
+    if G.layFrom then G.TileSpent(debugprofilestop() - G.layFrom) end
+    G.layFrom = nil
+    local floor = G.layFloor and wantSig and wantSig:sub(1, 3) == "in:" and G.layFloor or wantSig
+    G.nextLaySig = floor
+    local v = G.nextLayView or {}
+    v.x, v.y, v.rot, v.s, v.half = cx, cy, rot, s, half
+    G.nextLayView = v
     DrawQuads(quads)
-    G.laidTiles = { quads = quads, laidSig = wantSig, at = now, x = cx, y = cy, rot = rot, s = s, half = half,
+    G.nextLaySig = nil
+    if lt and lt.quads ~= quads then G.prevLaidTiles = lt end -- (the lay before, for G.TilesForView)
+    G.laidTiles = { quads = quads, laidSig = wantSig, floor = floor, at = now, x = cx, y = cy, rot = rot, s = s, half = half,
       version = G.drawVersion, baseRot = rot, drawn = G.center and G.centerDrawn or nil }
     if G.quadLayer then
       G.quadLayer:ClearAllPoints()
@@ -14614,7 +15481,9 @@ function G.Update()
     G.quadLayer:ClearAllPoints()
     G.quadLayer:SetPoint("CENTER", canvas, "CENTER", ldx, ldy)
   end
+  if G.quadLayerOld then G.PlaceOldLayer(cx, cy, s, rot) end -- (still shown while the new lay is placed)
   if G.quadLayer and G.quadAlpha ~= tileA then -- (fading out over the art)
+    if G.quadLayerOld then G.quadLayerOld:SetAlpha(tileA) end
     G.quadLayer:SetAlpha(tileA)
     G.quadAlpha = tileA
   end
@@ -14740,18 +15609,24 @@ function G.Update()
   if route and ns.Nav.RedAsking and ns.Nav.RedAsking() then route = nil end -- (asked "keep this route?": not drawn yet)
   -- (held by another addon: the route goes on, not drawn; the square with its route off, G.SquareHidesRoute: same; and
   -- the Route line layer hidden, Map Layers: the route worked out and the directions as ever, the line not drawn)
-  if route and not G.Held() and not G.SquareHidesRoute() and G.LayerOn("route") then
+  local routeFrom = segN + 1 -- (the route's own lines from here: G.KeepRouteLines)
+  if route and not G.Held() and not G.SquareHidesRoute() and G.LayerOn("route")
+      and not G.AddKeptRoute(route, viewCont, cx, cy, s, rot) then
     -- Every part of the route, converted into this view's continent coordinates.
     local reach = half * 1.5
+    -- (Geo.ScreenOffset and Geo.Rotate, the turn's cosine and sine once a redraw: the same numbers, a call each a point less)
+    local rotC, rotS = math.cos(rot), math.sin(rot)
     local function toScreen(x, y)
-      local dx, dy = Geo.ScreenOffset(cx, cy, x, y)
-      return Geo.Rotate(dx * s, dy * s, rot)
+      local dx, dy = (cy - y) * s, (x - cx) * s
+      return dx * rotC - dy * rotS, dx * rotS + dy * rotC
     end
     -- Each leg in the color of its stop's marker (off-road a darker shade of it; rides their own light blue); a single
     -- destination with the square keeps the usual blues (Nav.StopLegColor).
     local stops = ns.Nav.stops
     local multi = #stops > 1
-    local shades = {}
+    -- (kept from redraw to redraw: a kept line's color the same table as a new one's, G.MergeSegs' SameLook)
+    G.legShades = G.legShades or {}
+    local shades = G.legShades
     local function color(stop, kind, base)
       local d = stops[stop]
       if d and d.corpse then -- the way back to your body: red
@@ -14804,6 +15679,8 @@ function G.Update()
     local floorA, floorKeys = 1, {}
     if ns.InsideFade then ns.InsideFade.Update() end -- (the player's side of an entrance: G.SideFade's)
     local function DrawLeg(ax, ay, bx, by, col, width, dotted, partCont, swim, jump)
+      -- (a swim's waves, a jump's coil and dashes drawn one by one: by the screen and its edge, never kept)
+      if (swim or jump or (dotted and not G.dashTexture)) and G.keepRec then G.keepRec.no = true end
       local under = partCont and partCont ~= shown and ns.CityLevels and ns.CityLevels[partCont]
       if under and not under.instance and not ns.CityLevels[shown] then
         -- (down in an underground city while the player is up top: not drawn over the land above)
@@ -14857,10 +15734,35 @@ function G.Update()
     -- start, its start on the screen }; the yards a followed route's first part was trimmed by, G.RouteTrimYards, added,
     -- so its dashes stay put on the ground as the player walks)
     local segRoute, trimYd = G.segRouteBuf, G.RouteTrimYards(route)
+    -- (the followed first part's whole pieces read as the whole first part's once here, G.TrimMap: not by each look's
+    -- own lookup for every stretch, the floor's, the side's, the slope's, the guards' and the swims')
+    local trimPart, trimFull, trimOff = G.TrimMap(route)
+    -- (each stretch's lines kept for the next redraws, G.KeepStretch: placed again where nothing they're drawn by
+    -- changed; `keep` nil: drawn afresh, as before)
+    local keep = not (look and look.rainbow) and G.KeepRouteSet(route, s, viewCont, shown, multi, questing, givenUp, look)
+    G.keepView[1], G.keepView[2], G.keepView[3], G.keepView[4], G.keepView[5] = rotC, rotS, s, cx, cy
+    local pend -- (the stretch whose lines are being kept: put away when the next one starts, or after the last)
+    local function PutAway()
+      local kr = G.keepRec
+      -- (a swim's water not in yet, Nav.SwimSpans' wait: drawn again next redraw, not kept as it is)
+      if kr and not kr.no and kr.waits == ns.Nav.swimWaits then
+        local byPart = keep[kr.part]
+        if not byPart then
+          byPart = {}
+          keep[kr.part] = byPart
+        end
+        byPart[kr.i] = kr
+      end
+      G.keepRec, pend = nil, nil
+    end
     -- (only the chunks of the route near the view, however turned: G.EachSegmentNear)
+    ns.Nav.DrawSide(true) -- (the other faction's side once for all the pieces: Nav.HostileSpans)
     G.EachSegmentNear(route, viewCont, cx, cy, reach * 1.5 / s, function(x1, y1, x2, y2, kind, stop, partCont, along, _, _, part, i)
+      if pend then PutAway() end
       if questing and stop == 1 then return end -- in the stop's quest area, spot reached: no way there
       if givenUp then return end
+      local lp, li, lr = part, i, route -- (the stretch the looks read)
+      if part == trimPart and i and i > 1 then lp, li, lr = trimFull, i + trimOff, nil end
       local mid = along
       if look then mid = along + math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / 2 end
       local ax, ay = toScreen(x1, y1)
@@ -14868,16 +15770,35 @@ function G.Update()
       -- nowhere near the view: skip (no dashes, no line objects, no garbage)
       if (ax > reach and bx > reach) or (ax < -reach and bx < -reach) or (ay > reach and by > reach)
           or (ay < -reach and by < -reach) then return end
-      segRoute[1], segRoute[2], segRoute[3] = (along + trimYd) * s, ax, ay
-      G.segRoute = segRoute
-      local style = ROUTE_STYLE[kind] or ROUTE_STYLE[1]
-      legTop = multi and stop == 1 and G.ROUTE_TOP_SUB or nil
       local fk = floorKeys[partCont]
       if fk == nil then
         fk = G.FloorFadeKey(partCont) or false
         floorKeys[partCont] = fk
       end
-      floorA = G.SideFade(route, part, i, fk and G.FloorFade(route, part, i, fk) or 1)
+      -- (its lines kept from an earlier redraw, its floor's key the same: placed again, G.KeepStretch; the followed
+      -- first part's cut stretch, new every few yards, always drawn afresh)
+      local kp = keep and not (part == trimPart and i == 1) and lp
+      if kp then
+        local byPart = keep[kp]
+        local kr = byPart and byPart[li]
+        if kr and kr.fk == fk then
+          for r = 1, kr.n do
+            local q = kr[r]
+            local qx, qy = toScreen(q[1], q[2])
+            local rx, ry = toScreen(q[3], q[4])
+            G.KeptSeg(qx, qy, rx, ry, q)
+          end
+          G.keptStretches = G.keptStretches + 1
+          return
+        end
+        pend = true
+        G.keepRec = { n = 0, part = kp, i = li, fk = fk, waits = ns.Nav.swimWaits }
+      end
+      segRoute[1], segRoute[2], segRoute[3] = (along + trimYd) * s, ax, ay
+      G.segRoute = segRoute
+      local style = ROUTE_STYLE[kind] or ROUTE_STYLE[1]
+      legTop = multi and stop == 1 and G.ROUTE_TOP_SUB or nil
+      floorA = G.SideFade(lr, lp, li, fk and G.FloorFade(lr, lp, li, fk) or 1)
       local col, width, dotted = G.RouteLegLook(look, color(stop, kind, style[1]), style[2],
         style[3] and not (kind == 1 and G.WalksSolid()), kind, mid,
         multi, not (stops[stop] and stops[stop].corpse), stop)
@@ -14896,7 +15817,7 @@ function G.Update()
       end
       -- (lighter uphill, darker downhill: G.SlopeColor; `flat`, the color as it was, for a swim's waves)
       local flat = col
-      col = G.SlopeColor(route, part, i, kind, col)
+      col = G.SlopeColor(lr, lp, li, kind, col)
       -- (asked 2026-10-06) the last yards to a stop upstairs or in a cellar (G.FLOOR_LEG_YD round it): dotted in the
       -- stairs color, into the building and up (or down)
       local sd = stops[stop]
@@ -14933,18 +15854,21 @@ function G.Update()
           else
             DrawLeg(ax, ay, bx, by, col, width, dotted, partCont, nil, { part, i })
           end
-        elseif N.HostileSpans(part, i) or N.SwimSpans(part, i) then
+        elseif N.HostileSpans(lp, li) or N.SwimSpans(lp, li) then
           local full = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
-          N.EachRoutePiece(part, i, function(t1, t2, hostile, swim)
+          N.EachRoutePiece(lp, li, function(t1, t2, hostile, swim)
             DrawLeg(ax + (bx - ax) * t1, ay + (by - ay) * t1, ax + (bx - ax) * t2, ay + (by - ay) * t2,
               hostile and N.HOSTILE_COLOR or swim and flat or col, width, dotted, partCont,
-              swim and { 0, full * (t2 - t1), part = part, i = i, t1 = t1, t2 = t2 } or nil)
+              swim and { 0, full * (t2 - t1), part = lp, i = li, t1 = t1, t2 = t2 } or nil)
           end)
         else
           DrawLeg(ax, ay, bx, by, col, width, dotted, partCont)
         end
       end
     end)
+    if pend then PutAway() end
+    G.keepRec = nil
+    ns.Nav.DrawSide()
     G.segRoute = nil
     -- a flight master not learned yet by the route (Nav.LearnOnRoute): a brown line to it from the
     -- route, a detour (listed in the steps)
@@ -14963,6 +15887,7 @@ function G.Update()
       end
     end
   end
+  for i = routeFrom, segN do segPool[i][14] = true end
   DrawStopPins(function(x, y)
     local dx, dy = Geo.ScreenOffset(cx, cy, x, y)
     return Geo.Rotate(dx * s, dy * s, rot)
@@ -15958,6 +16883,17 @@ function G.CombatFade()
     end)
   end
   return G.combatFade
+end
+
+-- Whether a fight starting or ending changes the map (Core's CombatChanged): Hide the map in combat, an opacity of its
+-- own in combat, or its combat fade under way or done. Else nothing on it changes and it isn't applied again (with its
+-- tiles and icons placed again): twice a fight, every kill on a quest route (1.4.12). (Click-through in combat is the
+-- frame checks', G.UpdateFade.)
+function G.CombatNeedsApply()
+  local st = S()
+  local cf = G.combatFade
+  if st.combatHideMap or (cf and (cf.hide or cf.k < 1)) then return true end
+  return st.combatAlpha ~= nil and st.combatAlpha ~= st.alpha
 end
 
 function G.ApplySettings()
@@ -17589,7 +18525,7 @@ end
 
 -- The model of the city with an inside map of its own (G.CityInterior: Ironforge's) the game's map says the player is
 -- in, or nil. By map ID: the same in every language, unlike the zone text (#426). Cached per map.
-G.cityWmos = {} -- (on G: the main chunk's locals are at Lua's 200)
+G.cityWmos = G.SharedMemo("cityWmos", function() return {} end) -- (on G: the main chunk's locals are at Lua's 200)
 function G.PlayerCityWmo()
   local ok, id = pcall(function() return C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") end)
   if not (ok and id) then return nil end
@@ -17603,7 +18539,7 @@ function G.PlayerCityWmo()
 end
 
 -- The capitals on `cont` with an inside map of their own (G.CityInterior): { { id, name, x, y } }.
-local interiorCities = {}
+local interiorCities = G.SharedMemo("interiorCities", function() return {} end)
 function G.InteriorCities(cont)
   local list = interiorCities[cont]
   if list then return list end
@@ -17651,7 +18587,7 @@ end
 -- once per continent, by buckets (no frame spent on it).
 G.CAVE_MOUTH_MERGE = 60
 G.CAVE_SAME_YD = 40 -- ... and ways in of the same name closer than this (neighboring models of one cave): one
-local caveEntrances = {}
+local caveEntrances = G.SharedMemo("caveEntrances", function() return {} end)
 -- (neighboring models of one cave, same name, ways in side by side: one)
 -- (by buckets CAVE_SAME_YD wide: each way in against the kept ones of its name in its bucket and the 8 round it, not
 -- every one kept; the same ones kept, in the same order. Looked at against every kept one, the continent's ways in were
@@ -21189,11 +22125,15 @@ function G.NewUseButton(name, panel, size)
       -- the whole map window protected in combat, so it couldn't be sized or moved mid-fight: out from the minimap
       -- square it stayed the square's size, back into it the window's, seen in game 2026-11-12. Placed again after.
       -- It's anchored to UIParent now (ns.AnchorSecure), but a secure button can't follow its panel in a fight.)
+      b.backAfterFight = b:IsShown() or nil
       b:Hide()
       if ns.UnanchorSecure then ns.UnanchorSecure(b) else b:ClearAllPoints() end
       b.key = nil
-    else
-      elapsed = 1 -- (set again on the next redraw)
+    elseif b.backAfterFight then
+      -- (set again by a redraw now; one it wasn't shown for waits for the next: a redraw at every fight's end was a
+      -- frame's worth of work after every kill, 1.4.12)
+      b.backAfterFight = nil
+      elapsed = 1
     end
   end)
   if ns.TimeScript then ns.TimeScript(ev, "OnEvent", "events (map)") end
@@ -22723,6 +23663,15 @@ G.GENTLE_MS, G.GENTLE_WARM_MS, G.GENTLE_WARM_SHARE = 0.5, 2, 0.1
 -- frame rate doesn't make it more ms a second; issue #316)
 G.KEEP_SHARE = 1 / 16
 G.KEEP_MS = 1 -- (keeping a route up: at most this a frame; Options > Performance's Route upkeep per frame sets both)
+-- (a frame's whole work the bigger slices fill up to, at most: the map's own work first, then the slice in what's left;
+-- never less than the plain slice. Smooth (gentle background work) a smaller one. 1.4.12 sweep: no frame over ~12 ms
+-- from the background's slices)
+G.FRAME_CAP_MS, G.GENTLE_FRAME_CAP_MS = 12, 10
+-- What's left of the frame cap since `t0` (debugprofilestop's) in ms.
+function G.FrameRoom(t0)
+  local cap = S().gentleBackground and math.min(G.GENTLE_FRAME_CAP_MS, G.FRAME_CAP_MS) or G.FRAME_CAP_MS
+  return cap - (debugprofilestop() - t0)
+end
 function G.PumpBudget(frameMs, warming)
   local gentle = S().gentleBackground
   local base = gentle and math.min(G.GENTLE_MS, G.KEEP_MS) or G.KEEP_MS
@@ -22731,13 +23680,20 @@ function G.PumpBudget(frameMs, warming)
   local share = gentle and math.min(G.GENTLE_WARM_SHARE, G.WARM_SHARE) or G.WARM_SHARE
   return math.max(base, math.min(cap, frameMs * share)) -- (ms of this frame)
 end
-function G.PumpSearches()
+-- The frame's start of the background work, before the map's own (G.PumpSearches does it unless `prepped`).
+function G.PumpPrep()
   local Sched = ns.Sched
   if Sched then Sched.Tick() end -- (the decoded map data's linger and cap, Scheduler.lua; searches or not)
   -- (a farming loop's legs past the route's own: asked of the Router a few at a time, FarmLegs.lua; searched in its jobs)
   if ns.FarmLegs then ns.FarmLegs.Step() end
   -- (a quest route's stops being made ready, a stop's lookups a frame: Nav.PrepareStops)
   if ns.Nav.preparing then ns.Nav.StepPrepare() end
+end
+-- (`room`: ms left of the frame cap, G.FrameRoom; the bigger slices are cut to it, never under the plain slice.
+-- `prepped`: G.PumpPrep done already this frame, before the map's own work)
+function G.PumpSearches(room, prepped)
+  local Sched = ns.Sched
+  if not prepped then G.PumpPrep() end
   if not ns.Router.HasWork() then
     lastPump = nil
     return false
@@ -22761,6 +23717,7 @@ function G.PumpSearches()
   -- quick, the whole loop routed a little later. Kooki3z: no FPS drop is worth a faster load)
   if not bigger and not rerouting and ns.FarmLegs and ns.FarmLegs.Busy() and ns.Router.OnlyLow and ns.Router.OnlyLow() then
     local ms = ns.FarmLegs.SliceMs(frameMs)
+    if room then ms = math.min(ms, math.max(G.PumpBudget(frameMs, false), room)) end
     if Sched then ms = Sched.Grant("routes", ms) end
     local p0 = debugprofilestop()
     local done, fixed = ns.Router.Pump(p0 + ms, debugprofilestop)
@@ -22771,6 +23728,7 @@ function G.PumpSearches()
     return done
   end
   local budget = G.PumpBudget(frameMs, bigger or rerouting)
+  if room then budget = math.min(budget, math.max(G.PumpBudget(frameMs, false), room)) end
   -- (its share of the frame's total for every background job: first in line, Scheduler.lua)
   if Sched then budget = Sched.Grant("routes", budget) end
   local warm = ns.Router.Warming and ns.Router.Warming()
@@ -23416,9 +24374,18 @@ function G.Init()
   G.quadLayer:SetSize(1, 1)
   G.quadLayer:SetPoint("CENTER", canvas, "CENTER", 0, 0)
   G.quadLayer:SetFrameLevel(tileLayer:GetFrameLevel())
+  G.quadLayer.agpsPool, G.quadLayer.agpsUsed = pool, 0
+  -- (the second, hidden till a sliced lay on it is whole: G.BeginBackLay)
+  G.quadLayerB = CreateFrame("Frame", nil, tileLayer)
+  G.quadLayerB:SetSize(1, 1)
+  G.quadLayerB:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+  G.quadLayerB:SetFrameLevel(tileLayer:GetFrameLevel())
+  G.quadLayerB:Hide()
+  G.quadLayerB.agpsPool, G.quadLayerB.agpsUsed = {}, 0
   if G.center then -- (the center map: its tiles at the canvas's own level, its outlines over them, CenterMap.lua)
     tileLayer:SetFrameLevel(canvas:GetFrameLevel())
     G.quadLayer:SetFrameLevel(canvas:GetFrameLevel())
+    G.quadLayerB:SetFrameLevel(canvas:GetFrameLevel())
   end
 
   areaLayer = CreateFrame("Frame", nil, canvas) -- quest area outlines (DrawAreas), clipped
@@ -24785,7 +25752,9 @@ function G.Init()
       end)
     end
   end
+  G.InitBreathe()
   for _, t in ipairs(QUICK) do G.MakeQuickButton(t) end
+  G.InitBreathe()
   -- A quick button's progress over its icon ("45%": Import From GatherMate2's, L.GM2Pump), or none (`frac` nil).
   function G.SetQuickProgress(id, frac)
     for _, t in ipairs(QUICK) do
@@ -25587,8 +26556,11 @@ function G.Init()
   top:HookScript("OnSizeChanged", G.LayoutQuick)
   G.RefreshHearthButton = G.LayoutQuick -- (ApplySettings calls this)
   G.RefreshTray = G.RefreshQuick
+  G.InitBreathe()
   G.LayoutQuick()
+  G.InitBreathe()
   G.SyncCustomQuick() -- (the custom searches in the map menu, ns.Searches)
+  G.InitBreathe()
 
   -- Free look: crosshair and Route Here.
   -- (the crosshair on a frame of its own on the HUD layer, at that layer's own level: over every map icon in every map
@@ -26075,7 +27047,8 @@ function G.Init()
   end))
   G.pumpFrame = pump
 
-  frame:SetScript("OnUpdate", G.Timed("map frame, other work", function(_, dt)
+  -- (the map's frame: its work, then the background searches in what's left of the frame, G.FrameRoom)
+  G.MapUpdate = function(_, dt)
     -- (a popup opened over the map in its own window: lifted over it, as G.MinimapTick does over the map grown out)
     if ns.popupsOver and not G.clone and ns.LiftShownPopups then ns.LiftShownPopups() end
     if tour then
@@ -26087,13 +27060,14 @@ function G.Init()
         G.Follow()
       end
     end
-    -- background terrain searches for the route: ~1 ms a frame. A search done isn't a redraw of its own: the route it
-    -- changes (Nav.SearchDone) is a new route, which the next redraw at G.RedrawHz sees (ViewChanged). Forced at once,
-    -- walking off a long off-road leg redrew the map every frame, a search done in each (the 1.1.5 test pass: 20% of a
-    -- core zoomed in on a long dotted leg)
-    if not G.clone then G.PumpSearches() end -- (nor the square's copy, shown with the first map in the world map)
     G.UpdateApproach(dt)
     G.GlidePan() -- (the laid layers slide with the player every frame; redraws refresh their content)
+    -- (a big lay's tiles placed over frames: the next slice. In a frame the map may redraw in, after it: a redraw that lays
+    -- out afresh counts its lay against the frame's tile share (G.TileSpent) and the slice gets what's left, if any.
+    -- Before it, the slice had used the share already and the lay came on top: walking in Ironforge, its inside map laid
+    -- out again every ~14 yd, 17.6 ms frames on the slow client's clock with Kooki3z's settings. G.PUMP_QUADS_AFTER)
+    G.quadsPumpWait = G.PUMP_QUADS_AFTER and (elapsed >= 1 or elapsed + dt >= 1 / G.RedrawHz()) or nil
+    if not G.quadsPumpWait then G.PumpQuads() end
     G.NoMapPadSettle() -- (a controller's glide over OpenMap's map, not renewed for a frame: stopped)
     if G.navWorking then G.WorkingDotsTick() end -- ("Working out the route...": its dots)
     -- (every frame only while fading; settled, every G.SettledEvery(): issue #191, most of an idle map's frames)
@@ -26188,29 +27162,29 @@ function G.Init()
     end
     local forced = elapsed >= 1 -- G.Redraw / settings / dragging / tour set elapsed = 1
     elapsed = elapsed + dt
-    if elapsed < 1 / G.RedrawHz() then return end
+    if elapsed < 1 / G.RedrawHz() then return G.PumpPutOff() end
     local now = GetTime()
-    if not forced and G.GlideHolds(now, lastFull) then return end -- (only the player moved: the layers glide)
+    if not forced and not G.drawDeferred and G.GlideHolds(now, lastFull) then return G.PumpPutOff() end -- (only the player moved: the layers glide)
     elapsed = 0
     if forced then G.drawVersion = G.drawVersion + 1 end -- (asked for: everything placed again, G.Update's `still`)
     -- Nothing changed (standing still, same view, same route): skip, but still redraw at
     -- least every REDRAW_IDLE seconds (ETAs, timers, refreshed layers).
-    local asked = G.overlayDue -- (an overlay changed, G.RedrawOverlays: no idle skip)
-    G.overlayDue = nil
+    local asked = G.overlayDue or G.drawDeferred -- (an overlay changed, G.RedrawOverlays; a redraw put off: no idle skip)
+    G.overlayDue, G.drawDeferred = nil, nil
     local moved = ViewChanged()
     if not moved and not forced and not asked then
       local idle = now - lastFull
-      if idle < REDRAW_IDLE then return end
+      if idle < REDRAW_IDLE then return G.PumpPutOff() end
       -- (no route or stop, no dock countdown, no party dots, the mouse off the map, the layers
       -- unchanged: nothing a redraw would move, so it waits for REDRAW_IDLE_QUIET; the 2026-10-07
       -- idle profile - a full redraw a second with nothing to show for it)
       if idle < G.REDRAW_IDLE_QUIET then
         local quiet, routeOnly = G.QuietIdle()
-        if quiet then return end
+        if quiet then return G.PumpPutOff() end
         -- (a route as last drawn: its upkeep and the panel's text every REDRAW_IDLE, the map as it is; issue #191)
         local ipx, ipy, ipc = Geo.PlayerWorld()
         if routeOnly and ipx then
-          if now - (G.idlePanelAt or 0) < REDRAW_IDLE then return end
+          if now - (G.idlePanelAt or 0) < REDRAW_IDLE then return G.PumpPutOff() end
           G.idlePanelAt = now
           local t1 = ns.PerfStart()
           local okP, errP = pcall(function()
@@ -26221,18 +27195,35 @@ function G.Init()
           end)
           ns.PerfEnd("map text", t1)
           if not okP then G.LogError("map text", errP) end
-          return
+          return G.PumpPutOff()
         end
       end
     end
     -- (why, for the debug log's notes: "forced" (G.Redraw: what asked is the log's to find), "overlay" (another addon's
     -- lines), "moved" (the player or the view), "idle" (REDRAW_IDLE's refresh); issue #1080)
+    -- (the two maps (the window's and the second, G.clone: the square kept out while the window's grown) never both
+    -- redraw in one frame: the second waits for the next. On the expand key in Undercity both laid out the city's map
+    -- in the same frame, 47 ms on the slow client's clock of the 70 ms hitch; Kooki3z's StutterAlert 2026-12-13. Item
+    -- 1412-stutter. G.STAGGER_MAPS false: as before)
+    -- (not the center map: its turning redraws are its own budget's, CenterMap.lua, 30 a second; made to wait it fell
+    -- short of them, test_center_map_fps)
+    local fno = G.STAGGER_MAPS and not G.center and ns.PerfFrameNo and ns.PerfFrameNo()
+    local md = ns.mapDrawn -- (one table for both: the second map's ns is a stand-in whose writes are its own)
+    -- (one frame's wait at most: with the other redrawing every frame (a drag, a zoom's glide) this one isn't starved)
+    if fno and md.frame == fno and md.by ~= G and G.staggerWaited ~= fno - 1 then
+      G.staggerWaited = fno
+      G.drawDeferred = true
+      elapsed = forced and 1 or 1 / G.RedrawHz() -- (the next frame, as forced as this one was)
+      return G.PumpPutOff()
+    end
+    if fno then md.frame, md.by = fno, G end
     G.redrawWhy = forced and "forced" or asked and "overlay" or moved and "moved" or "idle"
     lastFull = now
     G.idlePanelAt = now
     local t0 = ns.PerfStart()
     local c0 = debugprofilestop and debugprofilestop()
     local ok, err = pcall(G.Update)
+    G.PumpPutOff()
     -- (this frame's redraw and its time: the arrow's text waits a frame after a heavy one, Arrow.lua's BUSY_REDRAW_MS)
     G.redrawAt, G.redrawMs = GetTime(), c0 and debugprofilestop() - c0 or 0
     ns.PerfEnd("redraw", t0)
@@ -26243,6 +27234,21 @@ function G.Init()
     G.routeIdleSig = G.RouteIdleSig()
     G.GlideFill(G.glideSig) -- (what this redraw showed besides the player's spot: G.GlideHolds)
     G.glideX, G.glideY = Geo.PlayerWorld()
+  end
+  frame:SetScript("OnUpdate", G.Timed("map frame, other work", function(self, dt)
+    local t0 = debugprofilestop()
+    -- (the decoded data's linger, a loop's legs and a route's stops first, as before: the redraw's tiles kept)
+    local pump = not G.clone -- (nor the square's copy, shown with the first map in the world map)
+    if pump then G.PumpPrep() end
+    local ok, err = pcall(G.MapUpdate, self, dt)
+    -- background terrain searches for the route: ~1 ms a frame. A search done isn't a redraw of its own: the route it
+    -- changes (Nav.SearchDone) is a new route, which the next redraw at G.RedrawHz sees (ViewChanged). Forced at once,
+    -- walking off a long off-road leg redrew the map every frame, a search done in each (the 1.1.5 test pass: 20% of a
+    -- core zoomed in on a long dotted leg). After the frame's own work, so the bigger slices (a rebuild, a new route)
+    -- take only what's left of G.FRAME_CAP_MS: a redraw's frame and a 5 ms slice were 16-20 ms on the slow client
+    -- after a death or a level-up (1.4.12 sweep)
+    if pump then G.PumpSearches(G.FrameRoom(t0), true) end
+    if not ok then error(err, 0) end
   end))
   G.InitMinimapReplace() -- (the map as the minimap: its events)
   G.InitWorldMapHost() -- (the map in the game's world map window: its opening and closing)

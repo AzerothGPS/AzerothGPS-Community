@@ -1762,13 +1762,24 @@ end
 
 -- The first (or, `last`, the last) spot along route r inside city `name`'s grid with a surface: x, y, the route's
 -- height there, and the index of the route's point before it.
+-- (only the pieces of the route that reach into the city's rectangle looked at yard by yard: CityFor is never `name`
+-- outside it. A walk from Brill to Stormwind's 21 km were looked at every SPLICE_STEP, CityFor at each, in one slice
+-- of 50 ms on the slow client's clock as the trip was checked again, every 8 s walking it; 1.4.12 frame cost. And in a
+-- background job, a pause between pieces past its slice)
+CG.SPLICE_BOX = true -- (false: every piece looked at yard by yard, as before 1.4.12: the tests)
 local function Crossing(r, cont, name, c, last)
   local pts, hs = r.pts, r.zs or r.fz
   local n = #pts / 2
   local a, b, step = 1, n - 1, 1
   if last then a, b, step = n - 1, 1, -1 end
+  local d = ns.CityGridData and ns.CityGridData[name]
+  local x0, y0, x1, y1
+  if CG.SPLICE_BOX and d and (d.level or d.cont) == cont then x0, y0, x1, y1 = d.x0, d.y0, d.x0 + d.w * d.cell, d.y0 + d.h * d.cell end
+  local Rt = R()
   for i = a, b, step do
     local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+    if Rt.SliceOver and ns.CanYield and ns.CanYield() and Rt.SliceOver() then coroutine.yield() end
+    if not x0 or (max(ax, bx) >= x0 - 1e-6 and max(ay, by) >= y0 - 1e-6 and min(ax, bx) < x1 + 1e-6 and min(ay, by) < y1 + 1e-6) then
     local L = Dist(ax, ay, bx, by)
     local m = max(1, floor(L / CG.SPLICE_STEP))
     for q = 0, m do
@@ -1781,6 +1792,7 @@ local function Crossing(r, cont, name, c, last)
         local f = CG.SurfacesAt(c, x, y, z)[1]
         if f and (not z or abs(f.z - z) <= CG.FLOOR_Z) then return x, y, z, i end
       end
+    end
     end
   end
   return nil
@@ -2104,6 +2116,8 @@ function CG.Leg(cont, sx, sy, tx, ty, opts)
   r.blocked = own.blocked
   return r
 end
+
+CG.Crossing = Crossing -- (the tests)
 
 -- Whether a leg's start is where the player stands (their floor, CG.TrackFloor's, is its height).
 CG.PLAYER_YD = 3
