@@ -1882,6 +1882,10 @@ end
 -- Whether a slice of the background work (R.Pump's) has run past its end: loops elsewhere that yield by a count of
 -- their own (Passability's searches) pause at once then too.
 function R.SliceOver() return SliceOver() and CanYield() end
+-- Whether a slice of R.Pump's runs now (a job of its: its pauses by the clock work), not the frame's own work or a
+-- coroutine of another's (the map's outline job, GPSFrame's EdgeWork, whose pauses are its own). Passability's builds that
+-- go to a background job of their own otherwise (P.WALLS_LATER, P.LAVA_LATER).
+function R.InSlice() return slice.stop ~= nil end
 R.KEEP_BREATHE = 1000 -- (the road network's copies: values copied between pauses)
 
 -- table.sort(t, function(x, y) return x[1] < y[1] end), pausing by the clock (BreatheIfOver) in a background job: a
@@ -2772,7 +2776,11 @@ local function Graph(cont)
   if main then co = nil end
   local was = co and building[co]
   if co then building[co] = true end
+  -- (built in the frame: what it reads it reads now, the walls too, Passability's WallsLater; 1.4.12)
+  local wasNow = R.buildingNow
+  if not co then R.buildingNow = true end
   local g = BuildGraph(cont)
+  R.buildingNow = wasNow
   if co then building[co] = was end
   if ns.PerfEnd then ns.PerfEnd("router: build roads", t0) end
   return g

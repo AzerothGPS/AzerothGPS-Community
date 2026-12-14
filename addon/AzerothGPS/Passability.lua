@@ -699,19 +699,78 @@ local function WallGrid(g, lines, opens, pause)
       local cA, rA = ToCell(g, x1 + pad, y1 + pad)
       local cB, rB = ToCell(g, x0 - pad, y0 - pad)
       local nc = 0
-      for r = math.min(rA, rB), math.max(rA, rB) do
-        if pause then pause() end
-        for c = math.min(cA, cB), math.max(cA, cB) do
-          -- (and within a row, by the points tested: a wide eraser's row against a long loop was 17-30 ms in one go,
-          -- item 108)
-          nc = nc + #pts
-          if pause and nc >= P.WALL_POINTS_BREATHE then
-            nc = 0
-            pause()
+      local ra, rb, ca, cb = math.min(rA, rB), math.max(rA, rB), math.min(cA, cB), math.max(cA, cB)
+      if o.area then
+        -- (1.4.12: a loop's cells a column at a time: where its edges cross the column's line, sorted, and each cell
+        -- told by how many lie past it (InLoop's own test, the same sums: the same cells), not every edge each cell)
+        local n = #pts / 2
+        local xs = {}
+        for c = ca, cb do
+          if pause then pause() end
+          local _, y = CellCentre(g, c, ra)
+          local m = 0
+          local jx, jy = pts[2 * n - 1], pts[2 * n]
+          for i = 1, n do
+            local ix, iy = pts[2 * i - 1], pts[2 * i]
+            if (iy > y) ~= (jy > y) then
+              m = m + 1
+              xs[m] = (jx - ix) * (y - iy) / (jy - iy) + ix
+            end
+            jx, jy = ix, iy
           end
-          local x, y = CellCentre(g, c, r)
-          if (o.area and InLoop(pts, x, y)) or (not o.area and NearLine(pts, x, y, P.OPEN_YD + g.cell / 2)) then
-            open[r * 65536 + c] = true
+          for i = #xs, m + 1, -1 do xs[i] = nil end
+          if m > 0 then
+            table.sort(xs)
+            nc = nc + n + (rb - ra + 1)
+            if pause and nc >= P.WALL_POINTS_BREATHE then
+              nc = 0
+              pause()
+            end
+            local past = 1 -- (xs[past] the first crossing past x: the rows' x falls as r grows, so walked from the top)
+            for r = rb, ra, -1 do
+              local x = CellCentre(g, c, r)
+              while past <= m and not (x < xs[past]) do past = past + 1 end
+              if (m - past + 1) % 2 == 1 then open[r * 65536 + c] = true end
+            end
+          end
+        end
+      else
+        -- (a stroke's cells a row at a time, against only its sections that row's line comes near: NearLine's own sums)
+        local reach = P.OPEN_YD + g.cell / 2
+        local r2 = reach * reach
+        local near = {}
+        for r = ra, rb do
+          if pause then pause() end
+          local x = CellCentre(g, ca, r)
+          local m = 0
+          for k = 1, #pts - 3, 2 do
+            local ax, bx = pts[k], pts[k + 2]
+            local lo, hi = ax < bx and ax or bx, ax < bx and bx or ax
+            if x >= lo - reach - 1 and x <= hi + reach + 1 then
+              m = m + 1
+              near[m] = k
+            end
+          end
+          if m > 0 then
+            for c = ca, cb do
+              nc = nc + m
+              if pause and nc >= P.WALL_POINTS_BREATHE then
+                nc = 0
+                pause()
+              end
+              local _, y = CellCentre(g, c, r)
+              for i = 1, m do
+                local k = near[i]
+                local ax, ay, bx, by = pts[k], pts[k + 1], pts[k + 2], pts[k + 3]
+                local vx, vy = bx - ax, by - ay
+                local L2 = vx * vx + vy * vy
+                local t = L2 > 0 and math.max(0, math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) or 0
+                if (ax + vx * t - x) ^ 2 + (ay + vy * t - y) ^ 2 <= r2 then
+                  open[r * 65536 + c] = true
+                  break
+                end
+              end
+            end
           end
         end
       end
@@ -719,6 +778,7 @@ local function WallGrid(g, lines, opens, pause)
   end
   return cells, segs, open
 end
+P.WallGrid = WallGrid -- (test_login_walls_1412: its cells against InLoop's and NearLine's, cell by cell)
 
 -- Whether the player has walls or wall erasers on `cont` not in the data yet.
 local function Drawn(cont)
@@ -792,9 +852,36 @@ local function BuildWalls()
   if P.ClearSegMemo then P.ClearSegMemo() end -- (walls feed SegmentCost: its memo starts over)
   MergeDirty()
 end
+-- (1.4.12, the login hitch: the map's first redraw after a login asked whether a spot is open ground (Layers'
+-- CityLevelAt, P.IsOpen) and that built every wall and eraser in its frame, 413 ms on the slow client's clock for a
+-- player with many erasers drawn. Now, in a frame of the game's, walls not built yet are built in a background job (its
+-- slices, BuildWalls' pauses) and the frame goes on with the walls as they were (none just after a login: the drawn
+-- walls and erasers count a second or so later). A background job (a route's search) still builds them itself, pausing,
+-- so no route is ever worked out without them. WALLS_LATER false: built in the frame, as before.)
+P.WALLS_LATER = true
+local function WallsLater()
+  if not P.WALLS_LATER then return false end
+  local R = ns.Router
+  if not (R and R.Background and R.WARM and not R.SYNC_WALKS) then return false end -- (the tests' way: at once)
+  -- (in a job of the Router's: built here, pausing as its slice runs out. Another coroutine (the map's outline, which
+  -- pauses only by its own rows) is as a frame: its BuildWalls never paused, 81 ms on entering a dungeon)
+  if R.InSlice and R.InSlice() then return false end
+  if R.buildingNow then return false end -- (a road network built in the frame: with its walls, as before)
+  R.Background("walls", function()
+    while not wallsBuilt do BuildWalls() end
+    return true
+  end, function()
+    -- (what was drawn meanwhile without them: the map's marks and lines again)
+    if ns.Layers and ns.Layers.version then ns.Layers.version = ns.Layers.version + 1 end
+    if ns.GPS and ns.GPS.Redraw then pcall(ns.GPS.Redraw) end
+  end, true)
+  return true
+end
 local function EnsureWalls()
+  if wallsBuilt or WallsLater() then return end
   while not wallsBuilt do BuildWalls() end
 end
+P.WallsBuilt = function() return wallsBuilt end
 function P.RefreshWalls()
   wallsBuilt, wallInputs = false, wallInputs + 1
   fallMemo, fallMemoN = {}, 0
