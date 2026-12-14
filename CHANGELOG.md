@@ -16,16 +16,17 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Options > Performance: new sliders for how much of each frame route work, road loading and map outlines may take, and how often the map and minimap refresh, each saying what it trades.
 - Options > Performance: "Ease off when the frame rate drops" (off by default) gives background work smaller slices while the game runs slowly.
 
+### Changed
+
+- Smoother frames with the map as the minimap: the square's second map no longer works out routes alongside the first, which doubled the route work in each frame.
+- Route parts on another level (outside while you're underground or in a city level, or the other way round) are drawn solid and faded instead of thin and dotted.
+
 ### Fixed
 
 - Undercity: no more stutter every few seconds standing still with the map open where the floors overlap.
 - Shopping List: Route to Vendors works with only the food and water lines on the list, Clear List clears it (after asking), and the food and water move up right after a level-up.
 - Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
 - Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
-
-### Changed
-
-- Route parts on another level (outside while you're underground or in a city level, or the other way round) are drawn solid and faded instead of thin and dotted.
 
 ## 1.4.11
 
