@@ -21,6 +21,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Smoother frames with the map as the minimap: the square's second map no longer works out routes alongside the first, which doubled the route work in each frame.
 - Route parts on another level (outside while you're underground or in a city level, or the other way round) are drawn solid and faded instead of thin and dotted.
 - Smoother frames: the map's icons no longer do work every frame unless a dock's countdown tooltip is up.
+- Smoother frames: standing still, the map no longer moves its layers into the place they already are every frame.
 
 ### Fixed
 
