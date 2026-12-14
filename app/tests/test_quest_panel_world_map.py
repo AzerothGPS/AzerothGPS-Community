@@ -109,6 +109,7 @@ def world_map(game):
     yield lua, ns
     ns.QuestPanel.Hide()
     lua.execute("WorldMapFrame:Hide() ToggleWorldMap = nil")
+    lua.execute("""if AGPS_WANT_OLD then AGPS_NS.GPS.WorldMapWanted = AGPS_WANT_OLD AGPS_WANT_OLD = nil end""")
     if ns.QuestPanel.map:
         ns.QuestPanel.MapTick(1)  # (the world map closed: its clicks given back)
     lua.execute(GAME_MAP_UNDO)
@@ -307,16 +308,47 @@ def test_it_closes_with_the_gps_window(game):
     assert not QP.IsShown()
 
 
-def _game_map(lua, ns):
-    """The game's own world map open on Durotar, the world map option off."""
+def _game_map(lua, ns, gps_mode=False):
+    """The game's own world map open on Durotar: in world-map mode with the GPS map kept out of it (G.WorldMapWanted
+    false, as with the game's controller UI on), where our areas go on the game's canvas; `gps_mode`: the world map
+    option off."""
+    st = ns.settings.gps
+    st.useWorldMap = not gps_mode
+    if not gps_mode:
+        lua.execute("""AGPS_WANT_OLD = AGPS_WANT_OLD or AGPS_NS.GPS.WorldMapWanted
+          AGPS_NS.GPS.WorldMapWanted = function() return false end""")
     lua.execute("WorldMapFrame:Show()")
     ns.GPS.WorldMapChanged()
     assert not ns.GPS.WorldMapHosted()
     ns.QuestPanel.MapTick(1)
 
 
+def test_in_gps_map_mode_nothing_of_ours_is_on_the_games_map(world_map):
+    """(1.4.12, Kooki3z, the game's world map in Stranglethorn: "when on GPS map mode these still are showing on the
+    game's map, shouldn't be") with the world map option off, the game's own world map gets none of our areas, no
+    tooltip or right-click of ours, and the game's own filled areas stay; switching to GPS map mode with them drawn
+    clears them at once."""
+    lua, ns = world_map
+    QP, st = ns.QuestPanel, ns.settings.gps
+    _game_map(lua, ns, gps_mode=True)
+    m = QP.map
+    assert m.nl == 0 and m.nf == 0
+    assert lua.eval("AGPS_BLOB.a") == 1  # (the game's own areas shown)
+    assert len(list(lua.eval("AGPS_CLICKS").keys())) == 0
+    assert QP.MapClick("RightButton", *IN_UV) is False and not QP.IsShown()
+    # (drawn in world-map mode, then GPS map mode: gone at the next look)
+    lua.execute("WorldMapFrame:Hide()")
+    _game_map(lua, ns)
+    assert m.nl > 10 and lua.eval("AGPS_BLOB.a") == 0
+    st.useWorldMap = False
+    QP.MapTick(1)
+    assert m.nl == 0 and m.nf == 0 and not m.lines[1]._shown and lua.eval("AGPS_BLOB.a") == 1
+    assert len(list(lua.eval("AGPS_CLICKS").keys())) == 0
+
+
 def test_on_the_games_own_map_our_areas_are_drawn_on_its_canvas(world_map):
-    """Before: nothing of ours on the game's own world map (the option off)."""
+    """Before: nothing of ours on the game's own world map. (World-map mode with the GPS map kept out of it; in GPS map
+    mode nothing since 1.4.12: test_in_gps_map_mode_nothing_of_ours_is_on_the_games_map.)"""
     lua, ns = world_map
     QP, st = ns.QuestPanel, ns.settings.gps
     lua.execute("""local L = AGPS_NS.QuestPanel.map.layer  -- (each line's start recorded)
