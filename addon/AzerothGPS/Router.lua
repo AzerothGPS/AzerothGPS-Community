@@ -306,6 +306,7 @@ end
 
 -- Yards of the line (x1, y1)-(x2, y2) over no floor at any height: an underground city's levels,
 -- where its floor heights (the top floor per cell) have none (a canal's water, a pit).
+R.VOID_BREATHE = 64
 function R.VoidYards(cont, x1, y1, x2, y2)
   local H = ns.Nav and ns.Nav.CityHeight
   if not (H and ns.CityHeights and ns.CityHeights[cont]) then return 0 end
@@ -315,6 +316,8 @@ function R.VoidYards(cont, x1, y1, x2, y2)
   for i = 1, n - 1 do
     local t = i / n
     if not H(cont, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) then void = void + d / n end
+    -- (a yard a look: a dungeon's long legs were 12 ms past a background slice's end, 1.4.12)
+    if i % R.VOID_BREATHE == 0 and R.SliceOver and R.SliceOver() then coroutine.yield() end
   end
   return void
 end
@@ -397,13 +400,21 @@ R.TRACK_OVER_YD, R.TRACK_OVER_ALONG = 6, 20
 -- "turn right in 36 yd" and back. Not a cave's (tens of yards under a hill): Blackrock Mountain's are 500 down.
 R.FLOORS_STEP = 4
 R.HALLS_DEEP_Z = 100
+-- (a long recorded walk's points looked at in the background build: by the clock, R.TRACK_POINT_BREATHE, not one slice;
+-- 12 ms of a rebuild after a death in the Barrens with Kooki3z's recordings, the slow client's clock. Item 1412-stutter)
+R.TRACK_POINT_BREATHE = 32
+local function PointBreathe(q)
+  if q % R.TRACK_POINT_BREATHE == 0 and R.SliceOver and R.SliceOver() then coroutine.yield() end
+end
 function R.FloorsAt(cont, dx, dy, M, dz)
   for q = 1, M do
+    PointBreathe(q)
     if (q % R.FLOORS_STEP == 1 or q == M) and (R.CapitalAt(cont, dx[q], dy[q]) or R.OnFloors(cont, dx[q], dy[q])) then
       return true
     end
   end
   for q = 1, dz and M or 0, R.FLOORS_STEP do
+    PointBreathe(q)
     local gz = dz[q] and R.GroundZ(cont, dx[q], dy[q])
     if gz and dz[q] < gz - R.HALLS_DEEP_Z then return true end
   end
@@ -413,6 +424,7 @@ end
 function R.TurnsOver(dx, dy, dz, along, M)
   local B, cells = R.TRACK_OVER_YD, {}
   for q = 1, M do
+    PointBreathe(q)
     local cx, cy = math.floor(dx[q] / B), math.floor(dy[q] / B)
     for ix = cx - 1, cx + 1 do
       for iy = cy - 1, cy + 1 do
@@ -1030,6 +1042,7 @@ function R.RampHeights(pts, z1, z2)
   return out
 end
 
+R.TRACKS_REUSE = true -- (WithTracks' lists reused through the build; false: new ones each time, as before 1.4.12: the tests)
 function R.WithTracks(roads, tracks, cont)
   -- (long loops: in the background build, a pause every so often, not one long frame;
   -- R.Breathe, defined further down, does nothing outside it)
@@ -1190,13 +1203,20 @@ function R.WithTracks(roads, tracks, cont)
     put(ed, i)
   end
   -- The roads whose boxes overlap x0..x1, y0..y1, in `e`'s order.
+  -- (the roads met marked with the call's number in one table for the whole build, not a table of them each call: a
+  -- rebuild's (a level up, a death) biggest garbage after the roads' own copies, 1.4.12 frame cost)
+  local nearSeen, nearCall = {}, 0
+  local spareRoads -- (the road list before the last track's: filled again by the next, ApplyTrack's `kept`)
   local function near(x0, x1, y0, y1)
-    local seen, out = {}, {}
+    local out = {}
+    nearCall = nearCall + 1
+    if not R.TRACKS_REUSE then nearSeen = {} end
+    local seen, call = nearSeen, nearCall
     for kx = math.floor(x0 / BK), math.floor(x1 / BK) do
       for ky = math.floor(y0 / BK), math.floor(y1 / BK) do
         for ed in pairs(grid[kx * 65536 + ky] or EMPTY) do
-          if not seen[ed] then
-            seen[ed] = true
+          if seen[ed] ~= call then
+            seen[ed] = call
             local bb = EdgeBox(ed)
             if bb[2] >= x0 and bb[1] <= x1 and bb[4] >= y0 and bb[3] <= y1 then out[#out + 1] = ed end
           end
@@ -1409,7 +1429,14 @@ function R.WithTracks(roads, tracks, cont)
         if not sameWalk(ed) and not shut(ed) then cand[ed] = true end
       end
     end
-    local ends, kept, fresh = {}, {}, {}
+    -- (no road near enough to be cut: the list as it is, not a copy of every road on the continent for each track)
+    if next(cand) == nil and R.TRACKS_REUSE then return {} end
+    -- (the list before the last kept for the next one: two lists for the whole build, not one for each track)
+    local ends, kept, fresh = {}, R.TRACKS_REUSE and spareRoads or {}, {}
+    for i = #kept, 1, -1 do
+      tick(2000)
+      kept[i] = nil
+    end
     for _, ed in ipairs(e) do
       tick(2000)
       if not cand[ed] then
@@ -1479,7 +1506,7 @@ function R.WithTracks(roads, tracks, cont)
         end
       end
     end
-    e = kept
+    spareRoads, e = e ~= roads.e and e or nil, kept
     for i, ed in ipairs(e) do
       tick(2000)
       if fresh[ed] then put(ed, i) else where[ed] = i end
@@ -1886,19 +1913,34 @@ function R.SliceOver() return SliceOver() and CanYield() end
 -- coroutine of another's (the map's outline job, GPSFrame's EdgeWork, whose pauses are its own). Passability's builds that
 -- go to a background job of their own otherwise (P.WALLS_LATER, P.LAVA_LATER).
 function R.InSlice() return slice.stop ~= nil end
+-- Inside a job of R.Pump's with less than `ms` of its slice left: a pause, and the slice ends there (no other job, nor
+-- this one again, till R.Pump's next), so what follows gets a slice of its own. Whether it paused.
+function R.PauseUnlessLeft(ms)
+  if not (slice.stop and CanYield()) or slice.stop - slice.now() >= ms then return false end
+  slice.cut = true
+  coroutine.yield()
+  return true
+end
 R.KEEP_BREATHE = 1000 -- (the road network's copies: values copied between pauses)
+R.BRIDGE_PAIR_BREATHE = 64 -- (Bridges' pairs worked out between looks at the clock)
+R.EDGE_SEG_BREATHE = 8 -- (a road's pieces costed between looks at the clock: BuildGraph's guards and camps along it)
+R.NODE_SCAN_BREATHE = 256 -- (nodes looked at between looks at the clock: R.JoinCavePieces' scan of them all)
+R.COPY_BREATHE = 512 -- (BuildGraph's copies of the merged lists: values copied between looks at the clock)
 
 -- table.sort(t, function(x, y) return x[1] < y[1] end), pausing by the clock (BreatheIfOver) in a background job: a
 -- sort can't pause, and Bridges' 3,600 pairs were 1.8 ms here in one go, the slow-client test's worst slice on the CI
 -- runner (issue #841). Lua 5.1's own sort (ltablib.c's auxsort) step for step, so the order, ties too, is the
 -- game's table.sort's and routes don't change.
 R.SORT_BREATHE = 64 -- (comparisons between looks at the clock)
-function R.SortByFirst(t)
+local function ByFirst(a, b) return a[1] < b[1] end
+function R.SortByFirst(t) return R.SortBy(t, ByFirst) end
+-- table.sort(t, less) the same way (R.SortByFirst's): pausing by the clock in a background job, the order the game's.
+function R.SortBy(t, less)
   local n = 0
   local function lt(a, b)
     n = n + 1
     BreatheIfOver(n, R.SORT_BREATHE)
-    return a[1] < b[1]
+    return less(a, b)
   end
   local function aux(l, u)
     while l < u do
@@ -1935,6 +1977,8 @@ function R.SortByFirst(t)
   aux(1, #t)
   return t
 end
+-- (R.SortPausing: the same sort under another PR's name, any order function `less`)
+R.SortPausing = R.SortBy
 
 -- Links between pieces, so a route can go on along roads instead of giving up: the
 -- closest node pair between pieces, Kruskal style until every piece is joined, plus every
@@ -1994,6 +2038,44 @@ end
 -- `nearOverlay(x, y)`: whether a spot is inside a city's ruins (short links shorter there);
 -- `skip[n]`: nodes left out (true: inside a cave, joined to the rest by its way out), or
 -- only in short links ("short": a cave's mouth, not a way to join pieces of road up).
+-- Each group's sample (Bridges' far links): a node per square, the one nearest its middle, the squares sized from the
+-- group's extent in whole BRIDGE_SAMPLE_YD steps; sorted. (pausing by the clock every BRIDGE_NODE_BREATHE nodes in a
+-- background job: Kalimdor's biggest group's nodes in one go were an 8.3 ms slice of the road network's rebuild on the
+-- slow client's clock with Kooki3z's roads, a corpse run, 1.4.12)
+R.BRIDGE_NODE_BREATHE = 64
+function R.BridgeSamples(order, groups, nodes)
+  local samples, step, k = {}, R.BRIDGE_NODE_BREATHE, 0
+  for gi, gr in ipairs(order) do
+    BreatheIfOver(gi, 1)
+    local g = groups[gr]
+    local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
+    for _, n in ipairs(g) do
+      local x, y = nodes[n * 2 - 1], nodes[n * 2]
+      x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y)
+      k = k + 1
+      BreatheIfOver(k, step)
+    end
+    local span = math.max(x1 - x0, y1 - y0) / math.sqrt(R.BRIDGE_SAMPLE)
+    local cell = math.max(1, math.ceil(span / R.BRIDGE_SAMPLE_YD)) * R.BRIDGE_SAMPLE_YD
+    local rep = {}
+    for _, n in ipairs(g) do
+      local x, y = nodes[n * 2 - 1], nodes[n * 2]
+      local cx, cy = math.floor(x / cell), math.floor(y / cell)
+      local mx, my = (cx + 0.5) * cell, (cy + 0.5) * cell
+      local d = (x - mx) ^ 2 + (y - my) ^ 2
+      local key = cx * 65536 + cy
+      local r = rep[key]
+      if not r or d < r[2] then rep[key] = { n, d } end
+      k = k + 1
+      BreatheIfOver(k, step)
+    end
+    local sm = {}
+    for _, r in pairs(rep) do sm[#sm + 1] = r[1] end
+    table.sort(sm)
+    samples[gi] = sm
+  end
+  return samples
+end
 local function Bridges(nodes, adj, short, nearOverlay, skip, zs, nz)
   -- (roads with heights, a dungeon's floors: only between roads on about the same floor)
   local function zok(a, b)
@@ -2055,6 +2137,18 @@ local function Bridges(nodes, adj, short, nearOverlay, skip, zs, nz)
     end
     bk[#bk + 1] = n
   end
+  -- (whether a node is in a city's ruins, looked up once a node, not once for each pair it's in: a node among many,
+  -- each of them asked again with every neighbor, was a 17 ms slice of a rebuild after a death in the Barrens with
+  -- Kooki3z's recordings, 2026-12-13; the slow client's clock. Item 1412-stutter)
+  local ovm = {}
+  local function ruins(nd)
+    local v = ovm[nd]
+    if v == nil then
+      v = nearOverlay(nodes[nd * 2 - 1], nodes[nd * 2]) and true or false
+      ovm[nd] = v
+    end
+    return v
+  end
   local function consider(a, b, ax, ay, pa)
     local pb = piece[b]
     if pa == pb or not zok(a, b) then return end
@@ -2075,11 +2169,11 @@ local function Bridges(nodes, adj, short, nearOverlay, skip, zs, nz)
     elseif d2 < cur[1] then
       cur[1], cur[2], cur[3] = d2, a, b
     end
-    if d2 <= short2 and (d2 <= city2 or not nearOverlay
-        or not (nearOverlay(ax, ay) or nearOverlay(nodes[b * 2 - 1], nodes[b * 2]))) then
+    if d2 <= short2 and (d2 <= city2 or not nearOverlay or not (ruins(a) or ruins(b))) then
       links[#links + 1] = { math.sqrt(d2), a, b }
     end
   end
+  local pairsSeen = 0 -- (and the clock looked at within a node's pairs: R.BRIDGE_PAIR_BREATHE)
   for i = 1, #list do
     Breathe(i, 40)
     local a = list[i]
@@ -2088,7 +2182,11 @@ local function Bridges(nodes, adj, short, nearOverlay, skip, zs, nz)
     for kx = bx - 1, bx + 1 do
       for ky = by - 1, by + 1 do
         for _, b in ipairs(buckets[kx * 65536 + ky] or EMPTY) do
-          if b > a then consider(a, b, ax, ay, pa) end
+          if b > a then
+            consider(a, b, ax, ay, pa)
+            pairsSeen = pairsSeen + 1
+            BreatheIfOver(pairsSeen, R.BRIDGE_PAIR_BREATHE)
+          end
         end
       end
     end
@@ -2141,37 +2239,17 @@ local function Bridges(nodes, adj, short, nearOverlay, skip, zs, nz)
     -- (a group's sample by place, not by node number: a node per square, the one nearest its middle,
     -- the squares sized from the group's extent in whole BRIDGE_SAMPLE_YD steps; so roads edited in one
     -- city don't renumber another's sample, and its far links, across the continent)
-    local samples = {}
-    for gi, gr in ipairs(order) do
-      BreatheIfOver(gi, 1)
-      local g = groups[gr]
-      local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
-      for _, n in ipairs(g) do
-        local x, y = nodes[n * 2 - 1], nodes[n * 2]
-        x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y)
-      end
-      local span = math.max(x1 - x0, y1 - y0) / math.sqrt(R.BRIDGE_SAMPLE)
-      local cell = math.max(1, math.ceil(span / R.BRIDGE_SAMPLE_YD)) * R.BRIDGE_SAMPLE_YD
-      local rep = {}
-      for _, n in ipairs(g) do
-        local x, y = nodes[n * 2 - 1], nodes[n * 2]
-        local cx, cy = math.floor(x / cell), math.floor(y / cell)
-        local mx, my = (cx + 0.5) * cell, (cy + 0.5) * cell
-        local d = (x - mx) ^ 2 + (y - my) ^ 2
-        local k = cx * 65536 + cy
-        local r = rep[k]
-        if not r or d < r[2] then rep[k] = { n, d } end
-      end
-      local sm = {}
-      for _, r in pairs(rep) do sm[#sm + 1] = r[1] end
-      table.sort(sm)
-      samples[gi] = sm
-    end
+    local samples = R.BridgeSamples(order, groups, nodes)
     local far = {}
     -- (a node's nearest `k` of a group's every node, within `reach` yards: the buckets ring by ring; { d2, b } each)
     local member = {}
+    local mn = 0
     for gi, gr in ipairs(order) do
-      for _, n in ipairs(groups[gr]) do member[n] = gi end
+      for _, n in ipairs(groups[gr]) do
+        member[n] = gi
+        mn = mn + 1
+        BreatheIfOver(mn, R.BRIDGE_NODE_BREATHE)
+      end
     end
     local function nearestOf(a, gj, reach, k)
       local ax, ay = nodes[a * 2 - 1], nodes[a * 2]
@@ -2454,7 +2532,10 @@ function R.JoinCavePieces(cont, n, e, base, nz)
   end
   local B = R.CAVE_JOIN_YD
   local buckets, ends = {}, {}
+  -- (every node of the continent looked at: by the clock too, not one slice; 15 ms of a rebuild after a death in the
+  -- Barrens with Kooki3z's recordings, the slow client's clock. Item 1412-stutter)
   for nd = base + 1, #n / 2 do
+    BreatheIfOver(nd, R.NODE_SCAN_BREATHE)
     if loose(nd) then
       ends[#ends + 1] = nd
       local key = math.floor(n[nd * 2 - 1] / B) * 65536 + math.floor(n[nd * 2] / B)
@@ -2896,8 +2977,17 @@ function BuildGraph(cont, replace)
   local overlays = ns.RoadOverlays and ns.RoadOverlays[cont]
   if merged and merged.roads == roads and merged.overlays == overlays and merged.nOverlays == (overlays and #overlays or 0) then
     nodes, edges = {}, {}
-    for i = 1, #merged.nodes do nodes[i] = merged.nodes[i] end
-    for i = 1, #merged.edges do edges[i] = merged.edges[i] end
+    -- (copied with a look at the clock: a rebuild's copies of Kalimdor's lists were ~12 ms of one slice on the slow client,
+    -- after a death's side change; 1.4.12 sweep)
+    local mn, me = merged.nodes, merged.edges
+    for i = 1, #mn do
+      nodes[i] = mn[i]
+      BreatheIfOver(i, R.COPY_BREATHE)
+    end
+    for i = 1, #me do
+      edges[i] = me[i]
+      BreatheIfOver(i, R.COPY_BREATHE)
+    end
     for k, v in pairs(merged.dropOf) do dropOf[k] = v end
     for k, v in pairs(merged.caveOf) do caveOf[k] = v end
     for k, v in pairs(merged.indoorOf or {}) do indoorOf[k] = v end
@@ -3240,11 +3330,16 @@ function BuildGraph(cont, replace)
       local cost, towns = len, nil
       if side then
         towns = {}
+        -- (by the clock within a road too, R.EDGE_SEG_BREATHE: a long recorded walk's hundreds of pieces, its guards
+        -- and camps looked at along each, were one 15 ms slice of a rebuild after a death in the Barrens with Kooki3z's
+        -- recordings, the slow client's clock. Item 1412-stutter)
         for i = 5, #e - 3, 2 do
+          BreatheIfOver((i - 3) / 2, R.EDGE_SEG_BREATHE)
           cost = cost + R.HostileYards(cont, e[i], e[i + 1], e[i + 2], e[i + 3], side, nil, towns) * (R.HOSTILE_FACTOR - 1)
         end
         local light = 0
         for i = 5, #e - 3, 2 do
+          BreatheIfOver((i - 3) / 2, R.EDGE_SEG_BREATHE)
           light = light + R.HostileLightYards(cont, e[i], e[i + 1], e[i + 2], e[i + 3], side) * (R.HOSTILE_LIGHT_FACTOR - 1)
         end
         if light > 0 then cost, edgeLight[ei] = cost + light, light end
@@ -3252,7 +3347,10 @@ function BuildGraph(cont, replace)
       -- (the mob camps along it, R.CampExtra: as the light ones, not paid near a walk's ends, RoadRatio)
       if camps then
         local c = 0
-        for i = 5, #e - 3, 2 do c = c + R.CampExtra(cont, e[i], e[i + 1], e[i + 2], e[i + 3], nil, camps) end
+        for i = 5, #e - 3, 2 do
+          BreatheIfOver((i - 3) / 2, R.EDGE_SEG_BREATHE)
+          c = c + R.CampExtra(cont, e[i], e[i + 1], e[i + 2], e[i + 3], nil, camps)
+        end
         if c > 0 then cost, edgeLight[ei] = cost + c, (edgeLight[ei] or 0) + c end
       end
       if e[4] == R.SOURCE_SWIM then cost = cost * R.SWIM_FACTOR end -- (swum: never by choice)
@@ -3462,11 +3560,16 @@ function R.EliteOffset()
 end
 -- The level from which elite areas are avoided now (the lowest top level of an area at or above the player's level
 -- plus the offset), or nil: the option off, the level unknown, or none that high.
-function R.EliteMin()
+function R.EliteMin(lvl)
   local st = ns.settings and ns.settings.gps
   if (st and st.avoidElites == false) or not ns.EliteAreas then return nil end
-  local ok, lvl = pcall(UnitLevel or error, "player")
-  if not ok or type(lvl) ~= "number" or (ns.IsSecret and ns.IsSecret(lvl)) or lvl <= 0 then return nil end
+  -- (`lvl`: at that level instead of the player's, R.WarmNextElites)
+  if lvl == nil then
+    local ok
+    ok, lvl = pcall(UnitLevel or error, "player")
+    if not ok then return nil end
+  end
+  if type(lvl) ~= "number" or (ns.IsSecret and ns.IsSecret(lvl)) or lvl <= 0 then return nil end
   local t = lvl + R.EliteOffset()
   for _, l in ipairs(EliteLevels()) do
     if l >= t then return l end
@@ -3617,6 +3720,34 @@ function R.WarmOwnTowns(cont)
   R.HostileTowns(c, side)
   return true
 end
+-- The guards' and elite areas' list, buckets and towns of the key the player will have a level up from now (R.EnemyKey
+-- with R.EliteMin a level higher, as Nav's EnemySide makes it), on `cont`'s continent: made ahead, in the background
+-- (the login's warm-up, R.WarmUp; and a level-up's, R.WarmNextElitesLater). The key changes at most level-ups (the
+-- elite areas avoided from the new level): its list and buckets were made in the first frame drawing the route's guards
+-- after the level-up, 16-30 ms of a slow PC's frame (the 1.4.12 perf sweep, three level-ups walking the Barrens).
+function R.WarmNextElites(cont)
+  local N, Geo = ns.Nav, ns.Geo
+  local f = N and N.Faction and N.Faction()
+  if not (f and cont and Geo and Geo.Base) then return false end
+  local ok, lvl = pcall(UnitLevel or error, "player")
+  if not ok or type(lvl) ~= "number" or (ns.IsSecret and ns.IsSecret(lvl)) or lvl <= 0 then return false end
+  local emin = R.EliteMin(lvl + 1)
+  local side = emin and R.EnemyKey(true, f, emin)
+  local c = Geo.Base(cont)
+  if not (side and ns.Hostile and ns.Hostile[c]) or hostileTowns[c .. side] then return false end
+  if not ns.Hostile[c][side] then return false end -- (the list itself made here: InstallElites')
+  R.HostileTowns(c, side) -- (its buckets too, HostileBuckets)
+  return true
+end
+-- The same, from a level-up (Nav's OnLevelUp): in a background job, behind the others.
+function R.WarmNextElitesLater()
+  if not R.WARM or R.SYNC_WALKS or not R.Background then return false end
+  local Geo = ns.Geo
+  if not (Geo and Geo.PlayerWorld) then return false end
+  local _, _, cont = Geo.PlayerWorld()
+  if not cont then return false end
+  return R.Background("nextelites:" .. tostring(cont), function() return R.WarmNextElites(cont) end, nil, nil, true)
+end
 -- Whether `side`'s towns on `cont` can be had now: worked out already, or here (a background job, or the tests' way). In
 -- a frame of the game's, not yet: worked out in a background job (pausing as it goes), and false meanwhile.
 function R.HostileTownsNow(cont, side)
@@ -3681,10 +3812,27 @@ function R.HostileTownsNear(cont, side, ...)
   if not list then return nil end
   local town, out, pts = R.HostileTowns(cont, side), nil, { ... }
   local near, guardN = R.TOWN_NEAR, list.guardN or #list
+  -- (only the circles in the guards' buckets round each point (HostileBuckets, made with the towns), in their order:
+  -- every guard on the continent looked at for each point was ~0.7 ms a call, the Shopping List's hundreds of sellers
+  -- ~100 ms and a farming loop's legs a few ms each in the 1.4.12 perf sweep)
+  local idx, reach = HostileBuckets(cont, side), math.max(near, R.ELITE_NEAR)
+  local looked = 0
   for p = 1, #pts - 1, 2 do
     local x, y = pts[p], pts[p + 1]
     local done -- (the elite areas this point's way out is in already)
-    for i = 1, #list - 2, 3 do
+    local cand, seen = {}, {}
+    for kx = math.floor((x - reach) / HB), math.floor((x + reach) / HB) do
+      for ky = math.floor((y - reach) / HB), math.floor((y + reach) / HB) do
+        for _, i in ipairs(idx[kx * 65536 + ky] or EMPTY) do
+          if not seen[i] then seen[i], cand[#cand + 1] = true, i end
+        end
+      end
+    end
+    table.sort(cand)
+    for _, i in ipairs(cand) do
+      -- (a pause by the clock in a background job (#1421): every guard looked at for each end, a route's search's first step)
+      looked = looked + 1
+      BreatheIfOver(looked, 256)
       local d = i > guardN and R.ELITE_NEAR or near -- (an elite area's circle, item 91: ELITE_NEAR)
       if (list[i] - x) ^ 2 + (list[i + 1] - y) ^ 2 <= (list[i + 2] + d) ^ 2 then
         out = out or {}
@@ -3796,6 +3944,9 @@ function R.EliteExitRecord(cont, side, t, x, y)
   local at = R.EliteTownsAt(cont, x, y, side)
   local ex, ey, depth, walled = x, y, 0, false
   if at and at[t] then
+    -- (in a background job, a pause by the clock after each direction's walk out and each line's walkable check
+    -- (R.SliceOver): from deep in an area the 16 walks and their checks were one 17 ms slice on the slow client's
+    -- clock, in the walking searches' ends (R.HostileTownsNear); the load-hitch lane's lead, 1.4.12. Out of one: none)
     local cand = {}
     for k = 0, R.ELITE_EXIT_DIRS - 1 do
       local a = 2 * math.pi * k / R.ELITE_EXIT_DIRS
@@ -3807,6 +3958,7 @@ function R.EliteExitRecord(cont, side, t, x, y)
         d = d + R.ELITE_EXIT_STEP
       end
       cand[#cand + 1] = { d, x + dx * d, y + dy * d }
+      if R.SliceOver() then coroutine.yield() end
     end
     table.sort(cand, function(a, b) return a[1] < b[1] end)
     local pick = cand[1]
@@ -3820,6 +3972,7 @@ function R.EliteExitRecord(cont, side, t, x, y)
           pick, near = c, true
           break
         end
+        if R.SliceOver() then coroutine.yield() end
       end
       -- (none near: the shortest still, unless there's no walkable one at all, `walled`)
       walled = not near
@@ -3828,6 +3981,7 @@ function R.EliteExitRecord(cont, side, t, x, y)
           walled = false
           break
         end
+        if R.SliceOver() then coroutine.yield() end
       end
     end
     depth, ex, ey = pick[1], pick[2], pick[3]
@@ -3894,6 +4048,7 @@ function R.EliteYardsOff(cont, side, t, f, e, from)
       local at = R.EliteTownsAt(cont, x, y, side)
       if at and at[t] and not R.EliteFree(f, x, y) then yd = yd + d / n end
     end
+    if R.SliceOver() then coroutine.yield() end -- (a long walk's yards: a pause by the clock between its pieces)
   end
   return yd
 end
@@ -4463,8 +4618,11 @@ function R.Pump(deadline, now, keepOn, plain)
     if t0 then R.warmSliceAt = GetTime() end
     -- (its slice this frame, for a timing inside it across frames: "worst slice", Core.lua's ns.PerfEnd)
     if ns.PerfSliceStart then ns.PerfSliceStart(j.co) end
+    slice.cut = nil
     local ok, c, path = coroutine.resume(j.co)
     if ns.PerfSliceEnd then ns.PerfSliceEnd(j.co) end
+    local cut = slice.cut -- (R.PauseUnlessLeft: the slice ends with this job's pause)
+    slice.cut = nil
     if t0 then j.ms = j.ms + now() - t0 end
     lowJob = wasLow
     slice.stop, slice.now = nil, nil
@@ -4494,7 +4652,10 @@ function R.Pump(deadline, now, keepOn, plain)
         if not j.transient then fixed = true end
       end
     end
+    if cut then break end
   end
+  -- (the queue done: the world grid's decoding lists given back, not kept between routes; WorldGrid's WG.DropScratch)
+  if not walkJobs[1] and ns.WorldGrid and ns.WorldGrid.DropScratch then ns.WorldGrid.DropScratch() end
   return finished, fixed
 end
 
@@ -5395,6 +5556,14 @@ end
 -- walk from Tarren Mill's flight master round by the road, 34 s longer.
 function R.NearerEdge(a, b) return a.dist < b.dist or (a.dist == b.dist and a.edge < b.edge) end
 
+-- (the segments met so far, kept across calls: [ei * 100000 + i] = the call's number. A table of its own each call,
+-- thousands of keys, was most of a call's garbage: 140 KB of it at a stop in open country, asked at every stop of every
+-- route and at every few yards of a pulled way's run along roads (WorldGrid's SnapRun). Started again past
+-- NEAREST_SEEN_KEEP keys: about 1.3 MB kept at most. A call paused (Breathe) while another runs only looks at some
+-- segments twice, which changes nothing: the nearer of the same distance is never taken. 1.4.12 frame cost)
+R.NEAREST_SEEN_KEEP = 32768
+local neSeen, neSeenN, neCall = {}, 0, 0
+
 -- `z`: with roads with heights (a dungeon's floors), only those about at that height.
 local function NearestEdgesRaw(cont, x, y, z)
   local g = GraphQuery(cont, x, y)
@@ -5403,18 +5572,26 @@ local function NearestEdgesRaw(cont, x, y, z)
   local idx = SegIndex(g)
   local bx, by = math.floor(x / SEG_BUCKET), math.floor(y / SEG_BUCKET)
   local best, bestD = {}, nil
-  local seen = {}
+  if neSeenN > R.NEAREST_SEEN_KEEP then neSeen, neSeenN = {}, 0 end
+  local seen = neSeen
+  neCall = neCall + 1
+  local call = neCall
   -- (counted apart: over a mine up top, the nearest may all be its tunnels, which CaveLevel then leaves
   -- out; enough of each before stopping early)
   local count, land, caved = 0, 0, 0
+  local ds
   for ring = 0, R.NEAREST_MAX_RINGS do
     Breathe(ring + 1, 2)
     -- cells beyond this ring are at least (ring) buckets away
     if bestD and (ring - 1) * SEG_BUCKET > bestD + R.ENTRY_SLACK then break end
     if count >= R.NEAREST_ENOUGH and ring >= 2 and land >= R.ENTRY_CANDIDATES
         and (caved == 0 or caved >= R.ENTRY_CANDIDATES) then
-      local ds = {}
-      for _, b in pairs(best) do ds[#ds + 1] = b.d2 end
+      ds = ds or {} -- (one list a call, its old entries written over: every entry is, as `best` only grows)
+      local nd = 0
+      for _, b in pairs(best) do
+        nd = nd + 1
+        ds[nd] = b.d2
+      end
       table.sort(ds)
       if ((ring - 1) * SEG_BUCKET) ^ 2 > ds[R.NEAREST_ENOUGH] then break end
     end
@@ -5430,8 +5607,10 @@ local function NearestEdgesRaw(cont, x, y, z)
             local ei, i, along = bucket[j], bucket[j + 1], bucket[j + 2]
             local sk = ei * 100000 + i
             -- (an attached building's roads never: the land's nearest, and their order, as without it; R.NearAttached)
-            if not seen[sk] and not (g.attached and g.attached[ei]) then
-              seen[sk] = true
+            local was = seen[sk]
+            if was ~= call and not (g.attached and g.attached[ei]) then
+              if not was then neSeenN = neSeenN + 1 end
+              seen[sk] = call
               local e = g.e[ei]
               local ax, ay, cx, cy = e[i], e[i + 1], e[i + 2], e[i + 3]
               local d2, t = SegDist2(x, y, ax, ay, cx, cy)
@@ -5443,8 +5622,12 @@ local function NearestEdgesRaw(cont, x, y, z)
                   count = count + 1
                   if g.cave[ei] then caved = caved + 1 else land = land + 1 end
                 end
-                if not b or d2 < b.d2 then
+                -- (a nearer segment of a road met already: its own entry written over, not a new table for each;
+                -- the entries made here were the most of a route's garbage at the stops, 1.4.12 frame cost)
+                if not b then
                   best[ei] = { edge = ei, px = ax + (cx - ax) * t, py = ay + (cy - ay) * t, d2 = d2, along = at }
+                elseif d2 < b.d2 then
+                  b.px, b.py, b.d2, b.along = ax + (cx - ax) * t, ay + (cy - ay) * t, d2, at
                 end
                 if not bestD or d2 < bestD * bestD then bestD = math.sqrt(d2) end
               end
@@ -5469,6 +5652,7 @@ end
 
 -- The nearest roads within STOP_FLOOR_FAR of (x, y) on the floor of height z (each road's own height, else the map's
 -- ground under its point, Nav.GroundAt), nearest first, at most ENTRY_CANDIDATES (R.OnFloor's when none near is).
+local RoadFloorAt -- (below, with R.SAME_FLOOR_Z)
 function R.GroundEdges(cont, x, y, z)
   local g = GraphQuery(cont, x, y)
   local GA = ns.Nav and ns.Nav.GroundAt
@@ -5477,11 +5661,14 @@ function R.GroundEdges(cont, x, y, z)
   local bx, by = math.floor(x / SEG_BUCKET), math.floor(y / SEG_BUCKET)
   local rings = math.ceil(R.STOP_FLOOR_FAR / SEG_BUCKET)
   local best, seen = {}, {}
+  local looked = 0
   for kx = bx - rings, bx + rings do
     for ky = by - rings, by + rings do
       local bucket = idx[Key(kx, ky)]
       for j = 1, bucket and #bucket - 2 or 0, 3 do
         local ei, i, along = bucket[j], bucket[j + 1], bucket[j + 2]
+        looked = looked + 1
+        BreatheIfOver(looked, R.FLOOR_BREATHE)
         if not seen[ei * 100000 + i] and not (g.attached and g.attached[ei]) and not g.cave[ei] then
           seen[ei * 100000 + i] = true
           local e = g.e[ei]
@@ -5492,7 +5679,7 @@ function R.GroundEdges(cont, x, y, z)
             local at = along + Dist(ax, ay, cx, cy) * t
             -- (a road's own height; the map's ground only out on the land: in a capital or a cave it's the rock over
             -- the floors (Ironforge's mountain, 856 over the Hall of Thanes' way in at 399), 2026-11-23)
-            local h = R.RoadFloor(g, { edge = ei, along = at })
+            local h = RoadFloorAt(g, e, at)
             if not h and not (R.CapitalAt(cont, px, py) or R.InLayeredCave(cont, px, py) or R.InCaveGrid(cont, px, py)) then
               h = GA(cont, px, py)
             end
@@ -5509,7 +5696,7 @@ function R.GroundEdges(cont, x, y, z)
     b.dist = math.sqrt(b.d2)
     list[#list + 1] = b
   end
-  table.sort(list, R.NearerEdge)
+  R.SortBy(list, R.NearerEdge)
   for i = #list, R.ENTRY_CANDIDATES + 1, -1 do list[i] = nil end
   return list
 end
@@ -5769,6 +5956,19 @@ end
 R.STOP_FLOOR_Z, R.STOP_FLOOR_REACH, R.FLOOR_PICK_Z = 8, 40, 2
 R.STOP_FLOOR_FAR = 400
 R.SAME_FLOOR_Z = 3 -- (two roads' floors this near in height: the same floor; a building's are 6 or 7 yd apart)
+-- (a floor's roads picked in a background job look at the clock every this many road points, and every
+-- FLOOR_BREATHE_ROADS roads, pausing past the slice's end: at Ironforge's Great Forge the 531 roads near and the
+-- land's within STOP_FLOOR_FAR were 6.5-15 ms in one go on the slow client, a background slice of 17-23 ms each time
+-- the route was worked out again walking there; 1.4.12 sweep)
+R.FLOOR_BREATHE, R.FLOOR_BREATHE_ROADS = 8, 2
+-- The floor height `along` yards along road `e` of graph `g` (its ends' g.nz), nil for the land's (R.RoadFloor's).
+function RoadFloorAt(g, e, along)
+  local nz = g.nz
+  if not nz then return nil end
+  local za, zb = nz[e[1]], nz[e[2]]
+  if za and zb then return za + (zb - za) * math.max(0, math.min(1, (along or 0) / math.max(e[3], 1))) end
+  return za or zb
+end
 -- `x, y`: the spot `list` is of. A road that climbs is taken at its stretch on the floor of height z, not its nearest
 -- point: a spiral stair is one road whose turns lie over each other, and its nearest point was the turn under the
 -- player's, so from partway down Darnassus's spiral to the Rogue Trainer the route left the stairs for the land's road
@@ -5777,7 +5977,10 @@ function R.OnFloor(g, list, z, x, y, cont)
   local out, near, best = {}, math.huge, math.huge
   local moved = false
   if x and y then
-    for _, c in ipairs(list) do moved = R.AtFloor(g, c, x, y, z) or moved end
+    for k, c in ipairs(list) do
+      moved = R.AtFloor(g, c, x, y, z) or moved
+      BreatheIfOver(k, R.FLOOR_BREATHE_ROADS)
+    end
   end
   for _, c in ipairs(list) do near = math.min(near, c.dist or math.huge) end
   for _, c in ipairs(list) do
@@ -5812,11 +6015,11 @@ function R.OnFloor(g, list, z, x, y, cont)
       local h = R.RoadFloor(g, c) or (GA and c.px and GA(cont, c.px, c.py))
       if h and h > z and h - z <= safe and (c.dist or math.huge) <= near + R.STOP_FLOOR_REACH then kept[#kept + 1] = c end
     end
-    table.sort(kept, R.NearerEdge)
+    R.SortBy(kept, R.NearerEdge)
   end
-  if moved then
-    table.sort(kept, R.NearerEdge)
-    table.sort(list, R.NearerEdge)
+  if moved then -- (the sorts pausing too, R.SortBy: 531 roads' was ~3 ms in one go)
+    R.SortBy(kept, R.NearerEdge)
+    R.SortBy(list, R.NearerEdge)
   end
   return kept[1] and kept or list
 end
@@ -5833,11 +6036,12 @@ function R.AtFloor(g, c, x, y, z)
   if h and math.abs(h - z) <= R.SAME_FLOOR_Z then return false end
   local along, bestD2, bx, by, bat = 0, nil, nil, nil, nil
   for i = 5, #e - 3, 2 do
+    BreatheIfOver((i - 3) / 2, R.FLOOR_BREATHE)
     local ax, ay, cx, cy = e[i], e[i + 1], e[i + 2], e[i + 3]
     local L = Dist(ax, ay, cx, cy)
     local d2, t = SegDist2(x, y, ax, ay, cx, cy)
     local at = along + L * t
-    local hz = R.RoadFloor(g, { edge = c.edge, along = at })
+    local hz = RoadFloorAt(g, e, at)
     if (not bestD2 or d2 < bestD2) and hz and math.abs(hz - z) <= R.SAME_FLOOR_Z then
       bestD2, bx, by, bat = d2, ax + (cx - ax) * t, ay + (cy - ay) * t, at
     end
@@ -5854,9 +6058,7 @@ end
 function R.RoadFloor(g, c)
   local e = c and g and g.nz and g.e[c.edge]
   if not e then return nil end
-  local za, zb = g.nz[e[1]], g.nz[e[2]]
-  if za and zb then return za + (zb - za) * math.max(0, math.min(1, (c.along or 0) / math.max(e[3], 1))) end
-  return za or zb
+  return RoadFloorAt(g, e, c.along)
 end
 
 -- Whether (x, y) is on a capital's own cells (Data/Capitals.lua: its grid over the continent's).
@@ -5880,12 +6082,33 @@ R.RAISED_UNDER_YD = 40
 -- left out for the canyon road 130 yd below, and the route walked off the cliff).
 R.RAISED_GROUND_Z = 8
 -- The map's ground height at (x, y) of `cont` (Ground.lua: the terrain's heights, the road tools open or not), or nil.
+-- (in a background job that may pause, a tile not decoded yet is decoded round the job's pauses, Ground.lua's
+-- GD.Decode `pause`: one decoded in one go was most of a 9.7 ms slice of the road network's rebuild on the slow
+-- client's clock, R.FloorsAt's heights on a corpse run, 1.4.12. Called straight there, not in a pcall: Lua 5.1 can't
+-- pause across one. GD.force put back while paused, as Passability's GroundZ: the tools' heights not handed out)
+local groundForceWas
+local function GroundPause()
+  if R.SliceOver() then
+    local GD = ns.Ground
+    local f = GD.force
+    GD.force = groundForceWas
+    coroutine.yield()
+    GD.force = f
+  end
+end
 function R.GroundZ(cont, x, y)
   local GD = ns.Ground
   if not (GD and GD.At and cont and x and y) then return nil end
   local was = GD.force
   GD.force = true
-  local ok, h = pcall(GD.At, ns.Geo and ns.Geo.Base and ns.Geo.Base(cont) or cont, x, y)
+  local base = ns.Geo and ns.Geo.Base and ns.Geo.Base(cont) or cont
+  local ok, h
+  if CanYield() then
+    groundForceWas = was
+    ok, h = true, GD.At(base, x, y, nil, GroundPause)
+  else
+    ok, h = pcall(GD.At, base, x, y)
+  end
   GD.force = was
   return ok and type(h) == "number" and h or nil
 end
@@ -6454,6 +6677,7 @@ local function Build(g, pieces)
     -- runs along the leg: { t_end, onRoad, t_start }
     local runs = {}
     for i = 0, n do
+      BreatheIfOver(i, 16) -- (a long straight leg: hundreds of looks at the roads)
       local t = i / n
       local on = g and OnRoad(g, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) or false
       local last = runs[#runs]
@@ -6481,6 +6705,7 @@ local function Build(g, pieces)
       if g.e[p.edge][4] == R.SOURCE_SWIM then swum = swum + math.abs(p.to - p.from) end
       if kind == R.KIND_DROP and #flat >= 2 then R.NoteDrop(flat[#flat - 1], flat[#flat], g.drops[p.edge]) end
       for qi, q in ipairs(EdgePoints(g.e[p.edge], p.from, p.to)) do
+        BreatheIfOver(qi, 32) -- (a long road's points, each with its height or floor)
         if qi == 1 and kind == R.KIND_DROP and #flat < 2 then R.NoteDrop(q[1], q[2], g.drops[p.edge]) end
         add(q[1], q[2], kind, zs and R.EdgeZ(g, p.edge, q[3]), fz and R.EdgeFloor(g, p.edge, q[3]))
         if g.raised and g.raised[p.edge] then raisedPts[#flat / 2] = true end
@@ -6780,7 +7005,10 @@ function R.Respliced(cont, r, i, j, o)
   local pts, n = r.pts, #r.pts / 2
   local function Along(a, b)
     local d = 0
-    for k = a, b - 1 do d = d + Dist(pts[2 * k - 1], pts[2 * k], pts[2 * k + 1], pts[2 * k + 2]) end
+    for k = a, b - 1 do
+      BreatheIfOver(k, 64)
+      d = d + Dist(pts[2 * k - 1], pts[2 * k], pts[2 * k + 1], pts[2 * k + 2])
+    end
     return d
   end
   local head, tail = Along(1, i), Along(j, n)
@@ -7886,9 +8114,12 @@ function R.OutOfCapital(cont, r, sx, sy, tx, ty, opts)
   -- on the stop's side. A point in the city where its grid gives way to the continent's (Ironforge's, under the land)
   -- isn't out of it: rerouted from there, the First Aid trainer's stairs were lost)
   local i, j = 1, n
+  -- (each point's look at the grids paused by the clock in a background job: a 21 km walk into Stormwind had thousands
+  -- of them in one slice with the route's other passes, 14.6 ms on the slow client's clock; 1.4.12 frame cost)
   if cs then
     i = nil
     for k = n - 1, 2, -1 do
+      BreatheIfOver(k, 16)
       if not Outside(k) then break end
       i = k
     end
@@ -7896,6 +8127,7 @@ function R.OutOfCapital(cont, r, sx, sy, tx, ty, opts)
   if ct then
     j = nil
     for k = 2, n - 1 do
+      BreatheIfOver(k, 16)
       if not Outside(k) then break end
       j = k
     end
@@ -8211,14 +8443,22 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
     end
     ss = R.CaveLevel(g, cont, ss, sDown, tDown, sx, sy, not together)
     ts = R.CaveLevel(g, cont, ts, tDown, sDown, tx, ty, not together)
+    -- (the ways out added by a set of the roads listed, and sorted pausing by the clock: in Ironforge, a cave to the
+    -- router, each was a look through the whole list and the sort one step, ~15 ms of a slice on the slow client's
+    -- route searches walking the city; 1.4.12 sweep)
     for _, pair in ipairs({ { ss, sWays }, { ts, tWays } }) do
       local list, ways = pair[1], pair[2]
-      for _, w in ipairs(ways or {}) do
-        local seen = false
-        for _, c in ipairs(list) do seen = seen or c.edge == w.edge end
-        if not seen then list[#list + 1] = w end
+      if ways and #ways > 0 then
+        local listed = {}
+        for _, c in ipairs(list) do listed[c.edge] = true end
+        for _, w in ipairs(ways) do
+          if not listed[w.edge] then
+            list[#list + 1] = w
+            listed[w.edge] = true
+          end
+        end
       end
-      table.sort(list, R.NearerEdge)
+      R.SortPausing(list, R.NearerEdge)
     end
   end
   -- a capital's stop with a height (a city place's: its NPC's): onto the roads on its floor, not the
@@ -8541,13 +8781,22 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
       return true
     end
   end
+  -- (a pause by the clock between the ends' legs (BreatheIfOver): each weighs its walk against the guards and camps by
+  -- it, HostileExtra, and a route's first full answer ran 10-14 ms of them past its slice in one frame on the slow
+  -- client's clock, the frames after it landed; the knobs lane's lead, #1393, 1.4.12)
   local tc = candidates(ts, tx, ty, tx, ty)
   local goalSlot = walkSlots()
-  for _, c in ipairs(tc) do addGoal(c, goalSlot(c)) end
+  for k, c in ipairs(tc) do
+    addGoal(c, goalSlot(c))
+    BreatheIfOver(k, 1)
+  end
   if walkAll then
     local legs = {}
     for _, gl in ipairs(goals) do legs[#legs + 1] = gl.leg end
-    for _, c in ipairs(wider(tc, tx, ty, legs)) do addGoal(c, true) end
+    for k, c in ipairs(wider(tc, tx, ty, legs)) do
+      addGoal(c, true)
+      BreatheIfOver(k, 1)
+    end
   end
   -- Start: onto a nearby edge's closest point, then either way along it.
   local starts = {} -- (onto the roads: { edge, along, cost, leg }, for a way off the same edge further on)
@@ -8576,11 +8825,17 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
   end
   local sc = candidates(ss, nil, nil, sx, sy)
   local startSlot = walkSlots()
-  for _, c in ipairs(sc) do addStart(c, startSlot(c)) end
+  for k, c in ipairs(sc) do
+    addStart(c, startSlot(c))
+    BreatheIfOver(k, 1)
+  end
   if walkAll then
     local legs = {}
     for _, st in ipairs(starts) do legs[#legs + 1] = st.leg end
-    for _, c in ipairs(wider(sc, sx, sy, legs)) do addStart(c, true) end
+    for k, c in ipairs(wider(sc, sx, sy, legs)) do
+      addStart(c, true)
+      BreatheIfOver(k, 1)
+    end
   end
   -- Joining (and leaving) a road partway along it, not only where it's closest or at a
   -- junction: points every OFFROAD_ALONG_STEP yards on the nearby roads, straight over
@@ -9240,6 +9495,7 @@ function R.WarmUp(cont, x, y)
     -- after login built them in its timer's frame, 245 ms and 35 MB on the slow client's clock; the stutter sweep,
     -- 2026-12-09)
     if R.WarmOwnTowns then R.WarmOwnTowns(cont) end
+    R.WarmNextElites(cont) -- (and the next level's elite areas: ready for the first level-up)
   end)
   return true
 end

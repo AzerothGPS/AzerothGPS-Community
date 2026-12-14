@@ -38,10 +38,20 @@ local function Predict(g, k, n, last)
 end
 
 -- A string from heights.py's encode as its grid: n * n values, row-major, 1-based (false: none); nil if malformed.
-function GD.Decode(s, n)
+-- (`pause()`: called every DECODE_PAUSE_EVERY values decoded, a background job's look at its slice (Passability's
+-- cliff checks and Router.GroundZ pass one): a tile decoded in one go was 4 ms of a route's slice on the slow client's
+-- clock, 1.4.12. By the values, not the characters: a run's two characters are up to 93 values, and on flat ground
+-- 256 characters between looks were still 3 ms)
+GD.DECODE_PAUSE_EVERY = 256
+function GD.Decode(s, n, pause)
   local g, k, last, pos, len = {}, 0, nil, 1, #s
   local byte = string.byte
+  local every, nextPause = GD.DECODE_PAUSE_EVERY, pause and GD.DECODE_PAUSE_EVERY or math.huge
   while pos <= len do
+    if k >= nextPause then
+      nextPause = k + every
+      pause()
+    end
     local c = INDEX[byte(s, pos)]
     if not c then return nil end
     pos = pos + 1
@@ -91,7 +101,7 @@ function GD.Release()
   cache, order = {}, {}
 end
 GD.decoded = 0 -- (tiles decoded so far: the tests)
-local function TileGrid(cont, key, water)
+local function TileGrid(cont, key, water, pause)
   local H = ns.Heights
   local list = H and (water and H.water and H.water[cont] or not water and H[cont])
   local s = list and list[key]
@@ -99,7 +109,8 @@ local function TileGrid(cont, key, water)
   local ck = cont .. ":" .. key .. (water and ":w" or "")
   local g = cache[ck]
   if g ~= nil then return g end
-  g = GD.Decode(s, H.n + 1) or false
+  g = GD.Decode(s, H.n + 1, pause) or false
+  if pause and cache[ck] ~= nil then return cache[ck] end -- (decoded by another job while this one paused)
   GD.decoded = GD.decoded + 1
   cache[ck] = g
   order[#order + 1] = ck
@@ -111,20 +122,20 @@ end
 
 -- The baked height at (x, y) of continent `cont`: bilinear between the grid's four values round it; nil off the map,
 -- over a hole, with no data or the tools closed. `water`: the water's surface there instead (nil where there's none).
-function GD.At(cont, x, y, water)
+function GD.At(cont, x, y, water, pause)
   if not GD.Active() then return nil end
-  return GD.Sample(cont, x, y, water)
+  return GD.Sample(cont, x, y, water, pause)
 end
 -- As GD.At, the tools open or not: for the route shaded by its slope (GPSFrame's G.SlopeGround; Kooki3z 2026-11-20:
 -- "since we have height indication now, can we use shades of lighter or darker path colors to indicate elevation or
 -- de-elevation of a route?"), which reads a few points per stretch of the route, once per route, near the view.
-function GD.Sample(cont, x, y, water)
+function GD.Sample(cont, x, y, water, pause)
   local H = ns.Heights
   if not (H and H.n and x and y) then return nil end
   local n = H.n
   local tx, ty = math.floor(32 - y / TILE), math.floor(32 - x / TILE)
   if tx < 0 or tx > 63 or ty < 0 or ty > 63 then return nil end
-  local g = TileGrid(cont, tx * 64 + ty, water)
+  local g = TileGrid(cont, tx * 64 + ty, water, pause)
   if not g then return nil end
   local q = TILE / n
   local fi, fj = ((32 - ty) * TILE - x) / q, ((32 - tx) * TILE - y) / q

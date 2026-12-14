@@ -51,7 +51,8 @@ def test_the_knobs_are_the_ones_listed_and_balanced_is_the_old_defaults(game):
     O, st = ns.Options, ns.settings.gps
     assert [str(k.key) for k in O.KNOBS.values()] == ["perfBackgroundMs", "perfRouteMs", "perfLoadMs", "perfLinkMs",
                                                        "perfWaterMs", "perfOutlineMs", "perfGlideHz", "perfMinimapHz",
-                                                       "perfStillSeconds", "perfLoopAhead"]
+                                                       "perfStillSeconds", "perfLoopAhead"] + (
+        ["perfLoadLater"] if O.KNOB_BY_KEY["perfLoadLater"] is not None else [])  # (once the load-hitch PRs are in)
     # (a fresh install: Balanced, every knob following it, nothing of the code's touched)
     assert st.perfPreset == "balanced" and st.perfAuto is False and O.PresetNow() == "balanced"
     for key in KNOBS:
@@ -121,6 +122,8 @@ def test_the_presets_set_the_right_values(game):
         assert O.KnobValue(key) == fast and _const(ns, *targets[0]) == fast, key
     # (lower is smoother on every knob: Smooth <= Balanced <= Fast; seconds between looks the other way round)
     for k in O.KNOBS.values():
+        if k.bool:
+            continue  # (on/off knobs have no order; test_an_on_off_knob covers them)
         s, f = O.KnobPresetValue(k, "smooth"), O.KnobPresetValue(k, "fast")
         assert (s >= k.base >= f) if k.inverse else (s <= k.base <= f), k.key
     if ns.CityGrid.TRACK_STILL_EVERY is not None:
@@ -366,3 +369,159 @@ def test_on_the_slow_client_smooth_has_a_lower_worst_frame_than_fast():
     assert worst_smooth < worst_fast
     assert p90(smooth[:fast_at]) < p90(fast[:fast_at])
     assert smooth_at is None  # (and the trade: Smooth's route not in yet when Fast's landed)
+
+
+def test_an_on_off_knob_follows_the_preset_and_takes_the_players_own(game):
+    # (a knob over a true/false constant: a checkbox; the player's own saved "on"/"off", false still following)
+    lua, ns = game
+    O, st = ns.Options, ns.settings.gps
+    mod = lua.eval("{ LATER = true, ALSO = true }")
+    O.AddKnob(lua.eval("""function(mod) return { key = "perfTestLater", section = "work", bool = true,
+      targets = { { mod, "LATER" }, { mod, "ALSO" } } } end""")(mod))
+    try:
+        assert O.KnobValue("perfTestLater") is True
+        O.UsePreset("smooth")
+        O.UsePreset("fast")
+        assert mod.LATER is True and mod.ALSO is True  # (on in every preset: no bool's own smooth or fast)
+        O.UsePreset("balanced")
+        O.SetKnob("perfTestLater", False)
+        assert st.perfTestLater == "off" and mod.LATER is False and mod.ALSO is False and O.PresetNow() == "custom"
+        O.SetKnob("perfTestLater", True)
+        assert st.perfTestLater == "on" and mod.LATER is True and O.PresetNow() == "custom"
+        O.SetKnob("perfTestLater", None)
+        assert st.perfTestLater is False and O.PresetNow() == "balanced"
+        # (a number's target isn't a bool's: no knob)
+        assert O.AddKnob(lua.eval("{ key = 'perfNone2', bool = true, targets = { { { X = 3 }, 'X' } } }")) is None
+    finally:
+        O.UsePreset("balanced")
+        for i, kk in enumerate(O.KNOBS.values(), 1):
+            if str(kk.key) == "perfTestLater":
+                lua.eval("table.remove")(O.KNOBS, i)
+                break
+        O.KNOB_BY_KEY["perfTestLater"] = None
+        st.perfTestLater = None
+
+
+def test_load_map_data_in_the_background_is_wired_once_the_load_hitch_constants_are_in(game):
+    # (the load-hitch lane's P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER, PRs #1396, #1390, #1391: not on main yet,
+    # the knob skipped; with them, one checkbox for the three)
+    lua, ns = game
+    O, st, P, G = ns.Options, ns.settings.gps, ns.Passability, ns.GPS
+    had = (P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER)
+    if had == (None, None, None):
+        assert O.KNOB_BY_KEY["perfLoadLater"] is None and O.NEW_TAGS["perfLoadLater"] is None
+        P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER = True, True, True
+    try:
+        O.RegisterKnobs()
+        k = O.KNOB_BY_KEY["perfLoadLater"]
+        assert k is not None and k.base is True and O.KnobValue("perfLoadLater") is True
+        for p in ("smooth", "fast", "balanced"):
+            O.UsePreset(p)
+            assert (P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER) == (True, True, True), p
+        O.SetKnob("perfLoadLater", False)
+        assert (P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER) == (False, False, False)
+        O.UsePreset("balanced")
+        assert (P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER) == (True, True, True)
+        # (and its row on the Performance page, a checkbox)
+        O.Show()
+        rows = [c for c in O.settingControls.values() if str(c.key) == "perfLoadLater"]
+        assert len(rows) == 1 and str(rows[0].page) == "Performance"
+    finally:
+        O.UsePreset("balanced")
+        if had == (None, None, None):
+            for i, kk in enumerate(O.KNOBS.values(), 1):
+                if str(kk.key) == "perfLoadLater":
+                    lua.eval("table.remove")(O.KNOBS, i)
+                    break
+            O.KNOB_BY_KEY["perfLoadLater"] = None
+            P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER = had
+
+
+def test_load_map_data_in_the_background_also_switches_the_node_grids_and_the_window_build_once_theyre_in(game):
+    # (the load-hitch lane's Lay.NODES_LATER, PR #1404, and O.PREBUILD, PR #1400: on/off "do it later" switches like
+    # P.WALLS_LATER, so on the same checkbox; each skipped till its PR lands)
+    lua, ns = game
+    O, P, G, Lay = ns.Options, ns.Passability, ns.GPS, ns.Layers
+    had = (P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER, Lay.NODES_LATER, O.PREBUILD)
+    names = lambda: [str(t.field) for t in O.KNOB_BY_KEY["perfLoadLater"].live.values()]
+    try:
+        # (only the walls switch in: one target, the others skipped)
+        P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER, Lay.NODES_LATER, O.PREBUILD = True, None, None, None, None
+        O.RegisterKnobs()
+        assert names() == ["WALLS_LATER"]
+        # (with the two new ones in, they follow the checkbox too)
+        Lay.NODES_LATER, O.PREBUILD = True, True
+        O.RegisterKnobs()
+        assert names() == ["WALLS_LATER", "NODES_LATER", "PREBUILD"]
+        O.SetKnob("perfLoadLater", False)
+        assert (P.WALLS_LATER, Lay.NODES_LATER, O.PREBUILD) == (False, False, False)
+        O.UsePreset("balanced")
+        assert (P.WALLS_LATER, Lay.NODES_LATER, O.PREBUILD) == (True, True, True)
+    finally:
+        O.UsePreset("balanced")
+        P.WALLS_LATER, P.LAVA_LATER, G.SUGGESTED_LATER, Lay.NODES_LATER, O.PREBUILD = had
+        if had[:3] == (None, None, None) and had[3] is None and had[4] is None:
+            for i, kk in enumerate(O.KNOBS.values(), 1):
+                if str(kk.key) == "perfLoadLater":
+                    lua.eval("table.remove")(O.KNOBS, i)
+                    break
+            O.KNOB_BY_KEY["perfLoadLater"] = None
+        else:
+            O.RegisterKnobs()
+
+
+def test_new_routes_per_frame_also_sets_the_frame_cap_once_its_in(game):
+    # (the sweep's G.FRAME_CAP_MS 12, #1438: the whole frame the bigger slices fill up to. With perfLoadMs, kept
+    # within 8..14 ms: Smooth lowers it, Fast raises it a little; Balanced leaves it alone. Skipped till it lands)
+    lua, ns = game
+    O, G = ns.Options, ns.GPS
+    had = G.FRAME_CAP_MS
+    if had is None:
+        assert "FRAME_CAP_MS" not in [str(t.field) for t in O.KNOB_BY_KEY["perfLoadMs"].live.values()]
+        G.FRAME_CAP_MS = 12
+    try:
+        O.RegisterKnobs()
+        assert [str(t.field) for t in O.KNOB_BY_KEY["perfLoadMs"].live.values()] == ["WARM_MS", "WARM_SHARE", "FRAME_CAP_MS"]
+        O.UsePreset("balanced")
+        assert G.FRAME_CAP_MS == 12 and G.WARM_MS == 5
+        O.UsePreset("smooth")
+        assert G.WARM_MS == 2 and G.FRAME_CAP_MS == 8  # (12 * 2 / 5 = 4.8, never under 8)
+        O.UsePreset("fast")
+        assert G.WARM_MS == 8 and G.FRAME_CAP_MS == 14  # (12 * 8 / 5 = 19.2, never over 14)
+        O.UsePreset("balanced")
+        O.SetKnob("perfLoadMs", 4)
+        assert abs(G.FRAME_CAP_MS - 9.6) < 1e-9
+        O.SetKnob("perfLoadMs", False)
+        assert G.FRAME_CAP_MS == 12
+    finally:
+        O.UsePreset("balanced")
+        G.FRAME_CAP_MS = had
+        O.RegisterKnobs()
+
+
+def test_map_outlines_per_frame_scales_the_stutter_lanes_look_and_tile_slices_once_theyre_in(game):
+    # (GPSFrame's G.ROUTE_LOOK_MS, PR #1401, and G.QUAD_SLICE_MS, its next: extra targets of perfOutlineMs, skipped till
+    # they're on main; with them, scaled with the knob: their own value times v / 2)
+    lua, ns = game
+    O, G = ns.Options, ns.GPS
+    had = (G.ROUTE_LOOK_MS, G.QUAD_SLICE_MS)
+    names = lambda: [str(t.field) for t in O.KNOB_BY_KEY["perfOutlineMs"].live.values()]
+    if had[0] is None:
+        assert "ROUTE_LOOK_MS" not in names()
+    if had[1] is None:
+        assert "QUAD_SLICE_MS" not in names()
+    G.ROUTE_LOOK_MS, G.QUAD_SLICE_MS = had[0] or 2, had[1] or 3
+    try:
+        O.RegisterKnobs()
+        assert {"SLICE_MS", "AREA_BUDGET_MS", "EDGE_MS", "ROUTE_LOOK_MS", "QUAD_SLICE_MS"} <= set(names())
+        look, quad = G.ROUTE_LOOK_MS, G.QUAD_SLICE_MS
+        O.UsePreset("smooth")  # (1 ms: half the base)
+        assert G.ROUTE_LOOK_MS == pytest.approx(look / 2) and G.QUAD_SLICE_MS == pytest.approx(quad / 2)
+        O.SetKnob("perfOutlineMs", 4)
+        assert G.ROUTE_LOOK_MS == pytest.approx(look * 2) and G.QUAD_SLICE_MS == pytest.approx(quad * 2)
+        O.UsePreset("balanced")
+        assert (G.ROUTE_LOOK_MS, G.QUAD_SLICE_MS) == (look, quad)  # (exactly as they were)
+    finally:
+        O.UsePreset("balanced")
+        G.ROUTE_LOOK_MS, G.QUAD_SLICE_MS = had
+        O.RegisterKnobs()  # (the knob's targets as the file has them again)

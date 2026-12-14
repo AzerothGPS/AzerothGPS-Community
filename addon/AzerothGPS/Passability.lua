@@ -66,8 +66,35 @@ P.LAVA_OVER_Z = 2 -- (a floor this far over the lava's top is in it: its surface
 P.LAVA_UNDER_Z = 12 -- (and a floor under it: a model's lava over its floor, the mesh walks under it)
 P.LAVA_BLOCK = 16 -- (cells a side of the blocks a search looks lava up by)
 local lavaCells = {}
+-- (1.4.12, the login hitch: Eastern Kingdoms' lava read in one go, 16 ms on the slow client's clock, and its terrain
+-- cells for the grid 6 more (LavaRC), in the frame that first asked (the map's first redraw after a login, P.IsOpen) or
+-- in one slice of the login's warm-up. Now a background job reads it, a pause every LAVA_PACE runs as its slice runs
+-- out; a frame of the game's that asks before it's read starts that job and goes on as if there were none (the map's
+-- marks a second, never a route: a route's search, a background job, reads it itself, pausing). LAVA_LATER false: read
+-- in the frame, as before.)
+P.LAVA_LATER = true
+P.LAVA_PACE = 64
+local lavaRC = {}
+local function LavaPause(i)
+  if i % P.LAVA_PACE == 0 and SliceOver() then coroutine.yield() end
+end
+local function LavaLater(cont)
+  if not P.LAVA_LATER then return false end
+  local R = ns.Router
+  if not (R and R.Background and R.WARM and not R.SYNC_WALKS) then return false end -- (the tests' way: at once)
+  if R.InSlice and R.InSlice() then return false end -- (in a job of the Router's: read here, pausing)
+  R.Background("lava:" .. tostring(cont), function()
+    P.LavaCells(cont)
+    local g = ns.Terrain and ns.Terrain[cont]
+    if g and P.LavaRC then P.LavaRC(g) end -- (and its terrain cells, CellBase's)
+    return true
+  end, function()
+    if P.ClearSegMemo then P.ClearSegMemo() end -- (legs costed meanwhile without it)
+  end, true)
+  return true
+end
 -- A continent's lava: { top = { [gx * 65536 + gy] = the lava's top }, terrain = { [same] = true: the terrain's }, cell },
--- or false (none). Read at its first use.
+-- or false (none, or, in a frame of the game's, not read yet: P.LavaReady).
 function P.LavaCells(cont)
   local got = lavaCells[cont]
   if got ~= nil then return got end
@@ -77,8 +104,12 @@ function P.LavaCells(cont)
     lavaCells[cont] = false
     return false
   end
+  if LavaLater(cont) then return false end
   local top, terrain = {}, {}
+  local i = 0
   for gx, gy, n, z, m in s:gmatch("(-?%d+),(-?%d+),(%d+),(-?%d+),(%d)") do
+    i = i + 1
+    LavaPause(i)
     local k0 = tonumber(gx) * 65536 + tonumber(gy)
     z = tonumber(z)
     for k = k0, k0 + tonumber(n) - 1 do
@@ -89,15 +120,22 @@ function P.LavaCells(cont)
   -- (and the blocks of LAVA_BLOCK cells with lava in them or beside them: a search looks a block up once a node)
   local blocks, B = {}, P.LAVA_BLOCK
   for k in pairs(top) do
+    i = i + 1
+    LavaPause(i)
     local gx = math.floor((k + 32768) / 65536)
     local bx, by = math.floor(gx / B), math.floor((k - gx * 65536) / B)
-    for i = -1, 1 do
-      for j = -1, 1 do blocks[(bx + i) * 65536 + by + j] = true end
+    for a = -1, 1 do
+      for b = -1, 1 do blocks[(bx + a) * 65536 + by + b] = true end
     end
   end
+  if lavaCells[cont] ~= nil then return lavaCells[cont] end -- (read meanwhile, in a frame: that one kept)
   got = { top = top, terrain = terrain, cell = d.cell or TILE / 64, blocks = blocks }
   lavaCells[cont] = got
   return got
+end
+-- Whether continent `cont`'s lava is read (P.LavaCells' false then is none).
+function P.LavaReady(cont)
+  return lavaCells[cont] ~= nil
 end
 -- Whether a floor at (x, y), height z, is in lava (no height: the cell's lava, any height).
 function P.InLava(cont, x, y, z)
@@ -121,28 +159,34 @@ function P.LavaIn(cont, x0, y0, x1, y1)
   end
   return false
 end
--- (the terrain's lava cells as grid g's (row * 65536 + col), closed by CellBase; false: none)
-local lavaRC = {}
+-- (the terrain's lava cells as grid g's (row * 65536 + col), closed by CellBase; false: none. Not kept while its
+-- continent's lava is still being read, LavaLater's)
 local function LavaRC(g)
   local got = lavaRC[g]
   if got ~= nil then return got end
   got = false
+  local i = 0
   for cont, grid in pairs(ns.Terrain or {}) do
     local L = grid == g and P.LavaCells(cont)
+    if grid == g and not P.LavaReady(cont) then return false end
     local k = L and math.floor(TILE / g.cell + 0.5)
     if L and k == 64 and next(L.terrain) then
       got = {}
       local r0, c0 = (32 - g.ty0) * k, (32 - g.tx0) * k
       for key in pairs(L.terrain) do
+        i = i + 1
+        LavaPause(i)
         local gx = math.floor((key + 32768) / 65536)
         local gy = key - gx * 65536
         got[(r0 - gx) * 65536 + c0 - gy] = true
       end
     end
   end
+  if lavaRC[g] ~= nil then return lavaRC[g] end
   lavaRC[g] = got
   return got
 end
+P.LavaRC = LavaRC
 -- Whether the water at (x, y) is deep enough to fall into unhurt (Data/Liquids.lua's `deep`: liquids.DEEP_LAND_YD
 -- or more over all of its cell, near ground a fall comes from).
 local deepRows = {}
@@ -644,7 +688,8 @@ end
 
 -- A continent's wall cells, segments and opened cells from these walls and wall erasers. (`pause()`: called now and
 -- then, RefreshWalls' pause in a background job)
-P.WALL_POINTS_BREATHE = 4000 -- (an eraser's points tested against cells between looks at the slice)
+P.WALL_POINTS_BREATHE = 500 -- (an eraser's points tested against cells between looks at the slice: at 4000, 4.7 ms
+-- between looks building Tanaris' walls on the slow client's clock, 1.4.12)
 local function WallGrid(g, lines, opens, pause)
   local cells, segs, open = {}, {}, {}
   local B = P.WALL_BUCKET
@@ -1303,12 +1348,29 @@ P.CLIFF_CLIMB_MAX = 4 -- (yards of steep rise: a jump clears about 1.5; the grid
 P.CLIFF_SAMPLE = 4 -- yards between a leg's heights (the grid's cells are 16.7 yd: four a cell)
 P.CLIFF_CELL_Z_MAX = 60000 -- (the grid cells' ground heights remembered, then started over)
 -- The ground's height at (x, y) for the cliff checks (the road tools open or not, as Router.GroundZ), or nil.
+-- (in a background job that may pause, a tile not decoded yet is decoded round the job's pauses, GroundPause)
+-- (GroundZ's GD.force put back while paused: the tools' heights not handed to others meanwhile)
+local forceWas
+local function GroundPause()
+  if SliceOver() then
+    local GD = ns.Ground
+    local f = GD.force
+    GD.force = forceWas
+    coroutine.yield()
+    GD.force = f
+  end
+end
+local function MayPause()
+  local co, main = coroutine.running()
+  return co ~= nil and not main and not (ns.noYield and ns.noYield[co]) and GroundPause or nil
+end
 local function GroundZ(cont, x, y)
   local GD = ns.Ground
   if not (GD and GD.At) then return nil end
   local was = GD.force
+  forceWas = was
   GD.force = true
-  local h = GD.At(cont, x, y)
+  local h = GD.At(cont, x, y, nil, MayPause())
   GD.force = was
   return type(h) == "number" and h or nil
 end
@@ -1326,8 +1388,9 @@ local function WalkedZ(cont, g, x, y, near)
   if z then
     local GD = ns.Ground
     local was = GD.force
+    forceWas = was
     GD.force = true
-    local w = GD.At(cont, x, y, true)
+    local w = GD.At(cont, x, y, true, MayPause())
     GD.force = was
     if type(w) == "number" and w > z then return nil end
   end
@@ -1655,8 +1718,13 @@ local function SegmentCostRaw(cont, x1, y1, x2, y2, endSlack)
   local lastRow, lastCol, lastV, lastB, lastS
   local openT, runFrom = 0, nil -- (the last open sample's t; a steep run's start, the open sample before it)
   local steepRuns = 0
+  -- (a pause by the clock between the line's steps, in a background job: each can be the first to decode its data (the
+  -- buildings' cells, the grid's rows, the ground's heights), and an elite area's way out (Router.EliteExitRecord) ran
+  -- them as one 15 ms stretch on the slow client's clock; the load-hitch lane's lead, 1.4.12)
+  if canYield and SliceOver() then coroutine.yield() end
   -- (a building's cells: no end slack, unless that end is in a building itself: a stop at the innkeeper)
   local bset = Buildings(g)
+  if canYield and SliceOver() then coroutine.yield() end
   local c1, r1 = ToCell(g, x1, y1)
   local c2, r2 = ToCell(g, x2, y2)
   local inB1 = bset[r1 * 65536 + c1] and Cell(g, r1, c1) == 2
@@ -1702,7 +1770,9 @@ local function SegmentCostRaw(cont, x1, y1, x2, y2, endSlack)
     if not (v == 2 and t > slack and t < 1 - slack) then openT = t end
     if v == 1 then water = water + 1 end
   end
+  if canYield and SliceOver() then coroutine.yield() end
   if P.CliffAlong(cont, x1, y1, x2, y2) then return nil end -- (open ground, but up or down a cliff: CliffAlong)
+  if canYield and SliceOver() then coroutine.yield() end
   local drops = DropsCost(cont, x1, y1, x2, y2) -- (its drops by the open world's rules: a chain is walked round)
   if not drops then return nil end
   return len + len * (water / (n + 1)) * (P.SwimCost() - 1) + steepRuns * P.STEEP_RUN_COST + drops

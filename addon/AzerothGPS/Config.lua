@@ -387,8 +387,10 @@ Command = function(msg)
       ns.GPS.Redraw()
     elseif b == "lines" then
       -- (item 247: the route's lines merged and joined at their turns, or each piece its own line as before)
+      -- (1.4.12: and kept from redraw to redraw, GPS.lineKeep)
       ns.GPS.lineMerge = not ns.GPS.lineMerge
-      ns.Print("route lines: " .. (ns.GPS.lineMerge and "merged, round joins" or "a line per piece"))
+      ns.GPS.lineKeep = ns.GPS.lineMerge
+      ns.Print("route lines: " .. (ns.GPS.lineMerge and "merged, round joins, kept" or "a line per piece, drawn afresh"))
       ns.GPS.Redraw()
     elseif b == "layers" then
       ns.Print(ns.Layers.Describe())

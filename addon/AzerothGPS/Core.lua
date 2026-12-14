@@ -246,7 +246,7 @@ ns.DEFAULTS = {
     perfAuto = false, -- background slices made smaller while frames are slow (Scheduler.lua's S.AutoScale)
     perfBackgroundMs = false, perfRouteMs = false, perfLoadMs = false, perfLinkMs = false, perfWaterMs = false,
     perfOutlineMs = false, perfGlideHz = false, perfMinimapHz = false, perfLoopAhead = false,
-    perfStillSeconds = false,
+    perfStillSeconds = false, perfLoadLater = false,
     stopsAhead = 3, -- stops routed and drawn on the map at a time (1 to Nav.PLAN_AHEAD); the next come in as they're reached
     avoidHostile = true, -- routes keep away from the other faction's guards (their towns)
     avoidNoGo = true, -- routes keep out of the player's own no-go areas (NoGo.lua, drawn from the map menu; 1.4.10)
@@ -2962,10 +2962,17 @@ function ns.NewCombatFade(onStep, onDone)
   return fd
 end
 
+-- (the map and the arrow applied again only when the combat options change them: G.CombatNeedsApply, A.CombatNeedsApply)
+local function Needs(m)
+  if not m.CombatNeedsApply then return true end
+  local ok, yes = pcall(m.CombatNeedsApply)
+  return not ok or yes
+end
 local function CombatChanged(inCombat)
   ns.inCombat = inCombat
-  if ns.GPS and ns.GPS.ApplySettings then pcall(ns.GPS.ApplySettings) end
-  if ns.Arrow and ns.Arrow.Apply then pcall(ns.Arrow.Apply) end
+  local G, A = ns.GPS, ns.Arrow
+  if G and G.ApplySettings and Needs(G) then pcall(G.ApplySettings) end
+  if A and A.Apply and Needs(A) then pcall(A.Apply) end
 end
 ev:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" and arg1 == addonName then

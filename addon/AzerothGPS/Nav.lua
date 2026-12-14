@@ -188,7 +188,15 @@ local version = 0 -- bumped when the stops change (cache key for the stretches b
 
 local function Copy(d)
   -- (in rock, a wall or on a roof: on the nearest walkable ground first, once a stop; StopSnap.lua, item 116b)
-  if not d.snapped and ns.StopSnap then d = ns.StopSnap.Stop(d) end
+  -- (not while it's being made for a background look-up later, N.StopCopy: `N.copyLater`, or a stop waiting on one)
+  local lookingLater = N.copyLater or d.lookLater
+  if not d.snapped and ns.StopSnap and not lookingLater then
+    d = ns.StopSnap.Stop(d)
+    -- (in a background job, N.LookLater's: a pause before the height's look-up when the slice is up, its ground tile
+    -- read in one go)
+    local Rt = ns.Router
+    if Rt and Rt.SliceOver and Rt.SliceOver() then coroutine.yield() end
+  end
   -- (a stop with no height of its own at an NPC's spot: that NPC's, N.SpawnZ. Not a guide's: theirs is looked up their
   -- own way, the guides' shipped waypoint heights first, RestedXP.lua's X.HeightXY; nor a corpse's)
   -- (else every stop's best guess when it's made, N.GuessStopZ: the grid's floor, the ground, a road's near; `zSource`
@@ -218,7 +226,7 @@ local function Copy(d)
   end
   if z == nil and zSource == nil and not (d.corpse or d.rxp or d.zygor or d.polestar or d.questify or d.apr or d.openxp or d.flowup or d.guidelime or d.dugi
       or d.guideAhead)
-      and N.GuessStopZ then
+      and N.GuessStopZ and not lookingLater then
     z, zSource = N.GuessStopZ(d)
   end
   -- (a guess is the route's height for the stop, `guessZ` (N.StopZ), not the stop's own: arriving and "Above you"
@@ -234,6 +242,7 @@ local function Copy(d)
     tex = d.tex, boss = d.boss, enc = d.enc, z = z, zSource = zSource, groundZ = groundZ, guessZ = guessZ, quest = d.quest,
     turnin = d.turnin,
     parts = d.parts, partAt = d.partAt, -- (a quest area in parts, Layers.QuestAreaSpots: the one chosen, OrderStops)
+    inPart = d.inPart, -- (moved from its quest's icon to a part of its area: N.RefreshQuestParts)
     rxp = d.rxp, -- (a RestedXP step's: its key, RestedXP.lua)
     zygor = d.zygor, -- (a Zygor step's: its key, Zygor.lua)
     polestar = d.polestar, -- (a Polestar step's: its key, Polestar.lua)
@@ -544,8 +553,11 @@ N.trimmedOf = setmetatable({}, { __mode = "k" })
 -- The stretches of route part `part`'s piece i (its points i and i + 1) within their reach: { t1, t2, t1, t2, ... }
 -- (0 to 1 along the piece), or false. Sampled every Router.HOSTILE_STEP yards, as the router weighs them; each piece
 -- worked out once, when it's first drawn.
+-- (the side once a redraw, N.DrawSide: N.EnemySide asks the player's level and the elite settings and makes its key each
+-- call, and a long route's redraw asked it for every piece near the view, again for each piece's own (EachRoutePiece)
+-- and for a trimmed part's whole part: about 0.7 ms of a 7 ms redraw on the slow client's clock, 1.4.12)
 function N.HostileSpans(part, i)
-  local side, R = N.EnemySide and N.EnemySide(), ns.Router
+  local side, R = N.SideNow(), ns.Router
   if not (side and part and part.pts and R and R.HostileAt and ns.Hostile and ns.Hostile[part.cont]) then return false end
   local memo = hostileSpans[part]
   if not memo or memo.side ~= side then
@@ -580,6 +592,21 @@ function N.HostileSpans(part, i)
   memo[i] = v
   return v
 end
+-- The route's drawing (the map's, the minimap's) works the side out once for all its pieces: N.DrawSide(true) before
+-- them, N.DrawSide() after. Kept only for the frame it was set in (GetTime): a redraw that failed half-way leaves
+-- nothing stale for later frames.
+function N.DrawSide(on)
+  if on then
+    N.drawSide, N.drawSideAt = N.EnemySide and N.EnemySide() or false, GetTime()
+  else
+    N.drawSide, N.drawSideAt = nil, nil
+  end
+end
+function N.SideNow()
+  local s = N.drawSide
+  if s ~= nil and N.drawSideAt == GetTime() then return s or nil end
+  return N.EnemySide and N.EnemySide()
+end
 -- Pieces of a route piece for drawing it: fn(t1, t2, hostile) for each stretch from 0 to 1, in order (`spans` as
 -- N.HostileSpans').
 function N.EachHostilePiece(spans, fn)
@@ -599,10 +626,17 @@ end
 N.SWIM_MIN_YD = 10
 N.SWIM_SPEED = 4.72 -- yd/s, the game's base swim speed (GetUnitSpeed's fourth value once seen: N.SwimSpeed)
 local swimSpans = setmetatable({}, { __mode = "k" }) -- [part] = { [i] = spans or false }
+N.trimSwims = true -- (a trimmed part's pieces read from the whole part's; false: its own, as before 1.4.12)
 -- The stretches of route part `part`'s piece i that are swum: { t1, t2, ... } (0 to 1 along the piece), or false.
 function N.SwimSpans(part, i)
   local P, R = ns.Passability, ns.Router
   if not (part and part.pts and P and P.WaterSpans and R) then return false end
+  -- (the first part as followed, a new trimmed copy every TRIM_MOVED_YD walked: its pieces after the first the whole
+  -- part's, read from there (as N.HostileSpans'), not sampled again each trim, nor a swims job started for each copy;
+  -- the pieces near the player looked at again a few times a second walking, 0.4 ms of a redraw on the slow client's
+  -- clock, 1.4.12)
+  local tr = N.trimmedOf[part]
+  if tr and i > 1 and N.trimSwims then return N.SwimSpans(tr[1], i + tr[2]) end
   local memo = swimSpans[part]
   if not memo then
     memo = {}
@@ -785,16 +819,17 @@ function N.GridWaterSpans(part, i)
   -- at once: 20 ms of a 65 ms frame in Stormwind on the slow client's clock, 1.4.6)
   local R0 = ns.Router
   local inFrame = not N.InJob() and R0 and R0.Background and not R0.SYNC_WALKS and debugprofilestop
+  local function Later()
+    R0.Background("swimspans:" .. tostring(part), function()
+      for j = 1, #part.pts / 2 - 1 do N.SwimSpans(part, j) end
+      return true
+    end, N.SwimTilesIn)
+    return N.SWIM_WAIT
+  end
   if inFrame then
     local now = GetTime()
     if N.swimFrameAt ~= now then N.swimFrameAt, N.swimFrameMs = now, 0 end
-    if N.swimFrameMs >= N.SWIM_FRAME_MS then
-      R0.Background("swimspans:" .. tostring(part), function()
-        for j = 1, #part.pts / 2 - 1 do N.SwimSpans(part, j) end
-        return true
-      end, N.SwimTilesIn)
-      return N.SWIM_WAIT
-    end
+    if N.swimFrameMs >= N.SWIM_FRAME_MS then return Later() end
     inFrame = debugprofilestop()
   end
   local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
@@ -809,11 +844,18 @@ function N.GridWaterSpans(part, i)
     -- in Orgrimmar, item 281)
     N.swimLooks = N.swimLooks + 1
     if N.swimLooks % 4 == 0 and R and R.SliceOver and R.SliceOver() then coroutine.yield() end
+    -- (in the frame, the frame's share used up partway along a long piece: the rest of it, the whole part, in the job
+    -- (as past SWIM_FRAME_MS above), nothing kept. A piece off a boat's dock across open water is hundreds of samples:
+    -- 25-35 ms of the frame stepping off the boat on the slow client's clock, the 1.4.12 perf sweep)
+    if inFrame and s % 4 == 3 and N.swimFrameMs + debugprofilestop() - inFrame >= N.SWIM_FRAME_MS then
+      N.swimFrameMs = N.swimFrameMs + debugprofilestop() - inFrame
+      return Later()
+    end
     local t = (s + 0.5) / n
     local z = fz[i] + (fz[i + 1] - fz[i]) * t
-    local ss = WG.SurfacesAt(c, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, z)
-    local s0 = ss[1]
-    local wet = s0 and math.abs(s0.z - z) <= N.GRID_SWIM_NEAR_Z and s0.f % 2 == 1 or false
+    -- (the nearest surface alone, nothing made: WorldGrid's NearestSurface, as SurfacesAt's first)
+    local sz, sf = WG.NearestSurface(c, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, z)
+    local wet = sz and math.abs(sz - z) <= N.GRID_SWIM_NEAR_Z and sf % 2 == 1 or false
     if wet and not from then from = s / n end
     if not wet and from then
       out = out or {}
@@ -2199,6 +2241,90 @@ function N.StepPrepare()
   p.done(p.out)
 end
 
+-- A stop copied into the route (SetStops, AddStop). In the game its walkable spot and height (StopSnap,
+-- N.GuessStopZ) are looked up in a background job, `lookLater` meanwhile (the spot as given, no height), then put on
+-- the stop itself and the route worked out again if they moved it (N.LookLater). Looked up in the frame, a stop's world
+-- grid tile decoded there the first time was 135-340 ms of a slow PC's frame each (and its region's load): ten stops
+-- set at once (a saved route, an import, the Shopping List's vendors) froze the game 1-4 s (the 1.4.12 perf sweep).
+-- In the tests (no background: Router.SYNC_WALKS) at once, as before.
+N.lookSeq = 0
+function N.StopCopy(d)
+  local src = d.lookLater and d.lookFrom or d -- (one still waiting: its own look-up, again)
+  local R = ns.Router
+  if src.snapped or not (R and R.Background and R.WARM and not R.SYNC_WALKS) or coroutine.running() then
+    return Copy(src)
+  end
+  N.copyLater = true
+  local ok, c = pcall(Copy, src)
+  N.copyLater = nil
+  if not ok then error(c, 0) end
+  c.lookLater, c.lookFrom, c.lookWas = true, src, { c.x, c.y, c.z, c.guessZ, c.groundZ }
+  N.LookLater()
+  return c
+end
+-- The background job looking up the stops waiting (`lookLater`): ahead of the route's searches, each stop's spot and
+-- height as Copy has them, put on the stop itself (the route's own table: what points at it keeps it), the trip
+-- worked out again when one moved (N.Invalidate). The world grid's tiles decode in its slices (WorldGrid's Tile pauses in a job).
+function N.LookLater()
+  if N.lookQueued then return end
+  local R = ns.Router
+  N.lookSeq = N.lookSeq + 1
+  local seq = N.lookSeq
+  N.lookQueued = seq
+  local function Free() if N.lookQueued == seq then N.lookQueued = nil end end
+  local ok, queued = pcall(R.Background, "stoplook:" .. seq, function()
+    local list, out = {}, {}
+    for _, c in ipairs(N.stops) do
+      if c.lookLater then list[#list + 1] = c end
+    end
+    for i, c in ipairs(list) do
+      out[i] = Copy(c.lookFrom)
+      if R.SliceOver and R.SliceOver() then coroutine.yield() end
+    end
+    return { list, out }
+  end, function(res)
+    Free()
+    if type(res) ~= "table" then return end
+    local moved = false
+    for i, c in ipairs(res[1]) do
+      local o = res[2][i]
+      local w = c.lookWas
+      -- (only onto a stop as it was made: one moved meanwhile, by whatever made it, keeps its own spot and height)
+      if c.lookLater and o and w and c.x == w[1] and c.y == w[2] and c.z == w[3] and c.guessZ == w[4]
+          and c.groundZ == w[5] then
+        for _, k in ipairs(N.STOP_KEPT_FIELDS) do
+          if k ~= "x" and k ~= "y" and k ~= "z" and k ~= "guessZ" and k ~= "groundZ" then c[k] = o[k] end
+        end
+        if c.x ~= o.x or c.y ~= o.y or c.z ~= o.z or c.guessZ ~= o.guessZ or c.groundZ ~= o.groundZ then
+          c.x, c.y, c.z, c.guessZ, c.groundZ = o.x, o.y, o.z, o.guessZ, o.groundZ
+          moved = moved or N.StopIndex(c) ~= nil
+        end
+      end
+      if c.lookLater then
+        c.snapped = true
+        c.lookLater, c.lookFrom, c.lookWas = nil, nil, nil
+      end
+    end
+    -- (a stop moved: saved so, and the trip worked out again afresh for it, the route shown till its new one's in;
+    -- not another trip (Changed): the route had gone, "Working out the route..." again for a few yards)
+    if moved then
+      Save()
+      N.Invalidate(true, "a stop's walkable spot looked up")
+      -- (a farming loop's legs to route made again: those to and from it, routed from where it was, asked again)
+      if ns.FarmLegs then ns.FarmLegs.queue = nil end
+    end
+    for _, c in ipairs(N.stops) do
+      if c.lookLater then return N.LookLater() end -- (set meanwhile)
+    end
+  end, "now", nil, Free)
+  if not (ok and queued) then Free() end
+end
+function N.StopIndex(c)
+  for i, d in ipairs(N.stops) do
+    if d == c then return i end
+  end
+  return nil
+end
 function N.SetStops(stops, fastest, force, keep)
   if Locked(force) then return false end
   if not N.SameTrip(stops) then -- (another trip: its towns said again, N.CheckHostileRoute; it swims again, N.SkipSwim)
@@ -2255,7 +2381,7 @@ function N.SetStops(stops, fastest, force, keep)
   N.stops, N.loop, N.keepOrder = {}, false, keep and true or false
   for i, d in ipairs(stops) do
     if i > N.MAX_STOPS then break end
-    local c = Copy(N.StopAsMade(d, made))
+    local c = N.StopCopy(N.StopAsMade(d, made))
     if N.byCode > 0 and not was[d] then c.byCode = true end
     c.icon = c.icon or N.MarkerFor(i)
     c.listed = N.keepOrder or nil
@@ -2272,7 +2398,7 @@ function N.AddStop(d, fastest, force)
   if not force and AskRed({ d }, function() N.AddStop(d, fastest, "red") end) then return false, true end
   if #N.stops >= (N.loop and N.MAX_LOOP_STOPS or N.MAX_STOPS) then return false end
   if #N.stops == 0 then N.keepOrder = false end -- (a new route: the last one's listed order is over)
-  local c = Copy(d)
+  local c = N.StopCopy(d)
   c.icon = c.icon or N.NextMarker(N.stops)
   c.listed = N.keepOrder or nil
   N.stops[#N.stops + 1] = c
@@ -2375,7 +2501,7 @@ end
 function N.InsertStop(d, at, force)
   if Locked(force) then return false end
   if #N.stops >= N.MAX_STOPS then return false end
-  local c = Copy(d)
+  local c = Copy(d) -- (a guide's step: not snapped, StopSnap.Spot; its NPC's spot put on it below)
   local npcText = d.npcText -- (a guide step's whole text, not cut: to find its NPC by; not kept on the stop)
   if c.guideIcon == nil and N.IsGuideStop(c) and N.GuideCastIcon then
     -- (a guide's step that casts a spell or uses an item there: its icon by the step's name, item 280)
@@ -3708,6 +3834,11 @@ N.DOCK_YD = 40 -- "at the dock" radius
 -- applied after the memo, so it may differ between calls.)
 N.PLAN_ZONE_STEP = 64
 N.PLAN_YARDS_MAX = 20000 -- remembered pairs, then started over
+-- (zone looks between looks at the background slice's clock, 1.4.12: after landing at Undercity, the route's plan and
+-- its ride checks weighed each pair's line through the zones too high, ~300 looks a pair, and one slice ran 20-22 ms on
+-- the slow client with no pause in them; nil: none)
+N.PLAN_ZONE_BREATHE = 64
+N.planLooks = 0 -- (a field: the file's main chunk is at Lua's 200 locals)
 local planYards = { red = nil, n = 0 } -- [key] = { [zone] = yards }, for the zones too high now (`red`)
 function N.PlanYards(cont, x1, y1, x2, y2, keep, exempt)
   local d = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
@@ -3724,7 +3855,14 @@ function N.PlanYards(cont, x1, y1, x2, y2, keep, exempt)
     zy = {}
     local c = Geo.Base(cont)
     local n = math.max(1, math.ceil(d / N.PLAN_ZONE_STEP))
+    local every = N.PLAN_ZONE_BREATHE
     for k = 0, n - 1 do
+      if every then
+        N.planLooks = N.planLooks + 1
+        if N.planLooks % every == 0 and R.SliceOver and ns.CanYield and ns.CanYield() and R.SliceOver() then
+          coroutine.yield()
+        end
+      end
       local t = (k + 0.5) / n
       local z = R.ZoneAt(c, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
       if red[z] then zy[z] = (zy[z] or 0) + d / n end
@@ -3860,17 +3998,38 @@ end
 -- Flight masters (Data/Pois.lua kind 1): { [nodeID] = { cont, x, y, name, faction, en = the data's English name } };
 -- cont is the city level for one down in a city (Undercity's: p[7]). The name is the game's (ns.TaxiName: in its
 -- language, as the flight map and Taxi.lua's recorded flights have it), else the data's.
-local function Masters()
-  local m = {}
-  for cont, list in pairs(ns.Pois or {}) do
+-- (made once and kept: again only when the points of interest, the city levels or the game's names for the masters
+-- change. Made again on every call, a redraw on a flight made it five or six times, about two thirds of the redraw on
+-- a slow PC for the whole flight: the 1.4.12 perf sweep. `byName`: a name, the game's or the data's, to its node, for
+-- MasterNamed. Read only: the callers never change a master's row. In a block of its own: Lua's 200 locals)
+local Masters
+do
+local mastersKept
+function Masters()
+  local pois, levels = ns.Pois, ns.CityLevels
+  local ver = ns.names and ns.names.taxiVer or 0
+  local loc = ns.GameLocalized and ns.GameLocalized() or false
+  local n = 0
+  for _, list in pairs(pois or {}) do n = n + #list end
+  local k = mastersKept
+  if k and k.pois == pois and k.levels == levels and k.ver == ver and k.loc == loc and k.n == n then return k.m, k.byName end
+  local m, byName = {}, {}
+  for cont, list in pairs(pois or {}) do
     for _, p in ipairs(list) do
       if p[1] == 1 then
-        local lvl = p[7] and ns.CityLevels and ns.CityLevels[p[7]] and p[7] -- (with the city's data)
-        m[p[5]] = { lvl or cont, p[2], p[3], ns.TaxiName and ns.TaxiName(p[5], p[4]) or p[4], p[6], en = p[4] }
+        local lvl = p[7] and levels and levels[p[7]] and p[7] -- (with the city's data)
+        local row = { lvl or cont, p[2], p[3], ns.TaxiName and ns.TaxiName(p[5], p[4]) or p[4], p[6], en = p[4] }
+        m[p[5]] = row
       end
     end
   end
-  return m
+  for node, row in pairs(m) do
+    if row[4] ~= nil and byName[row[4]] == nil then byName[row[4]] = node end
+    if row.en ~= nil and byName[row.en] == nil then byName[row.en] = node end
+  end
+  mastersKept = { pois = pois, levels = levels, ver = ver, loc = loc, n = n, m = m, byName = byName }
+  return m, byName
+end
 end
 
 -- Flight masters a character knows from the start, before any flight map is opened, by race (UnitRace's file name or
@@ -7874,38 +8033,86 @@ end
 -- The route's own turns over or under each other: { [piece] = true } for its pieces with a point over or under another
 -- piece's (R.TRACK_OVER_YD across, R.TRACK_OVER_ALONG along, R.LAYER_Z in height; as Router.TurnsOver, by piece).
 -- Kept with the part (worked out once).
+-- In a background job it pauses as its slice runs out (and a route worked out in one has it worked out there, Assemble:
+-- not in the frame the route is taken up in, 1.4.12's 18 ms slice at the end of a 21 km walk's trip check).
+-- First the pieces that could: their boxes (B/2 wider) sharing an OVER_CELL_YD cell with another piece's, far enough
+-- along and apart enough in height (N.FC.MayOver); only those are looked at every FLOOR_COMMIT_STEP_YD. 1.4.12: a
+-- 21 km walk's first trim after each recalculation looked at all of its 7000 points, an 84 ms frame on a slow PC.
+N.OVER_PREPASS = true
+N.OVER_IN_JOB = true
+N.OVER_CELL_YD = 24
+-- { [piece] = true } for the pieces of `full` with a height whose box (B/2 wider) shares a cell with another such
+-- piece's that could be ALONG on and LZ apart in height: the only pieces OverPieces can mark.
+function N.FC.MayOver(full, cum, B, ALONG, LZ)
+  local f = full.fz or full.zs
+  local pts, C, h = full.pts, N.OVER_CELL_YD, B / 2
+  local cells, may = {}, {}
+  local lo, hi = {}, {}
+  local pause = N.InJob() and ns.Router.SliceOver
+  for i = 1, #pts / 2 - 1 do
+    if pause and i % 8 == 0 and pause() then coroutine.yield() end
+    local a, b = f and f[i], f and f[i + 1]
+    if a or b then
+      lo[i], hi[i] = math.min(a or b, b or a), math.max(a or b, b or a)
+      local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+      for cx = math.floor((math.min(ax, bx) - h) / C), math.floor((math.max(ax, bx) + h) / C) do
+        for cy = math.floor((math.min(ay, by) - h) / C), math.floor((math.max(ay, by) + h) / C) do
+          local k = cx * 65536 + cy
+          local c = cells[k]
+          if not c then
+            cells[k] = { i }
+          else
+            for _, q in ipairs(c) do
+              if not (may[i] and may[q]) and cum[i + 1] - cum[q] >= ALONG
+                  and (hi[i] - lo[q] >= LZ or hi[q] - lo[i] >= LZ) then
+                may[i], may[q] = true, true
+              end
+            end
+            c[#c + 1] = i
+          end
+        end
+      end
+    end
+  end
+  return may
+end
 function N.FC.OverPieces(full, cum)
   if full.overPieces then return full.overPieces end
   local R = ns.Router
   local B, ALONG, LZ = R.TRACK_OVER_YD or 6, R.TRACK_OVER_ALONG or 20, R.LAYER_Z or 5
   local pts, cells, out = full.pts, {}, {}
   local n = #pts / 2
+  local may = N.OVER_PREPASS and N.FC.MayOver(full, cum, B, ALONG, LZ)
+  local pause = N.InJob() and R.SliceOver
   for i = 1, n - 1 do
-    local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
-    local len = cum[i + 1] - cum[i]
-    local steps = math.max(1, math.ceil(len / N.FLOOR_COMMIT_STEP_YD))
-    for s = 0, steps - 1 do
-      local t = s / steps
-      local z = N.FC.WayZ(full, i, t)
-      if z then
-        local x, y, al = ax + (bx - ax) * t, ay + (by - ay) * t, cum[i] + len * t
-        local cx, cy = math.floor(x / B), math.floor(y / B)
-        for ix = cx - 1, cx + 1 do
-          for iy = cy - 1, cy + 1 do
-            for _, q in ipairs(cells[ix * 65536 + iy] or {}) do
-              if al - q[4] >= ALONG and math.abs(z - q[3]) >= LZ and (x - q[1]) ^ 2 + (y - q[2]) ^ 2 <= B * B then
-                out[i], out[q[5]] = true, true
+    if pause and pause() then coroutine.yield() end
+    if not may or may[i] then -- (else no piece it could lie over or under)
+      local ax, ay, bx, by = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+      local len = cum[i + 1] - cum[i]
+      local steps = math.max(1, math.ceil(len / N.FLOOR_COMMIT_STEP_YD))
+      for s = 0, steps - 1 do
+        local t = s / steps
+        local z = N.FC.WayZ(full, i, t)
+        if z then
+          local x, y, al = ax + (bx - ax) * t, ay + (by - ay) * t, cum[i] + len * t
+          local cx, cy = math.floor(x / B), math.floor(y / B)
+          for ix = cx - 1, cx + 1 do
+            for iy = cy - 1, cy + 1 do
+              for _, q in ipairs(cells[ix * 65536 + iy] or {}) do
+                if al - q[4] >= ALONG and math.abs(z - q[3]) >= LZ and (x - q[1]) ^ 2 + (y - q[2]) ^ 2 <= B * B then
+                  out[i], out[q[5]] = true, true
+                end
               end
             end
           end
+          local k = cx * 65536 + cy
+          local c = cells[k]
+          if not c then
+            c = {}
+            cells[k] = c
+          end
+          c[#c + 1] = { x, y, z, al, i }
         end
-        local k = cx * 65536 + cy
-        local c = cells[k]
-        if not c then
-          c = {}
-          cells[k] = c
-        end
-        c[#c + 1] = { x, y, z, al, i }
       end
     end
   end
@@ -8285,9 +8492,9 @@ local function MasterNamed(name, node)
   if byNode then return byNode, node end
   if not name then return nil end
   -- (the flight being flown names them as the game does, in its language: Taxi.lua's TaxiNodeName)
-  for node, m in pairs(Masters()) do
-    if m[4] == name or m.en == name then return m, node end
-  end
+  local masters, byName = Masters()
+  local node2 = byName[name]
+  if node2 then return masters[node2], node2 end
 end
 
 -- The flight's seconds from boarding to landing: learned, or the flight network's estimate.
@@ -8794,6 +9001,9 @@ local function Assemble(first, px, py, cont, walk, offroad)
       cum[i] = cum[i - 1] + math.sqrt((pts[2 * i - 1] - pts[2 * i - 3]) ^ 2 + (pts[2 * i] - pts[2 * i - 2]) ^ 2)
     end
     r.cum = cum
+    -- (in a background job: its turns over or under each other worked out here, pausing as it goes, not when the
+    -- route is first followed, in the job's end in a frame; N.FC.OverPieces)
+    if N.OVER_IN_JOB and (p1.fz or p1.zs) and N.InJob() then N.FC.OverPieces(p1, cum) end
   end
   return r
 end
@@ -9056,6 +9266,16 @@ end
 -- `new` (worked out at (px, py)) as the route; but `old`, when the player is still on it and `new`
 -- is clearly longer (KeepOld), or off it and `new` still provisional (STRAY_HOLD_SECONDS).
 N.STRAY_HOLD_SECONDS = 60
+-- A route found in a background job, taken up in a slice of its own: its `done` follows it from the player (Follow,
+-- Apply), ~4.5 ms on the slow client for a 21 km trip, in the same slice as the job's end; with less than TAKEUP_MS of
+-- the slice left, the job ends it first and is taken up in the next (1.4.12 perf sweep: the job's last slice and the
+-- take-up together were over 9 ms)
+N.TAKEUP_MS = 5
+function N.TakeUpLater(res)
+  local Rt = ns.Router
+  if res and Rt and Rt.PauseUnlessLeft then Rt.PauseUnlessLeft(N.TAKEUP_MS) end
+  return res
+end
 function Apply(new, old, px, py, cont, offroad, now, trim)
   local _, walk = N.Speeds()
   -- (committed to the way where floors stack, no evidence the player left it: kept unless `new` goes the same way, its
@@ -9526,7 +9746,7 @@ function N.CheckRejoin(rj, cont, offroad)
   local tail = version .. ":" .. tostring(offroad)
   if R.Queued and (R.Queued("route:" .. tail) or R.Queued("rejoin:" .. tail)) then return end
   R.Background("rejoin:check:" .. tail, function()
-    return Compute(px, py, cont, d, offroad, nil, true) or false
+    return N.TakeUpLater(Compute(px, py, cont, d, offroad, nil, true)) or false
   end, function(res)
     N.stats = N.stats or {}
     local cur = N.route
@@ -9651,7 +9871,7 @@ function N.TripRecheckDue(now, cont, offroad)
   N.stats = N.stats or {}
   N.stats.tripRechecks = (N.stats.tripRechecks or 0) + 1
   R.Background("recheck:" .. tail, function()
-    return Compute(px, py, cont, d, offroad, nil, true) or false
+    return N.TakeUpLater(Compute(px, py, cont, d, offroad, nil, true)) or false
   end, function(res)
     local now2 = N.route
     if v ~= version or type(res) ~= "table" or res.pending or not now2 or now2.firstStretch ~= first or now2.rejoined then
@@ -10135,7 +10355,7 @@ function N.Route(px, py, cont)
     local function Replan()
       if not (R.Queued and R.Queued(key)) then N.DropRejoinCheck() end
       R.Background(key, function()
-        return Compute(px, py, cont, d, offroad, firstOnly, (off and N.Walked()) or nil)
+        return N.TakeUpLater(Compute(px, py, cont, d, offroad, firstOnly, (off and N.Walked()) or nil))
       end, function(res)
         -- (no way, worked out for the trip still shown: its stand-in dropped, so it says so ("No way found yet",
         -- N.noWayGrid) instead of "Working out the route..." for good. Item 82g, Kooki3z on b84cff45: a 550 yd trip in
@@ -10353,6 +10573,22 @@ function N.WaitReport()
   return out
 end
 function N.Route(px, py, cont)
+  -- (the next stop's walkable spot and height still looked up in the background (N.LookLater, a few frames): no route
+  -- yet, as while one's worked out; then worked out to the stop where it is, as when it was looked up at once)
+  local d0 = N.dest
+  if d0 and d0.lookLater and not coroutine.running() then
+    if not N.lookQueued then N.LookLater() end
+    -- (the roads built meanwhile, as a route asked for would: the continent's warm-up, Router.WarmUp)
+    local Rt = ns.Router
+    if px and cont and Rt and Rt.WarmUp then -- (as RouteNow's: the stop's continent and this one's underground cities)
+      Rt.WarmUp(cont, px, py)
+      if d0.cont and d0.cont ~= cont then Rt.WarmUp(d0.cont, d0.x, d0.y) end
+      for lvl, l in pairs(ns.CityLevels or {}) do
+        if not l.instance and lvl ~= cont and Geo.Base(lvl) == Geo.Base(cont) then Rt.WarmUp(lvl, px, py) end
+      end
+    end
+    return nil
+  end
   if coroutine.running() or not debugprofilestop then
     local r = RouteNow(px, py, cont)
     if not coroutine.running() then KickWait(r) end
@@ -10683,6 +10919,8 @@ end
 -- finished at the new level change the bands, so a quest route ordered by level is put in order again
 -- from here, the same way as after a turn-in (N.reorderDue, N.MaybeReorder). True when a reorder is due.
 function N.OnLevelUp()
+  -- (the next level's elite areas made ahead, Router's WarmNextElites: ready for the next level-up)
+  if ns.Router and ns.Router.WarmNextElitesLater then ns.Router.WarmNextElitesLater() end
   if not N.QuestLevelOrder() or #N.stops < 2 or not N.OnQuestRoute() then return false end
   N.reorderDue = true
   return true
@@ -10933,7 +11171,18 @@ function N.OrderStops(px, py, cont, onlyIfFaster, mode)
           return t
         end
         local pick, pickT = nil, fit(pts[j]) - N.PART_GAIN_SECONDS
-        for m, q in ipairs(d.parts) do
+        -- (the nearest few by straight line weighed, N.PartShortlist: each part from the player is a plan of its own)
+        local function straight(p) -- (where it fits best in the order by straight line)
+          local t
+          for at = 0, #rest do
+            local prev, nxt = at > 0 and pts[rest[at]] or pts[1], rest[at + 1] and pts[rest[at + 1]]
+            local c = N.StraightYd(prev, p) + (nxt and N.StraightYd(p, nxt) - N.StraightYd(prev, nxt) or 0)
+            if not t or c < t then t = c end
+          end
+          return t
+        end
+        for _, m in ipairs(N.PartShortlist(d.parts, nil, nil, straight)) do
+          local q = d.parts[m]
           local t = fit(q)
           if t < pickT then pick, pickT = m, t end
         end
@@ -10967,7 +11216,7 @@ function N.OrderStops(px, py, cont, onlyIfFaster, mode)
     local d = N.stops[j - 1]
     if d.parts and d.partAt then -- (at the part chosen: the stop itself moved there, its floor no longer known)
       local q = d.parts[d.partAt]
-      if d.x ~= q.x or d.y ~= q.y then d.x, d.y, d.cont, d.z = q.x, q.y, q.cont, nil end
+      if d.x ~= q.x or d.y ~= q.y then d.x, d.y, d.cont, d.z, d.inPart = q.x, q.y, q.cont, nil, true end
     end
     ordered[k] = d
   end
@@ -10991,6 +11240,182 @@ function N.OrderStops(px, py, cont, onlyIfFaster, mode)
   end
   N.stops = ordered
   Changed()
+  return true
+end
+
+-- A quest's area in more than one part (1.4.12, Kooki3z, Stranglethorn Vale, one quest's areas west of Nesingwary's
+-- Expedition and by Kurzen's Compound: "these 2 areas are the same quest but routing only goes to the quest icon, we
+-- need to consider either area that is closest"): any stop for an open quest (the map's quest icon clicked, the quest
+-- log's double-click, Quest Route, another addon's quest stop) goes to the part of its area that costs least from
+-- where the route reaches it (the trip planner's seconds, N.Plan, as the stops' order weighs them), not to the icon.
+-- * Its parts read from the traced areas (Layers.QuestAreaSpots, worked out once per change of them), so a route asked
+--   for before the areas were traced, or one whose area changed (an objective done there), gets them once they are.
+--   An area not traced yet (after a /reload, the map not drawn there) keeps the parts the stop had.
+-- * Looked at again only when it matters: the stops or the areas changed, or the player went PART_REPICK_YD on since
+--   the last look, and never more often than every PART_REPICK_GAP seconds (N.CheckQuestParts, every PART_LOOK_EVERY
+--   seconds from N.Tick: no table made between). Another part only when it saves PART_GAIN_SECONDS, so no flip-flop.
+-- * The nearest PART_SHORTLIST parts by straight line weighed (N.PartShortlist): a plan each, in the background.
+-- * A stop moved into a part (`inPart`) whose part is gone, its quest still open: moved into what's left of the area.
+-- * Several stops: the first PART_PICK_STOPS, each between the stops before and after it (the order kept; the order
+--   itself and the parts together are N.OrderStops'). Not a farming loop's nodes, a turn-in, a dungeon's way in, a
+--   guide's step (the guide says where), nor while flying.
+N.PART_LOOK_EVERY = 1
+N.PART_REPICK_YD = 120
+N.PART_REPICK_GAP = 6
+N.PART_SHORTLIST = 3
+N.PART_PICK_STOPS = 3
+N.partLook = { at = -math.huge } -- (the last look: when, the stops' version, Layers.areaGen, where the player was)
+-- (a stop whose parts are its quest's area's: not a turn-in, a dungeon's way in, a guide's step or a corpse)
+function N.PartsStop(d)
+  return d and d.quest and not d.turnin and not d.dungeon and not d.corpse and not d.guideStep and not d.areaFallback
+    and true or false
+end
+-- Straight-line yards from p to q (another continent's: far, 1e7).
+function N.StraightYd(p, q)
+  if not (p and q) then return 0 end
+  if p.cont ~= q.cont then return 1e7 end
+  return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
+end
+-- The parts' indexes nearest by straight line (from `a`, on to `b` if given; or by `score(part)`), PART_SHORTLIST of
+-- them at most.
+function N.PartShortlist(parts, a, b, score)
+  local n = #parts
+  local out = {}
+  for m = 1, n do out[m] = m end
+  if n <= N.PART_SHORTLIST then return out end
+  local far = {}
+  for m = 1, n do far[m] = score and score(parts[m]) or (N.StraightYd(a, parts[m]) + N.StraightYd(parts[m], b)) end
+  table.sort(out, function(i, j) return far[i] < far[j] end)
+  for m = n, N.PART_SHORTLIST + 1, -1 do out[m] = nil end
+  return out
+end
+-- Seconds from a to b by the trip planner (as N.OrderStops weighs them); math.huge with no way.
+function N.PartSecs(a, b, walk)
+  if not (a and b) then return 0 end
+  local secs = select(2, N.Plan(a.cont, a.x, a.y, walk, b))
+  return secs or math.huge
+end
+function N.SameParts(a, b)
+  if a == b then return true end
+  if not (a and b) or #a ~= #b then return false end
+  for m = 1, #a do
+    if a[m].x ~= b[m].x or a[m].y ~= b[m].y or a[m].cont ~= b[m].cont then return false end
+  end
+  return true
+end
+-- The stops' parts read again from the traced areas. True when any stop's parts changed (or it was moved).
+function N.RefreshQuestParts()
+  local Lay = ns.Layers
+  if not (Lay and Lay.QuestAreaSpots and Lay.QuestAreaKnown) then return false end
+  local changed, moved = false, false
+  for _, d in ipairs(N.stops) do
+    if N.PartsStop(d) and (Lay.QuestAreaKnown(d.quest) or Lay.QuestAreaHidden(d.quest)) then
+      local parts = Lay.QuestAreaSpots(d.quest)
+      if not N.SameParts(parts, d.parts) then
+        changed = true
+        d.parts, d.partAt = parts, nil
+        for m, q in ipairs(parts or {}) do
+          if q.cont == d.cont and q.x == d.x and q.y == d.y then d.partAt = m end
+        end
+      end
+      -- (moved into a part that's gone, its objective done there: into what's left of its area, the biggest part)
+      if d.inPart and not d.partAt and N.QuestActive(d.quest) and not Lay.AreaContains(d.quest, d.cont, d.x, d.y) then
+        local left = Lay.QuestAreaSpots(d.quest, true)
+        local q = left and left[1]
+        if q then
+          d.x, d.y, d.cont, d.z, d.zSource, d.guessZ, d.groundZ, d.snapped = q.x, q.y, q.cont, nil, nil, nil, nil, nil
+          d.partAt = d.parts and 1 or nil
+          moved = true
+        end
+      end
+    end
+  end
+  if moved then
+    Changed()
+  elseif changed then
+    Save()
+  end
+  return changed or moved
+end
+-- The first few stops with parts each at its part costing least from the stop before (the player for the first) and
+-- on to the stop after. True when a stop moved (the route worked out again, the one shown kept meanwhile).
+function N.PickParts(px, py, cont)
+  local n = #N.stops
+  if n == 0 or N.loop then return false end
+  local _, walk = N.Speeds()
+  local here = { x = px, y = py, cont = cont }
+  local first
+  for i = 1, math.min(n, N.PART_PICK_STOPS) do
+    local d = N.stops[i]
+    local parts = d.parts
+    if N.PartsStop(d) and parts and #parts > 1 then
+      local prev, nxt = i == 1 and here or N.stops[i - 1], N.stops[i + 1]
+      local function Cost(p) return N.PartSecs(prev, p, walk) + (nxt and N.PartSecs(p, nxt, walk) or 0) end
+      local pick, pickT = nil, Cost(d) - N.PART_GAIN_SECONDS
+      for _, m in ipairs(N.PartShortlist(parts, prev, nxt)) do
+        local q = parts[m]
+        if q.x ~= d.x or q.y ~= d.y or q.cont ~= d.cont then
+          local t = Cost(q)
+          if t < pickT then pick, pickT = m, t end
+        end
+      end
+      if pick then
+        local q = parts[pick]
+        d.x, d.y, d.cont, d.z, d.zSource, d.guessZ, d.groundZ, d.snapped = q.x, q.y, q.cont, nil, nil, nil, nil, nil
+        d.partAt, d.inPart = pick, true
+        first = first or i
+      end
+    end
+  end
+  if not first then return false end
+  local shown = N.route
+  Changed()
+  if shown and not shown.flying then N.route, N.routeTime = shown, -math.huge end -- (shown till the new one's in)
+  N.partLook.v = version -- (its own change: not looked at again for it)
+  return true
+end
+-- Every PART_LOOK_EVERY seconds (N.Tick): the parts read again when the areas or the stops changed, and picked again
+-- when that, or the player's PART_REPICK_YD on, and PART_REPICK_GAP seconds since the last pick.
+function N.CheckQuestParts(now)
+  now = now or GetTime()
+  local pl = N.partLook
+  if now - pl.at < N.PART_LOOK_EVERY then return false end
+  pl.at = now
+  if N.loop or N.paused or #N.stops == 0 or not ns.Layers then return false end
+  local gen = ns.Layers.areaGen or 0
+  local due = false
+  if pl.gen ~= gen or pl.rv ~= version then
+    pl.gen, pl.rv = gen, version
+    due = N.RefreshQuestParts()
+  end
+  if pl.v ~= version then due = true end
+  local px, py, pc = Geo.PlayerWorld()
+  if not px then return false end
+  pc = N.PlayerLevel(pc)
+  if not due and pl.x and (pl.cont ~= pc or (px - pl.x) ^ 2 + (py - pl.y) ^ 2 >= N.PART_REPICK_YD ^ 2) then
+    due = true
+  end
+  if not due or now - (pl.pickAt or -math.huge) < N.PART_REPICK_GAP then return false end
+  local any = false
+  for i = 1, math.min(#N.stops, N.PART_PICK_STOPS) do
+    local d = N.stops[i]
+    if N.PartsStop(d) and d.parts and #d.parts > 1 then any = true end
+  end
+  pl.v, pl.x, pl.y, pl.cont = version, px, py, pc
+  if not any then return false end
+  if (ns.Taxi and ns.Taxi.Current and ns.Taxi.Current()) or (UnitOnTaxi and UnitOnTaxi("player")) then return false end
+  pl.pickAt = now
+  pl.picks = (pl.picks or 0) + 1
+  local R = ns.Router
+  if R.WARM and not R.SYNC_WALKS and R.Background then
+    local v = version
+    R.Background("parts", function()
+      if version ~= v then return false end
+      return N.PickParts(px, py, pc)
+    end)
+    return true
+  end
+  N.PickParts(px, py, pc)
   return true
 end
 
@@ -12015,6 +12440,7 @@ local function QuestActive(id)
   if Q.IsOnQuest and not secret(on) and not on then return false end -- abandoned or turned in
   return true -- (hidden in combat: still open, until known otherwise)
 end
+N.QuestActive = QuestActive
 
 local function QuestingOn()
   return ns.settings and ns.settings.gps.questing ~= false and not N.loop and not N.corpse and ns.Layers
@@ -13625,6 +14051,24 @@ function N.SkipLearn(node)
   if N.route then N.route.learnAt = nil end
   N.SaveStops()
 end
+-- In the game it's looked at again in a background job (LEARN_IN_JOB), pausing as its slice runs out: the last look
+-- shown meanwhile (the route's, or the trip's route before it), less any removed since. 1.4.12: every 50 yd walked it
+-- went over every point of the route against every flight master in the frame, 14 ms on a slow PC in Thunder Bluff.
+N.LEARN_IN_JOB = true
+N.learnLast = nil -- { version, hint }: the last look, for a new route of the same trip till its own is in
+function N.LearnShown(hint)
+  if not hint then return nil end
+  local out
+  for k, h in ipairs(hint) do
+    if N.skipLearn[h.node] then
+      out = out or { unpack(hint, 1, k - 1) }
+    elseif out then
+      out[#out + 1] = h
+    end
+  end
+  out = out or hint
+  return out[1] and out or nil
+end
 function N.LearnOnRoute(r)
   local st = ns.settings and ns.settings.gps
   if not (r and r.parts) or r.flying or (st and st.useFlights == false) or N.corpse then return nil end
@@ -13636,6 +14080,32 @@ function N.LearnOnRoute(r)
   if not fac then return nil end
   local at = math.floor((r.consumed or 0) / 50)
   if r.learnAt == at then return r.learnHint or nil end
+  local R = ns.Router
+  if N.LEARN_IN_JOB and R and R.Background and not R.SYNC_WALKS and not N.InJob() then
+    R.Background("learn:" .. tostring(r) .. ":" .. at, function()
+      return N.LearnWork(r, at, fac, known) or false
+    end, function(list)
+      if type(list) == "table" then
+        r.learnAt, r.learnHint = at, list
+        N.learnLast = { version = r.version, hint = list }
+      end
+    end)
+    local shown = r.learnHint
+    if shown == nil then
+      local last = N.learnLast
+      shown = last and last.version == r.version and last.hint or nil
+    end
+    return N.LearnShown(shown or nil)
+  end
+  local list = N.LearnWork(r, at, fac, known)
+  N.learnLast = { version = r.version, hint = list }
+  return list[1] and list or nil
+end
+-- N.LearnOnRoute's look at route `r` (its `at`, the 50 yd walked), for faction `fac` knowing flight nodes `known`: the
+-- flight masters near its walks, in the order it passes them (kept on r: learnAt, learnHint); in a background job
+-- pausing as its slice runs out.
+function N.LearnWork(r, at, fac, known)
+  local pause = N.InJob() and ns.Router.SliceOver
   local namesVer = ns.names and ns.names.taxiVer or 0
   if not mastersList or mastersList.ver ~= namesVer then -- (again when the game's names for them came)
     mastersList = { ver = namesVer }
@@ -13657,12 +14127,27 @@ function N.LearnOnRoute(r)
   for k, e in ipairs(cands) do candBase[k] = Geo.Base(e[2][1]) end
   for pi, part in ipairs(r.parts) do
     local c, pts, kinds = Geo.Base(part.cont), part.pts, part.kinds
+    -- (only those within reach of this part's box: a new route's first look ran every one of the faction's flight
+    -- masters on the continent against every stretch, 8 ms of the frame the route landed in on the slow client's clock;
+    -- the knobs lane's lead, 1.4.12. The same answer: one past the box's reach is past every stretch's)
+    local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+    for i = 1, #pts - 1, 2 do
+      local x, y = pts[i], pts[i + 1]
+      if x < x0 then x0 = x end
+      if x > x1 then x1 = x end
+      if y < y0 then y0 = y end
+      if y > y1 then y1 = y end
+    end
+    local reach = N.LEARN_NEAR_YD
+    x0, y0, x1, y1 = x0 - reach, y0 - reach, x1 + reach, y1 + reach
     local here = {}
     for k, e in ipairs(cands) do
-      if candBase[k] == c then here[#here + 1] = e end
+      local m = e[2]
+      if candBase[k] == c and m[2] >= x0 and m[2] <= x1 and m[3] >= y0 and m[3] <= y1 then here[#here + 1] = e end
     end
     local acc = 0
     for i = 1, #pts - 3, 2 do
+      if pause and i % 32 == 1 and pause() then coroutine.yield() end
       local ax, ay, bx, by = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
       local vx, vy = bx - ax, by - ay
       local L2 = vx * vx + vy * vy
@@ -13696,7 +14181,7 @@ function N.LearnOnRoute(r)
   end
   table.sort(list, function(a, b) return a.part < b.part or (a.part == b.part and a.along < b.along) end)
   r.learnAt, r.learnHint = at, list[1] and list or false
-  return list[1] and list or nil
+  return list
 end
 
 -- A flight master's detour (N.LearnOnRoute's `h`) as walked (asked 2026-11-08: "flight path detour suggestions don't
@@ -13753,6 +14238,7 @@ function N.Tick()
   if N.arrivedAt and GetTime() - N.arrivedAt > N.ARRIVED_SHOWN then N.arrivedAt = nil end
   N.CheckQuestAreaFallback()
   N.DropLetGoAsks() -- (a question let go unanswered: asked again below, not waited on for ever)
+  N.CheckQuestParts() -- (a quest's area in parts: the nearest part, looked at again only now and then)
   -- (the zones too high and the risk question, once a ride check that held them back is done)
   if N.route and N.routeX and (N.riskQuestion or not N.RideChecking()) then
     N.CheckRedRoute(N.routeX, N.routeY, N.routeCont, GetTime())

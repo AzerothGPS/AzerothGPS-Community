@@ -49,7 +49,7 @@ worldGrid zoom""".split() + ["farmNodeCooldown", "farmRespawnMin", "farmLoopNode
     "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly"] + [  # (1.4.10, item 12: each kind of ride, permanent items only)
     "mapTips"] + [  # (1.4.10, item 252: a tip when the map menu opens, MapTips.lua)
     "perfPreset", "perfAuto", "perfBackgroundMs", "perfRouteMs", "perfLoadMs", "perfLinkMs", "perfWaterMs", "perfOutlineMs",
-    "perfGlideHz", "perfMinimapHz", "perfLoopAhead", "perfStillSeconds"]  # (1.4.12: Options > Performance's presets and knobs, added)
+    "perfGlideHz", "perfMinimapHz", "perfLoopAhead", "perfStillSeconds", "perfLoadLater"]  # (1.4.12: Options > Performance's presets and knobs, added)
 
 
 @pytest.fixture(scope="module")

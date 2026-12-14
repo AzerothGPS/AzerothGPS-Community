@@ -35,6 +35,12 @@ charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (1.4.12, Kooki3z: "more tweakable knobs" in Options > Performance: each a slider set through O.SetKnob)
 KNOBS = ["perfGlideHz", "perfMinimapHz", "perfLoopAhead", "perfBackgroundMs", "perfRouteMs", "perfLoadMs", "perfLinkMs",
          "perfWaterMs", "perfOutlineMs", "perfStillSeconds"]
+# (knobs over another lane's constants not on main yet: a row only once they're in, O.AddKnob; on Performance then)
+OPTIONAL_KNOBS = ["perfLoadLater"]
+
+
+def _live_optional(ns):
+    return [k for k in OPTIONAL_KNOBS if ns.Options.KNOB_BY_KEY[k] is not None]
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
 NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
@@ -198,8 +204,9 @@ def test_every_setting_has_one_control_on_the_page_it_belongs_to(game):
     # none doubled, and each on the page it's listed for
     assert not {k: p for k, p in found.items() if len(p) != 1}
     home = {k: page for page, keys in HOME.items() for k in keys.split()}
+    home.update({k: "Performance" for k in _live_optional(ns)})
     assert {k: p[0] for k, p in found.items()} == {k: p for k, p in home.items() if k not in NOT_MAGE}
-    assert sorted(home) == sorted(BEFORE + NEW)
+    assert sorted(home) == sorted(BEFORE + NEW + _live_optional(ns))
     # the second controls kept on purpose: the Quick buttons page's "On" column, for buttons that are a setting
     mirrors = sorted((c.key, c.page) for c in ns.Options.settingControls.values() if c.mirror)
     assert mirrors == [("layerCity", "Quick buttons"), ("useHearthstone", "Quick buttons")]
@@ -236,8 +243,9 @@ def test_every_setting_the_options_change_is_named_for_its_control(game):
     assert set_in_code - known == {"quick", "arrow"} | NOT_MAGE  # (another class's toggles: not made for a mage)
     # (`guidePick`: the character's guide, set through GuidePicker.lua's GP.Set, 1.4.10 issue #1157)
     assert known - set_in_code == {"style", "seamExploredOnly", "stopsAhead", "copyRoads", "copyWalls", "copyRoutes",
-                                   "copyPins", "layerCity", "guidePick", *KNOBS} - set_in_code
-    assert set(KNOBS) == {str(k.key) for k in ns.Options.KNOBS.values()}  # (the knobs: set through O.SetKnob)
+                                   "copyPins", "layerCity", "guidePick", *KNOBS,
+                                   *_live_optional(ns)} - set_in_code
+    assert set(KNOBS + _live_optional(ns)) == {str(k.key) for k in ns.Options.KNOBS.values()}  # (the knobs: set through O.SetKnob)
     # and every one of them is a real setting: in the defaults (or the two kept outside `gps`)
     defaults = set(ns.DEFAULTS.gps.keys())
     assert known - defaults == {"minimap.hide", "language", "width", "dirBg",  # (unset until the player sets them)

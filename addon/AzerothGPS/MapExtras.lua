@@ -159,11 +159,39 @@ end
 -- no heights, a ride). Kept per part; one built while a world grid tile it read wasn't decoded yet, only till one comes
 -- in (MX.tilesIn: then built again with it).
 MX.profilePartial = setmetatable({}, { __mode = "k" }) -- [part] = MX.tilesIn when built without some tiles
-function MX.Profile(part)
+-- `G` (a map, in its redraw): built within its slice for a new route's look-ups (GPSFrame's G.ROUTE_LOOK_MS), on over
+-- its next redraws (nil till done); without, at once. (A long walk's profile was 12 ms of the frame the route landed in
+-- on the slow client's clock; the knobs lane's lead, #1393, 1.4.12)
+MX.profileJobs = setmetatable({}, { __mode = "k" }) -- [part] = { co, missed } being built over redraws
+function MX.Profile(part, G)
   if not (part and part.pts) then return nil end
   local hit = MX.profileCache[part]
   local partial = MX.profilePartial[part]
   if hit ~= nil and (not partial or partial == MX.tilesIn) then return hit or nil end
+  if G and G.lookBudget and G.LookRoom then
+    if not G.LookRoom() then return nil end
+    local job = MX.profileJobs[part]
+    if not job then
+      job = { co = coroutine.create(MX.BuildProfile), missed = 0 }
+      MX.profileJobs[part] = job
+    end
+    local t0 = debugprofilestop()
+    MX.sliceUntil = t0 + G.lookBudget - G.lookUsed
+    local missed = MX.tilesMissed
+    local ok, p = coroutine.resume(job.co, part)
+    MX.sliceUntil = nil
+    job.missed = job.missed + MX.tilesMissed - missed
+    G.LookSpent(debugprofilestop() - t0)
+    if ok and coroutine.status(job.co) ~= "dead" then
+      G.looksLeft = true
+      return nil
+    end
+    MX.profileJobs[part] = nil
+    if not ok then p = nil end -- (an error: no strip for it, as an error in the redraw had)
+    MX.profileCache[part] = p or false
+    MX.profilePartial[part] = job.missed > 0 and MX.tilesIn or nil
+    return p
+  end
   local missed = MX.tilesMissed
   local p = MX.BuildProfile(part)
   MX.profileCache[part] = p or false
@@ -209,6 +237,8 @@ function MX.BuildProfile(part)
         local y = pts[2 * i] + (pts[2 * i + 2] - pts[2 * i]) * t
         local z = (j == 0 and za) or MX.GroundAt(part.cont, x, y, last)
         Add(cum[i] + seg * t, z)
+        -- (built over redraws, MX.Profile with a map: its slice spent, the rest on the next)
+        if MX.sliceUntil and debugprofilestop() > MX.sliceUntil and ns.CanYield and ns.CanYield() then coroutine.yield() end
       end
     end
   end
@@ -326,7 +356,7 @@ function MX.StripWanted(G, r)
   -- (not world routing's straight line while it works the walk out, a direction only: its heights are the ground under
   -- a guess. Booty Bay's said "Up 19 yd, down 5 yd" for a line across the town, Kooki3z 2026-12-10, 1.4.11)
   if part and part.unknown then return nil end
-  local p = part and MX.Profile(part)
+  local p = part and MX.Profile(part, G)
   if not p then return nil end
   return p, at
 end

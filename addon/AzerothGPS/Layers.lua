@@ -16,6 +16,9 @@ local Geo = ns.Geo
 local Lay = {}
 ns.Layers = Lay
 Lay.version = 0 -- bumped when there's something new to draw (the GPS redraws on change)
+-- (bumped only when a quest's traced area changes, or is hidden or shown: Lay.QuestAreaSpots' cache,
+-- Nav.CheckQuestParts)
+Lay.areaGen = 0
 
 Lay.QUEST_TTL = 5 -- seconds a map's quest list is reused
 Lay.NODE_MERGE_YD = 20 -- the same node seen again within this distance is the same node
@@ -195,7 +198,10 @@ function Lay.AddNode(cont, x, y, name, kind, imported)
     if (n[3] == name or (n[6] and n[4] == kind)) and (n[1] - x) ^ 2 + (n[2] - y) ^ 2 <= r2 then
       if not imported then
         n[5] = (n[5] or 1) + 1
-        if n[6] then n[3], n[6] = name, nil end -- gathered here: confirmed
+        if n[6] then -- gathered here: confirmed (its name its own: the map's shown nodes made again, Lay.ShownNodes)
+          n[3], n[6] = name, nil
+          Lay.version = Lay.version + 1
+        end
       end
       return false
     end
@@ -272,8 +278,58 @@ end
 -- gathered, an import). Each redraw of the map's marks walked every saved node of the continent, checking the skill
 -- for each before its place (Kooki3z 2026-11-30: the map opening out of the square hitched on the live client only;
 -- its 7,291 Kalimdor nodes with Find Herbs and Ore's Available on cost the opening's frame ~80 ms on the slow client).
+-- (1.4.12, the load hitches) Built in one go it was 9 ms of the first redraw after login for 8,000 nodes on the slow
+-- client, and built again from nothing in the redraw after each node gathered. Now a node added at the list's end goes
+-- into the grid as it is; and in a frame of the game's a list with no grid yet has it built in a background job
+-- (pausing), its nodes drawn when it lands (Lay.NODES_LATER).
 Lay.NEAR_CELL_YD = 400
-local nearGrids = setmetatable({}, { __mode = "k" }) -- { [list] = { n = #list, cells = { [key] = { index, ... } } } }
+Lay.NODES_LATER = true
+local nearGrids = setmetatable({}, { __mode = "k" }) -- { [list] = { n = filled up to, last = list[n], cells = { [key] = { index, ... } } } }
+local function FillNear(list, g, upto, pause)
+  local C = Lay.NEAR_CELL_YD
+  for i = g.n + 1, upto do
+    local n = list[i]
+    if n then
+      local k = math.floor(n[1] / C) * 65536 + math.floor(n[2] / C)
+      local c = g.cells[k]
+      if not c then c = {} g.cells[k] = c end
+      c[#c + 1] = i
+    end
+    if pause and i % 64 == 0 and pause() then coroutine.yield() end
+  end
+  g.n, g.last = upto, list[upto]
+end
+-- The grid of `list`, or nil while it is built in the background (a frame of the game's: Lay.NODES_LATER).
+local function NearGrid(list)
+  local total = #list
+  local g = nearGrids[list]
+  if g and g.building then return nil end
+  if g and g.n <= total and (g.n == 0 or list[g.n] == g.last) then -- (only added to: those added put in)
+    if g.n < total then FillNear(list, g, total) end
+    return g
+  end
+  local R = ns.Router
+  local later = not g and Lay.NODES_LATER and R and R.Background and R.WARM and not R.SYNC_WALKS
+    and not coroutine.running()
+  g = { n = 0, cells = {} }
+  nearGrids[list] = g
+  if not later then -- (the tests' way, or a list changed otherwise (a node taken out): at once, as before)
+    FillNear(list, g, total)
+    return g
+  end
+  g.building = true
+  R.Background("nodesnear:" .. tostring(list), function()
+    FillNear(list, g, #list, R.SliceOver)
+    return true
+  end, function()
+    g.building = nil
+    Lay.version = (Lay.version or 0) + 1
+    if ns.GPS and ns.GPS.Redraw then pcall(ns.GPS.Redraw) end
+  end, "now", nil, function() -- (dropped (R.Reset): asked again next time)
+    if nearGrids[list] == g then nearGrids[list] = nil end
+  end)
+  return nil
+end
 -- The nodes of `list` (a continent's) that are a farming loop's (`loopKeys`, Nav's N.LoopNodeKeys: a stop's key is
 -- its node's, N.NodeKeyXY at the same rounded spot), found round its stops (Lay.NodesNear, a yard and a half), made
 -- once a loop (its keys' table) and a list.
@@ -301,17 +357,6 @@ function Lay.NodesNear(list, cx, cy, reach)
   local out = {}
   if type(list) ~= "table" or #list == 0 then return out end
   local C = Lay.NEAR_CELL_YD
-  local g = nearGrids[list]
-  if not g or g.n ~= #list then
-    g = { n = #list, cells = {} }
-    for i, n in ipairs(list) do
-      local k = math.floor(n[1] / C) * 65536 + math.floor(n[2] / C)
-      local c = g.cells[k]
-      if not c then c = {} g.cells[k] = c end
-      c[#c + 1] = i
-    end
-    nearGrids[list] = g
-  end
   local x0, x1 = math.floor((cx - reach) / C), math.floor((cx + reach) / C)
   local y0, y1 = math.floor((cy - reach) / C), math.floor((cy + reach) / C)
   if (x1 - x0 + 1) * (y1 - y0 + 1) > #list then -- (the whole continent in reach: every node, as it was)
@@ -320,6 +365,8 @@ function Lay.NodesNear(list, cx, cy, reach)
     end
     return out
   end
+  local g = NearGrid(list)
+  if not g then return out end -- (its grid being built: none drawn this moment, all once it lands)
   local idx = {}
   for gx = x0, x1 do
     for gy = y0, y1 do
@@ -844,6 +891,7 @@ end
 
 Lay.AREA_COARSE = 72 -- samples across the whole zone (finding the areas)
 Lay.AREA_PAD = 2 -- coarse cells added around what was found, for the fine pass
+Lay.AREA_GROW_MAX = 12 -- times a fine pass's box grows where the inside reaches its edge (then traced as it is)
 Lay.AREA_STEP_YD = 5 -- fine sampling step
 Lay.AREA_FINE_MIN, Lay.AREA_FINE_MAX = 40, 200 -- fine samples per side
 Lay.AREA_SMOOTH = 2 -- rounds of corner cutting on the traced outline
@@ -853,28 +901,48 @@ Lay.AREA_BUDGET_MS = 2 -- tracing time per frame
 -- Outline of a sampled shape: inside(i, j) for i = 0..nu-1, j = 0..nv-1 (outside the grid
 -- counts as outside). Returns segments { i1, j1, i2, j2, ... } in grid units (edge midpoints).
 function Lay.Outline(inside, nu, nv)
-  local out = {}
+  local o = Lay.OutlineStart(inside, nu, nv)
+  Lay.OutlineStep(o)
+  return o.out
+end
+-- The same a few columns at a time (a quest area's trace, within the frame's budget: a 200 x 200 trace finished in one
+-- go ran 60-80 ms on the slow client's clock, 1.4.12): Lay.OutlineStep(o, deadline, now) until it returns true, then
+-- o.out. (Each sample read once a column, and a table only for a square the outline crosses.)
+function Lay.OutlineStart(inside, nu, nv)
+  return { inside = inside, nu = nu, nv = nv, i = -1, out = {}, n = 0, px = {}, py = {} }
+end
+function Lay.OutlineStep(o, deadline, now)
+  local inside, nu, nv, out, px, py = o.inside, o.nu, o.nv, o.out, o.px, o.py
   local function at(i, j)
     if i < 0 or j < 0 or i >= nu or j >= nv then return false end
     return inside(i, j) and true or false
   end
-  for i = -1, nu - 1 do
+  local n = o.n
+  while o.i <= nu - 1 do
+    local i = o.i
+    local a, b = at(i, -1), at(i + 1, -1)
     for j = -1, nv - 1 do
       -- corners a (i, j), b (i+1, j), c (i+1, j+1), d (i, j+1); crossing points on the
       -- edges whose two corners differ, in order ab, bc, cd, da
-      local a, b, c, d = at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)
-      local pts = {}
-      if a ~= b then pts[#pts + 1] = { i + 0.5, j } end
-      if b ~= c then pts[#pts + 1] = { i + 1, j + 0.5 } end
-      if c ~= d then pts[#pts + 1] = { i + 0.5, j + 1 } end
-      if d ~= a then pts[#pts + 1] = { i, j + 0.5 } end
-      for k = 1, #pts - 1, 2 do
-        local p, q = pts[k], pts[k + 1]
-        out[#out + 1], out[#out + 2], out[#out + 3], out[#out + 4] = p[1], p[2], q[1], q[2]
+      local c, d = at(i + 1, j + 1), at(i, j + 1)
+      if a ~= b or b ~= c or c ~= d then
+        local m = 0
+        if a ~= b then m = m + 1 px[m], py[m] = i + 0.5, j end
+        if b ~= c then m = m + 1 px[m], py[m] = i + 1, j + 0.5 end
+        if c ~= d then m = m + 1 px[m], py[m] = i + 0.5, j + 1 end
+        if d ~= a then m = m + 1 px[m], py[m] = i, j + 0.5 end
+        for k = 1, m - 1, 2 do
+          out[n + 1], out[n + 2], out[n + 3], out[n + 4] = px[k], py[k], px[k + 1], py[k + 1]
+          n = n + 4
+        end
       end
+      a, b = d, c
     end
+    o.i = i + 1
+    if deadline and now() > deadline then break end
   end
-  return out
+  o.n = n
+  return o.i > nu - 1
 end
 
 -- The inside of a sampled shape as world rectangles (asked 2026-10-08: a faint fill in each quest area, so being inside
@@ -883,7 +951,17 @@ end
 -- (x, y) of grid point (u, v) (sample i spans u = i .. i + 1). Flat { x1, y1, x2, y2, ... } (each rectangle's two
 -- corners, x1 <= x2, y1 <= y2), or nil when empty.
 function Lay.FillRects(inside, nu, nv, toWorld)
-  local out, open = {}, {} -- (open: [i0 .. ":" .. i1] = { i0, i1, j0 } still going)
+  local f = Lay.FillStart(inside, nu, nv, toWorld)
+  Lay.FillStep(f)
+  return f.result
+end
+-- The same a few rows at a time, as Lay.OutlineStep: Lay.FillStep(f, deadline, now) until it returns true, then f.result.
+function Lay.FillStart(inside, nu, nv, toWorld)
+  return { inside = inside, nu = nu, nv = nv, toWorld = toWorld, j = 0, out = {}, open = {} }
+end
+function Lay.FillStep(f, deadline, now)
+  local inside, nu, nv, toWorld = f.inside, f.nu, f.nv, f.toWorld
+  local out, open = f.out, f.open -- (open: [i0 .. ":" .. i1] = { i0, i1, j0 } still going)
   local function close(r, j1)
     local xa, ya = toWorld(r[1], r[3])
     local xb, yb = toWorld(r[2] + 1, j1)
@@ -892,39 +970,46 @@ function Lay.FillRects(inside, nu, nv, toWorld)
       out[#out + 1], out[#out + 2] = math.max(xa, xb), math.max(ya, yb)
     end
   end
-  for j = 0, nv do
-    local now = {}
+  while f.j <= nv do
+    local j = f.j
+    local now_ = {}
     if j < nv then
       local i = 0
       while i < nu do
         if inside(i, j) then
           local i0 = i
           while i + 1 < nu and inside(i + 1, j) do i = i + 1 end
-          now[i0 .. ":" .. i] = { i0, i }
+          now_[i0 .. ":" .. i] = { i0, i }
         end
         i = i + 1
       end
     end
     for k, r in pairs(open) do
-      if not now[k] then
+      if not now_[k] then
         close(r, j)
         open[k] = nil
       end
     end
-    for k, r in pairs(now) do
+    for k, r in pairs(now_) do
       if not open[k] then open[k] = { r[1], r[2], j } end
     end
+    f.j = j + 1
+    if deadline and now() > deadline then break end
   end
-  return #out > 0 and out or nil
+  if f.j <= nv then return false end
+  f.result = #out > 0 and out or nil
+  return true
 end
 
 -- Douglas-Peucker: the points of polyline `pts` needed to stay within `eps` of it.
-local function Simplify(pts, eps)
+-- (`pause`, when given: called now and then, Lay.Smooth's)
+local function Simplify(pts, eps, pause)
   local n = #pts
   if n < 3 then return pts end
   local keep = { [1] = true, [n] = true }
   local stack = { { 1, n } }
   while #stack > 0 do
+    if pause then pause() end
     local seg = table.remove(stack)
     local i0, i1 = seg[1], seg[2]
     local a, b = pts[i0], pts[i1]
@@ -955,10 +1040,13 @@ end
 
 -- Join outline segments into loops and round them off (Chaikin corner cutting, `rounds`
 -- times), so a grid-traced outline doesn't look like stairs. Returns segments again.
-function Lay.Smooth(segs, rounds)
+-- `pause`, when given, is called now and then (a quest area's trace runs this in a coroutine that yields there when the
+-- frame's budget is spent: a big area's took 40 ms on the slow client's clock, 1.4.12).
+function Lay.Smooth(segs, rounds, pause)
   local function key(x, y) return string.format("%.3f,%.3f", x, y) end
   local nbr, pos = {}, {}
   for k = 1, #segs - 3, 4 do
+    if pause and k % 128 == 1 then pause() end
     local a, b = key(segs[k], segs[k + 1]), key(segs[k + 2], segs[k + 3])
     pos[a], pos[b] = { segs[k], segs[k + 1] }, { segs[k + 2], segs[k + 3] }
     nbr[a] = nbr[a] or {}
@@ -976,6 +1064,7 @@ function Lay.Smooth(segs, rounds)
         used[edgeKey(start, first)] = true
         local closed = false
         while true do
+          if pause and #chain % 128 == 0 then pause() end
           chain[#chain + 1] = pos[cur]
           if cur == start then
             closed = true
@@ -992,6 +1081,7 @@ function Lay.Smooth(segs, rounds)
         local pts = chain
         if closed then table.remove(pts) end -- last == first
         for _ = 1, rounds do
+          if pause then pause() end
           local n = #pts
           if n < 3 then break end
           local nxtPts = {}
@@ -1007,7 +1097,7 @@ function Lay.Smooth(segs, rounds)
         end
         -- drop points that barely bend the line (keeps drawing cheap)
         if closed and #pts > 3 then pts[#pts + 1] = pts[1] end -- simplify as an open chain
-        pts = Simplify(pts, Lay.AREA_SIMPLIFY)
+        pts = Simplify(pts, Lay.AREA_SIMPLIFY, pause)
         if closed and #pts > 3 then table.remove(pts) end
         local n = #pts
         for i = 1, closed and n or n - 1 do
@@ -1130,6 +1220,7 @@ function Lay.ToggleQuestArea(questID)
   if not t then return false end
   t[questID] = (not t[questID]) or nil
   Lay.version = Lay.version + 1
+  Lay.areaGen = Lay.areaGen + 1 -- (its parts gone or back: Lay.QuestAreaSpots)
   if ns.Nav and ns.Nav.QuestAreasChanged then ns.Nav.QuestAreasChanged() end -- (counted again, or not, at once)
   return t[questID] and true or false
 end
@@ -1461,7 +1552,7 @@ local function ChooseHitter(mapID, quests)
   end)
 end
 
-Lay.AREA_VERSION = 3 -- bump to retrace cached areas after changing the tracer
+Lay.AREA_VERSION = 4 -- bump to retrace cached areas after changing the tracer (4: boxes grown, 1.4.12)
 -- Small areas (a circle of a few dozen yards) can fall between the coarse samples: then
 -- the ground around the quest's map icon and around the player is sampled closely, and a
 -- quest with no area found is looked for again around the player every AREA_EMPTY_RETRY s.
@@ -1505,6 +1596,7 @@ local function TraceStep(deadline, now)
     areas[job.key] = { sig = job.sig, cont = cont, segs = segs, bbox = bb, fill = fill,
       emptyAt = #segs == 0 and GetTime() or nil }
     Lay.version = Lay.version + 1 -- something new to draw
+    Lay.areaGen = Lay.areaGen + 1
     table.remove(jobs, 1)
   end
   -- the fine grid: the found box plus a margin, sampled every AREA_STEP_YD
@@ -1589,16 +1681,66 @@ local function TraceStep(deadline, now)
     job.k = job.k + 1
     if now() > deadline then return true end
   end
+  -- the samples made into the outline and the fill, a few columns and rows a step (Lay.OutlineStep, Lay.FillStep)
   local g = job.grid
-  local raw = Lay.Smooth(Lay.Outline(function(i, j) return g[j * MU + i] end, MU, MV), Lay.AREA_SMOOTH)
+  -- (the inside up against the box's edge, not the map's: the area goes on past it. Grown that way and traced again;
+  -- 1.4.12, Kooki3z by Bal'lal Ruins: "sometimes quest area is cut off", a straight edge with the quest's mobs past it.
+  -- The box was the coarse finds plus AREA_PAD cells, or one cell round a hit of the close look round the player)
+  -- (looked at once, before the sliced outline starts: a grown box starts its grid, and so its outline, over)
+  if not job.outline and (job.grows or 0) < Lay.AREA_GROW_MAX then
+    local N, P = Lay.AREA_COARSE, Lay.AREA_PAD + 1
+    local w, e, nn, sth = false, false, false, false
+    for i = 0, MU - 1 do
+      if g[i] then nn = true end
+      if g[(MV - 1) * MU + i] then sth = true end
+    end
+    for j = 0, MV - 1 do
+      if g[j * MU] then w = true end
+      if g[j * MU + MU - 1] then e = true end
+    end
+    w, e = w and job.fu0 > 0, e and job.fu1 < 1
+    nn, sth = nn and job.fv0 > 0, sth and job.fv1 < 1
+    if w or e or nn or sth then
+      local fu0, fu1, fv0, fv1 = job.fu0, job.fu1, job.fv0, job.fv1
+      if w then fu0 = math.max(0, fu0 - P / N) end
+      if e then fu1 = math.min(1, fu1 + P / N) end
+      if nn then fv0 = math.max(0, fv0 - P / N) end
+      if sth then fv1 = math.min(1, fv1 + P / N) end
+      job.grows = (job.grows or 0) + 1
+      job.fu0, job.fu1, job.fv0, job.fv1 = fu0, fu1, fv0, fv1
+      local b = ns.Maps[job.map].bounds
+      local function count(span, yards)
+        return math.max(Lay.AREA_FINE_MIN, math.min(Lay.AREA_FINE_MAX, math.ceil(span * yards / Lay.AREA_STEP_YD)))
+      end
+      job.mu, job.mv = count(fu1 - fu0, b[4] - b[2]), count(fv1 - fv0, b[3] - b[1])
+      job.k, job.grid = 0, {}
+      return true
+    end
+  end
+  local function inside(i, j) return g[j * MU + i] end
+  job.outline = job.outline or Lay.OutlineStart(inside, MU, MV)
+  if not Lay.OutlineStep(job.outline, deadline, now) then return true end
+  job.fill = job.fill or Lay.FillStart(inside, MU, MV, function(u, v)
+    return Lay.MapToWorld(job.map, job.fu0 + u * du, job.fv0 + v * dv)
+  end)
+  if not Lay.FillStep(job.fill, deadline, now) then return true end
+  if not job.smooth then
+    job.smooth = coroutine.create(function()
+      return Lay.Smooth(job.outline.out, Lay.AREA_SMOOTH, function()
+        if job.now() > job.deadline then coroutine.yield() end
+      end)
+    end)
+  end
+  job.now, job.deadline = now, deadline
+  local ok, raw = coroutine.resume(job.smooth)
+  if not ok then error(raw, 0) end
+  if coroutine.status(job.smooth) ~= "dead" then return true end
   local segs, cont = {}, nil
   for k = 1, #raw, 2 do
     local x, y, c = Lay.MapToWorld(job.map, job.fu0 + (raw[k] + 0.5) * du, job.fv0 + (raw[k + 1] + 0.5) * dv)
     segs[k], segs[k + 1], cont = x, y, c
   end
-  done(segs, cont, Lay.FillRects(function(i, j) return g[j * MU + i] end, MU, MV, function(u, v)
-    return Lay.MapToWorld(job.map, job.fu0 + u * du, job.fv0 + v * dv)
-  end))
+  done(segs, cont, job.fill.result)
   return true
 end
 
@@ -1614,6 +1756,7 @@ end
 
 -- Called every frame (Init): trace in the background, a couple of milliseconds a frame.
 local function OnUpdate()
+  if Lay.questLogDue then Lay.ApplyQuestLog() end -- (the quest log's events of this frame, once: Lay.OnQuestLogUpdate)
   if not hitter or not jobs[1] then
     RestorePOIMap()
     return
@@ -1667,21 +1810,66 @@ end
 -- the middle of the part's largest rectangle, so inside it). { { x, y, cont }, ... } biggest part first; nil for an
 -- area in one part, or none traced yet.
 Lay.AREA_PART_GAP = 40
-function Lay.QuestAreaSpots(questID)
-  if Lay.QuestAreaHidden(questID) then return nil end -- (hidden: no area, item 215)
-  local rects = {}
+-- (1.4.12, Kooki3z: "these 2 areas are the same quest but routing only goes to the quest icon, we need to consider
+-- either area that is closest") Worked out once per change of the traced areas (Lay.areaGen), not on every look: the
+-- map asks for each quest on every redraw of its areas (Lay.QuestMultiArea) and the route about once a second
+-- (Nav.CheckQuestParts). `all`: an area in one part too ({ one spot }), for a stop whose part is gone.
+Lay.partCache = { gen = -1, parts = {}, all = {} }
+local function Rects(questID)
+  local rects, id = {}, tostring(questID)
   for key, a in pairs(areas) do
-    if a.fill and a.cont and key:match(":(%d+)$") == tostring(questID) then
+    if a.fill and a.cont and key:match(":(%d+)$") == id then
       for k = 1, #a.fill - 3, 4 do
         rects[#rects + 1] = { a.fill[k], a.fill[k + 1], a.fill[k + 2], a.fill[k + 3], a.cont }
       end
     end
   end
-  return Lay.AreaParts(rects)
+  return rects
 end
--- The parts of an area from its fill rectangles { { x1, y1, x2, y2, cont }, ... }, as QuestAreaSpots
-function Lay.AreaParts(rects)
-  if #rects < 2 then return nil end
+function Lay.QuestAreaSpots(questID, all)
+  if not questID or Lay.QuestAreaHidden(questID) then return nil end -- (hidden: no area, item 215)
+  local c = Lay.partCache
+  if c.gen ~= Lay.areaGen then c.gen, c.parts, c.all = Lay.areaGen, {}, {} end
+  local t = all and c.all or c.parts
+  local v = t[questID]
+  if v == nil then
+    v = Lay.AreaParts(Rects(questID), all) or false
+    t[questID] = v
+  end
+  return v or nil
+end
+-- Whether quest `questID`'s area is traced (something found, not hidden): its parts (Lay.QuestAreaSpots) are known,
+-- one or more; else they aren't known yet (the map not drawn there since a /reload), and a stop keeps the ones it had.
+function Lay.QuestAreaKnown(questID)
+  if not questID or Lay.QuestAreaHidden(questID) then return false end
+  local a = areas["q:" .. questID]
+  return (a and a.fill and a.cont and #a.fill > 0) and true or false
+end
+-- Whether the quest's area is in two parts or more (drawn in its own light color, GPSFrame's G.QuestAreaTints).
+function Lay.QuestMultiArea(questID)
+  return Lay.QuestAreaSpots(questID) ~= nil
+end
+-- The open quests with a traced area (something found), on any map, by quest id: each one given a color of its own by
+-- the map (GPSFrame's G.QuestAreaTints; 1.4.12: "they all should get a unique color, 1 area or not"). Hidden ones and
+-- another addon's filtered-out ones too (not drawn, their colors kept). Only when the areas are drawn again.
+function Lay.AreaQuests()
+  local out, seen = {}, {}
+  local Q = C_QuestLog
+  for key, a in pairs(areas) do
+    local id = tonumber(key:match(":(%d+)$"))
+    if id and not seen[id] and a.segs and #a.segs > 0 and not (Q.IsComplete and Q.IsComplete(id))
+      and not (Q.IsOnQuest and not Q.IsOnQuest(id)) then
+      seen[id] = true
+      out[#out + 1] = id
+    end
+  end
+  table.sort(out)
+  return out
+end
+-- The parts of an area from its fill rectangles { { x1, y1, x2, y2, cont }, ... }, as QuestAreaSpots (`single`: an
+-- area in one part too)
+function Lay.AreaParts(rects, single)
+  if #rects < (single and 1 or 2) then return nil end
   local g = Lay.AREA_PART_GAP
   local part, n = {}, 0
   for i = 1, #rects do
@@ -1702,7 +1890,7 @@ function Lay.AreaParts(rects)
       end
     end
   end
-  if n < 2 then return nil end
+  if n < (single and 1 or 2) then return nil end
   local best, size = {}, {}
   for i, r in ipairs(rects) do
     local p, area = part[i], (r[3] - r[1]) * (r[4] - r[2])
@@ -1775,8 +1963,9 @@ function Lay.Areas(cont, cx, cy, reach, mapIDs)
   return out
 end
 
--- Same, calling fn(x1, y1, x2, y2) per outline segment (no tables: called every redraw), and `fillFn(x1, y1, x2, y2)`,
--- when given, per rectangle of each area's inside (L.FillRects: two opposite corners) near the view.
+-- Same, calling fn(x1, y1, x2, y2, questID) per outline segment (no tables: called every redraw), and
+-- `fillFn(x1, y1, x2, y2, questID)`, when given, per rectangle of each area's inside (L.FillRects: two opposite
+-- corners) near the view.
 function Lay.EachArea(cont, cx, cy, reach, mapIDs, fn, fillFn)
   local Q = C_QuestLog
   if not (Q and Q.GetQuestsOnMap) then return end
@@ -1848,7 +2037,7 @@ function Lay.EachArea(cont, cx, cy, reach, mapIDs, fn, fillFn)
                 x2, y2 = Geo.ToContinent(a.cont, x2, y2, cont)
               end
               if x1 and x2 and x2 >= cx - reach and x1 <= cx + reach and y2 >= cy - reach and y1 <= cy + reach then
-                fillFn(x1, y1, x2, y2)
+                fillFn(x1, y1, x2, y2, q.questID)
               end
             end
           end
@@ -1859,7 +2048,7 @@ function Lay.EachArea(cont, cx, cy, reach, mapIDs, fn, fillFn)
                 for k = 1, #segs - 3, 4 do
                   local x1, y1 = segs[k], segs[k + 1]
                   if math.abs(x1 - cx) <= reach and math.abs(y1 - cy) <= reach then
-                    fn(x1, y1, segs[k + 2], segs[k + 3])
+                    fn(x1, y1, segs[k + 2], segs[k + 3], q.questID)
                   end
                 end
               end
@@ -1867,7 +2056,9 @@ function Lay.EachArea(cont, cx, cy, reach, mapIDs, fn, fillFn)
               for k = 1, #segs - 3, 4 do
                 local x1, y1 = Geo.ToContinent(a.cont, segs[k], segs[k + 1], cont)
                 local x2, y2 = Geo.ToContinent(a.cont, segs[k + 2], segs[k + 3], cont)
-                if x1 and x2 and math.abs(x1 - cx) <= reach and math.abs(y1 - cy) <= reach then fn(x1, y1, x2, y2) end
+                if x1 and x2 and math.abs(x1 - cx) <= reach and math.abs(y1 - cy) <= reach then
+                  fn(x1, y1, x2, y2, q.questID)
+                end
               end
             end
           end
@@ -2041,6 +2232,49 @@ function Lay.NodeInCave(cont, x, y, node)
   return v
 end
 
+-- The nodes of `list` shown on the map (Lay.NodeShown, Lay.IsNode), in its order: made once for the list and what
+-- picks them (the Herbs and Ore layers, Find Herbs and Ore's filter, Available and the skill, Lay.version: a pick, a
+-- skill up), `list` itself when every one shows. A map redraw looked at each node near its view for them: with a few
+-- picked from Kooki3z's 7,300 on Kalimdor, ~1,350 looked at for 5 shown, 16 ms of a 43 ms frame panning the map with
+-- a controller on the slow client (1.4.12 perf sweep).
+-- (a list of at most SHOWN_SCAN_MAX: its near ones looked for along it, Lay.Marks; past that by the grid, NodesNear)
+Lay.SHOWN_SCAN_MAX = 1500
+-- (made a slice of this many nodes a redraw, nil returned till it's whole: the caller looks at those near one by one
+-- meanwhile, as before. Made in one go, Kooki3z's 7,300 were ~17.5 ms of the first redraw on the slow client, twice at
+-- login (the skill read after the first), the multi-stop sweep's 41 ms frame; 1.4.12. 0: in one go)
+Lay.SHOWN_BUILD_STEP = 600
+do
+  local shownMemo = setmetatable({}, { __mode = "k" }) -- [list] = { out, and what it was made for }
+  function Lay.ShownNodes(list, st, kinds, filter)
+    if type(list) ~= "table" then return {} end
+    local n = #list
+    local avail = Lay.AvailableOnly(st)
+    local ranks = avail and Lay.SkillRanks() or nil
+    local rh, ro = ranks and ranks.herb or 0, ranks and ranks.ore or 0
+    local herb, ore = kinds.herb and true or false, kinds.ore and true or false
+    local m = shownMemo[list]
+    if not (m and m.n == n and m.last == list[n] and m.herb == herb and m.ore == ore and m.filter == filter
+        and m.v == Lay.version and m.avail == avail and m.rh == rh and m.ro == ro) then
+      m = { out = {}, at = 0, n = n, last = list[n], herb = herb, ore = ore, filter = filter, v = Lay.version,
+        avail = avail, rh = rh, ro = ro }
+      shownMemo[list] = m
+    end
+    if m.whole then return m.out end
+    local out = m.out
+    local step = Lay.SHOWN_BUILD_STEP
+    local stop = (step and step > 0) and math.min(n, m.at + step) or n
+    for i = m.at + 1, stop do
+      local d = list[i]
+      if Lay.NodeShown(d[3], d[4], st, kinds, filter) and Lay.IsNode(d) then out[#out + 1] = d end
+    end
+    m.at = stop
+    if stop < n then return nil end -- (the rest on the next redraws)
+    if #out == n then m.out = list end -- (every one: the list itself, its grid kept, NodesNear)
+    m.whole = true
+    return m.out
+  end
+end
+
 function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   local st = ns.settings.gps
   shown = shown or {}
@@ -2134,10 +2368,26 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
     -- zoomed-out map Kooki3z's 7,600 were ~400k Lua instructions a redraw)
     local src = db and db[cont]
     if loopKeys and src then src = Lay.LoopNodes(src, cont, loopKeys) end
-    for _, n in ipairs(Lay.NodesNear(src, cx, cy, reach)) do -- (only those near: Lay.NodesNear)
+    -- (those shown only, Lay.ShownNodes; then only those near: Lay.NodesNear, or along a short list. Not made whole
+    -- yet (a slice a redraw): those near, each looked at, as before)
+    local shownNodes = src and Lay.ShownNodes(src, st, kinds, filter)
+    local nearNodes
+    if src and not shownNodes then -- (not made whole yet: those near by the grid, each looked at, as before)
+      nearNodes = {}
+      for _, n in ipairs(Lay.NodesNear(src, cx, cy, reach)) do
+        if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n) then nearNodes[#nearNodes + 1] = n end
+      end
+    elseif shownNodes and shownNodes ~= src and #shownNodes <= Lay.SHOWN_SCAN_MAX then
+      nearNodes = {}
+      for _, n in ipairs(shownNodes) do
+        if near(n[1], n[2]) then nearNodes[#nearNodes + 1] = n end
+      end
+    else
+      nearNodes = Lay.NodesNear(shownNodes, cx, cy, reach)
+    end
+    for _, n in ipairs(nearNodes) do
       local key = (loopKeys or caveKeys or coolKeys) and NodeKeyXY(cont, n[1], n[2])
-      if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n)
-          and not (loopKeys and not loopKeys[key]) and not (coolKeys and coolKeys[key]) then
+      if not (loopKeys and not loopKeys[key]) and not (coolKeys and coolKeys[key]) then
         -- (down in a cave: half opacity, Lay.NodeInCave; a farming loop's node also by its stop, N.LoopCaveKey)
         local cave = Lay.NodeInCave(cont, n[1], n[2], n)
           or (caveKeys and caveKeys[key] and ns.Nav.LoopCaveKey(key, cont, n[1], n[2])) or nil
@@ -3854,6 +4104,62 @@ local function OnTooltip(tip)
 end
 Lay.OnTooltip = OnTooltip
 
+-- The quest log changed (QUEST_LOG_UPDATE). A kill toward an objective fires it two or three times, with
+-- UNIT_QUEST_LOG_CHANGED and QUEST_WATCH_UPDATE (Kooki3z 2026-12-13, 1.4.12: "CPU usage spikes to about 20% after every
+-- kill" on a quest route): each one cleared the maps' quest lists and areas' lists (read again at the next draw), read the
+-- whole log and looked for quests newly finished. Now the frame's events are one look, at the frame's end
+-- (Lay.ApplyQuestLog, from the quest areas' frame), and a look that finds the same quests, finished or not, with the same
+-- objectives done (Lay.QuestLogSig) changes nothing: "Boar slain: 3/8" going to 4/8 is only text, read where it's shown.
+function Lay.OnQuestLogUpdate()
+  Lay.questLogDue = true
+  if not (Lay.frame and Lay.frame:IsShown()) then Lay.ApplyQuestLog() end -- (no frame to look from: at once)
+end
+
+-- The log's state that matters to its quest stops, areas and icons: each quest in it, whether it's finished, and which
+-- of its objectives are done (not their counts). A value the game hides (in combat) reads "?": looked at again after.
+local sigParts = {}
+function Lay.QuestLogSig(ids)
+  local Q = C_QuestLog
+  local secret = ns.IsSecret or function() return false end
+  local n = 0
+  for _, id in ipairs(ids) do
+    local done = Q.IsComplete and Q.IsComplete(id)
+    local s = id .. (secret(done) and "?" or done and "+" or "-")
+    local list = Q.GetQuestObjectives and Q.GetQuestObjectives(id)
+    if secret(list) then
+      s = s .. "?"
+    elseif type(list) == "table" then
+      for _, o in ipairs(list) do
+        local f = type(o) == "table" and o.finished
+        s = s .. (secret(f) and "?" or f and "1" or "0")
+      end
+    end
+    n = n + 1
+    sigParts[n] = s
+  end
+  for k = n + 1, #sigParts do sigParts[k] = nil end
+  return table.concat(sigParts, ",", 1, n)
+end
+
+-- The quest log's events since the last look: when its quests or their finished objectives changed, the maps' quest
+-- lists and areas' lists are read again (only a quest whose objectives changed is traced again: its area's `sig`,
+-- Lay.EachArea), titles kept and newly finished quests looked for (Nav's N.CheckQuestsDone). Else nothing.
+-- Returns true when it changed.
+Lay.questLogSig = nil
+function Lay.ApplyQuestLog()
+  Lay.questLogDue = nil
+  local ids = Lay.LogQuests()
+  local sig = Lay.QuestLogSig(ids)
+  if sig == Lay.questLogSig then return false end
+  Lay.questLogSig = sig
+  Lay.questLogChanges = (Lay.questLogChanges or 0) + 1 -- (for the tests)
+  questCache, areaLists = {}, {}
+  for _, id in ipairs(ids) do QuestTitle(id) end -- (each title kept, for after it's turned in)
+  -- (a quest finished on a quest route without its turn-in: the Sprint icon pulses, Nav's N.CheckQuestsDone)
+  if ns.Nav and ns.Nav.CheckQuestsDone then ns.Nav.CheckQuestsDone(ids) end
+  return true
+end
+
 function Lay.Init()
   if Lay.frame then return end
   local f = CreateFrame("Frame")
@@ -3909,12 +4215,7 @@ function Lay.Init()
       if id and ns.Nav and ns.Nav.OnQuestGone then ns.Nav.OnQuestGone(id, QuestTitle(id)) end
       questCache, areaLists = {}, {}
     elseif event == "QUEST_LOG_UPDATE" then
-      questCache = {}
-      areaLists = {}
-      local ids = Lay.LogQuests()
-      for _, id in ipairs(ids) do QuestTitle(id) end -- (each title kept, for after it's turned in)
-      -- (a quest finished on a quest route without its turn-in: the Sprint icon pulses, Nav's N.CheckQuestsDone)
-      if ns.Nav and ns.Nav.CheckQuestsDone then ns.Nav.CheckQuestsDone(ids) end
+      Lay.OnQuestLogUpdate()
     elseif event == "DYNAMIC_GOSSIP_POI_UPDATED" then
       local npc = UnitName("npc")
       if npc then guides[npc] = true end
