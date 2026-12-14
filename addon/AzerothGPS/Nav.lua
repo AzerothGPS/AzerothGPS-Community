@@ -11947,7 +11947,29 @@ N.BOARD = {
 
 -- The route as a list of steps (strings), from where the player is: walks to docks and
 -- stops, rides on zeppelins and boats. Uses the last computed route (N.Route).
+-- (1.4.12) Worked out once a frame (N.stepsMemo), not by each asker: a map redraw asked three times (the panel's
+-- steps, how many, its size), with 10 stops ~11 ms of each redraw on the slow client's clock with Kooki3z's saved
+-- data. Again for another route, its version, how far along it, the stops, the speed or the flight paths to learn;
+-- only in the game's way of routing (the Router's background jobs).
+-- The list is shared by the frame's askers: read it, don't change it.
+N.stepsMemo = nil
 function N.Steps()
+  local r = N.route
+  local R = ns.Router
+  if not (R and R.WARM and not R.SYNC_WALKS) then return N.StepsWork() end -- (the tests' way: worked out each time)
+  local m = N.stepsMemo
+  local now = GetTime()
+  local _, walk, mount, mounted = N.Speeds()
+  if m and m.at == now and m.r == r and r and m.v == r.version and m.c == r.consumed and m.n == #N.stops
+      and m.sp == (mounted and mount or walk) and m.lh == r.learnHint then
+    return m.steps
+  end
+  local steps = N.StepsWork()
+  N.stepsMemo = { at = now, r = r, v = r and r.version, c = r and r.consumed, n = #N.stops,
+    sp = mounted and mount or walk, lh = r and r.learnHint, steps = steps }
+  return steps
+end
+function N.StepsWork()
   local r = N.route
   if not r or not r.stretches then return {} end
   local steps = {}

@@ -14,6 +14,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 - Smoother frames with the map as the minimap: the square's second map no longer works out routes alongside the first, which doubled the route work in each frame.
 - Route parts on another level (outside while you're underground or in a city level, or the other way round) are drawn solid and faded instead of thin and dotted.
+- Smoother first map draw after logging in or opening a list: the road and enemy-area data it needs is loaded between frames.
 - Smoother frames: the map's icons no longer do work every frame unless a dock's countdown tooltip is up.
 - Smoother frames: standing still, the map no longer moves its layers into the place they already are every frame.
 - Quest areas: every quest's areas get a color of their own (the same colors as Colorized Quest Areas; a quest on your route takes its raid icon's color), and for a quest with more than one area the route goes to whichever is nearest, not the quest icon.
@@ -70,6 +71,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Smoother map panning with herbs or ore picked in Find Herbs and Ore: the map no longer looks through every node each time it's drawn.
 - Smoother walking into Ironforge and other cities under a mountain while a route is worked out.
 - No hitch on the first map draw after logging in or picking herbs or ore in Find Herbs and Ore.
+- Smoother opening of the GPS in the world map: city locations are no longer worked out again on every redraw.
+- Smoother first map draw of a new route: cave entrances are worked out in the background.
+- A new route's line is drawn in over a few frames instead of all at once, so opening the world map with a route doesn't hitch.
+- Walking a route with many stops is smoother: the directions' steps are worked out once a frame, not three times.
 
 ## 1.4.11
 

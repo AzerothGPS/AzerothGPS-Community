@@ -9353,10 +9353,15 @@ function R.WarmRate()
   return R.WARM_BENCH_INSTR * N / math.max(ms, 0.001)
 end
 -- The milliseconds a warm-up of `cont` is expected to take at `rate` (instructions a ms).
+-- (in a job, pausing past its slice every WARM_EXPECT_PAUSE roads: 1.4.12)
+R.WARM_EXPECT_PAUSE = 256
 function R.WarmExpect(cont, rate)
   local roads = ns.Roads and ns.Roads[cont]
   local n = 0
-  for _, e in ipairs(roads and roads.e or {}) do n = n + (type(e[5]) == "string" and #e[5] / 4 or #e / 2) end
+  for i, e in ipairs(roads and roads.e or {}) do
+    n = n + (type(e[5]) == "string" and #e[5] / 4 or #e / 2)
+    if i % R.WARM_EXPECT_PAUSE == 0 and R.SliceOver() then coroutine.yield() end
+  end
   return math.max(1, n * (R.WARM_COST[cont] or R.WARM_COST_OTHER) / math.max(rate or 1, 1))
 end
 -- The share of the road data loaded (0 to WARM_MOST) while a warm-up runs, else nil.
@@ -9469,12 +9474,17 @@ function R.WarmUp(cont, x, y)
   end
   if batch then
     for k in pairs(batch) do batch[k] = nil end
-    R.warmRate = R.WarmRate()
+    R.warmRate = nil
   end
-  local job = { key = key, warm = true, cont = cont, ms = 0, expect = R.WarmExpect(cont, R.warmRate) }
+  -- (its rate and expected time worked out in the job, not in the frame that asked for it: the clock's bench and every
+  -- road counted were ~3.5 ms of a map redraw's frame on the slow client, the Shopping List's and the multi-stop's first
+  -- (sweep round 2, 1.4.12). 1 till then: the loading share stays near 0)
+  local job = { key = key, warm = true, cont = cont, ms = 0, expect = 1 }
   R.warmBatch[#R.warmBatch + 1] = job
   table.insert(walkJobs, 1, job)
   job.co = coroutine.create(function()
+    if not R.warmRate then R.warmRate = R.WarmRate() end
+    job.expect = R.WarmExpect(cont, R.warmRate)
     -- (the city grids round the spot read too, in slices: the floor followed read Stormwind's in the frame, 115 ms on
     -- the slow client's clock; 1.4.6)
     if x and y and ns.CityGrid and ns.CityGrid.WarmNear then ns.CityGrid.WarmNear(cont, x, y, R.WARM_TERRAIN_YD) end
@@ -9495,7 +9505,19 @@ function R.WarmUp(cont, x, y)
     -- after login built them in its timer's frame, 245 ms and 35 MB on the slow client's clock; the stutter sweep,
     -- 2026-12-09)
     if R.WarmOwnTowns then R.WarmOwnTowns(cont) end
+    R.WarmElites(cont) -- (and the player's own merged elite list)
     R.WarmNextElites(cont) -- (and the next level's elite areas: ready for the first level-up)
   end)
   return true
+end
+-- The player's merged elite list (ns.Hostile[cont][side], InstallElites) made in the warm-up's job, before a map redraw
+-- asks for it: made at its first look there, every guard and elite circle copied, ~2 ms of the Shopping List's first
+-- redraw on the slow client (1.4.12). In the job's slice, whole: the list is what every guard check reads.
+function R.WarmElites(cont)
+  local Geo = ns.Geo
+  local side = HostileSide()
+  local c = cont and Geo and Geo.Base and Geo.Base(cont)
+  local t = side and c and ns.Hostile and ns.Hostile[c]
+  if t then return t[side] ~= nil end
+  return false
 end

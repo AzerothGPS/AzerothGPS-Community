@@ -100,3 +100,41 @@ def test_the_tests_way_looks_everything_up_at_once():
     assert not G.LooksSliced()
     G.Update()
     assert G.lookBudget is None and not G.looksLeft
+
+
+def test_a_profile_with_every_points_height_its_own_is_built_over_redraws_too():
+    """(a world grid's route: every point has a height of its own (zs), so the build never took the ground-look branch,
+    the one that paused, and a long walk's profile was 3.4 ms of one redraw with about 1 ms of its slice left, the
+    redraw lane on the world map with Kooki3z's saved data. Now the own-heights branch pauses by the clock too)"""
+    from azerothgps.gameharness import start
+    lua, ns = start()
+    MX = ns.MapExtras
+    undo = lua.eval(_VM_CLOCK)(VM_PER_MS, VM_HOOK)
+    try:
+        # (a 2,000 yd walk in Elwynn, a point every 5 yd, each with its own height)
+        part = lua.eval("""(function()
+          local pts, zs, kinds = {}, {}, {}
+          for i = 1, 400 do
+            pts[2 * i - 1], pts[2 * i] = -9000 + 5 * i, 100
+            zs[i] = 60 + (i % 7)
+            kinds[i] = "walk"
+          end
+          return { pts = pts, zs = zs, kinds = kinds, cont = 0 }
+        end)()""")
+        # (a redraw's slice: a little of it, the profile's look-ups given what's left)
+        G = lua.eval("""{ lookBudget = 0.2, lookUsed = 0, LookRoom = function() return true end }""")
+        lua.eval("function(G) G.LookSpent = function(ms) G.lookUsed = G.lookUsed + ms end end")(G)
+        calls = 0
+        p = None
+        while p is None and calls < 2000:
+            calls += 1
+            G.lookUsed = 0
+            p = MX.Profile(part, G)
+    finally:
+        undo()
+    assert p is not None, "the profile never built"
+    assert calls > 1, "the whole profile built in one redraw's slice"
+    # (the same profile as at once)
+    MX.profileCache[part] = None
+    whole = MX.Profile(part)
+    assert int(p.len) == int(whole.len) and len(p.s) == len(whole.s)

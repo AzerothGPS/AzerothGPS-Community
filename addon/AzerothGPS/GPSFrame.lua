@@ -5324,6 +5324,19 @@ G.trimMap = true -- (off: each look looks it up itself, as before; the tests)
 -- rainbow's (by its yards along, which move as the player walks). Turning the map moves them as they are. All drawn
 -- afresh at least every KEEP_ROUTE_LINES_SECS besides. `/agps debug lines` (G.lineKeep false): never kept.
 G.lineKeep = true
+-- A new route's first redraw built all its stretches in view in one frame: with Kooki3z's saved data on the slow
+-- client's clock, ~5 ms of the world map's first route frame (18 ms in all, 1.4.12). Now each redraw builds them for
+-- up to G.ROUTE_LINES_MS, nearest along the route first, the rest left for the redraws of the next frames (G.LinesSoon:
+-- a few frames for a whole route), those built kept and placed again. Only in the game's way of working (the Router's
+-- background jobs); false: all in the one redraw, as before. G.linesLeft: some left in the last redraw.
+G.ROUTE_LINES_MS = 1
+G.linesLeft = nil
+function G.LinesBudget()
+  G.linesLeft = nil
+  local R = ns.Router
+  if not (G.ROUTE_LINES_MS and debugprofilestop and R and R.WARM and not R.SYNC_WALKS) then return nil end
+  return G.ROUTE_LINES_MS
+end
 G.KEEP_ROUTE_LINES_SECS = 2
 G.keepView = { 1, 0, 1, 0, 0 } -- (the redraw's turn's cosine and sine, its scale, its middle: AddSeg's ground yards)
 G.keptStretches = 0 -- (stretches placed again from kept lines: the tests)
@@ -9112,7 +9125,7 @@ function G.MinimapIconList(px, py, cont, reach)
     end
   end
   if st.layerCaves ~= false then
-    for _, e in ipairs(G.CaveEntrances(base)) do
+    for _, e in ipairs(G.CaveEntrances(base, true)) do
       add(e.x, e.y, "atlas:CaveUnderground-Down", CAVE_ICON, G.MINIMAP_ICON_SIZE, nil, nil, nil, nil, e.name)
     end
   end
@@ -11316,8 +11329,10 @@ function G.WorldMapTick()
     if w ~= st.w or h ~= st.h then G.WorldMapChanged() end
   end
   local now = GetTime()
-  -- (once a second: frames made since, a list opened for the first time, into their places too)
-  if st.level and (not st.levelAt or now - st.levelAt >= 1) then
+  -- (once a second: frames made since, a list opened for the first time, into their places too. Not in a frame the map
+  -- redrew in: the next one. The game's frame tree walked, ~4.6 ms on the slow client, on top of the map's first
+  -- redraw as the world map opened made a 32 ms frame; 1.4.12 sweep)
+  if st.level and (not st.levelAt or now - st.levelAt >= 1) and G.redrawAt ~= now then
     st.levelAt = now
     G.SetLevelTree(st.level, nil, true)
     G.PlaceCornerButtons(true, true) -- (other addons' frames over the corner shown, moved or sized since: OpenMap's)
@@ -15741,17 +15756,24 @@ function G.UpdateNow()
     -- changed; `keep` nil: drawn afresh, as before)
     local keep = not (look and look.rainbow) and G.KeepRouteSet(route, s, viewCont, shown, multi, questing, givenUp, look)
     G.keepView[1], G.keepView[2], G.keepView[3], G.keepView[4], G.keepView[5] = rotC, rotS, s, cx, cy
+    -- (a new route's stretches built within G.ROUTE_LINES_MS of this redraw, nearest along the route first; the rest
+    -- the next redraws', kept ones placed again meanwhile: G.LinesBudget)
+    local linesMs, linesUsed = keep and G.LinesBudget(), 0
+    G.linesBuilt = 0 -- (stretches built afresh to keep in this redraw: the tests)
     local pend -- (the stretch whose lines are being kept: put away when the next one starts, or after the last)
     local function PutAway()
       local kr = G.keepRec
-      -- (a swim's water not in yet, Nav.SwimSpans' wait: drawn again next redraw, not kept as it is)
-      if kr and not kr.no and kr.waits == ns.Nav.swimWaits then
+      if kr and kr.t0 then linesUsed = linesUsed + debugprofilestop() - kr.t0 end
+      if kr then G.linesBuilt = G.linesBuilt + 1 end
+      -- (a swim's water not in yet, Nav.SwimSpans' wait: drawn again next redraw, not kept as it is; one that's never
+      -- kept, a swim's or a jump's: false, drawn afresh each redraw outside G.ROUTE_LINES_MS)
+      if kr and (kr.no or kr.waits == ns.Nav.swimWaits) then
         local byPart = keep[kr.part]
         if not byPart then
           byPart = {}
           keep[kr.part] = byPart
         end
-        byPart[kr.i] = kr
+        byPart[kr.i] = not kr.no and kr
       end
       G.keepRec, pend = nil, nil
     end
@@ -15778,6 +15800,7 @@ function G.UpdateNow()
       -- (its lines kept from an earlier redraw, its floor's key the same: placed again, G.KeepStretch; the followed
       -- first part's cut stretch, new every few yards, always drawn afresh)
       local kp = keep and not (part == trimPart and i == 1) and lp
+      if kp and keep[kp] and keep[kp][li] == false then kp = nil end
       if kp then
         local byPart = keep[kp]
         local kr = byPart and byPart[li]
@@ -15791,8 +15814,12 @@ function G.UpdateNow()
           G.keptStretches = G.keptStretches + 1
           return
         end
+        if linesMs and linesUsed >= linesMs then
+          G.linesLeft = true
+          return
+        end
         pend = true
-        G.keepRec = { n = 0, part = kp, i = li, fk = fk, waits = ns.Nav.swimWaits }
+        G.keepRec = { n = 0, part = kp, i = li, fk = fk, waits = ns.Nav.swimWaits, t0 = linesMs and debugprofilestop() }
       end
       segRoute[1], segRoute[2], segRoute[3] = (along + trimYd) * s, ax, ay
       G.segRoute = segRoute
@@ -15868,6 +15895,7 @@ function G.UpdateNow()
     end)
     if pend then PutAway() end
     G.keepRec = nil
+    if G.linesLeft then G.LinesSoon() end -- (the rest in the next frame's redraw)
     ns.Nav.DrawSide()
     G.segRoute = nil
     -- a flight master not learned yet by the route (Nav.LearnOnRoute): a brown line to it from the
@@ -16240,7 +16268,7 @@ function G.UpdateNow()
     end
     -- cave and mine entrances (not on a continent's map: too many there): double-click for a stop
     if zv and st.layerCaves ~= false and not (bm and bm.type == 2) and view.icons.caves then
-      for _, e in ipairs(G.CaveEntrances(Geo.Base(viewCont))) do
+      for _, e in ipairs(G.CaveEntrances(Geo.Base(viewCont), true)) do
         local dx, dy = Geo.ScreenOffset(cx, cy, e.x, e.y)
         dx, dy = Geo.Rotate(dx * s, dy * s, rot)
         if math.abs(dx) <= half and math.abs(dy) <= half then
@@ -18592,11 +18620,12 @@ local caveEntrances = G.SharedMemo("caveEntrances", function() return {} end)
 -- (by buckets CAVE_SAME_YD wide: each way in against the kept ones of its name in its bucket and the 8 round it, not
 -- every one kept; the same ones kept, in the same order. Looked at against every kept one, the continent's ways in were
 -- 36 ms of the map's first draw on a continent, the slow client's clock; the stutter sweep, 2026-12-09)
-local function SameNameMerge(list)
+local function SameNameMerge(list, pause)
   local yd = G.CAVE_SAME_YD
   local near2, out, buckets = yd ^ 2, {}, {}
   local floor = math.floor
-  for _, m in ipairs(list) do
+  for i, m in ipairs(list) do
+    if pause then pause(i) end
     local bx, by = floor(m.x / yd), floor(m.y / yd)
     local dup = false
     for dx = -1, 1 do
@@ -18619,19 +18648,38 @@ local function SameNameMerge(list)
   end
   return out
 end
-function G.CaveEntrances(cont)
+-- (`later`, a redraw's: not made yet, made in a background job of the Router's, pausing in its slices, shown by the
+-- map's next redraw once it's in; none shown meanwhile. Made in the frame, a continent's were ~3.5 ms of the Shopping List
+-- and multi-stop routes' first redraws on the slow client, 1.4.12 sweep)
+G.NO_CAVES = {} -- (none yet, `later`'s)
+function G.CaveEntrances(cont, later)
+  local list = caveEntrances[cont]
+  if list then return list end
+  local R = ns.Router
+  if later and R and R.Background and not R.SYNC_WALKS and G.pumpFrame then -- (the map's pump runs the jobs)
+    R.Background("caveentrances:" .. tostring(cont), function()
+      G.BuildCaveEntrances(cont, R.Breathe and function(i) R.Breathe(i, G.CAVE_BREATHE) end)
+      return true
+    end, nil, nil, true) -- (no redraw asked: the next shows them; forced, the center map's idle frames had a full one)
+    return G.NO_CAVES
+  end
+  return G.BuildCaveEntrances(cont)
+end
+G.CAVE_BREATHE = 64 -- (ways in looked at between pauses, made in the background)
+-- (`pause(i)`: called now and then, in a background job)
+function G.BuildCaveEntrances(cont, pause)
   local list = caveEntrances[cont]
   if list then return list end
   list = {}
-  caveEntrances[cont] = list
   local P, caves = ns.Passability, ns.Caves and ns.Caves[cont]
   -- (the ways in as the cave builder wrote them, one an opening: each row's fifth field)
   if caves and caves[1] and type(caves[1][5]) == "table" then
-    for _, c in ipairs(caves) do
+    for i, c in ipairs(caves) do
+      if pause then pause(i) end
       local name, w = c[1] ~= "" and c[1] or L["Cave"], c[5]
       for k = 1, #w - 1, 2 do list[#list + 1] = { x = w[k], y = w[k + 1], name = name, key = c[2] } end
     end
-    list = SameNameMerge(list)
+    list = SameNameMerge(list, pause)
     caveEntrances[cont] = list
     return list
   end
@@ -18645,7 +18693,10 @@ function G.CaveEntrances(cont)
       break
     end
   end
-  if not (P and P.GridBounds and caves and entry and entry.n and entry.bridge) then return list end
+  if not (P and P.GridBounds and caves and entry and entry.n and entry.bridge) then
+    caveEntrances[cont] = list
+    return list
+  end
   -- the caves' grid rectangles, by 256-yd bucket
   local B, buckets, boxes = 256, {}, {}
   for i, c in ipairs(caves) do
@@ -18723,7 +18774,7 @@ function G.CaveEntrances(cont)
       list[#list + 1] = { x = pick[1], y = pick[2], name = name, key = caves[i][2] }
     end
   end
-  list = SameNameMerge(list)
+  list = SameNameMerge(list, pause)
   caveEntrances[cont] = list
   return list
 end
@@ -22013,6 +22064,12 @@ end
 -- as they are (its lines are drawn afresh each redraw), and walking at the glide's rate. (Issue #1048, QA c116-rt-c: a
 -- companion asking every few yards walked (a plugin's line that follows the player) forced a full
 -- redraw each time, the icons gathered again and the glide skipped: 103 of 288 redraws, 20 ms a second.)
+-- The next redraw in the next frame, not after the rate's wait, nothing placed again for it (not G.Redraw's
+-- drawVersion): a new route's lines left over by the last one (G.ROUTE_LINES_MS) drawn a frame later.
+function G.LinesSoon()
+  G.overlayDue = true
+  elapsed = math.max(elapsed, 1 / G.RedrawHz())
+end
 function G.RedrawOverlays()
   G.overlayDue = true
   G.Mirror("RedrawOverlays")
@@ -23904,6 +23961,7 @@ G.GLIDE_MAX_SHARE = 0.1 -- (nor once the player is this share of the zoom from w
 G.GLIDE_MIN_PX, G.GLIDE_MAX_HOLD, G.GLIDE_OUT_S = 4, 1, 1
 function G.GlideHolds(now, last)
   if not G.glided or now - last >= G.GLIDE_MAX_HOLD then return false end
+  if G.linesLeft then return false end -- (a new route's lines still being built: G.LinesSoon)
   local px, py = Geo.PlayerWorld()
   local mv = G.markView
   if not (px and G.glideX and mv and mv.s > 0) then return false end
