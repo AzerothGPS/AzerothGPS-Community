@@ -626,15 +626,13 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.11"
+O.WHATS_NEW_VERSION = "1.4.12"
 O.WHATS_NEW = {
-  -- (1.4.11: farming first; no What's New popup this release, Kooki3z 2026-12-12, so these lines are all of it; text only)
-  L["- Farming routes: right-click Draw a Farming Area to farm a whole zone, with a progress bar and a loop that goes round again."],
-  L["- Route parts inside caves and buildings fade until you go in."],
-  L["- Map layouts: save a big and a small map and swap them with Switch Map Layout."],
-  L["- Routes jump into deep water from a height and go around lava."],
-  L["- Map tips have a Next Tip button that goes on to the next tip."],
-  L["- Setup starts with a choice of Minimal or Recommended, and every window's buttons share one gold look."],
+  -- (1.4.12: the smoothness release, its many fixes in one line first; no What's New popup again; text only)
+  L["- Smoother play: many stutters and hitches fixed, from login and loading to walking, flying and redrawing the map."],
+  L["- Options > Performance: Smooth, Balanced and Fast presets, plus sliders for how much of each frame the addon may use."],
+  L["- Quests with several areas: each quest's areas get a color of their own, and the route goes to the nearest one."],
+  L["- Memory use no longer climbs over a long session."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end

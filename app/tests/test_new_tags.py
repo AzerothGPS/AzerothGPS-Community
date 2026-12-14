@@ -379,7 +379,10 @@ def test_every_new_or_changed_option_has_its_new_tag():
     from azerothgps import optionspec
     snap = json.loads((pathlib.Path(__file__).parent / "data" / "options_release.json").read_text(encoding="utf-8"))
     coming = snap["next"]
-    lua, ns = _start()
+    # (the shipped gates, as the snapshot was written: the Shopping List is off in 1.4.12, on its own branch with no
+    # version yet; its options get their tags when it ships)
+    from azerothgps.gameharness import start
+    lua, ns = start(shopping=False)
     O = ns.Options
     now = optionspec.specs(lua, ns)
     was = snap["options"]

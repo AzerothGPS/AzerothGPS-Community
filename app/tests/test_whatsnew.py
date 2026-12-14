@@ -1,5 +1,5 @@
-"""What's New in v1.4.11 (WhatsNew.lua): NO POPUP this release (Kooki3z 2026-12-12: "no What's New panel this
-time"). Nobody updating to 1.4.11 gets a popup at login, whatever their stamp (an older one never brings back 1.4.10's);
+"""What's New in v1.4.12 (WhatsNew.lua): NO POPUP this release (as in 1.4.11) (Kooki3z 2026-12-12: "no What's New panel this
+time"). Nobody updating to 1.4.12 gets a popup at login, whatever their stamp (an older one never brings back 1.4.10's);
 Options > Help's What's New and /agps whatsnew show Options > Help, where the release's text lines are (O.WHATS_NEW: six
 lines, farming first). A first install still gets the setup, never both.
 
@@ -69,8 +69,8 @@ def _tick(lua, cb, on):
     lua.globals().AGPS_CLICK(cb)
 
 
-@pytest.mark.parametrize("older", [None, "1.4.4", "1.4.9", "1.4.10"])
-def test_a_player_updating_to_1_4_11_gets_no_popup(older):
+@pytest.mark.parametrize("older", [None, "1.4.4", "1.4.9", "1.4.10", "1.4.11"])
+def test_a_player_updating_to_1_4_12_gets_no_popup(older):
     # (Kooki3z 2026-12-12: "no What's New panel this time": not at login, and an older stamp never brings back an older
     # release's popup; the stamp is left as it was)
     # (the volunteers' one-time question already answered: a login without What's New may ask it, Setup.lua)
@@ -78,7 +78,7 @@ def test_a_player_updating_to_1_4_11_gets_no_popup(older):
     saved = UPDATING.replace("chars = {} }", "chars = {}, volunteerAsked = true, volunteerPicked = true%s }" % seen)
     lua, ns = _start(saved=saved)
     W, S = ns.WhatsNew, ns.Setup
-    assert W.VERSION == "1.4.11" and W.POPUP is False
+    assert W.VERSION == "1.4.12" and W.POPUP is False
     assert S.Due() is False and W.Due() is False
     _login(lua, ns)
     assert not W.Shown() and not S.Shown() and W.window is None and W.asked is None
@@ -124,11 +124,11 @@ def test_a_release_with_a_popup_shows_it_once_to_a_player_updating():
     _login(lua, ns)
     f = W.window
     assert W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.11" and S.Shown() is False
+    assert ns.db.whatsNewSeen == "1.4.12" and S.Shown() is False
     assert str(f.close._text) == "Close" and f.content.reset is None  # (no settings: no Reset Defaults)
     assert str(f.content.line._text) == POPUP_LINE
     texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
-    assert "What's new in v1.4.11" in texts
+    assert "What's new in v1.4.12" in texts
     # (the picture: its own pixels of the canvas, never filtered above LINEAR)
     img = f.content.image
     assert str(img._tex).endswith("centerMap") and str(img._filter) == "LINEAR"
@@ -147,7 +147,7 @@ def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
     assert S.Due() is True and W.Due() is False
     _login(lua, ns)
     assert S.Shown() and not W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.11"  # (set as the setup opens)
+    assert ns.db.whatsNewSeen == "1.4.12"  # (set as the setup opens)
     click = lua.globals().AGPS_CLICK
     f = S.window
     while S.Shown():
@@ -253,25 +253,24 @@ def test_the_buttons_are_the_newer_look():
     assert str(f.content.reset.agpsGoldState) == "normal"
 
 
-def test_options_help_s_what_s_new_and_the_popup_are_1_4_11_s():
-    # (1.4.11: Help's What's new list is 1.4.11's, as release.yml wants for the tag; no popup this release, Kooki3z
-    # 2026-12-12. Help's lines are text only, farming first)
+def test_options_help_s_what_s_new_and_the_popup_are_1_4_12_s():
+    # (1.4.12: Help's What's new list is 1.4.12's, as release.yml wants for the tag; no popup again. Help's lines are
+    # text only, the smoothness fixes first)
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
-    assert str(W.VERSION) == "1.4.11"
-    # (a hotfix, 1.4.11.1, gives Help's list its own number for release.yml; its lines stay 1.4.11's)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.11", "1.4.11.1", "1.4.11.2", "1.4.11.3")
+    assert str(W.VERSION) == "1.4.12"
+    # (a hotfix, 1.4.12.1, gives Help's list its own number for release.yml; its lines stay 1.4.12's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.12", "1.4.12.1", "1.4.12.2", "1.4.12.3")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    assert lines[0].startswith("- Farming routes:")  # (the headline first)
-    for want in ("Draw a Farming Area", "progress bar", "caves and buildings", "Switch Map Layout", "deep water", "lava",
-                 "Next Tip", "Minimal or Recommended"):
+    assert lines[0].startswith("- Smoother play:")  # (the headline first)
+    for want in ("stutters", "Options > Performance", "Smooth, Balanced and Fast", "several areas", "Memory"):
         assert want in news, want
-    assert len(lines) == 6 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.10's lines gone from Help; the Shopping List is held for 1.4.12)
-    assert "No-Go Areas" not in news and "Saved Routes" not in news and "Icon stack" not in news
+    assert len(lines) == 4 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
+    # (1.4.11's lines gone from Help; the Shopping List is on its own branch, no version yet)
+    assert "Farming routes" not in news and "Next Tip" not in news
     assert "shopping" not in news.lower()
-    # (no buttons in 1.4.11's list)
+    # (no buttons in 1.4.12's list)
     assert all(type(e) is str for e in O.WHATS_NEW.values())
     # (Help's lines are its own: none of them in a popup)
     _with_popup(lua)
@@ -284,7 +283,7 @@ def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mo
     lua, ns = _start(saved=UPDATING)
     _with_popup(lua)
     W, O = ns.WhatsNew, ns.Options
-    ns.db.whatsNewSeen = "1.4.11"
+    ns.db.whatsNewSeen = "1.4.12"
     O.Show()
     O.ShowPage("Help")
     click = lua.globals().AGPS_CLICK
