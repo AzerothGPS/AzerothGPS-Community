@@ -18,6 +18,7 @@ local function QuestToggle(id, on)
 end
 
 local function Apply()
+  if O.ApplyKnobs then O.ApplyKnobs() end -- (Options > Performance's knobs onto their constants)
   ns.GPS.ApplySettings()
   if ns.GPS.RefreshQuick then ns.GPS.RefreshQuick() end -- (Map Layers' buttons: lit or gray as the options say)
   if ns.Arrow then ns.Arrow.Apply() end
@@ -420,6 +421,12 @@ O.NEW_TAGS = {
   farmWholeLoop = "1.4.11", -- (Map icons, after Only the loop's nodes while farming: item 246)
   layerMailboxes = "1.4.11", iconYdMailboxes = "1.4.11", -- (Map icons: Mailboxes, after NPCs in buildings, and its slider; item 273)
   shopButton = "1.4.11", shopBank = "1.4.11", shopAutoBuy = "1.4.11", shopSpendPct = "1.4.11", shopRepair = "1.4.11", shopReminder = "1.4.11", -- (Shopping list: the button in town, the bank counted; Kooki3z)
+  -- 1.4.12
+  perfAuto = "1.4.12", -- (Performance, under the presets: Ease off when the frame rate drops)
+  -- (Performance: the knobs, O.KNOBS; Kooki3z: "more tweakable knobs")
+  perfBackgroundMs = "1.4.12", perfRouteMs = "1.4.12", perfLoadMs = "1.4.12", perfLinkMs = "1.4.12",
+  perfWaterMs = "1.4.12", perfOutlineMs = "1.4.12", perfGlideHz = "1.4.12", perfMinimapHz = "1.4.12",
+  perfLoopAhead = "1.4.12", perfStillSeconds = "1.4.12",
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
@@ -814,7 +821,7 @@ function O.SetStopsAhead(v)
   if ns.GPS and ns.GPS.Redraw then ns.GPS.Redraw() end
 end
 
--- Options > Performance. "Use Low-End Settings" sets these; "Restore Defaults" puts them back.
+-- Options > Performance. The Smooth preset sets these as the low-end settings did; Balanced and Fast put them back.
 O.PERF_KEYS = { "hz", "rerouteSeconds", "stopsAhead", "gentleBackground", "arrowHz" }
 O.LOW_END = { hz = 10, rerouteSeconds = 6, stopsAhead = 1, gentleBackground = true, arrowHz = 20 }
 local function SetPerf(values)
@@ -822,18 +829,185 @@ local function SetPerf(values)
   for _, k in ipairs(O.PERF_KEYS) do GPS()[k] = values[k] end
   if GPS().stopsAhead ~= before then O.SetStopsAhead(GPS().stopsAhead) end
 end
--- (and pausing routing when you're not following it: turned on with them, left as it is when they're undone;
--- asked 2026-11-16, Nav.WatchFollowing)
-function O.UseLowEnd()
-  SetPerf(O.LOW_END)
-  GPS().autoPauseRouting = true
+
+-- Options > Performance's knobs (1.4.12, Kooki3z: "more tweakable knobs ... so players on weaker PCs can choose
+-- smoothness over speed"). Each knob is a constant of the code (a frame's work budget, a refresh rate, a look-ahead)
+-- with a slider. Its setting (`key`, in ns.DEFAULTS.gps) is false to follow the preset, or the player's own number.
+-- The presets: Balanced is the code's own value (read at load: `base`, so a change to the constant elsewhere is
+-- Balanced's at once), Smooth `smooth` (never over the base) and Fast `fast` (never under it). Lower is smoother
+-- (a knob with `inverse`, seconds between looks: higher, Smooth never under the base). A knob's constant is only written once its value differs from the base (O.ApplyKnobs): with Balanced
+-- nothing is touched, exactly as before the knobs.
+-- To wire in another constant: O.AddKnob{ key = "perfSomething", label = L["..."], tip = L["..."], min, max, step,
+-- fmt = O.KNOB_MS (or O.KNOB_HZ, O.KNOB_N), smooth = v, fast = v, section = "work" / "redraw" / "routes",
+-- targets = { { ns.Module, "CONSTANT" }, ... } } (the first is the knob's value, the others are scaled with it: their
+-- own value times v / base), its key in ns.DEFAULTS.gps (false), Options' NEW_TAGS and test_options' NEW and HOME, and
+-- its label and tip in every locale. Added before the options window is first built, it gets its slider there.
+O.KNOBS = {}
+O.KNOB_BY_KEY = {}
+O.KNOB_SECTIONS = { "work", "redraw", "routes" }
+O.PRESETS = { "smooth", "balanced", "fast" }
+O.PRESET_NAMES = { smooth = L["Smooth"], balanced = L["Balanced"], fast = L["Fast"], custom = L["Custom"] }
+function O.KNOB_MS(v) return Format(L["%g ms"], v) end
+function O.KNOB_HZ(v) return Format(L["%g a second"], v) end
+function O.KNOB_N(v) return tostring(v) end
+function O.KNOB_S(v) return Format(L["%d s"], v) end
+local knobApplied = {} -- key -> true while its constants hold another value than the base
+function O.AddKnob(k)
+  local live = {}
+  for _, t in ipairs(k.targets or {}) do
+    if type(t[1]) == "table" and type(t[1][t[2]]) == "number" then
+      live[#live + 1] = { tbl = t[1], field = t[2], orig = t[1][t[2]] }
+    end
+  end
+  if #live == 0 then return nil end -- (its module isn't loaded: no knob)
+  k.live, k.base = live, live[1].orig
+  if O.KNOB_BY_KEY[k.key] then -- (added again: the new one in its place)
+    for i, old in ipairs(O.KNOBS) do
+      if old.key == k.key then table.remove(O.KNOBS, i) break end
+    end
+  end
+  O.KNOBS[#O.KNOBS + 1] = k
+  O.KNOB_BY_KEY[k.key] = k
+  return k
 end
-function O.PerfDefaults() SetPerf(ns.DEFAULTS.gps) end
+local function Clamp(k, v)
+  return math.max(k.min, math.min(k.max, v))
+end
+-- The knob's value under preset `p` ("smooth", "balanced", "fast"; another: Balanced).
+function O.KnobPresetValue(k, p)
+  local lo, hi = math.min, math.max
+  if k.inverse then lo, hi = math.max, math.min end -- (a knob where higher is smoother: seconds between looks)
+  if p == "smooth" then return lo(k.smooth or k.base, k.base) end
+  if p == "fast" then return hi(k.fast or k.base, k.base) end
+  return k.base
+end
+-- The knob's value now: the player's own, else the preset's.
+function O.KnobValue(k)
+  if type(k) == "string" then k = O.KNOB_BY_KEY[k] end
+  if not k then return nil end
+  local v = GPS()[k.key]
+  if type(v) == "number" then return Clamp(k, v) end
+  return O.KnobPresetValue(k, GPS().perfPreset)
+end
+-- Every knob's value onto its constants (at login, on a profile change, after any change in the options).
+function O.ApplyKnobs()
+  if not (ns.settings and ns.settings.gps) then return end
+  for _, k in ipairs(O.KNOBS) do
+    local v = O.KnobValue(k)
+    if v ~= k.base or knobApplied[k.key] then
+      for i, t in ipairs(k.live) do
+        if v == k.base then t.tbl[t.field] = t.orig
+        elseif i == 1 then t.tbl[t.field] = v
+        else t.tbl[t.field] = t.orig * v / k.base end
+      end
+      knobApplied[k.key] = v ~= k.base or nil
+    end
+  end
+end
+function O.SetKnob(key, v)
+  local k = O.KNOB_BY_KEY[key]
+  if not k then return end
+  GPS()[key] = type(v) == "number" and Clamp(k, v) or false
+  O.ApplyKnobs()
+  if key == "perfLoopAhead" and ns.Nav and ns.Nav.Invalidate then ns.Nav.Invalidate(true) end
+end
+-- The preset's own values of the settings before the knobs (O.PERF_KEYS).
+function O.PresetSettings(p)
+  return p == "smooth" and O.LOW_END or ns.DEFAULTS.gps
+end
+-- The preset row's Smooth / Balanced / Fast: every knob following it, and the older settings as it has them. Smooth
+-- also turns on pausing routing when you're not following it (as the low-end settings did, asked 2026-11-16,
+-- Nav.WatchFollowing); left as it is by the others.
+function O.UsePreset(p)
+  if p ~= "smooth" and p ~= "fast" then p = "balanced" end
+  local st = GPS()
+  st.perfPreset = p
+  for _, k in ipairs(O.KNOBS) do st[k.key] = false end
+  SetPerf(O.PresetSettings(p))
+  if p == "smooth" then st.autoPauseRouting = true end
+  O.ApplyKnobs()
+end
+-- The preset in use: "smooth", "balanced", "fast", or "custom" once a knob or one of the older settings moved off it.
+function O.PresetNow()
+  local st = GPS()
+  local p = st.perfPreset
+  if p ~= "smooth" and p ~= "fast" then p = "balanced" end
+  for _, k in ipairs(O.KNOBS) do
+    if type(st[k.key]) == "number" then return "custom" end
+  end
+  local want = O.PresetSettings(p)
+  for _, key in ipairs(O.PERF_KEYS) do
+    if st[key] ~= want[key] then return "custom" end
+  end
+  return p
+end
+-- (the names kept for other code and the tests: the low-end settings are the Smooth preset now)
+function O.UseLowEnd() O.UsePreset("smooth") end
+function O.PerfDefaults() O.UsePreset("balanced") end
 function O.IsLowEnd()
   for _, k in ipairs(O.PERF_KEYS) do
     if GPS()[k] ~= O.LOW_END[k] then return false end
   end
   return true
+end
+
+-- The knobs (lower: smoother, the work takes longer; higher: quicker, more FPS drop). Smooth, Balanced (the code's
+-- constant), Fast. Measured on the slow client's clock (test_perf_knobs.py): Smooth's worst frame under Fast's.
+do
+  local S, G, R, N = ns.Sched, ns.GPS, ns.Router, ns.Nav
+  -- Background work per frame: every background job together (Scheduler.lua's S.TOTAL_MS, 6)
+  O.AddKnob({ key = "perfBackgroundMs", section = "work", min = 2, max = 10, step = 1, fmt = O.KNOB_MS,
+    smooth = 3, fast = 9, targets = { { S, "TOTAL_MS" } },
+    label = L["Background work per frame"],
+    tip = L["All of AzerothGPS's background work in one frame: routes, road loading and map outlines together. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."] })
+  -- Route upkeep per frame: the searches keeping a route up (GPSFrame's G.KEEP_MS 1, its share of a 16 ms frame with it)
+  O.AddKnob({ key = "perfRouteMs", section = "work", min = 0.25, max = 3, step = 0.25, fmt = O.KNOB_MS,
+    smooth = 0.5, fast = 2, targets = { { G, "KEEP_MS" }, { G, "KEEP_SHARE" } },
+    label = L["Route upkeep per frame"],
+    tip = L["Searches that keep your route up to date as you go: walks around obstacles and the stretches between stops. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."] })
+  -- New routes and loading per frame: the bigger slice (G.WARM_MS 5, its share of the frame with it)
+  O.AddKnob({ key = "perfLoadMs", section = "work", min = 1, max = 10, step = 1, fmt = O.KNOB_MS,
+    smooth = 2, fast = 8, targets = { { G, "WARM_MS" }, { G, "WARM_SHARE" } },
+    label = L["New routes and road loading per frame"],
+    tip = L["The bigger slice used while a new route or a reroute is worked out, and while the road data loads after a /reload. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."] })
+  -- Links off the roads at once: Router's R.NODE_LINK_MS (12), worked out in the frame of a route calculation
+  O.AddKnob({ key = "perfLinkMs", section = "work", min = 2, max = 20, step = 2, fmt = O.KNOB_MS,
+    smooth = 4, fast = 16, targets = { { R, "NODE_LINK_MS" } },
+    label = L["Shortcuts off the roads at once"],
+    tip = L["Time a route calculation spends at once on straight walks between roads; the rest is done in the background. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."] })
+  -- Water checks per frame: Nav's N.SWIM_FRAME_MS (2), a new route's first look at where it swims
+  O.AddKnob({ key = "perfWaterMs", section = "work", min = 0.5, max = 4, step = 0.5, fmt = O.KNOB_MS,
+    smooth = 1, fast = 3, targets = { { N, "SWIM_FRAME_MS" } },
+    label = L["Water checks per frame"],
+    tip = L["Time a new route's first drawing spends finding where it swims; the rest is done in the background. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."] })
+  -- Map outlines per frame: the center map's, the quest areas' and the walls' tracing (2 ms each)
+  O.AddKnob({ key = "perfOutlineMs", section = "work", min = 0.5, max = 4, step = 0.5, fmt = O.KNOB_MS,
+    smooth = 1, fast = 3,
+    targets = { { ns.CenterMap, "SLICE_MS" }, { ns.Layers, "AREA_BUDGET_MS" }, { G, "EDGE_MS" } },
+    label = L["Map outlines per frame"],
+    tip = L["Tracing quest areas, walls and the center map's outlines. Lower: smoother, outlines show up later. Higher: faster outlines, more FPS drop."] })
+  -- Map refreshes while walking: GPSFrame's G.GLIDE_HZ (5); the map slides every frame between them
+  O.AddKnob({ key = "perfGlideHz", section = "redraw", min = 2, max = 10, step = 1, fmt = O.KNOB_HZ,
+    smooth = 3, fast = 5, targets = { { G, "GLIDE_HZ" } },
+    label = L["Full map redraws while walking"],
+    tip = L["While you walk, the map slides along every frame and is fully redrawn this often. Lower: smoother, icons and lines catch up a little later. Higher: fresher map, more FPS drop."] })
+  -- Minimap route updates: GPSFrame's G.MINIMAP_ROUTE_HZ (20)
+  O.AddKnob({ key = "perfMinimapHz", section = "redraw", min = 5, max = 30, step = 5, fmt = O.KNOB_HZ,
+    smooth = 10, fast = 20, targets = { { G, "MINIMAP_ROUTE_HZ" } },
+    label = L["Minimap route updates"],
+    tip = L["How often the route on the minimap is drawn again. Lower: smoother, the line follows you a little later. Higher: fresher line, more FPS drop."] })
+  -- Floor checks standing still: Nav's N.TRACK_STILL_EVERY and CityGrid's CG.TRACK_STILL_EVERY (2 s; the stutter lane,
+  -- PR #1387: the floor and height tracking's look while the player stands still, a city's level too). Seconds
+  -- between looks: higher is smoother (`inverse`). CG's joins once its constant is in.
+  O.AddKnob({ key = "perfStillSeconds", section = "routes", min = 1, max = 6, step = 1, fmt = O.KNOB_S, inverse = true,
+    smooth = 4, fast = 1, targets = { { N, "TRACK_STILL_EVERY" }, { ns.CityGrid, "TRACK_STILL_EVERY" } },
+    label = L["Floor checks while standing still, every"],
+    tip = L["How often the floor you're on is looked up again while you stand still. Higher: smoother, a floor change is noticed later. Lower: noticed sooner, more FPS drop."] })
+  -- Farming loop stops routed ahead: Nav's N.LOOP_AHEAD (4)
+  O.AddKnob({ key = "perfLoopAhead", section = "routes", min = 2, max = 8, step = 1, fmt = O.KNOB_N,
+    smooth = 2, fast = 6, targets = { { N, "LOOP_AHEAD" } },
+    label = L["Farming loop stops routed ahead"],
+    tip = L["How many of a farming loop's stops are worked out ahead as it goes round. Lower: smoother, the next stops are routed later. Higher: faster routes, more FPS drop."] })
 end
 -- The addon's share of the time, from its work (ms) over `secs` seconds of play.
 function O.UsageText(ms, secs)
@@ -4284,13 +4458,49 @@ local function BuildWindow()
     lastMs, lastT = ms, t
   end)
   if ns.TimeScript then ns.TimeScript(ticker, "OnUpdate", "options window") end
-  local lowBtn = Button(page, L["Use Low-End Settings"], 170, O.UseLowEnd)
-  place(lowBtn, 30, 4)
-  local defBtn = Button(page, L["Restore Defaults"], 140, O.PerfDefaults)
-  defBtn:SetPoint("LEFT", lowBtn, "RIGHT", 6, 0)
-  also(defBtn)
-  AddText(group, L["Restore Defaults"])
-  controls[#controls + 1] = function() lowBtn:SetEnabled(not O.IsLowEnd()) end
+  -- (1.4.12: the preset row, Smooth / Balanced / Fast, and what's in use: Custom once a knob or a setting below moved)
+  O.presetButtons = {}
+  local prev
+  for _, p in ipairs(O.PRESETS) do
+    local b = Button(page, O.PRESET_NAMES[p], 100, function() O.UsePreset(p) end)
+    if prev then
+      b:SetPoint("LEFT", prev, "RIGHT", 6, 0)
+      also(b)
+    else
+      place(b, 30, 4)
+    end
+    AddText(group, O.PRESET_NAMES[p])
+    O.presetButtons[p] = b
+    prev = b
+  end
+  -- (what's in use on its own line under the buttons: beside them "In use: Balanced" ran past the page's right edge,
+  -- Kooki3z 2026-12-13; the full page's width here, wrapping in a long language, never cut off)
+  local presetNow = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  presetNow:SetWidth(PAGE_W - 48)
+  presetNow:SetJustifyH("LEFT")
+  if presetNow.SetWordWrap then presetNow:SetWordWrap(true) end
+  place(presetNow, 18, 4)
+  O.presetNowText = presetNow
+  controls[#controls + 1] = function()
+    local now = O.PresetNow()
+    presetNow:SetText(Format(L["In use: %s"], O.PRESET_NAMES[now]))
+    for p, b in pairs(O.presetButtons) do b:SetEnabled(p ~= now) end
+  end
+  note(L["Smooth: smaller slices of each frame, fewer redraws; routes take longer to appear. Balanced: the defaults. Fast: bigger slices; routes come quicker, with more FPS drops on a slow PC."])
+  Key("perfAuto")
+  check(L["Ease off when the frame rate drops"], L["While the game runs under 40 frames a second, AzerothGPS's background work gets a smaller slice of each frame, down to a quarter. Smoother when the game is busy; routes take longer then."],
+    function() return GPS().perfAuto == true end, function(v) GPS().perfAuto = v and true or false end)
+  -- A knob's slider (O.KNOBS): the value in use (the preset's until moved), set as the player's own.
+  local function KnobSlider(k)
+    Key(k.key)
+    slider(k.label, k.min, k.max, k.step, k.fmt, function() return O.KnobValue(k) end,
+      function(v) O.SetKnob(k.key, v) end, nil, k.tip)
+  end
+  local function KnobSection(name)
+    for _, k in ipairs(O.KNOBS) do
+      if k.section == name then KnobSlider(k) end
+    end
+  end
   header(L["Map redraws"])
   local function Nearest(v, list)
     local best = list[1]
@@ -4309,6 +4519,7 @@ local function BuildWindow()
   Choice(L["Map redraws per second"], Steps(O.HZ_STEPS), function() return Nearest(GPS().hz or 20, O.HZ_STEPS) end,
     function(v) GPS().hz = v end)
   note(L["The setting that saves the most: at 10 the map needs about half the work it does at 20, and still follows you smoothly. Standing still, it only redraws when something changes."])
+  KnobSection("redraw")
   header(L["Working out routes"])
   Key("rerouteSeconds")
   O.REROUTE_STEPS = { 2, 4, 6, 10 }
@@ -4336,6 +4547,15 @@ local function BuildWindow()
   Key("gentleBackground")
   check(L["Gentle background work"], L["Walks around obstacles and the road data (after a /reload) are worked out in smaller slices of each frame: fewer stutters on a slow PC. The first route after a /reload, and walks off the roads, take a little longer to appear."],
     function() return GPS().gentleBackground end, function(v) GPS().gentleBackground = v end)
+  KnobSection("routes")
+  header(L["Background work per frame"], L["How much of each frame AzerothGPS's work may take. Lower: smoother, routes take longer. Higher: faster routes, more FPS drop."])
+  KnobSection("work")
+  -- (a knob of another section: shown here)
+  for _, k in ipairs(O.KNOBS) do
+    local known = false
+    for _, sec in ipairs(O.KNOB_SECTIONS) do known = known or k.section == sec end
+    if not known then KnobSlider(k) end
+  end
   header(L["Direction arrow"])
   Key("arrowHz")
   check(L["Turn the arrow every frame"], L["On: the arrow turns with every frame, as smoothly as the game runs. Off: 20 times a second, less work at high frame rates."],

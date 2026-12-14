@@ -12,6 +12,9 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Leaving town with your shopping list short: the directions say so, with a Shop First button.
 - Shopping list: "highest for my level" water, food, arrows and bullets, moving up as you level.
 - Shopping list: edit your list in its own window (Edit List in Options > Routing, Shift-click the Shopping List button, or /agps shop), with a search of what vendors sell.
+- Options > Performance: Smooth, Balanced and Fast presets at the top, replacing Use Low-End Settings (Balanced is the same as before).
+- Options > Performance: new sliders for how much of each frame route work, road loading and map outlines may take, and how often the map and minimap refresh, each saying what it trades.
+- Options > Performance: "Ease off when the frame rate drops" (off by default) gives background work smaller slices while the game runs slowly.
 
 ### Fixed
 

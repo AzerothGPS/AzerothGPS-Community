@@ -84,10 +84,36 @@ function S.Register(name, prio, want)
 end
 for name, prio in pairs(S.PRIO) do S.Register(name, prio) end
 
--- The total of a frame.
+-- The total of a frame (Options > Performance's Background work per frame sets TOTAL_MS; gentle never more).
 function S.Total()
   local st = Settings()
-  return st and st.gentleBackground and S.GENTLE_TOTAL_MS or S.TOTAL_MS
+  local total = st and st.gentleBackground and min(S.GENTLE_TOTAL_MS, S.TOTAL_MS) or S.TOTAL_MS
+  return total * S.AutoScale()
+end
+
+-- Options > Performance's "Ease off when the frame rate drops" (perfAuto, 1.4.12; off by default): every background
+-- job's slice and the frame's total scaled down while frames are slow. The frames' time is smoothed (AUTO_SMOOTH of
+-- each new frame's); at AUTO_SLOW_MS or under, full slices; slower, AUTO_SLOW_MS over the frame's time, never under
+-- AUTO_MIN. Off: always 1, nothing else changes.
+S.AUTO_SLOW_MS = 25 -- (40 frames a second)
+S.AUTO_MIN = 0.25
+S.AUTO_SMOOTH = 0.2
+S.AUTO_MAX_GAP_MS = 250 -- (a gap longer than this between frames, a loading screen or a pause: not a frame's time)
+S.auto = { ms = nil, at = nil }
+-- A frame seen at time `t` (seconds, the game's GetTime): its time taken into the smoothed one.
+function S.AutoFrame(t)
+  local a = S.auto
+  if a.at and t > a.at then
+    local ms = (t - a.at) * 1000
+    if ms <= S.AUTO_MAX_GAP_MS then a.ms = a.ms and (a.ms + (ms - a.ms) * S.AUTO_SMOOTH) or ms end
+  end
+  a.at = t
+end
+function S.AutoScale()
+  local st = Settings()
+  local ms = S.auto.ms
+  if not (st and st.perfAuto) or not ms or ms <= S.AUTO_SLOW_MS then return 1 end
+  return max(S.AUTO_MIN, S.AUTO_SLOW_MS / ms)
 end
 
 -- A frame starts when the game's time moves (GetTime is the frame's), or when a job asks again in the same frame (a
@@ -95,6 +121,7 @@ end
 local function FrameFor(name)
   local t = Now()
   if frame.at ~= t or frame.ran[name] then
+    if frame.at ~= t then S.AutoFrame(t) end
     frame.at, frame.spent = t, 0
     for k in pairs(frame.ran) do frame.ran[k] = nil end
     S.stats.frames = S.stats.frames + 1
@@ -119,6 +146,7 @@ function S.Grant(name, want)
   FrameFor(name)
   want = want or j.want
   j.want = want
+  want = want * S.AutoScale() -- (1 unless frames are slow with perfAuto on)
   local t = Now()
   local left = S.Total() - frame.spent - Reserved(j.prio, name, t)
   local ms = min(want, left)

@@ -112,7 +112,8 @@ def test_a_tagged_settings_row_its_section_and_its_page_show_new(game):
     # (no tag: no badge; a page with none, none in the list)
     assert not any(str(it.id) == "dirTextStyle" for it in O.newTags["items"].values())
     assert _tab(O, "Directions")  # (Arrow style, the 3D arrow)
-    assert O.newTags.tabs[O.pages["Performance"].index] is None
+    assert O.newTags.tabs[O.pages["Tools"].index] is None
+    assert _tab(O, "Performance")  # (1.4.12: its presets' Ease off and the knobs)
     assert O.newTags.tabs[O.pages["General"].index] is not None  # (1.4.6: NPC data volunteer)
 
 
@@ -183,6 +184,10 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     spend = next(c.control for c in O.settingControls.values() if str(c.key) == "shopSpendPct")
     _hover(spend)
     assert not _tab(O, "Routing")
+    assert _tab(O, "Performance")  # (1.4.12: Ease off when the frame rate drops and the knobs, Options' O.KNOBS)
+    for key in ["perfAuto"] + [str(k.key) for k in O.KNOBS.values()]:
+        _hover(_control(items[key]))
+    assert not _tab(O, "Performance")
     assert not any(_shown(it) for it in items.values())
 
 
