@@ -116,10 +116,7 @@ def _frames(lua):
       AGPS_FRAMES = { worst = 0, at = 0, n = 0 }
       AGPS_FRAME = function(dt)
         local a = AGPS_VM
-        for _, w in ipairs(AGPS_WIDGETS) do
-          local f = w._scripts.OnUpdate
-          if f and w._shown then f(w, dt) end
-        end
+        AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
         local s = AGPS_FRAMES
         s.n = s.n + 1
         local d = (AGPS_VM - a) / %d

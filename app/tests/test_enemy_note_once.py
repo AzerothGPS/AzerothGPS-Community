@@ -185,10 +185,7 @@ def test_walking_by_dun_algaz_off_and_on_the_road_plans_a_bounded_amount(game):
         return queued
       end
       AGPS_FRAME = function(dt)
-        for _, w in ipairs(AGPS_WIDGETS) do
-          local f = w._scripts.OnUpdate
-          if f and w._shown then f(w, dt) end
-        end
+        AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
         if R.HasWork() then R.Pump(AGPS_SLICES() + 200, AGPS_SLICES) end
       end
     """)

@@ -4,6 +4,10 @@
 -- Enough to run the map's setup and redraw; not a check of how anything looks.
 
 AGPS_WIDGETS = {}
+-- The widgets with an OnUpdate script, in the order they were made (AGPS_WIDGETS'), kept on SetScript and HookScript:
+-- the tests' frames (AGPS_RUN_ONUPDATES) walk these, not every widget. A map's tiles are thousands of textures with no
+-- scripts, and walking them all each frame was counted on the slow client's clock as if the addon spent it.
+AGPS_ONUPDATE = {}
 local M = {}
 local WMT
 local numeric = {
@@ -20,17 +24,62 @@ function NewWidget(kind, name, parent)
   local w = setmetatable({ _kind = kind or "Frame", _scripts = {}, _shown = true, _attr = {}, _events = {},
     _parent = parent, _name = name, _text = "" }, WMT)
   AGPS_WIDGETS[#AGPS_WIDGETS + 1] = w
+  w._n = #AGPS_WIDGETS
   if name then _G[name] = w end
   return w
 end
 
-M.SetScript = function(s, n, f) s._scripts[n] = f end
+-- (s in AGPS_ONUPDATE or not as it has an OnUpdate script now; in AGPS_WIDGETS' order)
+local function TrackOnUpdate(s)
+  local has = s._scripts.OnUpdate ~= nil
+  if has == (s._onUpdateListed == true) then return end
+  local list = AGPS_ONUPDATE
+  if has then
+    local i = #list
+    while i >= 1 and list[i]._n > s._n do
+      list[i + 1] = list[i]
+      i = i - 1
+    end
+    list[i + 1] = s
+    s._onUpdateListed = true
+  else
+    for i = 1, #list do
+      if list[i] == s then
+        table.remove(list, i)
+        break
+      end
+    end
+    s._onUpdateListed = nil
+  end
+end
+M.SetScript = function(s, n, f)
+  s._scripts[n] = f
+  if n == "OnUpdate" then TrackOnUpdate(s) end
+end
 M.GetScript = function(s, n) return s._scripts[n] end
 M.HookScript = function(s, n, f)
   local o = s._scripts[n]
   s._scripts[n] = function(...)
     if o then o(...) end
     return f(...)
+  end
+  if n == "OnUpdate" then TrackOnUpdate(s) end
+end
+-- A frame's OnUpdate scripts: each shown widget's with one, in the order made, as a walk of AGPS_WIDGETS would run
+-- them. One whose script is set or cleared meanwhile: run if it comes after the one running (a widget made by a
+-- script, or given one later, as AGPS_WIDGETS' walk would reach it), never twice.
+function AGPS_RUN_ONUPDATES(dt)
+  local list = AGPS_ONUPDATE
+  local i, last = 1, 0
+  while true do
+    local w = list[i]
+    if not w then return end
+    last = w._n
+    local f = w._scripts.OnUpdate
+    if f and w._shown then f(w, dt) end
+    -- (the list may have changed: on from the first one made after this one)
+    while i > 1 and list[i - 1] and list[i - 1]._n > last do i = i - 1 end
+    while list[i] and list[i]._n <= last do i = i + 1 end
   end
 end
 M.HasScript = function() return true end

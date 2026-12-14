@@ -299,10 +299,7 @@ def test_walking_by_brills_buildings_keeps_the_terrain_search_small(faction):
     R.CLOCK_PAUSES = False  # (its pauses counted as the work done: by the counts alone, issue #841)
     lua.execute("""
       AGPS_FRAME = function(dt)
-        for _, w in ipairs(AGPS_WIDGETS) do
-          local f = w._scripts.OnUpdate
-          if f and w._shown then f(w, dt) end
-        end
+        AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
       end
       local P = AGPS_NS.Passability
       local fp = P.FindPath
@@ -638,10 +635,7 @@ def test_route_work_on_a_slow_client_stays_in_its_slices_and_never_pauses_routin
     N.STUTTER_RESUME_GRACE = 0  # (watched from the first frame)
     lua.execute("""
       AGPS_FRAME = function(dt)
-        for _, w in ipairs(AGPS_WIDGETS) do
-          local f = w._scripts.OnUpdate
-          if f and w._shown then f(w, dt) end
-        end
+        AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
       end
       AGPS_SLICES = { worst = 0, counted = 0, built = 0 }
       local R = AGPS_NS.Router

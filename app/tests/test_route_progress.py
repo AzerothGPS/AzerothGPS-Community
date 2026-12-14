@@ -23,10 +23,7 @@ def _start():
     lua.execute("""
       AGPS_FRAME = function(dt)
         AGPS_T = AGPS_T + dt
-        for _, w in ipairs(AGPS_WIDGETS) do
-          local f = w._scripts.OnUpdate
-          if f and w._shown then f(w, dt) end
-        end
+        AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
       end""")
     return lua, ns
 

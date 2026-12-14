@@ -24,10 +24,7 @@ def routed():
     R.WARM, R.SYNC_WALKS = True, False
     lua.execute("""
       AGPS_FRAME = function(dt)
-        for _, w in ipairs(AGPS_WIDGETS) do
-          local f = w._scripts.OnUpdate
-          if f and w._shown then f(w, dt) end
-        end
+        AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
       end
       local G = AGPS_NS.GPS
       AGPS_239 = { searches = 0, finished = 0, inHandler = 0, resumes = 0, worst = 0, handler = false }
