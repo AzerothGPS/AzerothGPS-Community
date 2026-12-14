@@ -1283,7 +1283,7 @@ def test_the_options_window_builds_with_its_performance_page(game):
     lua, ns = game
     ns.Options.Show()
     texts = _texts(lua)
-    for label in ("Performance", "Use Low-End Settings", "Restore Defaults", "Map redraws per second",
+    for label in ("Performance", "Smooth", "Balanced", "Fast", "Map redraws per second",
                   "Work out a route you've left at most every", "Gentle background work", "Turn the arrow every frame",
                   "Other settings to improve performance"):
         assert label in texts, label

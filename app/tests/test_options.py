@@ -32,6 +32,9 @@ layerInstances layerCaves showCustomPins otherAddonPins replaceMinimap replaceMi
 replaceMinimapCollapseOnCombat replaceMinimapSize windowTint windowButtons windowClose routeColor arrivalEffect charm
 charmSwing pinning copyRoads copyWalls copyRoutes copyPins""".split()
 # (askToSave, "Remind me to save": removed with the map's Save and Dismiss buttons, asked 2026-11-17)
+# (1.4.12, Kooki3z: "more tweakable knobs" in Options > Performance: each a slider set through O.SetKnob)
+KNOBS = ["perfGlideHz", "perfMinimapHz", "perfLoopAhead", "perfBackgroundMs", "perfRouteMs", "perfLoadMs", "perfLinkMs",
+         "perfWaterMs", "perfOutlineMs", "perfStillSeconds"]
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
 NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
@@ -111,7 +114,8 @@ NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
        "collectorReminder",  # (1.4.9, Kooki3z: a Collector reminded at login to upload, VolunteersReminder.lua)
        "arrowTattoo",  # (1.4.9, Kooki3z: a faction tattoo on the 3D arrow, Arrow tattoo)
        "firstStopMarker",  # (1.4.9, Kooki3z: First stop's raid icon, Options > Map next to Route color)
-       "routeColorAllStops"]  # (1.4.9, Kooki3z: For all stops, under Route color)
+       "routeColorAllStops",  # (1.4.9, Kooki3z: For all stops, under Route color)
+       "perfAuto"] + KNOBS  # (1.4.12: Performance's Ease off when the frame rate drops, and its knobs, Options' O.KNOBS)
 # Where each setting's control is: the page a player would look on.
 HOME = {
     "General": "volunteerRole collectorReminder shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
@@ -138,7 +142,8 @@ HOME = {
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
-    "Performance": "hz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause gentleBackground arrowHz",
+    "Performance": "perfAuto hz perfGlideHz perfMinimapHz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause "
+                   "gentleBackground perfStillSeconds perfLoopAhead perfBackgroundMs perfRouteMs perfLoadMs perfLinkMs perfWaterMs perfOutlineMs arrowHz",
     "Tools": "showRoads showWalls pinning",
     "Help": "copyRoads copyWalls copyRoutes copyPins",
 }
@@ -231,7 +236,8 @@ def test_every_setting_the_options_change_is_named_for_its_control(game):
     assert set_in_code - known == {"quick", "arrow"} | NOT_MAGE  # (another class's toggles: not made for a mage)
     # (`guidePick`: the character's guide, set through GuidePicker.lua's GP.Set, 1.4.10 issue #1157)
     assert known - set_in_code == {"style", "seamExploredOnly", "stopsAhead", "copyRoads", "copyWalls", "copyRoutes",
-                                   "copyPins", "layerCity", "guidePick"} - set_in_code
+                                   "copyPins", "layerCity", "guidePick", *KNOBS} - set_in_code
+    assert set(KNOBS) == {str(k.key) for k in ns.Options.KNOBS.values()}  # (the knobs: set through O.SetKnob)
     # and every one of them is a real setting: in the defaults (or the two kept outside `gps`)
     defaults = set(ns.DEFAULTS.gps.keys())
     assert known - defaults == {"minimap.hide", "language", "width", "dirBg",  # (unset until the player sets them)

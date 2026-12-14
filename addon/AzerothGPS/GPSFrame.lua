@@ -22693,11 +22693,13 @@ G.GENTLE_MS, G.GENTLE_WARM_MS, G.GENTLE_WARM_SHARE = 0.5, 2, 0.1
 -- (keeping a route up, at most this share of the last frame's time: 1 ms a 16 ms frame, less on faster ones, so a high
 -- frame rate doesn't make it more ms a second; issue #316)
 G.KEEP_SHARE = 1 / 16
+G.KEEP_MS = 1 -- (keeping a route up: at most this a frame; Options > Performance's Route upkeep per frame sets both)
 function G.PumpBudget(frameMs, warming)
   local gentle = S().gentleBackground
-  local base = gentle and G.GENTLE_MS or 1
+  local base = gentle and math.min(G.GENTLE_MS, G.KEEP_MS) or G.KEEP_MS
   if not warming then return math.min(base, math.max(base / 4, frameMs * G.KEEP_SHARE)) end
-  local cap, share = gentle and G.GENTLE_WARM_MS or G.WARM_MS, gentle and G.GENTLE_WARM_SHARE or G.WARM_SHARE
+  local cap = gentle and math.min(G.GENTLE_WARM_MS, G.WARM_MS) or G.WARM_MS
+  local share = gentle and math.min(G.GENTLE_WARM_SHARE, G.WARM_SHARE) or G.WARM_SHARE
   return math.max(base, math.min(cap, frameMs * share)) -- (ms of this frame)
 end
 function G.PumpSearches()

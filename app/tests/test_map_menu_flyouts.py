@@ -47,7 +47,9 @@ texturedInteriors useClassSpells useFlights useHearthstone usePartyPortals useQu
 useWaterWalking useWorldMap volunteerRole waypointUI waypointUIPins windowButtons windowClose windowFrame windowTint
 worldGrid zoom""".split() + ["farmNodeCooldown", "farmRespawnMin", "farmLoopNodesOnly", "farmWholeLoop"] + [  # (1.4.9: Skip nodes reached in the last 10 minutes, new since)
     "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly"] + [  # (1.4.10, item 12: each kind of ride, permanent items only)
-    "mapTips"]  # (1.4.10, item 252: a tip when the map menu opens, MapTips.lua)
+    "mapTips"] + [  # (1.4.10, item 252: a tip when the map menu opens, MapTips.lua)
+    "perfPreset", "perfAuto", "perfBackgroundMs", "perfRouteMs", "perfLoadMs", "perfLinkMs", "perfWaterMs", "perfOutlineMs",
+    "perfGlideHz", "perfMinimapHz", "perfLoopAhead", "perfStillSeconds"]  # (1.4.12: Options > Performance's presets and knobs, added)
 
 
 @pytest.fixture(scope="module")

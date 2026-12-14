@@ -118,7 +118,7 @@ ns.DEFAULTS = {
     dirLocked = false,
     point = { "BOTTOM", "UIParent", "BOTTOM", 495, 191 },
     hz = 20, -- redraws per second (at most; skipped when nothing changed; Options > Performance)
-    -- performance (Options > Performance; its "Use Low-End Settings" sets these lighter)
+    -- performance (Options > Performance; its Smooth preset sets these lighter)
     arrowHz = 0, -- the direction arrow turned this many times a second (0: every frame)
     arrowEase = true, -- its big turns eased, slow, fast, slow (Arrow.lua A.EaseStep; asked 2026-11-20)
     arrowToStop = false, -- the arrow straight at the stop, not along the route (Arrow.lua A.StopAim; 1.4.7)
@@ -240,6 +240,13 @@ ns.DEFAULTS = {
     autoPauseRouting = false, -- routing paused when you're not following it (Nav.WatchFollowing; the low-end settings turn it on)
     autoPauseSeconds = 120, -- ... the time to the stop grown by this many seconds over its lowest
     stutterPause = true, -- routing cut back, then paused, when it makes the game stutter (Nav.RouteWork)
+    -- Options > Performance's preset and knobs (1.4.12, Options.lua's O.KNOBS): "smooth", "balanced" or "fast"; a knob
+    -- false follows the preset (Balanced: the code's own value), a number is the player's own (the preset says Custom)
+    perfPreset = "balanced",
+    perfAuto = false, -- background slices made smaller while frames are slow (Scheduler.lua's S.AutoScale)
+    perfBackgroundMs = false, perfRouteMs = false, perfLoadMs = false, perfLinkMs = false, perfWaterMs = false,
+    perfOutlineMs = false, perfGlideHz = false, perfMinimapHz = false, perfLoopAhead = false,
+    perfStillSeconds = false,
     stopsAhead = 3, -- stops routed and drawn on the map at a time (1 to Nav.PLAN_AHEAD); the next come in as they're reached
     avoidHostile = true, -- routes keep away from the other faction's guards (their towns)
     avoidNoGo = true, -- routes keep out of the player's own no-go areas (NoGo.lua, drawn from the map menu; 1.4.10)
@@ -1697,6 +1704,7 @@ function ns.UseProfile(name)
   if t then Merge(t, ns.DEFAULTS) end -- (options added since it was last used)
   ns.settings = t or db.settings
   ns.CharDB().profile = t and name or nil
+  if ns.Options and ns.Options.ApplyKnobs then ns.Options.ApplyKnobs() end -- (the profile's performance knobs)
   return true
 end
 -- A new profile named `name`: a copy of the options as they are now, and this character on it. False when the name
@@ -1721,6 +1729,7 @@ function ns.CopyProfile(from)
   ns.SplitDirLock(cur.gps)
   ns.RouteColorFix(cur.gps)
   Merge(cur, ns.DEFAULTS)
+  if ns.Options and ns.Options.ApplyKnobs then ns.Options.ApplyKnobs() end
   return true
 end
 -- The profile `name` gone (the player's own doing, asked first in the options). This character, on it, goes to
@@ -2966,6 +2975,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
     -- (a tutorial cut short by a /reload or a crash: the player's own settings and route back before anything reads them)
     Start("tutorial restore", ns.Tutorial and ns.Tutorial.RestoreSaved)
+    Start("performance knobs", ns.Options and ns.Options.ApplyKnobs) -- (Options > Performance's, before any work runs)
     Start("flight paths", ns.Taxi and ns.Taxi.OnLogin)
     Start("route", ns.Nav and ns.Nav.Restore)
     Start("map", ns.GPS and ns.GPS.Init)
