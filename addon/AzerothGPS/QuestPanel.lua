@@ -12,7 +12,8 @@
 -- the game's map canvas there, drawn as one layer under the game's icons and under our own HUD (the directions panel
 -- right at its top-left spot): out of sight. There it goes on the world map's scroll frame instead, over the icons and
 -- the HUD (QP.Level), clear of the game's quest log button and the window's size grip in the map's bottom-right corner
--- (QP.CORNER). With that option off, the game's own world map gets our quest areas on its canvas, following its zoom
+-- (QP.CORNER). With that option on but the GPS map kept out of it (the controller UI; never in GPS map mode since
+-- 1.4.12, QP.MapOn), the game's own world map gets our quest areas on its canvas, following its zoom
 -- and pan (QP.MapDraw, Quest areas on the map's layer toggle), their tooltip on hover and the panel on right-click
 -- there too (a canvas click handler: the right-click the panel's, not the map's step out). The panel closes with the
 -- map it was opened on (as item 243's popups).
@@ -378,10 +379,14 @@ local function GameCanvas()
   return nil, box
 end
 
--- Our quest areas go on the game's own world map now.
+-- Our quest areas go on the game's own world map now. Only in world-map mode (`useWorldMap`) with the GPS map not in it
+-- (the game's controller UI on: G.WorldMapWanted). In GPS map mode the game's map is the game's alone (1.4.12, Kooki3z,
+-- the world map in Stranglethorn: "when on GPS map mode these still are showing on the game's map, shouldn't be"):
+-- nothing of ours there, the game's own areas back, cleared at once on switching (QP.MapTick).
 function QP.MapOn()
   local g, st, wm = G(), S(), WorldMap()
   if not (g and st and wm and wm.IsShown and wm:IsShown()) or g.clone then return false end
+  if st.useWorldMap ~= true then return false end -- (GPS map mode: the game's map left alone)
   if g.WorldMapHosted and g.WorldMapHosted() then return false end -- (the GPS map in it: drawn on ours there)
   return st.layerQuests and st.layerQuestAreas and true or false
 end
