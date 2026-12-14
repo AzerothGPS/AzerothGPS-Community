@@ -129,44 +129,48 @@ def test_a_redraw_looks_only_at_the_nodes_shown(game, nodes):
 
 
 
-SLICE_INSTRUCTIONS = 40_000  # a redraw's share of making the shown ones (#1437: ~260k in one, ~17.5 ms slow client)
+REDRAW_MS = 1.5  # (a redraw's nodes on the slow client while the shown ones are made; #1437: ~14 ms, #1441's first way 5-8)
+PUMP_MS, MARGIN_MS = 4, 2
 
 
 @pytest.mark.parametrize("avail", [False, True], ids=["all", "available"])
-def test_the_shown_nodes_are_made_a_slice_a_redraw(game, nodes, avail):
+def test_the_shown_nodes_are_made_in_the_background(game, nodes, avail):
     """The shown nodes made after a pick (Available on or off): 7,300 nodes, each asked Lay.NodeShown and Lay.IsNode
     in one redraw, were ~17.5 ms of the first redraw on the slow client, twice at login (the skill read after the
-    first), the multi-stop sweep's 41 ms frame (1.4.12). Now a slice a redraw (Lay.SHOWN_BUILD_STEP), those near
-    looked at one by one meanwhile, as before: no redraw spends much making them, and each shows the same marks."""
+    first), the multi-stop sweep's 41 ms frame (1.4.12). Made a slice a redraw instead, those near were looked at one
+    by one meanwhile: thousands at the world map's zoom, 5-8 ms of its first frame. Now they're made in a background
+    job (its slices short), the map drawing none till it's done: no redraw spends much on them, then the same marks.
+
+    Slow client's instruction clock (test_frame_budget's _VM_CLOCK); the world map's reach, 2,049 yd."""
+    from test_frame_budget import VM_HOOK, VM_PER_MS, _VM_CLOCK
     lua, ns = game
-    Lay = ns.Layers
+    Lay, R = ns.Layers, ns.Router
     Lay.SetAvailableOnly(avail)
     Lay.SetNodeFilter(RARE, True)
-    lua.execute("""
-      AGPS_SHOWN_N = 0
-      local made = AGPS_NS.Layers.ShownNodes
-      AGPS_SHOWN_WAS = made
-      AGPS_NS.Layers.ShownNodes = function(...)
-        local n = 0
-        debug.sethook(function() n = n + 100 end, '', 100)
-        local a = made(...)
-        debug.sethook()
-        AGPS_SHOWN_N = AGPS_SHOWN_N + n
-        return a
-      end
-    """)
-    want = _expected(lua, ns, nodes, 300, -200, 600, {RARE}, skill=120 if avail else None)
-    used, got = [], []
+    want = _expected(lua, ns, nodes, 300, -200, 2049, {RARE}, skill=120 if avail else None)
+    assert want
+    pump = lua.eval("function(R, ms) local t = debugprofilestop() R.Pump(t + ms, debugprofilestop) "
+                    "return debugprofilestop() - t end")
+    undo = lua.eval(_VM_CLOCK)(VM_PER_MS, VM_HOOK)
+    R.WARM, R.SYNC_WALKS = True, False  # (the game's way)
+    redraws, slices, got = [], [], []
     try:
-        for _ in range(16):  # (the redraws while it's made, and after)
-            lua.execute("AGPS_SHOWN_N = 0")
-            got.append(_marks(lua, ns, 300, -200, 600))
-            used.append(int(lua.eval("AGPS_SHOWN_N")))
+        for _ in range(40):
+            lua.execute("AGPS_T = AGPS_T + 1 / 60")
+            v0 = int(lua.eval("AGPS_VM"))
+            got.append(_marks(lua, ns, 300, -200, 2049))
+            redraws.append((int(lua.eval("AGPS_VM")) - v0) / VM_PER_MS)
+            slices.append(pump(R, PUMP_MS))
+            if got[-1] and len(got) > 3:
+                break
     finally:
-        lua.execute("AGPS_NS.Layers.ShownNodes = AGPS_SHOWN_WAS")
+        undo()
+        R.WARM, R.SYNC_WALKS = False, True
         Lay.SetNodeFilter(None, False)
         Lay.SetAvailableOnly(False)
-    print(f"each redraw's making of the shown nodes: {used} Lua instructions (cap {SLICE_INSTRUCTIONS})")
-    assert all(g == want for g in got)
-    assert used[-1] < 1_000  # (made whole: kept)
-    assert max(used) < SLICE_INSTRUCTIONS
+    print(f"{len(got)} redraws, the most of one {max(redraws):.2f} ms (cap {REDRAW_MS}); "
+          f"longest slice {max(slices):.1f} ms (cap {PUMP_MS + MARGIN_MS})")
+    assert got[-1] == want  # (made: the same marks)
+    assert all(g in ([], want) for g in got)  # (none drawn till then)
+    assert max(redraws) < REDRAW_MS
+    assert max(slices) < PUMP_MS + MARGIN_MS

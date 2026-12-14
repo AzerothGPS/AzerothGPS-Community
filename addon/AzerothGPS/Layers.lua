@@ -2239,10 +2239,12 @@ end
 -- a controller on the slow client (1.4.12 perf sweep).
 -- (a list of at most SHOWN_SCAN_MAX: its near ones looked for along it, Lay.Marks; past that by the grid, NodesNear)
 Lay.SHOWN_SCAN_MAX = 1500
--- (made a slice of this many nodes a redraw, nil returned till it's whole: the caller looks at those near one by one
--- meanwhile, as before. Made in one go, Kooki3z's 7,300 were ~17.5 ms of the first redraw on the slow client, twice at
--- login (the skill read after the first), the multi-stop sweep's 41 ms frame; 1.4.12. 0: in one go)
-Lay.SHOWN_BUILD_STEP = 600
+-- (made in a background job, the clock looked at every this many nodes, nil returned till it's whole: the map draws no
+-- herbs or ore meanwhile, a few frames, then redraws with them. Made in one go, Kooki3z's 7,300 were ~17.5 ms of the
+-- first redraw on the slow client, twice at login (the skill read after the first), the multi-stop sweep's 41 ms
+-- frame; made a slice a redraw with those near looked at one by one meanwhile, thousands at the world map's zoom, still
+-- 5-8 ms of the world map's first frame and the Shopping List's; 1.4.12. 0: in one go)
+Lay.SHOWN_BUILD_STEP = 64
 do
   local shownMemo = setmetatable({}, { __mode = "k" }) -- [list] = { out, and what it was made for }
   function Lay.ShownNodes(list, st, kinds, filter)
@@ -2260,21 +2262,99 @@ do
       shownMemo[list] = m
     end
     if m.whole then return m.out end
-    local out = m.out
-    local step = Lay.SHOWN_BUILD_STEP
-    local stop = (step and step > 0) and math.min(n, m.at + step) or n
-    for i = m.at + 1, stop do
-      local d = list[i]
-      if Lay.NodeShown(d[3], d[4], st, kinds, filter) and Lay.IsNode(d) then out[#out + 1] = d end
+    local function build(pause)
+      local out, R = m.out, ns.Router
+      for i = m.at + 1, n do
+        if m.whole then return end -- (made meanwhile by a caller out of a job)
+        local d = list[i]
+        if Lay.NodeShown(d[3], d[4], st, kinds, filter) and Lay.IsNode(d) then out[#out + 1] = d end
+        m.at = i
+        if pause and i % pause == 0 and R.SliceOver() and ns.CanYield() then coroutine.yield() end
+      end
+      if m.whole then return end -- (made meanwhile by a caller out of a job)
+      if #out == n then m.out = list end -- (every one: the list itself, its grid kept, NodesNear)
+      m.whole = true
     end
-    m.at = stop
-    if stop < n then return nil end -- (the rest on the next redraws)
-    if #out == n then m.out = list end -- (every one: the list itself, its grid kept, NodesNear)
-    m.whole = true
+    local step, R = Lay.SHOWN_BUILD_STEP, ns.Router
+    if step and step > 0 and R and R.Background and R.WARM and not R.SYNC_WALKS and R.SliceOver and ns.CanYield
+        and not ns.CanYield() then
+      if not m.queued then -- (its own key: a job for an older pick runs on to its own memo, unused)
+        m.queued = R.Background("shownnodes:" .. tostring(m), function() build(step) return true end) or nil
+      end
+      return nil -- (the map's redraw when it's done: a job done redraws it)
+    end
+    build(nil)
     return m.out
   end
 end
 
+-- The city locations' marks of `cont` (and level `level`): each its put()'s arguments in Lay.Marks. Kept till
+-- Lay.version, the faction or the saved data change: worked out each redraw, a continent's places (their heights,
+-- names and icons looked up, each against the guards' saved ones) were ~8 ms of the world map's first redraw on the
+-- slow client (1.4.12 sweep). `later` (the map's redraws): not kept yet, worked out in a background job of the
+-- Router's, pausing in its slices, and the map drawn again once it's in; the last ones (that continent's) or none
+-- meanwhile. Worked out in the frame, the first redraw of the Shopping List and multi-stop routes had ~4.6 ms of it
+do
+  local memo
+  local NONE = {}
+  Lay.CITY_BREATHE = 32 -- (places looked at between pauses, worked out in the background)
+  local function Build(cont, level, faction, pause)
+    local version, db = Lay.version, ns.db
+    local out = {}
+    -- (and those down in its underground cities, saved on their levels, drawn here too)
+    local saved = {}
+    for lc, list in pairs(Lay.CityDB()) do
+      if lc == cont or (lc == level and Geo.Base(lc) == cont) then
+        for _, c in ipairs(list) do
+          if not Lay.InHiddenCity(lc, c[1], c[2]) then -- (one in the other faction's city: not for this character)
+            out[#out + 1] = { c[1], c[2], c[4] or Lay.CITY_DEFAULT_ICON, c[3], L["City location (a guard pointed it out)"],
+              16, nil, nil, nil, nil, nil, lc, Lay.PlaceZ(lc, c[1], c[2], c[3]), true }
+            saved[#saved + 1] = c
+            if pause then pause(#out) end
+          end
+        end
+      end
+    end
+    -- a city's other places, once a guard there has been talked to (not a stop until a
+    -- guard is asked for it)
+    local places = Lay.RevealedPlaces(cont)
+    -- (and the towns' banks: no guard there to ask, so always, with the layer; Lay.TownBanks)
+    for _, b in ipairs(Lay.TownBanks(cont)) do places[#places + 1] = b end
+    for i, p in ipairs(places) do
+      if pause then pause(i) end
+      local dup = p.cont ~= cont and p.cont ~= level -- (down in a city, the player elsewhere)
+      for _, c in ipairs(saved) do
+        if c[3] == p[3] or (c[1] - p[1]) ^ 2 + (c[2] - p[2]) ^ 2 <= Lay.CITY_SAME_YD ^ 2 then dup = true break end
+      end
+      if not dup then
+        out[#out + 1] = { p[1], p[2], Lay.CityIcon(p[3]) or Lay.CITY_DEFAULT_ICON, Lay.PlaceLabel(p[3]), L["City location"],
+          16, nil, nil, nil, nil, true, p.cont, p.z, true }
+      end
+    end
+    memo = { cont = cont, level = level, version = version, faction = faction, db = db, out = out }
+    return out
+  end
+  function Lay.CityMarks(cont, level, later)
+    local faction = ns.Nav and ns.Nav.Faction and ns.Nav.Faction()
+    local m = memo
+    if m and m.cont == cont and m.level == level and m.version == Lay.version and m.faction == faction
+        and m.db == ns.db then
+      return m.out
+    end
+    local R = ns.Router
+    -- (only with the map's pump running the Router's jobs, GPSFrame's G.pumpFrame)
+    if later and R and R.Background and not R.SYNC_WALKS and ns.GPS and ns.GPS.pumpFrame then
+      R.Background("citymarks:" .. tostring(cont) .. ":" .. tostring(level), function()
+        Build(cont, level, faction, R.Breathe and function(i) R.Breathe(i, Lay.CITY_BREATHE) end)
+        return true
+      end, function()
+        if ns.GPS and ns.GPS.Redraw then ns.GPS.Redraw() end
+      end, nil, true)
+      return (m and m.cont == cont and m.out) or NONE
+    end
+    return Build(cont, level, faction)
+  end
+end
 function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   local st = ns.settings.gps
   shown = shown or {}
@@ -2314,34 +2394,8 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   if questsOnly then return out end
   -- (city locations on the terrain view only, not on the world map styles)
   if st.layerCity and shown.city ~= false and not (ns.GPS and ns.GPS.IsMapStyle and ns.GPS.IsMapStyle(ns.GPS.Style and ns.GPS.Style() or st.style)) then
-    -- (and those down in its underground cities, saved on their levels, drawn here too)
-    local saved = {}
-    for lc, list in pairs(Lay.CityDB()) do
-      if lc == cont or (lc == level and Geo.Base(lc) == cont) then
-        for _, c in ipairs(list) do
-          if not Lay.InHiddenCity(lc, c[1], c[2]) then -- (one in the other faction's city: not for this character)
-            put(c[1], c[2], c[4] or Lay.CITY_DEFAULT_ICON, c[3], L["City location (a guard pointed it out)"], 16,
-              nil, nil, nil, nil, nil, lc, Lay.PlaceZ(lc, c[1], c[2], c[3]), true)
-            saved[#saved + 1] = c
-          end
-        end
-      end
-    end
-    -- a city's other places, once a guard there has been talked to (not a stop until a
-    -- guard is asked for it)
-    local places = Lay.RevealedPlaces(cont)
-    -- (and the towns' banks: no guard there to ask, so always, with the layer; Lay.TownBanks)
-    for _, b in ipairs(Lay.TownBanks(cont)) do places[#places + 1] = b end
-    for _, p in ipairs(places) do
-      local dup = p.cont ~= cont and p.cont ~= level -- (down in a city, the player elsewhere)
-      for _, c in ipairs(saved) do
-        if c[3] == p[3] or (c[1] - p[1]) ^ 2 + (c[2] - p[2]) ^ 2 <= Lay.CITY_SAME_YD ^ 2 then dup = true break end
-      end
-      if not dup then
-        put(p[1], p[2], Lay.CityIcon(p[3]) or Lay.CITY_DEFAULT_ICON, Lay.PlaceLabel(p[3]), L["City location"], 16, nil, nil,
-          nil, nil, true, p.cont, p.z, true)
-      end
-    end
+    local unpackArgs = unpack or table.unpack
+    for _, a in ipairs(Lay.CityMarks(cont, level, true)) do put(unpackArgs(a, 1, 14)) end
   end
   -- (1.4.11, item 273: the mailboxes, Map Layers' Mailboxes; each at its height, its floor where floors lie over each
   -- other, and a stop made from it at that floor)
@@ -2369,14 +2423,11 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
     local src = db and db[cont]
     if loopKeys and src then src = Lay.LoopNodes(src, cont, loopKeys) end
     -- (those shown only, Lay.ShownNodes; then only those near: Lay.NodesNear, or along a short list. Not made whole
-    -- yet (a slice a redraw): those near, each looked at, as before)
+    -- yet (in a background job): none drawn, the map redrawn with them when it's done)
     local shownNodes = src and Lay.ShownNodes(src, st, kinds, filter)
     local nearNodes
-    if src and not shownNodes then -- (not made whole yet: those near by the grid, each looked at, as before)
+    if src and not shownNodes then -- (being made in the background, Lay.ShownNodes: none drawn till then)
       nearNodes = {}
-      for _, n in ipairs(Lay.NodesNear(src, cx, cy, reach)) do
-        if Lay.NodeShown(n[3], n[4], st, kinds, filter) and Lay.IsNode(n) then nearNodes[#nearNodes + 1] = n end
-      end
     elseif shownNodes and shownNodes ~= src and #shownNodes <= Lay.SHOWN_SCAN_MAX then
       nearNodes = {}
       for _, n in ipairs(shownNodes) do
@@ -3787,6 +3838,7 @@ function Lay.AddCityPoi(cont, x, y, name, icon)
     if c[3] == name and (c[1] - x) ^ 2 + (c[2] - y) ^ 2 <= Lay.CITY_SAME_YD ^ 2 then
       if c[1] ~= x or c[2] ~= y or c[4] ~= icon then
         c[1], c[2], c[4] = x, y, icon
+        Lay.version = Lay.version + 1 -- (its mark moved: Lay.CityMarks)
         if ns.MarkUnsaved then ns.MarkUnsaved(("city:%s:%s"):format(tostring(cont), name), "add") end
       end
       return c

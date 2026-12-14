@@ -227,6 +227,9 @@ function MX.BuildProfile(part)
     local seg = cum[i + 1] - cum[i]
     if za and zb then
       Add(cum[i], MX.Snap(part.cont, pts[2 * i - 1], pts[2 * i], za))
+      -- (a world grid's route, every point's height its own: paused as below too; never pausing here, a long walk's
+      -- profile was 3.4 ms of one world map redraw with about 1 ms of its slice left)
+      if MX.sliceUntil and debugprofilestop() > MX.sliceUntil and ns.CanYield and ns.CanYield() then coroutine.yield() end
     elseif MX.RIDE_KINDS[kinds[i]] then
       Add(cum[i], za or last)
     else
