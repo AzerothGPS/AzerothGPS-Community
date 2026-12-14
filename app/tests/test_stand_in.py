@@ -16,9 +16,12 @@ import pytest
 pytest.importorskip("lupa.lua51")
 
 from azerothgps import undergroundsweep as U  # noqa: E402
+from test_frame_budget import VM_HOOK, _VM_CLOCK  # noqa: E402
 
 SANDS = (-8063.0, -3567.0)  # (Tanaris, the sands south of Gadgetzan: Kooki3z's spot, about map 48, 53)
 ULDUM = (-9650.0, -2783.3)  # (Uldum's entrance)
+RIDE_VM_PER_MS = 200000  # (instructions a millisecond: a desktop PC's, Lua 5.1's rate on the dev PC by its clock;
+# the slow client's 18000, test_frame_budget's VM_PER_MS, is too slow for these rides' budgets)
 SLICE_MS, TICK_S, STEP_YD = 15, 0.5, 7  # (a mounted player's half second, and the background's share of it)
 # (the route shown meanwhile: the line, or since 1.4.3 the quick sketch over the map tiles' ways, Router.GridWaiting,
 # a little longer than the line where the tiles' ways bend; never a road's way round)
@@ -39,7 +42,11 @@ def _ride(lua, ns, start, stop, ticks=40, cont=1, step=STEP_YD, faction="Allianc
     does, the route worked out again when a search lands (Nav.SearchDone): [(tick, route yards, pending, straight yards
     left)]; route yards None while there's no route (no way)."""
     R, N = ns.Router, ns.Nav
-    now = lua.eval("function() return os.clock() * 1000 end")
+    # (the background's share of a tick on the instruction clock (test_frame_budget's _VM_CLOCK, RIDE_VM_PER_MS
+    # instructions a millisecond), not the CPU's: os.clock's let a slower or busier CPU get less of a search done a
+    # tick, and the route was searched again, 110k nodes in 4 searches for 41k in 2, test_no_spell_settle, #1010)
+    undo = lua.eval(_VM_CLOCK)(RIDE_VM_PER_MS, VM_HOOK)
+    now = lua.eval("function() return debugprofilestop() end")
     lua.execute(f"UnitFactionGroup = function() return '{faction}' end")
     ns.CharDB().faction = faction
     ns.settings.gps.roadTolerance = 0
@@ -86,6 +93,7 @@ def _ride(lua, ns, start, stop, ticks=40, cont=1, step=STEP_YD, faction="Allianc
     finally:
         while R.HasWork():
             R.Pump(now() + 50, now)
+        undo()
         R.SYNC_WALKS = True
         ns.settings.gps.worldGrid = grid_was
         N.Clear()
