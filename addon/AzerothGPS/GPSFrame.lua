@@ -14747,8 +14747,8 @@ function G.Update()
     -- (a stand-in for good, Nav.StandInGivenUp: no faded line, the directions say "No way found yet")
     local givenUp = ns.Nav.StandInGivenUp and ns.Nav.StandInGivenUp()
     -- (the level shown: the player's, or a city's opened from its icon; the route's stretches
-    -- on another level (down in a city while up top, or back up) are drawn faint and dotted,
-    -- not as if across what's shown)
+    -- on another level (down in a city while up top, or back up) are drawn solid and faded,
+    -- as the other side of an entrance, InsideFade's ALPHA)
     local shown = inst or (here and ns.Nav.PlayerLevel(cont) or viewCont)
     if free and free.interior then
       for lc, l in pairs(ns.CityLevels or {}) do
@@ -14762,7 +14762,7 @@ function G.Update()
     -- (a new route still being checked for a shorter way: faded until it has settled, Nav.Checking; asked 2026-10-08.
     -- And world routing's stand-in till its searches land, Nav.StandIn)
     G.routeFade = G.SketchLook(route, GetTime())
-    -- One stretch of the route on the screen, in its look: faint and dotted on another level, else solid or dotted.
+    -- One stretch of the route on the screen, in its look (solid or dotted): faded on another level.
     -- (`swim`: { t0, total }, a swim (Nav.SwimSpans): wavy, solid; t0 the share of `total` screen units of the whole
     -- swim before (ax, ay))
     G.waveLeft = G.SWIM_WAVE_MAX
@@ -14778,10 +14778,15 @@ function G.Update()
       local under = partCont and partCont ~= shown and ns.CityLevels and ns.CityLevels[partCont]
       if under and not under.instance and not ns.CityLevels[shown] then
         -- (down in an underground city while the player is up top: not drawn over the land above)
-      elseif partCont and partCont ~= shown and (ns.CityLevels and (ns.CityLevels[partCont] or ns.CityLevels[shown])) then
-        AddSeg(ax, ay, bx, by, col, math.max(2, width - 2), 0.45 * G.routeFade, true, true) -- (another level)
       else
-        local fa = G.routeFade * floorA -- (faded by its floor, G.FloorFade)
+        -- (1.4.12, Kooki3z: another level's stretches solid in their own look, not thin and dotted; faded as the other
+        -- side of an entrance, InsideFade's ALPHA, so outside while inside and inside while outside look alike)
+        local la = floorA
+        if partCont and partCont ~= shown and (ns.CityLevels and (ns.CityLevels[partCont] or ns.CityLevels[shown])) then
+          local oa = ns.InsideFade and ns.InsideFade.ALPHA or 0.5
+          if oa < la then la = oa end
+        end
+        local fa = G.routeFade * la -- (faded by its floor, G.FloorFade)
         if look and look.glow then AddSeg(ax, ay, bx, by, col, width * 2.6 + 2, 0.3 * fa, true, nil, legTop and legTop - 1) end -- (under it)
         local cx1, cy1, cx2, cy2, t0
         if swim or jump then cx1, cy1, cx2, cy2, t0 = G.ClipSeg(ax, ay, bx, by, swimBound) end
@@ -14790,7 +14795,7 @@ function G.Update()
         if jump and cx1 then -- (a jump: a solid coil, full strength; Kooki3z 2026-11-23)
           G.AddJumpSeg(cx1, cy1, cx2, cy2, jump[1], jump[2], col)
           G.CoilLines(cx1, cy1, cx2, cy2, G.JUMP_COIL_R + width * 0.25, G.JUMP_COIL_PX + width,
-            function(x1, y1, x2, y2) AddSeg(x1, y1, x2, y2, col, math.max(2, width - 1), floorA, true, nil, legTop) end)
+            function(x1, y1, x2, y2) AddSeg(x1, y1, x2, y2, col, math.max(2, width - 1), la, true, nil, legTop) end)
         elseif jump then
           -- (nowhere on the map)
         elseif swim and cx1 then
