@@ -87,6 +87,15 @@ STATION_SAME_YD = 4.0  # (craftstations.MERGE_YD)
 # (the rule above, WAITING_INFO: a new NPC is held till its info has come in, approved or not; off only in tests that
 # take every new NPC's info as come in)
 NEW_NPCS_WAIT_FOR_INFO = True
+# A failed check (mark_failed_checks, route_problem) holds the NPC's spots this near it too: a find's key is its
+# averaged spot rounded, and the next days' sightings average a few dozen yards off, past volunteers.CLUSTER_YD, into a
+# new key with no mark (2026-12-13: Kobold Vermin shipped again 92 yd from its mark, a second Archmage Tervosh stop 385
+# yd from his). Listed till Kooki3z approves one; never copied onto the new key, so a mark doesn't creep across a zone.
+FAILED_NEAR_YD = 500.0
+# Hostile mobs test_shipped_npcs forbids in Data/Npcs.lua (their reporters' reaction was friendly, or missing): never
+# shipped as friendly NPCs, by id or by name, approved or not (2026-12-13).
+NEVER_FRIENDLY = {6: "Kobold Vermin", 448: "Hogger"}
+NEVER_FRIENDLY_WHY = "test_shipped_npcs: {} is a hostile mob, never a friendly NPC"
 
 # ---- names ---------------------------------------------------------------------------------------------------------
 
@@ -294,6 +303,9 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
     if key0[0] == "npc":
         if sub == "guard":
             return dict(d, cat="listed", why=["guard (FOREVER_GUARDS are hand-made circles)"])
+        hostile = NEVER_FRIENDLY.get(row["id"]) or next((n for n in NEVER_FRIENDLY.values() if n == row["name"]), None)
+        if hostile:
+            return dict(d, cat="listed", why=[NEVER_FRIENDLY_WHY.format(hostile)])
         if camp_npc(row["id"], row["name"] or "", row.get("title") or ""):
             # (npcs.py leaves a player's camp NPC out of Data/Npcs.lua from every source: the Reagent Bot, a minion)
             return dict(d, cat="listed", why=["a camp NPC players put down (npcs.camp_npc)"])
@@ -654,6 +666,21 @@ def mark_failed_checks(state_dir: Path, keys_why: dict[str, str]) -> list[str]:
     return missing
 
 
+def failed_nearby(finds: dict, key: str, ident: list, cont, x, y) -> str | None:
+    """A failed check on another, unapproved find of this NPC within FAILED_NEAR_YD of (x, y): its why, else None."""
+    if not ident or ident[0] != "npc" or x is None:
+        return None
+    best, bd = None, math.inf
+    for k, e in finds.items():
+        if k == key or not e.get("failed_check") or e.get("approved") or e.get("ident") != ident \
+                or e.get("cont") != cont or e.get("x") is None:
+            continue
+        dist = math.hypot(e["x"] - x, e["y"] - y)
+        if dist <= FAILED_NEAR_YD and dist < bd:
+            best, bd = e["failed_check"], dist
+    return best
+
+
 def write_roam(addon: Path) -> bool:
     """Data/NpcRoam.lua for the NPCs Data/Npcs.lua now ships (npc_roam.lua_text, `agps npc-roam --write`); whether it
     changed. Data/VendorItems.lua needs the dump (`agps vendors --write`), not here."""
@@ -813,6 +840,10 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             # (a spot the shipped data's route tests can't walk to: listed till a better sighting moves it; set by
             # mark_failed_checks, 2026-12-05's first roll-in, or by route_problem below)
             d = dict(d0, cat="listed", why=[e["failed_check"]])
+        elif d["cat"] == "ship_npc" and not e.get("approved") and \
+                (near := failed_nearby(state.finds, key, d0["ident"], d0["cont"], row["x"], row["y"])):
+            # (a spot drifted off a marked one of the same NPC: FAILED_NEAR_YD; not marked itself)
+            d = dict(d0, cat="listed", why=[f"near a failed spot: {near}"])
         elif d["cat"] == "ship_npc" and not e.get("approved") and not dry_run and not spot_in_doc(doc, d):
             # (a new spot the walk grids can't take a player to: the world-coverage test would fail on it,
             # PR #1154; marked, so later runs list it without walking it again)
