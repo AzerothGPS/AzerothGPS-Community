@@ -4754,7 +4754,7 @@ N.TRACK_LEFT_YD = 16 -- (asked 2026-11-15: in a capital, no road of the floor fo
 N.TRACK_JOINED_YD = 12
 local track -- { level, z, at, look, x, y }
 local raisedTrack -- (N.TrackRaisedZ's: { level, z, at, edge })
-local trackLook = { at = -math.huge } -- (a building's: when it was last looked for, the player not in one)
+local trackLook = { at = -math.huge } -- (a building's or a city level's: when last looked for, no floor found)
 -- (asked 2026-10-06, Brill's inn: the same in the buildings with insides, Data/Indoors.lua (ns.Indoors), on the
 -- continent: entered by a door, on its ground floor, followed up its stairs. Looked for only near one of them, by a
 -- grid of BUILDING_CELL yards made the first time per level: not every building on the continent each status update)
@@ -5619,7 +5619,12 @@ function N.TrackCityZ(level, px, py)
     track.at = now
     return track.z
   end
-  if building and not same and now >= trackLook.at
+  -- (and down in a city's level the same: Undercity, its floor not clear where the player stands (the roads near on
+  -- several floors), was looked for again on every look of the arrow's and the map's, a few a second, standing still.
+  -- Its roads' heights near (Router.HeightsNear) over Undercity's stacked roads, 26 ms and 4.4 MB on the slow client's
+  -- clock each time: Kooki3z's StutterAlert, 2026-12-13, 1.4.11, with the map expanded in Undercity, a 35-100 ms frame
+  -- every 5 s and the garbage collector's 50-215 MB sweeps. Item 1412-stutter)
+  if (building or (l and not l.instance)) and not same and now >= trackLook.at
       and now - trackLook.at < (px == trackLook.x and py == trackLook.y and N.TRACK_STILL_EVERY or N.TRACK_EVERY) then
     return nil
   end
