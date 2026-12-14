@@ -2125,6 +2125,7 @@ local InBand = HB.InBand
 -- (CG.track.set) within the yards moved, then those in the band; one left: its height. `navZ`: the floor Nav followed
 -- along the roads (the pick among several when one is near it). Nil when it can't tell.
 CG.TRACK_EVERY = 0.2 -- seconds
+CG.TRACK_STILL_EVERY = 2 -- (standing still on the very spot: its floors kept this long; Nav's own is the same)
 CG.ROAD_ON_YD, CG.ROAD_OVER_GRID_Z = 2, 2 -- (Nav's hook: on a road this near, the grid's floor this far off it and no road there)
 CG.TRACK_JUMP_YD = 40 -- moved this far: from scratch
 CG.TRACK_REACH = 1.5 -- the grid's way from the last surfaces may be this many times the yards moved (and two cells)
@@ -2296,6 +2297,20 @@ function CG.TrackFloor(level, px, py, navZ)
   end
   local now = GetTime()
   if t and t.name == name and t.x == px and t.y == py and now - t.at < CG.TRACK_EVERY then return t.z end
+  -- (standing still on the very spot: the same floors, kept TRACK_STILL_EVERY, as Nav's own (N.TRACK_STILL_EVERY); a
+  -- fall, a swim or a planned drop's landing since looks again at once. In Undercity with the floor not clear, this walk
+  -- and the band after it ran on every look of the arrow's and the map's, standing still: about 1 ms and 230 KB each on
+  -- the slow client's clock, a few times a second, the garbage collector's sweeps after. Item 1412-stutter)
+  if t and t.name == name and t.level == level and t.x == px and t.y == py and now >= t.at
+      and now - (t.look or t.at) < CG.TRACK_STILL_EVERY then
+    local N0 = ns.Nav
+    local swim = N0 and N0.Swimming and N0.Swimming() or false
+    if (t.swam or false) == swim and not (N0 and N0.FellSince and N0.FellSince(t.at))
+        and not (N0 and N0.LandedZ and N0.LandedZ(level, px, py)) then
+      t.at = now
+      return t.z
+    end
+  end
   c = c or CG.CityNow(name)
   if not c then return nil end -- (its grid being read in the background: the Router's floor meanwhile)
   fx, fy, zoff = fx or px, fy or py, zoff or 0
@@ -2511,7 +2526,8 @@ function CG.TrackFloor(level, px, py, navZ)
       if dz <= CG.FLOOR_Z and (not best or dz < best) then best, pick = dz, Z(c, s) end
     end
   end
-  CG.track = { name = name, level = level, x = px, y = py, at = now, set = set, roots = roots, held = held, n = n, z = z,
+  CG.track = { name = name, level = level, x = px, y = py, at = now, look = now, set = set, roots = roots, held = held,
+    n = n, z = z,
     pick = pick, band = band, swam = swim, readings = #HB.readings, c = c.building and c or nil,
     place = c.building and c.place or nil, zoff = zoff }
   return z

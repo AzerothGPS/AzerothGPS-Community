@@ -5275,18 +5275,28 @@ function R.HeightsNear(cont, x, y, r)
     return nil
   end
   local idx = SegIndex(g)
-  local out, seen, r2 = {}, {}, r * r
-  local bx, by, reach = math.floor(x / SEG_BUCKET), math.floor(y / SEG_BUCKET), math.ceil(r / SEG_BUCKET)
-  for kx = bx - reach, bx + reach do
-    for ky = by - reach, by + reach do
+  local out, r2 = {}, r * r
+  -- (only the buckets the circle reaches, each stretch looked at in the first of them it lies in (a stretch over two
+  -- buckets is in both), and one plainly out of reach left before its distance: in Undercity, its roads stacked floor
+  -- over floor, the 3 x 3 buckets round the player were 3,348 stretches, a `seen` table of them each look, 26 ms and 4.4
+  -- MB on the slow client's clock, a few times a second standing still with the floor unknown. Item 1412-stutter)
+  local x0, y0, x1, y1 = x - r, y - r, x + r, y + r
+  local kx0, ky0 = math.floor(x0 / SEG_BUCKET), math.floor(y0 / SEG_BUCKET)
+  local kx1, ky1 = math.floor(x1 / SEG_BUCKET), math.floor(y1 / SEG_BUCKET)
+  local floor, B = math.floor, SEG_BUCKET
+  for kx = kx0, kx1 do
+    for ky = ky0, ky1 do
       local b = idx[Key(kx, ky)]
       for j = 1, b and #b - 2 or 0, 3 do
         local ei, i, along = b[j], b[j + 1], b[j + 2]
-        local sk = ei * 100000 + i
-        if not seen[sk] then -- (a stretch over two buckets is in both)
-          seen[sk] = true
-          local e = g.e[ei]
-          local ax, ay, cx, cy = e[i], e[i + 1], e[i + 2], e[i + 3]
+        local e = g.e[ei]
+        local ax, ay, cx, cy = e[i], e[i + 1], e[i + 2], e[i + 3]
+        local lx, hx, ly, hy = ax, cx, ay, cy
+        if lx > hx then lx, hx = hx, lx end
+        if ly > hy then ly, hy = hy, ly end
+        local fx, fy = floor(lx / B), floor(ly / B)
+        if hx >= x0 and lx <= x1 and hy >= y0 and ly <= y1
+            and kx == (fx > kx0 and fx or kx0) and ky == (fy > ky0 and fy or ky0) then
           local d2, t = SegDist2(x, y, ax, ay, cx, cy)
           if d2 <= r2 then
             local at = along + Dist(ax, ay, cx, cy) * t
