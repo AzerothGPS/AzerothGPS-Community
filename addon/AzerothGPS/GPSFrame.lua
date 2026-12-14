@@ -13205,9 +13205,21 @@ function G.GlideSame(l, s, half, rot)
   return l and l.s == s and l.half == half and math.abs(l.rot - rot) < G.STILL_ROT
 end
 -- Layer `layer`, laid round world spot (x, y), slid onto the view round (cx, cy) at scale `s` turned `rot`.
+-- (already there, within GLIDE_SAME_UNITS of a UI unit: not set again. Standing still, or walking with the map held
+-- still, every frame set the same point on each layer, and the game lays out a layer's every texture and line again
+-- when its point is set; 1.4.12 frame cost. Its point read back, not remembered: a redraw sets it elsewhere too)
+G.GLIDE_SAME_UNITS = 0.01
 function G.GlideLayer(layer, cx, cy, x, y, s, rot)
   local dx, dy = Geo.ScreenOffset(cx, cy, x, y)
-  layer:SetPoint("CENTER", canvas, "CENTER", Geo.Rotate(dx * s, dy * s, rot))
+  local ox, oy = Geo.Rotate(dx * s, dy * s, rot)
+  if layer.GetNumPoints and layer:GetNumPoints() == 1 then
+    local p, rel, rp, gx, gy = layer:GetPoint(1)
+    local e = G.GLIDE_SAME_UNITS
+    if p == "CENTER" and rel == canvas and rp == "CENTER" and gx and math.abs(gx - ox) < e and math.abs(gy - oy) < e then
+      return
+    end
+  end
+  layer:SetPoint("CENTER", canvas, "CENTER", ox, oy)
 end
 function G.Timed(name, fn) return ns.Timed and ns.Timed(name, fn) or fn end -- (ns.Timed: Core.lua)
 -- (the center map turning: CENTER_TURN_HZ, whatever its size, so a turn is smoother: Kooki3z 2026-12-01, "the turning
