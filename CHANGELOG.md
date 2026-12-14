@@ -19,6 +19,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Shopping List: auto buy buys a whole bundle when you need less than one (reagents sold in 20s).
 - Shopping List: Route to Vendors stays in the town you're in; items only sold elsewhere get a red note, and clicking it routes there.
 
+### Changed
+
+- Route parts on another level (outside while you're underground or in a city level, or the other way round) are drawn solid and faded instead of thin and dotted.
+
 ## 1.4.11
 
 This one brings new files, so restart the game fully after updating instead of just doing a /reload.
