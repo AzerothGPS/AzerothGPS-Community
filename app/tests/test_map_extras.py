@@ -981,10 +981,7 @@ def test_the_floor_picker_never_decodes_a_world_grid_tile_in_the_frame():
     lua.execute(f"AGPS_NS.Geo.override = {{ x = {x}, y = {y}, cont = 0, facing = 0, indoors = true }}")
     lua.execute("""
       AGPS_FRAME = function(dt)
-        for _, w in ipairs(AGPS_WIDGETS) do
-          local f = w._scripts.OnUpdate
-          if f and w._shown then f(w, dt) end
-        end
+        AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
       end""")
     frame = lua.eval("AGPS_FRAME")
     fps, walk = 30, 7.0

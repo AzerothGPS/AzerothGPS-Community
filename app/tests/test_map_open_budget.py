@@ -65,11 +65,7 @@ FRAMES = """
   C_Timer.After = function(d, fn) AGPS_TIMERS[#AGPS_TIMERS + 1] = { AGPS_T + (d or 0), fn } end
   AGPS_FRAME = function(dt)
     AGPS_T = AGPS_T + dt
-    for i = 1, #AGPS_WIDGETS do
-      local w = AGPS_WIDGETS[i]
-      local f = w._scripts.OnUpdate
-      if f and w._shown then f(w, dt) end
-    end
+    AGPS_RUN_ONUPDATES(dt) -- (the widgets with an OnUpdate, wowmock.lua)
     local due, keep = {}, {}
     for _, e in ipairs(AGPS_TIMERS) do if e[1] <= AGPS_T then due[#due + 1] = e else keep[#keep + 1] = e end end
     AGPS_TIMERS = keep
