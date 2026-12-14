@@ -1318,8 +1318,13 @@ ns.SAVED_LIMIT = 262143
 ns.SAVED_NOTICES = { 0.25, 0.5, 0.8 }
 ns.SAVED_IMPORT_SHARE = 0.6
 local PACKED_UNDER = { tracks = true, trips = true, roads = true, tracksShipped = true }
-function ns.SavedValues(...)
+-- (`pause`, SavedCount's: called every SAVED_COUNT_PACE entries, a background job's pause. A table changed meanwhile, the
+-- key it was at gone, is walked again from its start: the values seen once are counted once, so the count is the same)
+ns.SAVED_COUNT_PACE = 256
+ns.SAVED_COUNT_AGAIN = 8
+local function CountSaved(roots, pause)
   local seen, n, visited = {}, 0, {}
+  local steps = 0
   local function add(v)
     local t = type(v)
     if (t == "string" or (t == "number" and v == v)) and not seen[v] then
@@ -1330,26 +1335,51 @@ function ns.SavedValues(...)
   local function walk(t, packed)
     if visited[t] then return end
     visited[t] = true
-    for k, v in pairs(t) do
+    local k, v = next(t)
+    local again = 0
+    while k ~= nil do
       add(k)
       if type(v) ~= "table" then
         add(v)
       elseif packed and (k == "pts" or k == "zs") then
-        n = n + 1 -- (one string when saved)
+        if not seen[v] then
+          seen[v] = true
+          n = n + 1 -- (one string when saved)
+        end
       else
         walk(v, packed or PACKED_UNDER[k] == true)
       end
+      if pause then
+        steps = steps + 1
+        if steps >= ns.SAVED_COUNT_PACE then
+          steps = 0
+          pause()
+        end
+        if t[k] == nil then -- (gone meanwhile: this table from its start again; past SAVED_COUNT_AGAIN, left as counted)
+          again = again + 1
+          if again > ns.SAVED_COUNT_AGAIN then return end
+          k = nil
+        end
+      end
+      k, v = next(t, k)
     end
   end
-  for i = 1, select("#", ...) do
-    local t = select(i, ...)
+  for _, t in ipairs(roots) do
     if type(t) == "table" then walk(t, false) end
   end
   return n
 end
+function ns.SavedValues(...)
+  return CountSaved({ ... })
+end
+-- (t's count with `pause()` every SAVED_COUNT_PACE entries: a background job's, ns.SavedNoticeLater)
+function ns.SavedValuesPaced(t, pause)
+  return CountSaved({ t }, pause)
+end
 -- At login: how full the saved file is, said from SAVED_NOTICES' first share up (never deleting anything). The share.
-function ns.SavedNotice()
-  local share = ns.SavedValues(AzerothGPSDB) / ns.SAVED_LIMIT
+-- (`count`: the values counted already, ns.SavedNoticeLater's)
+function ns.SavedNotice(count)
+  local share = (count or ns.SavedValues(AzerothGPSDB)) / ns.SAVED_LIMIT
   ns.savedShare = share
   if share < ns.SAVED_NOTICES[1] then return share end
   local pct = math.floor(share * 100 + 0.5)
@@ -1361,6 +1391,17 @@ function ns.SavedNotice()
     ns.Print(string.format(L["|cffffd100your saved data is %d%% of what WoW can load in one file.|r Nothing is ever deleted for it; this is only to let you know."], pct))
   end
   return share
+end
+-- (1.4.12, the login hitch: the count a few seconds after login walked the whole saved file in one frame, 257 ms on the
+-- slow client's clock for a well-used one. Now in a background job, a pause every SAVED_COUNT_PACE entries as its slice
+-- runs out; the notice, when there's one, a moment later. The tests' way, at once.)
+function ns.SavedNoticeLater()
+  local R = ns.Router
+  if not (R and R.Background and R.SliceOver and R.WARM and not R.SYNC_WALKS) then return ns.SavedNotice() end
+  R.Background("savedcount", function()
+    return ns.SavedValuesPaced(AzerothGPSDB, function() if R.SliceOver() then coroutine.yield() end end)
+  end, function(n) if n then pcall(ns.SavedNotice, n) end end, nil, true)
+  return nil
 end
 
 -- Copy missing defaults into t (recursing into sub-tables).
@@ -3001,7 +3042,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     Start("setup", ns.Setup and ns.Setup.Init)
     Start("whatsnew", ns.WhatsNew and ns.WhatsNew.Init)
     -- (how full the saved file is, a few seconds in: the counting off the login's own frame)
-    Start("saved data", function() C_Timer.After(5, function() pcall(ns.SavedNotice) end) end)
+    Start("saved data", function() C_Timer.After(5, function() pcall(ns.SavedNoticeLater) end) end)
     -- (a player from before 1.2.2, the arrow locked: asked once whether to unlock it, Arrow's A.OfferUnlock)
     Start("arrow unlock offer", function()
       if ns.Arrow and ns.Arrow.OfferUnlock then
