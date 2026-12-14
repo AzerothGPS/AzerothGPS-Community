@@ -2,7 +2,7 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## Unreleased (1.4.12)
+## 1.4.12 (in progress)
 
 ### New
 
