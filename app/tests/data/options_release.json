@@ -1,5 +1,5 @@
 {
- "next": "1.4.11",
+ "next": "1.4.12",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -443,6 +443,12 @@
    "max": 6100,
    "min": 100
   },
+  "iconYdMailboxes": {
+   "control": true,
+   "default": "stage",
+   "max": 6100,
+   "min": 100
+  },
   "iconYdOre": {
    "control": true,
    "default": "stage",
@@ -537,6 +543,10 @@
   "layerInstances": {
    "control": true,
    "default": true
+  },
+  "layerMailboxes": {
+   "control": true,
+   "default": false
   },
   "layerNpcs": {
    "control": true,
@@ -1073,5 +1083,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.10"
+ "release": "1.4.11"
 }

@@ -19,8 +19,8 @@ local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 local W = {}
 ns.WhatsNew = W
 
-W.VERSION = "1.4.11"
-W.POPUP = false -- (1.4.11: no popup, Kooki3z 2026-12-12; true again for a release with one)
+W.VERSION = "1.4.12"
+W.POPUP = false -- (1.4.11 and 1.4.12: no popup; true again for a release with one)
 W.LINE = nil -- (the popup's line, an L key: none in 1.4.11)
 W.DELAY = 6 -- seconds after the world is entered (as the setup's)
 W.W, W.H = 580, 300 -- (the least; grown to the content, W.Window: wide enough for the picture at its own pixels)
