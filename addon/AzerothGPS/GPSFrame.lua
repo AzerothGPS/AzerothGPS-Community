@@ -26007,7 +26007,10 @@ function G.Init()
   -- (the extra map window: none of its own, nor its searches pumped in its OnUpdate. The first map's pump or OnUpdate
   -- does them every frame; twice, a frame would get two slices of route work)
   local pump = CreateFrame("Frame", nil, UIParent)
-  if G.extra or G.center then pump:Hide() end -- (the center map too)
+  -- (every second map: the extra window, the center map, and the minimap square's copy (G.MakeSquareCopy) too. The
+  -- square's copy, made ahead after login with the map as the minimap, pumped from its own frame every frame the first
+  -- map pumped from its: two slices of route work a frame, and the route's upkeep twice; 1.4.12 frame cost)
+  if G.clone then pump:Hide() end
   pump:SetSize(1, 1)
   pump:SetPoint("TOPLEFT")
   -- (timed: ns.Timed, the work besides the searches; the map's OnUpdate too, besides its redraw, searches and fade)
@@ -26059,7 +26062,7 @@ function G.Init()
     -- changes (Nav.SearchDone) is a new route, which the next redraw at G.RedrawHz sees (ViewChanged). Forced at once,
     -- walking off a long off-road leg redrew the map every frame, a search done in each (the 1.1.5 test pass: 20% of a
     -- core zoomed in on a long dotted leg)
-    if not (G.extra or G.center) then G.PumpSearches() end
+    if not G.clone then G.PumpSearches() end -- (nor the square's copy, shown with the first map in the world map)
     G.UpdateApproach(dt)
     G.GlidePan() -- (the laid layers slide with the player every frame; redraws refresh their content)
     G.NoMapPadSettle() -- (a controller's glide over OpenMap's map, not renewed for a frame: stopped)
