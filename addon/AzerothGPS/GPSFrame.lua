@@ -6234,6 +6234,21 @@ function G.IconClickNow()
   G.iconClick = nil
   if c then c.open() end
 end
+-- (a dock icon's tooltip, counting down: PoiButton's OnUpdate while it's shown)
+function G.PoiDockTick(self, dt)
+  if not self.dock or GameTooltip:GetOwner() ~= self then
+    self:SetScript("OnUpdate", nil)
+    return
+  end
+  self.agpsTick = (self.agpsTick or 0) + dt
+  if self.agpsTick < 1 then return end
+  self.agpsTick = 0
+  local _, lines = G.DockTimes(self.dock[1], self.dock[2])
+  self.note = lines and table.concat(lines, "\n") or nil
+  local onEnter = self:GetScript("OnEnter")
+  if onEnter then onEnter(self) end
+end
+if ns.Timed then G.PoiDockTick = ns.Timed("map buttons", G.PoiDockTick) end
 local function PoiButton(i)
   local b = poiButtons[i]
   if b then return b end
@@ -6274,19 +6289,21 @@ local function PoiButton(i)
     end
     GameTooltip:Show()
   end)
-  b:SetScript("OnLeave", GameTooltip_Hide)
-  b:SetScript("OnUpdate", function(self, dt)
-    -- (a dock's timer: the tooltip counts down with it)
-    if not self.dock or GameTooltip:GetOwner() ~= self then return end
-    self.agpsTick = (self.agpsTick or 0) + dt
-    if self.agpsTick < 1 then return end
-    self.agpsTick = 0
-    local _, lines = G.DockTimes(self.dock[1], self.dock[2])
-    self.note = lines and table.concat(lines, "\n") or nil
-    local onEnter = self:GetScript("OnEnter")
-    if onEnter then onEnter(self) end
+  -- (a dock's timer: the tooltip counts down with it. Its OnUpdate set only while a dock's tooltip is up: on every icon
+  -- button it ran every frame for nothing, some 45 of them on the map in a city, a third of the map's own work a frame
+  -- standing still. Item 1412-stutter)
+  b:SetScript("OnLeave", function(self)
+    self:SetScript("OnUpdate", nil)
+    GameTooltip_Hide()
   end)
-  if ns.TimeScript then ns.TimeScript(b, "OnUpdate", "map buttons") end
+  local enter = b:GetScript("OnEnter")
+  b:SetScript("OnEnter", function(self)
+    enter(self)
+    if self.dock and self:GetScript("OnUpdate") ~= G.PoiDockTick then
+      self.agpsTick = 0
+      self:SetScript("OnUpdate", G.PoiDockTick)
+    end
+  end)
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   b:SetScript("OnClick", function(self, button)
     if self.mapPin and button == "LeftButton" then -- (the map pin: Ctrl-click takes it away, Shift-click links it)
