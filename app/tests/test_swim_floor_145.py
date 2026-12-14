@@ -136,6 +136,10 @@ def test_on_the_bridge_the_steps_walk_to_the_jump(game):
     assert steps[0].startswith("Walk") and len(steps) >= 2 and steps[1].startswith("Swim"), steps
     T = ns.Turns
     path = T.Path(r)
+    # (the water's world grid tiles are decoded by background jobs, N.WantSwimTiles: till then N.SwimSpans has none.
+    # Asked once, then the jobs run out: the test passed or failed by how far they'd got, the 1.4.12 sweep)
+    T.Swims(path)
+    SW._frames(lua, ns, 600, lambda: not ns.Router.HasWork())
     swims = list(T.Swims(path).values())
     ms = T.Maneuvers(path, None, 2000)
     drop = ms[1]
