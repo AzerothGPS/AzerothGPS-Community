@@ -50,13 +50,16 @@ def test_a_loops_legs_are_drawn_along_their_routes():
     # (round the player, 8 nodes ~120 yd apart: legs past the route's own two)
     pts = [(x + 160 * math.cos(k * math.pi / 4), y + 160 * math.sin(k * math.pi / 4)) for k in range(8)]
     N.SetLoop(_nodes(lua, level, pts), x, y)
-    for _ in range(3000):
+    # (the legs are clock-sliced across frames: wait for all of them, not a set count of frames)
+    frames = 0
+    while frames < 30000:
         _frame(lua, ns)
+        frames += 1
         got, n = FL.Count()
         if n and got >= n:
             break
     got, n = FL.Count()
-    assert n == 8 and got == 8
+    assert n == 8 and got == 8, f"{got} of {n} legs drawn after {frames} frames"
     stops = N.stops
     k = N.PlannedStops() + 2  # (a leg the route doesn't draw: the loop's layer does)
     leg = FL.Get(stops[k - 1], stops[k])

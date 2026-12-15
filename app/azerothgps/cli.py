@@ -1554,7 +1554,9 @@ def _npcs_guide(args) -> int:
 
 def cmd_mobs(args) -> int:
     """Every enemy mob, for the search (Data/Mobs.lua), and the elite areas routes avoid (Data/Elites.lua)."""
-    from .mobs import ELITES_FILE, FILE, build, elite_areas, elites_lua, lua_text
+    from . import volunteer_homes as VH
+    from .mobs import (ELITES_FILE, FILE, build, elite_areas, elites_lua, gathered_camps, gathered_counts,
+                       gathered_elites, lua_text)
     from .paths import data_dir
 
     elites: list = []
@@ -1562,16 +1564,21 @@ def cmd_mobs(args) -> int:
     spawns = sum(len(m["spawns"]) for m in mobs.values())
     print(f"{len(mobs)} mobs, {spawns} spawns; left out: " +
           ", ".join(f"{v} {k}" for k, v in sorted(rep.items()) if k != "kept"))
-    areas = elite_areas(elites)
+    # (the data volunteers' shipped elites, overrides/volunteer_homes.json: areas where the dump has none, 1.4.13)
+    homes = VH.load()
+    extra, gather_rep = gathered_elites(homes, elites, mobs)
+    areas = elite_areas(elites + extra)
     for cont, list_ in areas.items():
         print(f"continent {cont}: {len(list_)} elite areas, {sum(len(a['circles']) for a in list_)} circles "
               f"(of {sum(a['n'] for a in list_)} elite spawns)")
+    new, joined = gathered_counts(areas)
+    print(f"gathered elites: {new} new areas, {joined} of the dump's joined; camps " +
+          ", ".join(f"{v} {k}" for k, v in sorted(gather_rep.items())) +
+          f"; gathered plain enemies: {gathered_camps(homes, mobs)} camps the dump lacks")
     if args.write:
-        from . import volunteer_homes as VH
-
         FILE.write_text(lua_text(mobs), encoding="utf-8", newline="\n")
         # (the data volunteers' WoW Forever enemies, overrides/volunteer_homes.json, back on: each camp its own levels)
-        VH.write_mobs(FILE.parent.parent, VH.load())
+        VH.write_mobs(FILE.parent.parent, homes)
         print(f"wrote {FILE} ({FILE.stat().st_size // 1024} KB)")
         ELITES_FILE.write_text(elites_lua(areas), encoding="utf-8", newline="\n")
         print(f"wrote {ELITES_FILE} ({ELITES_FILE.stat().st_size // 1024} KB)")

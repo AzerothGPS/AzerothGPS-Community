@@ -99,8 +99,10 @@ def test_an_area_is_avoided_from_the_players_level_plus_the_slider(horde):
     def avoided():
         return _hit(R.HostileAt(1, RFD[0], RFD[1]))
 
+    # (the lowest top level from 35: 1.4.13's gathered elites have one of 35, the Arathi Highlands' Witherbark Goliath)
+    low = min(a[1] for list_ in _areas().values() for a in list_ if a[1] >= 35)
     _horde(lua, ns, 45)  # (45 - 10 = 35: elites 35 and up, Razorfen Downs' 36 among them)
-    assert R.EliteMin() == 36 and str(R.HostileSide()) == "H+36" and avoided()
+    assert R.EliteMin() == low and str(R.HostileSide()) == f"H+{low}" and avoided()
     _horde(lua, ns, 60)  # (60 - 10 = 50: Razorfen Downs' ignored, routed through as normal)
     assert R.EliteMin() >= 50 and not avoided()
     st.eliteOffset = -20  # (55 - 20 = 35)
@@ -118,8 +120,8 @@ def test_an_area_is_avoided_from_the_players_level_plus_the_slider(horde):
     st.avoidHostile = False  # (neither avoided: no key at all, as before)
     assert R.HostileSide() is None
     st.avoidElites = None
-    assert str(R.HostileSide()) == "~H+36" and avoided()  # (the elites still avoided, the guards not)
-    assert R.HOSTILE_LIGHT[R.HostileSide()] is None and R.HOSTILE_LIGHT["H+36"] == "h"
+    assert str(R.HostileSide()) == f"~H+{low}" and avoided()  # (the elites still avoided, the guards not)
+    assert R.HOSTILE_LIGHT[R.HostileSide()] is None and R.HOSTILE_LIGHT[f"H+{low}"] == "h"
 
 
 def test_the_guards_are_as_before_with_the_elites_added(horde):

@@ -605,7 +605,9 @@ def _items(subs: list[dict], is_me, copies: list | None = None) -> list[dict]:
                 elif t == "n":
                     key, xyz, cont = ("npc", r["id"], r["cont"]), (r.get("x"), r.get("y"), r.get("z")), r["cont"]
                 elif t == "l":
-                    key, xyz, cont = ("link", r["kind"], r["c1"], r["c2"], r.get("name") or ""), \
+                    # (a raid's door, 1.4.13's "raid", one find with an older addon's "instance" for it)
+                    lk = "instance" if r["kind"] == "raid" else r["kind"]
+                    key, xyz, cont = ("link", lk, r["c1"], r["c2"], r.get("name") or ""), \
                         (r.get("x1"), r.get("y1"), r.get("z1")), r["c1"]
                 elif t == "f":
                     key, xyz, cont = ("flip", r["cont"], r.get("map"), r.get("sub") or ""), \

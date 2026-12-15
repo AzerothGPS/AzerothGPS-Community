@@ -46,13 +46,13 @@ def _window(ns):
     return w if (w and w.IsShown(w)) else None
 
 
-def _pool(lua, ns, veins=30, herbs=10):
+def _pool(lua, ns, veins=30, herbs=10, turn=0.0):
     """A zone's worth of nodes round the player: `veins` Copper Veins and `herbs` Peacebloom, the window for them up
-    (as the zone's right-click opens it)."""
+    (as the zone's right-click opens it). `turn`: the spiral turned by that many radians."""
     x, y, level = ns.Tutorial.Here()
     pts = []
     for k in range(veins + herbs):
-        r, a = 40 + 12 * k, k * 2.4
+        r, a = 40 + 12 * k, k * 2.4 + turn
         name = "Copper Vein" if k < veins else "Peacebloom"
         pts.append(f"{{ x = {x + r * math.cos(a):.1f}, y = {y + r * math.sin(a):.1f}, cont = {level}, name = '{name}' }}")
     pool = lua.eval("{" + ", ".join(pts) + "}")
@@ -298,7 +298,9 @@ def test_stops_reached_one_after_the_other_arent_gone_nodes():
 
 def test_growing_stops_at_the_most_a_loop_takes():
     lua, ns = _game()
-    _pool(lua, ns, veins=80, herbs=0)
+    # (turned clear of the elite areas near Brill: 1.4.13's gathered level-60 Omni Diffusion Armor at (2143, 628) took
+    # the 28th vein out of the loop, an elite area's node never a stop)
+    _pool(lua, ns, veins=80, herbs=0, turn=0.5)
     N = ns.Nav
     N.MAX_LOOP_STOPS = 60  # (a ceiling only since 1.4.10, every node of a zone under it: set low here)
     ns.Farm.SetCount(1, "999")

@@ -9497,6 +9497,7 @@ function R.WarmUp(cont, x, y)
     -- (the shipped NPCs read, in slices: the map's NPC dots, the search and the shopping list's vendors ask for them)
     if ns.Layers and ns.Layers.ShippedNpcs then ns.Layers.ShippedNpcs(true) end
     if x and y and ns.Passability and ns.Passability.WarmRows then ns.Passability.WarmRows(cont, x, y, R.WARM_TERRAIN_YD) end
+    if ns.Passability and ns.Passability.WarmOverlay then ns.Passability.WarmOverlay(cont) end -- (the overlays' index)
     -- (the map's index of the roads for drawing them, and the zones too high for the player)
     if ns.GPS and ns.GPS.WarmRoadIndex then ns.GPS.WarmRoadIndex(cont) end
     R.RedZones()

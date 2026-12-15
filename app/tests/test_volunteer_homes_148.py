@@ -275,7 +275,7 @@ def test_portals_ways_in_and_flight_masters(world):
     assert door["cat"] == "ship_entrance" and door["payload"]["map"] == 2959
     assert (door["payload"]["cont"], door["payload"]["x"], door["payload"]["y"]) == (0, 340.0, 426.0)
     assert _one(res, name="Shadowfang Keep")["why"] == ["a dungeon's known way in"]
-    assert "doesn't have" in _one(res, name="Darkspear Islands")["why"][0]
+    assert "battleground" in _one(res, name="Darkspear Islands")["why"][0]  # (1.4.13: never a new dungeon)
 
     fm = [d for d in res["finds"] if d["ident"][0] == "flight"]
     assert [(d["ident"][1], d["cat"]) for d in fm] == [(999, "ship_flight")]  # (node 2 is the client's)

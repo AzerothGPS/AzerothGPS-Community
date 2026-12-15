@@ -47,6 +47,7 @@ from . import npcspots
 from . import volunteer_dashboard as VD
 from . import volunteer_homes as VH
 from . import volunteers as VO
+from .mobs import ELITE_RANKS, refresh_elites
 from .npcs import camp_npc, lua_text
 from .paths import ADDON_DIR, REPO
 
@@ -384,7 +385,7 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
         return dict(d, cat="ship_station", why=why)
     # (portals and dungeons' ways in, 1.4.8: volunteer_homes)
     got = VH.decide_link(d, row, g, trust, maps, shipped, approved, name_problem, place_problem,
-                         getattr(shipped, "entrances", {}))
+                         getattr(shipped, "entrances", {}), getattr(shipped, "transit", frozenset()))
     return got or dict(d, cat="listed", why=[f"no shipped home ({sub or row['kind']})"])
 
 
@@ -798,6 +799,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     items = VD._items(subs, is_me)
     items += station_items(items)
     shipped.entrances = VH.instance_entrances(data)  # (the dungeons' ways in: volunteer_homes.decide_link)
+    shipped.transit = VH.transit_maps(data)  # (the Deeprun Tram's map: never a new dungeon, 1.4.13)
     shipped.factions = reporter_factions(items, _npc_sides(data))  # (a new NPC's side: proven_side)
     known_groups: list[list[dict]] = []  # (1.4.7: the regular game's NPCs we don't ship: known, skipped)
     pairs = VD.find_groups(items, shipped, need, known_groups)
@@ -912,6 +914,15 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             bullet = "\n".join(b for b in (bullet, homes_bullet) if b) or None
         if VH.write_mobs(addon, hdoc):
             changed.append("addon/AzerothGPS/Data/Mobs.lua")
+        # (an elite shipped: Data/Elites.lua's areas with it, 1.4.13; built from the dump, so only where it is: else
+        # the next `agps mobs --write` takes it from overrides/volunteer_homes.json)
+        if any(d["cat"] == "ship_mob" and d.get("new_in_data") and d["payload"]["rank"] in ELITE_RANKS
+               for d in finds):
+            got = refresh_elites(addon, hdoc)
+            if got:
+                changed.append("addon/AzerothGPS/Data/Elites.lua")
+            elif got is None:
+                log("an elite shipped: run `agps mobs --write` where the dump is for Data/Elites.lua")
         if VH.write_places(addon, hdoc):
             changed.append("addon/AzerothGPS/Data/" + VH.PLACES_FILE)
         # (the new ids' roam, else a client keeps sending sightings about their spots: npc_roam.shipped_ids reads

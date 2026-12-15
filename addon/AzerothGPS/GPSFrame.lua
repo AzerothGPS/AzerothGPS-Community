@@ -1268,6 +1268,16 @@ end
 function G.FindInterior(px, py, pz, cont, zoneText, indoors, cityZ, cityWmo, mapWmo)
   local list = ns.Interiors and ns.Interiors[cont]
   if not list then return nil end
+  -- (only the places by the spot, G.InteriorBucket's, once it's made: the spot 5 yd or more inside its square, the
+  -- places within 5 yd of it all in it, in the list's order. Every place on the continent looked at was ~2.5 ms of the
+  -- first redraws on the slow client, a capital's hall looked for (G.CityInterior) and the player's; 1.4.12)
+  local idx = G.interiorBuckets[list]
+  if idx and idx.n == #list then
+    local B = G.INTERIOR_BUCKET_YD
+    local bx, by = math.floor(px / B), math.floor(py / B)
+    local ox, oy = px - bx * B, py - by * B
+    if ox >= 5 and ox <= B - 5 and oy >= 5 and oy <= B - 5 then list = idx.at[bx * 65536 + by] or G.NO_QUADS end
+  end
   local haveZ = pz and pz ~= 0
   local hasName = zoneText and zoneText ~= ""
   local best, bestWmo, bestGroup, bestScore
@@ -1418,25 +1428,57 @@ function G.SharedMemo(name, make)
   return t
 end
 G.interiorBuckets = G.SharedMemo("interiorBuckets", function() return setmetatable({}, { __mode = "k" }) end)
+-- (1.4.12, the first redraws' builds) A table of the game's data a frame asks for the first time, too long to make in
+-- one (a continent's places, the capitals' halls): made in a background job instead, pausing past its slices
+-- (G.BuildPause), the frame going without it; true when so. In a job already, or the tests' way: false, made there.
+-- The Shopping List's and the multi-stop's first redraws were 16-20 ms on the slow client with them (sweep round 2).
+G.BUILD_PAUSE = 32
+function G.BuildLater(key, build)
+  local R = ns.Router
+  if not (R and R.Background and R.WARM and not R.SYNC_WALKS) or (ns.CanYield and ns.CanYield()) then return false end
+  R.Background(key, function()
+    G.buildCos[coroutine.running()] = true
+    build()
+    return true
+  end, nil, true)
+  return true
+end
+-- (pausing only in those jobs: a build asked inside another job, maybe under a pcall or a sort, runs at once there)
+G.buildCos = setmetatable({}, { __mode = "k" })
+function G.BuildPause(i)
+  local R = ns.Router
+  if i % G.BUILD_PAUSE == 0 and G.buildCos[coroutine.running() or 0] and R and R.SliceOver and R.SliceOver() then
+    coroutine.yield()
+  end
+end
+function G.BuildInteriorBucket(list)
+  local B = G.INTERIOR_BUCKET_YD
+  local idx = G.interiorBuckets[list]
+  if idx and idx.n == #list then return idx end
+  idx = { n = #list, at = {} }
+  for i, p in ipairs(list) do
+    G.BuildPause(i)
+    for bx = math.floor(p[6] / B), math.floor(p[8] / B) do
+      for by = math.floor(p[7] / B), math.floor(p[9] / B) do
+        local key = bx * 65536 + by
+        local b = idx.at[key]
+        if not b then
+          b = {}
+          idx.at[key] = b
+        end
+        b[#b + 1] = p
+      end
+    end
+  end
+  G.interiorBuckets[list] = idx
+  return idx
+end
 function G.InteriorBucket(list, x, y)
   local B = G.INTERIOR_BUCKET_YD
   local idx = G.interiorBuckets[list]
   if not idx or idx.n ~= #list then
-    idx = { n = #list, at = {} }
-    for _, p in ipairs(list) do
-      for bx = math.floor(p[6] / B), math.floor(p[8] / B) do
-        for by = math.floor(p[7] / B), math.floor(p[9] / B) do
-          local key = bx * 65536 + by
-          local b = idx.at[key]
-          if not b then
-            b = {}
-            idx.at[key] = b
-          end
-          b[#b + 1] = p
-        end
-      end
-    end
-    G.interiorBuckets[list] = idx
+    if G.BuildLater("interiorbucket:" .. tostring(list), function() G.BuildInteriorBucket(list) end) then return nil end
+    idx = G.BuildInteriorBucket(list)
   end
   return idx.at[math.floor(x / B) * 65536 + math.floor(y / B)]
 end
@@ -6021,6 +6063,26 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
       G.PrelayAvoided(cx, cy, cont, rot, s, half, margin)
     end
   else
+    -- (the map's first lay, one on another continent or at a scale far off the last (the world map opened): worked out
+    -- in the background too, none drawn till it's in. The world map's first was 3.3-6.7 ms of an 18 ms frame on the slow
+    -- client, sweep round 2; 1.4.12. A scale within AVOIDED_PRELAY_JUMP of the last, a turn or a size: laid here, as
+    -- before, a zoom glide's every frame not left bare)
+    local jump = A and A.s and s and s > 0 and (A.s / s > G.AVOIDED_PRELAY_JUMP or s / A.s > G.AVOIDED_PRELAY_JUMP)
+    if anchor and G.AVOIDED_PRELAY and (not A or A.cont ~= cont or jump) and G.AvoidedPrelayable() then
+      pre = G.TakePrelayAvoided(cx, cy, cont, rot, s, half, margin)
+      if not pre then
+        if G.avPre and G.avPre.at then G.avPre = nil end -- (one done but not taken, too old: asked again)
+        G.PrelayAvoided(cx, cy, cont, rot, s, half, margin)
+        if G.avPre then -- (asked: nothing shown meanwhile)
+          for i = 1, G.avoidedUsed do G.avoidedPool[i]:Hide() end
+          G.avoidedUsed = 0
+          G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, G.NO_QUADS, G.AVOIDED_COLOR, 0, 1, anchor)
+          G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, G.NO_QUADS, G.ELITE_COLOR, 0, 2, anchor)
+          G.avLay = nil
+          return 0
+        end
+      end
+    end
     A = nil
   end
   local ax, ay = cx, cy
@@ -6105,6 +6167,21 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
   end
   return used
 end
+-- The enemy and elite areas taken down, where none are laid (a dungeon's map, G.Redraw): the land's last ones, hung off
+-- their anchor where they were laid outside, stood still on the screen while the dungeon's map was panned under them
+-- (Kooki3z 2026-12-14 in Scarlet Monastery: "elite mobs move around the map with panning"). Nothing to do with none up.
+function G.HideAvoided()
+  if G.avoidedUsed == 0 and G.avoidedStripN == 0 and G.eliteStripN == 0 and not G.avLay then return end
+  for i = 1, G.avoidedUsed do G.avoidedPool[i]:Hide() end
+  G.avoidedUsed = 0
+  G.avoidedStripN = G.LayAvoidedStrips(G.avoidedStrips, G.avoidedStripN, {}, G.AVOIDED_COLOR, 0, 1)
+  G.eliteStripN = G.LayAvoidedStrips(G.eliteStrips, G.eliteStripN, {}, G.ELITE_COLOR, 0, 2)
+  G.avLay = nil -- (out again: laid afresh round the view)
+  if G.enemyTip then -- (its tooltip, if one of theirs was up)
+    if GameTooltip:IsShown() and GameTooltip:GetOwner() == frame then GameTooltip:Hide() end
+    G.enemyTip = nil
+  end
+end
 -- The zones shown round (ax, ay) of `cont` laid out to `limA` pixels at scale `s` (G.LayAvoided's): only those near the
 -- player or the route, N.EnemyZonesShown.
 function G.AvoidedZonesFor(ax, ay, cont, s, limA)
@@ -6121,8 +6198,14 @@ end
 -- of the 62 elite circles came there was ~16 ms of a 21.9 ms redraw on the slow client. AVOIDED_PRELAY false: laid in
 -- the redraw that needs it, as before.
 G.AVOIDED_PRELAY, G.AVOIDED_PRELAY_SHARE, G.AVOIDED_PRELAY_KEEP = true, 0.5, 3
+G.AVOIDED_PRELAY_JUMP = 2 -- (a scale this many times the last lay's, or a share of it: worked out ahead, G.LayAvoided)
 G.AVOIDED_PRELAY_PAUSE = 4 -- (circles or rows between looks at the slice's clock)
 G.avPre = nil -- { ax, ay, s, rot, half, cont, show, at, zones, red, gold }
+-- (whether a lay can be worked out ahead now: the game's way, background jobs pumped; the tests' (SYNC_WALKS): no)
+function G.AvoidedPrelayable()
+  local R = ns.Router
+  return R and R.Background and R.WARM and not R.SYNC_WALKS and true or false
+end
 function G.PrelayAvoided(cx, cy, cont, rot, s, half, margin)
   local R, N = ns.Router, ns.Nav
   local st = ns.settings and ns.settings.gps
@@ -6421,7 +6504,8 @@ local AREA_COLOR = { 0.45, 0.6, 1 } -- the minimap's quest-area blue (as ROAD_CO
 -- The inside of each area tinted faintly in the same blue (asked 2026-10-08: being inside a big area showed nothing,
 -- zoomed in, its outline out of view): Layers.FillRects' rectangles on the outlines' layer, under them, placed with
 -- them (only when they're drawn again, not every frame).
-G.AREA_FILL_ALPHA = 0.14
+G.AREA_FILL_ALPHA = 0.2 -- (1.4.13, Kooki3z: "make fill opacity 20% as default for quest areas"; was 0.14. The
+-- default only: what's drawn is the Quest area fill opacity setting's, G.QuestAreaFillAlpha)
 G.areaFills, G.areaFillUsed = {}, 0
 -- Quest areas' own colors (1.4.12). Kooki3z: "for quest areas that have more than 1 location ... color code those as a
 -- light color ... so they match and easily stand out"; "just however many is in the zone, each gets its own color"; and
@@ -6481,7 +6565,8 @@ G.AREA_SHADES = { 0.35, 0.7, -0.25, 0.55, 0.1, -0.45 } -- (each use of a raid ic
 -- (Kooki3z on 1.4.12's test build: "these are too view blocking, need lower opacity": no heavier than the plain blue
 -- areas, the ground and roads plain through them, the outline not up against the route's line. Was a 0.22 fill and a
 -- 4 px outline at 0.9)
-G.AREA_MULTI_FILL_ALPHA = 0.1 -- (the plain blue's: G.AREA_FILL_ALPHA, 0.14; these light colors read brighter)
+G.AREA_MULTI_FILL_ALPHA = 0.2 -- (0.1 in 1.4.12; 1.4.13, Kooki3z: "make fill opacity 20% as default for quest areas",
+-- as Colorized Quest Areas' own default since its 0.1.9. The default only, as G.AREA_FILL_ALPHA)
 G.AREA_MULTI_THICK = 2
 G.AREA_MULTI_LINE_ALPHA = 0.6 -- (the plain blue's outline: 3 px at AREA_LINE_ALPHA)
 G.AREA_LINE_ALPHA = 0.9
@@ -6589,15 +6674,37 @@ function G.AssignAreaTints(ids, icons)
   end
   return setmetatable(out, { __index = function() return false end })
 end
+-- With Colorized Quest Areas on (1.4.13, Layers.CQA): each quest not on the route in that addon's own color for it,
+-- so ours and its world map's match (no borrowing round the route's raid icons: its color is its color); a quest it
+-- gives none takes ours. The route's quests keep their raid icon's shade (ours alone: that addon draws no route).
 function G.QuestAreaTints()
   local route, icons = G.RouteAreaTints()
   local ids = {}
-  for _, id in ipairs(ns.Layers.AreaQuests and ns.Layers.AreaQuests() or {}) do
+  local Lay = ns.Layers
+  for _, id in ipairs(Lay.AreaQuests and Lay.AreaQuests() or {}) do
     if not route[id] then ids[#ids + 1] = id end
   end
+  local cqa = Lay.CQA and Lay.CQA()
+  local theirs
+  if cqa then
+    theirs = {}
+    local rest = {}
+    for _, id in ipairs(ids) do
+      local c = Lay.CQAColor(cqa, id)
+      if c then theirs[id] = c else rest[#rest + 1] = id end
+    end
+    ids, icons = rest, nil
+  end
   local out = G.AssignAreaTints(ids, icons)
+  for id, c in pairs(theirs or {}) do rawset(out, id, c) end
   for id, c in pairs(route) do rawset(out, id, c) end
   return out
+end
+-- (what Colorized Quest Areas' colors were drawn for: they changing draws the areas again, DrawAreas)
+function G.CQAGeneration()
+  local Lay = ns.Layers
+  local c = Lay.CQA and Lay.CQA()
+  return c and Lay.CQAGeneration(c) or false
 end
 
 local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
@@ -6614,10 +6721,13 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
     or st.version ~= ns.Layers.version or st.maps ~= mapsKey or now - st.t > AREA_REFRESH
     or math.max(math.abs(cx - st.ax), math.abs(cy - st.ay)) * s > half * 0.75
     or st.nav ~= ns.Nav.Version() -- (the stops changed: the route's quests' colors, G.QuestAreaTints)
+    or st.cqa ~= G.CQAGeneration() -- (Colorized Quest Areas' colors moved, or it turned on or off)
+    or st.fa ~= G.QuestAreaFillAlpha() -- (Options' Quest area fill opacity)
   if stale then
     local t0 = ns.PerfStart and ns.PerfStart()
     st = { cont = viewCont, zoom = zoom, s = s, rot = rot, version = ns.Layers.version, maps = mapsKey, t = now, ax = cx,
-      ay = cy, nav = ns.Nav.Version() }
+      ay = cy, nav = ns.Nav.Version(), cqa = G.CQAGeneration(), fa = G.QuestAreaFillAlpha() }
+    local fa = st.fa
     areaState = st
     local n, nf = 0, 0
     local tints = G.QuestAreaTints()
@@ -6631,9 +6741,9 @@ local function DrawAreas(on, viewCont, cx, cy, zoom, rot, s, half, maps)
         G.areaFills[nf] = t
       end
       local c = qid and tints[qid] or AREA_COLOR -- (its quest's light tint, or the blue: set only when it changes)
-      if t.agpsTint ~= c then
-        t:SetColorTexture(c[1], c[2], c[3], c == AREA_COLOR and G.AREA_FILL_ALPHA or G.AREA_MULTI_FILL_ALPHA)
-        t.agpsTint = c
+      if t.agpsTint ~= c or t.agpsFill ~= fa then
+        t:SetColorTexture(c[1], c[2], c[3], fa)
+        t.agpsTint, t.agpsFill = c, fa
       end
       t:ClearAllPoints()
       t:SetPoint("CENTER", areaLayer, "CENTER", ax, ay)
@@ -7528,6 +7638,19 @@ function G.NodeAlphaPct(key)
   v = math.floor(v + 0.5)
   return math.max(G.NODE_ALPHA_RANGE[1], math.min(G.NODE_ALPHA_RANGE[2], v))
 end
+-- The inside of each quest area we draw, percent opaque (1.4.13, Kooki3z: "add option to change the opacity settings in
+-- AzerothGPS for the quest areas too"; Options > Map icons, `questAreaFillOpacity`, 20 by default as the fills were):
+-- the GPS map, the minimap square and the game's world map (QuestPanel's, Colorized Quest Areas off). Its outlines
+-- stay as they are; Colorized Quest Areas' own areas keep its own setting. Read only as the areas are drawn again.
+G.QUEST_FILL_RANGE = { 0, 100, 5 } -- (lowest, highest, step)
+G.QUEST_FILL_DEFAULT = 20
+function G.QuestAreaFillPct()
+  local st = ns.settings and ns.settings.gps
+  local v = tonumber(st and st.questAreaFillOpacity) or G.QUEST_FILL_DEFAULT
+  v = math.floor(v + 0.5)
+  return math.max(G.QUEST_FILL_RANGE[1], math.min(G.QUEST_FILL_RANGE[2], v))
+end
+function G.QuestAreaFillAlpha() return G.QuestAreaFillPct() / 100 end
 -- `kind` ("herb", "ore"; anything else: 1): its icons' alpha, 0.1 to 1
 function G.NodeAlpha(kind)
   local key = kind and G.NODE_ALPHA_KEYS[kind]
@@ -10175,7 +10298,11 @@ function G.WorldMapArtPins(shown)
   -- (the No map style draws no art of ours: the game's explored areas and fog are the map's own, left as they are;
   -- Kooki3z 2026-11-20: "we'd use whatever map others are using instead")
   set(G.WORLD_MAP_ART_PINS, (shown or G.NoMapOn()) and 1 or 0)
-  set(G.WORLD_MAP_AREA_PINS, (shown or not ours) and 1 or 0)
+  -- (the game's map back with Colorized Quest Areas on: its blue areas are that addon's to hide under its colors, left
+  -- as they are, not shown for a moment between, Layers.CQA)
+  if not (shown and ns.Layers.CQA and ns.Layers.CQA()) then
+    set(G.WORLD_MAP_AREA_PINS, (shown or not ours) and 1 or 0)
+  end
   -- (the game's own painted map art too, its detail layers: unseen under ours, the top one's level read for ours to go
   -- over it, G.WorldMapLevel)
   G.WorldMapArtSweep(not (shown or G.NoMapOn()))
@@ -11221,6 +11348,8 @@ function G.WorldMapLook()
     pcall(ns.QuestPanel.HookGameMap)
   end
   pcall(G.UpdateEscCatcher)
+  -- (Colorized Quest Areas stepping aside there while the GPS map is in it: set as the map opens, before its first draw)
+  if ns.QuestPanel and ns.QuestPanel.CQAPause then pcall(ns.QuestPanel.CQAPause) end
   local on = G.WorldMapHosted()
   local w, h = 0, 0
   if on then w, h = G.WorldMapSize() end
@@ -14961,6 +15090,8 @@ function G.UpdateNow()
   if not px then
     local lvl = ns.Nav.CurrentInstance and ns.Nav.CurrentInstance()
     local inst = lvl and G.InstanceOf(lvl)
+    -- (one with no map at all, a dungeon the data volunteers found: its way in only, 1.4.13; as one we don't know)
+    if inst and (not free or hiddenShown ~= inst) and not G.InstanceBounds(inst) then inst = nil end
     if inst then
       hidden = inst
       if not free or hiddenShown ~= inst then
@@ -15560,8 +15691,8 @@ function G.UpdateNow()
       AddSeg(sg[1], sg[2], sg[3], sg[4], forced or sg[5], forced and 4 or sg[7], forced and 0.9 or sg[6])
     end
   end
-  -- (the guard zones the route goes around: item 63c)
-  if not inst then G.LayAvoided(cx, cy, viewCont, rot, s, half) end
+  -- (the guard zones the route goes around: item 63c. A dungeon's map: the land's taken down, none laid over it)
+  if not inst then G.LayAvoided(cx, cy, viewCont, rot, s, half) else G.HideAvoided() end
   -- walls (blood red): with the roads shown, or the road tools on
   if inst then -- a dungeon's map: its floors' outline where there's no art (and walls drawn in it)
     for _, sg in ipairs(G.LayoutWalls(cx, cy, inst, rot, zoom, half, not instArt)) do
@@ -18568,11 +18699,19 @@ end
 
 -- The capitals on `cont` with an inside map of their own (G.CityInterior): { { id, name, x, y } }.
 local interiorCities = G.SharedMemo("interiorCities", function() return {} end)
-function G.InteriorCities(cont)
+function G.InteriorCities(cont, inJob)
   local list = interiorCities[cont]
   if list then return list end
+  -- (each capital's hall looked for: in a background job the first time a frame asks, none meanwhile; 1.4.12. The
+  -- job's own call builds it: `inJob`, see Passability's OverlayIndex)
+  if not inJob and G.BuildLater("interiorcities:" .. tostring(cont), function() G.InteriorCities(cont, true) end) then
+    return G.NO_QUADS
+  end
   list = {}
+  local i = 0
   for id, m in pairs(ns.Maps or {}) do
+    i = i + 1
+    G.BuildPause(i)
     if m.zoneParent and m.continent == cont and m.bounds and G.CityInterior(id) then
       list[#list + 1] = { id = id, name = m.name, x = (m.bounds[1] + m.bounds[3]) / 2, y = (m.bounds[2] + m.bounds[4]) / 2 }
     end

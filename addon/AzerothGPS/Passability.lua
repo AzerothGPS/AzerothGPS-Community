@@ -1210,13 +1210,19 @@ end
 -- again when the list changes.
 local OV_BUCKET = 256
 local ovIndex = {}
-local function OverlayIndex(cont)
+local function OverlayIndex(cont, pause) -- (`pause`: the warm-up job's, P.WarmOverlay)
   local keys = ns.CityHalls and ns.CityHalls[cont]
   if not keys then return nil end
   local ix = ovIndex[cont]
   if ix and ix.keys == keys and ix.n == #keys then return ix end
+  -- (`pause`: in the warm-up's job, P.WarmOverlay, before a map redraw asks: ~1 ms of the first on the slow client,
+  -- 1.4.12. Not deferred from a frame: its answers without it (the continent's grid alone) were kept by the
+  -- passability's caches, and the center map in the Defias Hideout traced its outlines again once it came, 2.2 ms every
+  -- idle frame; 1.4.13)
+  local R = ns.Router
   ix = { keys = keys, n = #keys, b = {} }
-  for _, key in ipairs(keys) do
+  for i, key in ipairs(keys) do
+    if pause and i % 32 == 0 and R.SliceOver() then coroutine.yield() end
     local o = ns.Terrain and ns.Terrain[key]
     if o and o.overlay then
       local x1, y1 = (32 - o.ty0) * TILE, (32 - o.tx0) * TILE -- (its north-west corner: rows run south, columns east)
@@ -1236,6 +1242,11 @@ local function OverlayIndex(cont)
   end
   ovIndex[cont] = ix
   return ix
+end
+
+-- The overlays' index of continent `cont` made ahead (R.WarmUp's job), pausing past its slices.
+function P.WarmOverlay(cont)
+  return OverlayIndex(cont, true) ~= nil
 end
 
 -- A grid laid over a continent's (a city's ruins up top, a cave: ns.CityHalls[cont]): its

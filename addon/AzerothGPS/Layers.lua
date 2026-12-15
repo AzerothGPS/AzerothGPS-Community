@@ -1222,7 +1222,67 @@ function Lay.ToggleQuestArea(questID)
   Lay.version = Lay.version + 1
   Lay.areaGen = Lay.areaGen + 1 -- (its parts gone or back: Lay.QuestAreaSpots)
   if ns.Nav and ns.Nav.QuestAreasChanged then ns.Nav.QuestAreasChanged() end -- (counted again, or not, at once)
+  local cqa = Lay.CQA()
+  if cqa then -- (its drawing too: Lay.CQA)
+    Lay.cqaHidden[questID] = t[questID]
+    pcall(cqa.SetHidden, questID, t[questID] and true or false)
+  end
   return t[questID] and true or false
+end
+
+-- Colorized Quest Areas (1.4.13, Kooki3z: "if players have colorized quest area addon installed, have that addon do the
+-- drawing, just support the additional things like right clicking the area for more info, option to hide it"): a
+-- standalone addon that colors each quest's area on the game's world map and minimap, through its public API (the
+-- global ColorizedQuestAreas, API 1 since its 0.1.9). While it's loaded and on, it draws the areas on the game's own
+-- world map, ours not (QuestPanel's QP.MapTick); our hover lines go in its tooltip and our right-click and Shift-click
+-- work on its areas; a quest's area hidden here is hidden there too; our own maps (the GPS map, the square, the GPS map
+-- in the world map, where it steps aside) keep drawing ours in its colors (GPSFrame's G.QuestAreaTints). Off, missing,
+-- or older than API 1: all as before. Lay.CQA_API: the API version needed.
+Lay.CQA_API = 1
+-- Its API while it's loaded, new enough and on; else nil. Asked only as the maps draw or tick (no per-frame work).
+function Lay.CQA()
+  local c = rawget(_G, "ColorizedQuestAreas")
+  if type(c) ~= "table" or type(c.IsActive) ~= "function" or (tonumber(c.apiVersion) or 0) < Lay.CQA_API then
+    return nil
+  end
+  local ok, on = pcall(c.IsActive)
+  if not (ok and on == true) then return nil end
+  if Lay.cqaSynced ~= c then Lay.CQASyncHidden(c) end
+  return c
+end
+-- The areas hidden here hidden there, the ones shown again here shown there (its hidden list lasts a session: given on
+-- first sight, and again when ours was swapped as a whole, the tutorial's Lay.cqaSynced = nil).
+Lay.cqaHidden = {} -- [questID] = true: hidden there by us
+function Lay.CQASyncHidden(c)
+  Lay.cqaSynced = c
+  local t = HiddenAreas(false) or {}
+  for id in pairs(Lay.cqaHidden) do
+    if not t[id] then pcall(c.SetHidden, id, false) end
+  end
+  Lay.cqaHidden = {}
+  for id in pairs(t) do
+    Lay.cqaHidden[id] = true
+    pcall(c.SetHidden, id, true)
+  end
+end
+-- Its color for quest `questID` as { r, g, b } (one table per quest while the color stays: what's drawn compares
+-- them), or nil.
+Lay.cqaTints = {}
+function Lay.CQAColor(c, questID)
+  local ok, r, g, b = pcall(c.Color, questID)
+  if not (ok and type(r) == "number" and type(g) == "number" and type(b) == "number") then return nil end
+  local t = Lay.cqaTints[questID]
+  if not (t and t[1] == r and t[2] == g and t[3] == b) then
+    t = { r, g, b }
+    Lay.cqaTints[questID] = t
+  end
+  return t
+end
+-- Its generation (a number that moves when its colors, areas or settings may have), or nil without it.
+function Lay.CQAGeneration(c)
+  if not (c and type(c.Generation) == "function") then return nil end
+  local ok, v = pcall(c.Generation)
+  return ok and v or nil
 end
 -- (the quests no longer in the log let go: their areas would show again if picked up again)
 function Lay.PruneHiddenAreas()
@@ -1232,7 +1292,13 @@ function Lay.PruneHiddenAreas()
   for _, id in ipairs(Lay.LogQuests()) do inLog[id] = true end
   if not next(inLog) then return end -- (the log not read yet: nothing let go)
   for id in pairs(t) do
-    if not inLog[id] then t[id] = nil end
+    if not inLog[id] then
+      t[id] = nil
+      if Lay.cqaHidden and Lay.cqaHidden[id] and Lay.cqaSynced then -- (and shown again in Colorized Quest Areas)
+        Lay.cqaHidden[id] = nil
+        pcall(Lay.cqaSynced.SetHidden, id, false)
+      end
+    end
   end
 end
 
