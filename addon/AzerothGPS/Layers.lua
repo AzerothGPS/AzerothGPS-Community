@@ -85,8 +85,7 @@ Lay.NODE_VARIANTS = {
   ["Ooze Covered Thorium Vein"] = "Small Thorium Vein", ["Ooze Covered Rich Thorium Vein"] = "Rich Thorium Vein",
   ["Hakkari Thorium Vein"] = "Rich Thorium Vein",
 }
--- A node's row in Find Herbs and Ore: its plain node's name for a variant, else its own.
-function Lay.NodeBase(name) return Lay.NODE_VARIANTS[name] or name end
+-- (Lay.NodeBase, the row's name, is below Learned: on a client in another language it's the name the game gives it)
 Lay.LOOT_AFTER_GATHER = 5 -- seconds after a gathering cast its loot window is that node's
 local function SpellName(id) return ns.SpellName and ns.SpellName(id) end -- Core.lua
 local function SpellIcon(id) return ns.SpellIcon and ns.SpellIcon(id) end
@@ -147,13 +146,99 @@ local function Learned()
   return db.nodeNames
 end
 
+-- The herbs' and veins' names in the client's language (reported 2026-12-15 from a German client: "Copper Vein  ore,
+-- none known" listed above "Kupfervorkommen  ore, 153 known" and "Mageres Kupfervorkommen", the same for Tin; the
+-- tables here are by the English names, a German client's nodes are named in German): Data/NodeNames.lua's
+-- ns.NodeNamesLoc, { [English] = { shown, other names... } } (none on an English, Italian or Portuguese client), and
+-- back, { [name] = English }. Read at the first use.
+local localNames, toEnglish, nameRank
+local function LocalNames()
+  if not toEnglish then
+    localNames, toEnglish, nameRank = type(ns.NodeNamesLoc) == "table" and ns.NodeNamesLoc or {}, {}, {}
+    for en, list in pairs(localNames) do
+      for i, n in ipairs(list) do
+        if toEnglish[n] == nil then toEnglish[n], nameRank[n] = en, i end
+      end
+    end
+  end
+  return toEnglish
+end
+-- A node's English name (the tables' key): its own for an English one, a name in the client's language from
+-- Data/NodeNames.lua, else nil.
+function Lay.NodeEnglish(name)
+  if not name or (ns.IsSecret and ns.IsSecret(name)) then return nil end
+  if nodeKind[name] then return name end
+  return LocalNames()[name]
+end
+
 -- A node's kind from its name ("herb" / "ore"), or nil: not a herb or vein (KNOWN_NODES, or learned).
 function Lay.NodeKind(name)
   -- (a secret name, a cast's target in combat, can't be a table key: a player's report 2026-11-16, an error on every
   -- cast in combat in Blackfathom Deeps)
   if not name or (ns.IsSecret and ns.IsSecret(name)) then return nil end
   local learned = nodeKind[name] == nil and Learned()
-  return nodeKind[name] or (learned and learned[name]) or nil
+  local en = not (learned and learned[name]) and nodeKind[name] == nil and LocalNames()[name]
+  return nodeKind[name] or (learned and learned[name]) or (en and nodeKind[en]) or nil
+end
+
+-- A name none of the tables has, on a client in another language than English, that holds a known node's name in
+-- that language as whole words ("Mageres Kupfervorkommen", "Kupfervorkommen" in it: WoW Forever's own variants,
+-- named as their node with a word more): that node's English, else nil. The longest such name; the same kind only.
+-- (No spaces between words in Chinese: a name there may sit anywhere in it.) English names stay as KNOWN_NODES says.
+local holdsCache = {}
+local function Boundary(b) return b == nil or b == 32 or b == 39 or b >= 128 end -- (none, a space, ', or UTF-8)
+local function HeldNode(name, kind)
+  local c = holdsCache[name]
+  if c ~= nil then return c or nil end
+  local best, bestLen = nil, 0
+  for n, en in pairs(LocalNames()) do
+    if #n > bestLen and #n < #name and nodeKind[en] == kind then
+      local i = name:find(n, 1, true)
+      if i and Boundary(name:byte(i - 1)) and Boundary(name:byte(i + #n)) then best, bestLen = en, #n end
+    end
+  end
+  holdsCache[name] = best or false
+  return best
+end
+
+-- A node's plain node's English name (a variant's, Lay.NODE_VARIANTS, its plain node's), or nil when the tables know
+-- it not (a name learned of WoW Forever's own, on an English client: its own row).
+local function BaseEnglish(name)
+  local en = Lay.NodeEnglish(name)
+  if not en then
+    LocalNames()
+    local kind = next(localNames) ~= nil and Lay.NodeKind(name)
+    en = kind and HeldNode(name, kind)
+  end
+  return en and (Lay.NODE_VARIANTS[en] or en) or nil
+end
+Lay.NodeBaseEnglish = BaseEnglish
+
+-- The name a node of English name `en` is shown by: on a client in another language, the one its game gave it (a
+-- learned name, the first in Data/NodeNames.lua's order when there are more), else Data/NodeNames.lua's first; the
+-- English on an English client.
+local seenLabel -- [English] = the learned name shown (built at the first use, again when a name is learned)
+function Lay.NodeLabel(en)
+  LocalNames()
+  local list = localNames[en]
+  if not list then return en end
+  if not seenLabel then
+    seenLabel = {}
+    for name in pairs(Learned() or {}) do
+      local e = toEnglish[name]
+      if e and (not seenLabel[e] or nameRank[name] < nameRank[seenLabel[e]]) then seenLabel[e] = name end
+    end
+  end
+  return seenLabel[en] or list[1]
+end
+
+-- A node's row in Find Herbs and Ore: its plain node's name for a variant, else its own; on a client in another
+-- language, as that game names it (the English "Copper Vein" of a GatherMate2 import or KNOWN_NODES, "Kupferader",
+-- "Mageres Kupfervorkommen": all "Kupfervorkommen").
+function Lay.NodeBase(name)
+  local en = name and BaseEnglish(name)
+  if not en then return name end
+  return Lay.NodeLabel(en)
 end
 
 -- A world object's tooltip: its name, then the profession that gathers it ("Herbalism", "Mining") when it's a herb
@@ -168,7 +253,10 @@ function Lay.LearnNode(name, line2)
     local shown = SpellName(Lay.GATHER_SPELLS[kind])
     if (line2 == prof or line2 == shown) and name ~= prof and name ~= shown then
       local learned = Learned()
-      if learned and not nodeKind[name] then learned[name] = kind end
+      if learned and not nodeKind[name] then
+        if learned[name] == nil then seenLabel, holdsCache = nil, {} end -- (a name new to this client: rows again)
+        learned[name] = kind
+      end
       return kind
     end
   end
@@ -581,7 +669,22 @@ function Lay.SkillRanks()
 end
 
 -- The skill a node needs (1 when not known), and whether the character has it.
-function Lay.NodeSkill(name) return Lay.NODE_SKILL[name] or 1 end
+-- (a name in the client's language by its English one, a variant only the name tells by its plain node's)
+function Lay.NodeSkill(name)
+  local need = Lay.NODE_SKILL[name]
+  if need then return need end
+  local en = Lay.NodeEnglish(name) or BaseEnglish(name)
+  return en and Lay.NODE_SKILL[en] or 1
+end
+-- What gathering node `name` gives: its item's ID (NODE_ITEMS, by its English name), or nil (WoW Forever's own: learned
+-- from its loot, L.OnGatherLoot).
+function Lay.NodeItemID(name)
+  if not name then return nil end
+  local id = Lay.NODE_ITEMS[name]
+  if id then return id end
+  local en = Lay.NodeEnglish(name)
+  return en and Lay.NODE_ITEMS[en] or nil
+end
 function Lay.CanGather(name, kind)
   return (Lay.SkillRanks()[kind] or 0) >= Lay.NodeSkill(name)
 end
@@ -630,12 +733,14 @@ function Lay.NodeFilter(st)
   local f = st and st.nodeFilter
   if type(f) ~= "table" or next(f) == nil then return nil end
   if f ~= baseFilter then
+    -- (and one picked by another of its names: on a client in another language, an English one or an older name)
     local old = {}
     for name in pairs(f) do
-      if Lay.NODE_VARIANTS[name] then old[#old + 1] = name end
+      if Lay.NodeBase(name) ~= name then old[#old + 1] = name end
     end
     for _, name in ipairs(old) do
-      f[Lay.NODE_VARIANTS[name]] = f[Lay.NODE_VARIANTS[name]] or f[name]
+      local base = Lay.NodeBase(name)
+      f[base] = f[base] or f[name]
       f[name] = nil
     end
     baseFilter = f
@@ -679,8 +784,8 @@ function Lay.SetNodeFilter(name, on)
   else
     name = Lay.NodeBase(name) -- (a variant: its plain node's row, every variant with it)
     st.nodeFilter[name] = on and true or nil
-    for v, base in pairs(Lay.NODE_VARIANTS) do
-      if base == name then st.nodeFilter[v] = nil end
+    for v in pairs(st.nodeFilter) do
+      if v ~= name and Lay.NodeBase(v) == name then st.nodeFilter[v] = nil end
     end
     local kind = on and Lay.NodeKind(name)
     if kind == "herb" then st.layerHerbs = true elseif kind == "ore" then st.layerOre = true end
@@ -715,20 +820,33 @@ function Lay.NodeNames(query, onlyKind)
   local avail = Lay.AvailableOnly()
   local none = next(filter) == nil
   local rows, out = {}, {}
+  LocalNames()
+  local anyLocal = next(localNames) ~= nil
   for name, kind in pairs(kinds) do
     local base = Lay.NodeBase(name)
-    if kinds[base] ~= kind then base = name end -- (a plain name of another kind: never, but its own row then)
+    if Lay.NodeKind(base) ~= kind then base = name end -- (a plain name of another kind: never, but its own row then)
     local r = rows[base]
     if not r then
       r = { name = base, kind = kind, count = 0 }
       rows[base] = r
     end
     r.count = r.count + (counts[name] or 0)
-    if base ~= name then
+    -- (the variants named as the client names them, once each; not the same node's other names, the English "Copper
+    -- Vein" on a German client; nor an English one there that its language's data hasn't and no spot is known of)
+    local en = Lay.NodeEnglish(name)
+    local shown = en and Lay.NodeLabel(en) or name
+    if base ~= name and en ~= Lay.NodeEnglish(base) and not (nodeKind[shown] and anyLocal and not counts[name]) then
       r.variants = r.variants or {}
-      r.variants[#r.variants + 1] = name
+      r.seen = r.seen or {}
+      if not r.seen[shown] then
+        r.seen[shown] = true
+        r.variants[#r.variants + 1] = shown
+      end
     end
+    -- (found by any of its names, and by the one it shows: a name from Data/NodeNames.lua not met yet)
     local i = q == "" and 1 or name:lower():find(q, 1, true)
+    local j = q ~= "" and base ~= name and base:lower():find(q, 1, true)
+    if j and (not i or j < i) then i = j end
     if i then
       r.match = true
       if i == 1 then r.starts = true end
@@ -2155,7 +2273,7 @@ function Lay.NodeItemIcon(name)
   if not name then return nil end
   local icon = Lay.itemIcons[name]
   if icon then return icon end
-  local id = Lay.NODE_ITEMS[name]
+  local id = Lay.NodeItemID(name)
   if id then
     icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
     if icon then
@@ -2184,7 +2302,7 @@ end
 -- the node's on the map from now (account-wide, kept; for a node with no item in L.NODE_ITEMS: WoW Forever's own).
 -- `slots` = { { icon, item name, quest item? }, ... } in the loot's order. Returns the icon learned, or nil.
 function Lay.OnGatherLoot(name, slots)
-  if not name or not Lay.NodeKind(name) or Lay.NODE_ITEMS[name] then return nil end
+  if not name or not Lay.NodeKind(name) or Lay.NodeItemID(name) then return nil end
   local learned = LootIcons()
   if not learned or learned[name] then return nil end
   for _, s in ipairs(slots or {}) do

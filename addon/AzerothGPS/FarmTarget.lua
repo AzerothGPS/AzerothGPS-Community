@@ -67,7 +67,7 @@ end
 -- What gathering node `name` gives: its item id (Layers' NODE_ITEMS), else the item's name learned from its loot.
 function F.NodeItem(name)
   local Lay = ns.Layers
-  local id = Lay and Lay.NODE_ITEMS and Lay.NODE_ITEMS[name]
+  local id = Lay and (Lay.NodeItemID and Lay.NodeItemID(name) or Lay.NODE_ITEMS and Lay.NODE_ITEMS[name])
   if id then return id end
   local e = ns.db and type(ns.db.nodeItems) == "table" and ns.db.nodeItems[name]
   return type(e) == "table" and e.item or nil
