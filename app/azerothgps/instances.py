@@ -598,6 +598,13 @@ def order_bosses(inst: Instance, orders: list, server: dict | None = None) -> li
             continue
         if b.get("order") is None:
             b["order"], b["optional"] = i, bool(s.get("optional"))
+        # the others fought with it (the step's npcs: Vectus with Marduk Blackpool, the encounter "The Lost Dwarves" of
+        # Baelog's fight): its place in the order, not a stop of their own (else, unordered, the usual way went back to
+        # them after the last boss)
+        for n in cands:
+            o = by_key.get(_key(n))
+            if o is not None and o is not b and o.get("order") is None:
+                o["order"], o["optional"] = i, True
     # an elite there that's neither in the order nor an encounter (Lord Victor Nefarius, who
     # starts Nefarian's fight): shown, but not a stop of the boss route
     for b in inst.bosses:

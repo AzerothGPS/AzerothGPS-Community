@@ -51,7 +51,10 @@ def test_every_dungeon_and_floor_is_accounted_for():
     assert by[90]["status"] == "accepted" and len(by[90]["floors"]) == 4
     for mid in (33, 43, 229):  # Shadowfang Keep, Wailing Caverns, Blackrock Spire
         assert by[mid]["status"] == "skipped", by[mid]["name"]
-    assert all(e["status"] == "skipped" for e in rows if e["raid"])  # (dungeons only)
+    # raids too (1.4.14): the classic raids laid out alike; AQ40's Temple Gates' rooms off its map's bounds
+    for mid in (249, 309, 409, 469, 509, 531, 533):
+        assert by[mid]["raid"] and by[mid]["status"] == "accepted", by[mid]["name"]
+    assert {f["ui"]: f["status"] for f in by[531]["floors"]}[320] == "skipped"
 
 
 def test_only_the_accepted_floors_are_shipped():
