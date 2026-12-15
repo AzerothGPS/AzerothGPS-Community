@@ -11,8 +11,14 @@ ns.VolunteerPortals = {
 }
 ns.VolunteerEntrances = {
   [22959] = { { 0, 339.5, 425.0 }, { 0, 376.5, 524.1 } },
+  [22970] = { { 0, -12354.8, 854.1 } },
+  [22994] = { { 1, -3020.0, -4644.4 }, { 1, -2959.7, -4626.9 }, { 1, -2527.4, -4928.4 } },
+  [23039] = { { 0, -7668.8, -3708.4 } },
 }
 ns.VolunteerDungeons = {
+  [22970] = { map = 2970, name = "The Drowned City" },
+  [22994] = { map = 2994, name = "Alcaz Prison" },
+  [23039] = { map = 3039, name = "Krol'dok Stronghold" },
 }
 ns.VolunteerFlightMasters = {
 }

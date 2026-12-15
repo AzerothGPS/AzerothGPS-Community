@@ -838,9 +838,11 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             d = decide(row, g, shipped, maps, True)
         if e.get("rejected") and (d0["cat"] == "held" or d0["cat"].startswith("ship_")):
             d = dict(d0, cat="rejected", why=["rejected by Kooki3z"])
-        elif e.get("failed_check") and d["cat"] in ("ship_npc", "ship_station") and not e.get("approved"):
+        elif e.get("failed_check") and (d["cat"] in ("ship_npc", "ship_station") or d["cat"] in VH.SHIP) \
+                and not e.get("approved"):
             # (a spot the shipped data's route tests can't walk to: listed till a better sighting moves it; set by
-            # mark_failed_checks, 2026-12-05's first roll-in, or by route_problem below)
+            # mark_failed_checks, 2026-12-05's first roll-in, or by route_problem below. An enemy's camp or enemy
+            # ground too, 1.4.13: the 12-11..12-14 daily PRs went red on routes bent round new ones and never merged)
             d = dict(d0, cat="listed", why=[e["failed_check"]])
         elif d["cat"] == "ship_npc" and not e.get("approved") and \
                 (near := failed_nearby(state.finds, key, d0["ident"], d0["cont"], row["x"], row["y"])):

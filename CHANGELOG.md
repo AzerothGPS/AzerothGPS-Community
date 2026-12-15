@@ -4,6 +4,11 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.13 (in progress)
 
+### Added
+
+- Data volunteers found 715 more enemies for the search, 5 dungeon ways in and 44 other-faction NPCs where routes now keep off.
+- Search knows 62 more NPCs, 1457 more spots of known NPCs and 172 more places found by data volunteers.
+
 ### New
 
 - Options > Map icons: a "Quest area fill opacity" slider (20% by default; grayed out while Colorized Quest Areas draws the areas).
