@@ -20253,7 +20253,8 @@ function G.KindWord(kind)
       ["merchant"] = L["merchant"], ["innkeeper"] = L["innkeeper"], ["banker"] = L["banker"], ["bank"] = L["bank"],
       ["auctioneer"] = L["auctioneer"], ["auction house"] = L["auction house"],
       ["stable master"] = L["stable master"], ["quest giver"] = L["quest giver"], ["ammo"] = L["ammo"],
-      ["ammunition"] = L["ammunition"], ["arrows"] = L["arrows"], ["bullets"] = L["bullets"] }
+      ["ammunition"] = L["ammunition"], ["arrows"] = L["arrows"], ["bullets"] = L["bullets"], ["food"] = L["food"],
+      ["drink"] = L["drink"], ["water"] = L["water"] }
     G.kindWords = words
   end
   local w = words[kind]
@@ -20267,9 +20268,25 @@ end
 -- The shipped NPCs (Data/Npcs.lua, 2026-11-14) by their services too: "innkeeper", "banker" ("bank"), "auctioneer"
 -- ("auction house"), "stable master", "quest giver".
 G.GENERIC_KINDS = { "class trainer", "profession trainer", "weapon trainer", "flight master", "repair", "vendor",
-  "innkeeper", "banker", "auctioneer", "stable master", "quest giver", "ammo", "arrows", "bullets" }
+  "innkeeper", "banker", "auctioneer", "stable master", "quest giver", "ammo", "arrows", "bullets", "food", "drink" }
 G.KIND_OTHER_WORDS = { repair = { "repair vendor", "armorer" }, vendor = { "merchant" }, banker = { "bank" },
-  auctioneer = { "auction house" }, ammo = { "ammunition" }, library = { "libraries" } }
+  auctioneer = { "auction house" }, ammo = { "ammunition" }, library = { "libraries" }, drink = { "water", "beverage" } }
+-- (food and drink: the whole phrase typed finds both, "food & drink", and the game's own name for the items' kind in
+-- its language, "Essen & Trinken": GetItemSubClassInfo, Consumable > Food & Drink. Only as two words or more: "food"
+-- alone isn't "drink")
+G.FOOD_PHRASES = { "food & drink", "food and drink" }
+function G.FoodPhrases()
+  if G.foodPhrases then return G.foodPhrases end
+  local out = {}
+  for _, p in ipairs(G.FOOD_PHRASES) do out[#out + 1] = p end
+  local f = GetItemSubClassInfo or (C_Item and C_Item.GetItemSubClassInfo)
+  if f then
+    local ok, name = pcall(f, G.FOOD_CLASS, G.FOOD_SUBCLASS)
+    if ok and type(name) == "string" and name ~= "" and not ns.IsSecret(name) then out[#out + 1] = G.SearchLower(name) end
+  end
+  G.foodPhrases = out
+  return out
+end
 -- Ammo vendors (asked 2026-11-14, Quick Find's Ammo): the data has no flag for what a vendor sells, so by its title's
 -- words ("Bowyer", "Gun Merchant", "Fletcher", "Ammunition Vendor"): "arrows" a bow/arrow/fletch word's, "bullets" a
 -- gun word's, "ammo"/"ammunition" both; "ammo" any of them. Each a word's start: "Gunsmith", "Bowyer".
@@ -20341,17 +20358,26 @@ function G.VendorIndex()
       stock[s and s.id or ("r" .. id)] = list
     end
   end
-  local sellers, ammo = {}, {}
+  local sellers, ammo, food = {}, {}, {}
+  local shop, learnedFood = G.FoodDrinkItems(), {}
   for key, list in pairs(stock) do
-    local a, b = false, false
+    local a, b, f, d = false, false, false, false
     for _, item in ipairs(list) do
       sellers[item] = sellers[item] or {}
       local l = sellers[item]
       l[#l + 1] = key
       if kinds[item] == "a" then a = true elseif kinds[item] == "b" then b = true end
+      -- (an item the shipped lists don't have, learned in game: by its class, asked once)
+      local fd = shop[item]
+      if not fd and not items[item] then
+        if learnedFood[item] == nil then learnedFood[item] = G.ItemIsFoodOrDrink(item) or false end
+        fd = learnedFood[item] or nil
+      end
+      if fd == "f" then f = true elseif fd == "d" then d = true elseif fd == "fd" then f, d = true, true end
     end
     ammo[key] = a and b and { "ammo", "arrows", "bullets" } or a and { "ammo", "arrows" } or b and { "ammo", "bullets" }
       or false
+    food[key] = f and d and "fd" or f and "f" or d and "d" or false
   end
   local list = {}
   for id, nm in pairs(names) do
@@ -20368,7 +20394,8 @@ function G.VendorIndex()
     if #a.name ~= #b.name then return #a.name < #b.name end
     return a.id < b.id
   end)
-  c = { from = items, db = db, ver = Lay.sellsVersion, stock = stock, ammo = ammo, items = list, sellers = sellers,
+  c = { from = items, db = db, ver = Lay.sellsVersion, stock = stock, ammo = ammo, food = food, items = list,
+    sellers = sellers,
     missing = missing, at = now, tries = c and c.from == items and (c.tries or 0) + 1 or 0 }
   G.vendorIndex = c
   return c
@@ -20380,6 +20407,68 @@ function G.StockAmmoKinds(key, title, vendor)
   local a = idx and key and idx.ammo[key]
   if a ~= nil then return a or nil end
   return vendor and G.AmmoKinds(title) or nil
+end
+-- Food and drink sellers (1.4.13, Kooki3z 2026-12-15, at Hammerfall: "searching food or drink should yield closer
+-- results"; only the "Food & Drink" titles were found, not the innkeeper or Uttnar the Butcher beside him): "food"
+-- finds every friendly NPC selling food, "drink" and "water" every one selling drink, by what it stocks
+-- (Data/ShopItems.lua's f and d items, `agps shop-items`: the item's use spell in the Food or Drink category; a stock
+-- learned in game by the item's class, Consumable > Food & Drink), else by its title's words or the innkeeper flag.
+-- Each seller's code: "f" food, "d" drink, "fd" both.
+G.FOOD_TITLE_WORDS = { { "food", "fd" }, { "butcher", "f" }, { "baker", "f" }, { "bread", "f" }, { "meat", "f" },
+  { "fruit", "f" }, { "mushroom", "f" }, { "fungus", "f" }, { "chees", "f" }, { "grocer", "f" }, { "fishmonger", "f" },
+  { "chef", "f" }, { "cook", "f", true }, { "pie", "f", true }, { "drink", "d" }, { "beverage", "d" },
+  { "bartender", "d" }, { "barmaid", "d" }, { "barkeep", "d" }, { "wine", "d" }, { "vintner", "d" }, { "brew", "d" },
+  { "ale", "d", true }, { "waitress", "fd" } } -- ({ a word's start, what it sells, the whole word only })
+G.FOOD_KINDS = { f = { "food" }, d = { "drink" }, fd = { "food", "drink" } }
+-- Data/ShopItems.lua's food and drink: { [item id] = "f" or "d" }. Made once.
+function G.FoodDrinkItems()
+  local packed = ns.ShopItemsPacked
+  if G.foodItemsFrom == packed and G.foodItems then return G.foodItems end
+  local out = {}
+  for id, k in tostring(packed or ""):gmatch("(%d+)|([fd])|") do out[tonumber(id)] = k end
+  G.foodItemsFrom, G.foodItems = packed, out
+  return out
+end
+-- Whether the client calls item `id` a Consumable's Food & Drink (a stock learned in game, the data not knowing it):
+-- "fd", or nil.
+G.FOOD_CLASS, G.FOOD_SUBCLASS = 0, 5
+function G.ItemIsFoodOrDrink(id)
+  local instant = GetItemInfoInstant or (C_Item and C_Item.GetItemInfoInstant)
+  if not instant then return nil end
+  local ok, _, _, _, _, _, class, sub = pcall(instant, id)
+  if ok and class == G.FOOD_CLASS and sub == G.FOOD_SUBCLASS and not ns.IsSecret(sub) then return "fd" end
+  return nil
+end
+-- What title `title` (English) says its NPC sells: "f", "d", "fd", or nil.
+function G.TitleFood(title)
+  if not title then return nil end
+  local f, d = false, false
+  for w in title:lower():gmatch("%a+") do
+    for _, p in ipairs(G.FOOD_TITLE_WORDS) do
+      if (p[3] and w == p[1]) or (not p[3] and w:sub(1, #p[1]) == p[1]) then
+        if p[2] ~= "d" then f = true end
+        if p[2] ~= "f" then d = true end
+      end
+    end
+  end
+  return f and d and "fd" or f and "f" or d and "d" or nil
+end
+-- Seller `key`'s food code (G.VendorIndex's key): by what it sells when that's known, else by its title (`vendor`: it
+-- sells at all) or, an innkeeper, both. Nil when none.
+function G.StockFood(key, title, vendor, innkeeper)
+  local idx = G.VendorIndex()
+  local f = idx and key and idx.food[key]
+  if f ~= nil then return f or nil end
+  if innkeeper then return "fd" end
+  return vendor and G.TitleFood(title) or nil
+end
+-- The grey text's what for a food or drink seller found by "food", "drink" or "water" when its title doesn't say so:
+-- "Innkeeper (sells food & drink)". Nil when the title says it.
+function G.FoodWhy(e)
+  if not e.food or G.TitleFood(e.titleEn) then return nil end
+  local fmt = e.food == "fd" and L["%s (sells food & drink)"] or e.food == "f" and L["%s (sells food)"]
+    or L["%s (sells drink)"]
+  return Format(fmt, e.title or L["NPC"])
 end
 -- The sellers of the item typed (`q` the whole text, lower case; `words` its words): an item's name starting with it,
 -- or every word starting a word of it ("sharp ar", "ice cold milk"), ITEM_MIN letters or more. { [key] = the item's
@@ -20407,7 +20496,7 @@ end
 -- A shipped NPC's grey text, or one selling what was typed: "Sells Sharp Arrow, Orgrimmar", "Armorer, Brill".
 function G.SearchSub(e)
   local place = e.shipped and G.NpcPlaceName(e.cont, e.x, e.y) or e.where
-  local what = e.sells and Format(L["Sells %s"], e.sells) or e.title
+  local what = e.sells and Format(L["Sells %s"], e.sells) or e.why or e.title
   return (what and place) and (what .. ", " .. place) or what or place or L["NPC"]
 end
 
@@ -20455,6 +20544,8 @@ function G.ShippedNpcEntries(class)
       -- (ammo by what it sells, asked 2026-11-15: Trak'gen, General Goods, sells Sharp Arrow; by its title only where
       -- nothing is known of its stock)
       for _, k in ipairs(G.StockAmmoKinds(n.id, n.title, Lay.NpcOffers(n, "v")) or {}) do add(k) end
+      local food = G.StockFood(n.id, n.title, Lay.NpcOffers(n, "v"), Lay.NpcOffers(n, "i"))
+      for _, k in ipairs(G.FOOD_KINDS[food] or {}) do add(k) end
       -- (its name as the game showed it, in its language, ns.NpcName; found by the English too, `en`)
       -- (and the shipped one in the client's language for one never met, Data/NpcNames; its title so too: shown, and
       -- found by it as by the English)
@@ -20463,7 +20554,8 @@ function G.ShippedNpcEntries(class)
       if title and title ~= n.title then add(G.SearchLower(title)) end
       local e = { name = shown, lower = G.SearchLower(shown), en = shown ~= n.name and G.SearchLower(n.name) or nil,
         title = n.title, sub = title or L["NPC"], npc = true,
-        shipped = n, id = n.id, kind = n.title and G.SearchLower(n.title) or nil, kinds = kinds }
+        shipped = n, id = n.id, kind = n.title and G.SearchLower(n.title) or nil, kinds = kinds, food = food,
+        titleEn = n.title }
       e.tex = ns.Pins and ns.Pins.NpcIcon and ns.Pins.NpcIcon(e) or nil -- (by the English title)
       e.title = title
       out[#out + 1] = e
@@ -20722,6 +20814,11 @@ function G.KindTyped(words, kind)
   if G.KindMatch(words, kind) or G.KindMatch(words, G.KindWord(kind)) then return true end
   for _, o in ipairs(G.KIND_OTHER_WORDS[kind] or {}) do
     if G.KindMatch(words, o) or G.KindMatch(words, G.KindWord(o)) then return true end
+  end
+  if #words > 1 and (kind == "food" or kind == "drink") then
+    for _, p in ipairs(G.FoodPhrases()) do
+      if G.KindMatch(words, p) then return true end
+    end
   end
   return false
 end
@@ -21058,12 +21155,15 @@ function G.SearchPlacesPlain(text, max)
         for _, a in ipairs(G.StockAmmoKinds(ids[k] and ("r" .. ids[k]), n.title, true) or {}) do
           nk[#nk + 1] = a -- (by what it sells, else its title: a "Bowyer", "arrows")
         end
+        local food = G.StockFood(ids[k] and ("r" .. ids[k]), n.title, Lay.NpcIsVendor and Lay.NpcIsVendor(n),
+          n.title == "Innkeeper")
+        for _, f in ipairs(G.FOOD_KINDS[food] or {}) do nk[#nk + 1] = f end
         local e = { name = n.name, lower = G.SearchLower(n.name), title = n.title, sub = sub, cont = n.cont, x = n.x,
           y = n.y, npc = true, id = tonumber(ids[k]), z = (ns.Nav.SpawnZ and ns.Nav.SpawnZ(n.cont, n.x, n.y)) or n.z, -- (its floor: its spot's
           -- shipped one, else learned where the player talked to it: the stop goes there)
           kind = not only and n.title and G.SearchLower(n.title) or nil, -- ("innkeeper": the nearest ones talked to)
           kinds = nk, kindOnly = only, vendor = Lay.NpcIsVendor and Lay.NpcIsVendor(n) or nil, repair = n.repair,
-          seller = ids[k] and ("r" .. ids[k]), where = place }
+          seller = ids[k] and ("r" .. ids[k]), where = place, food = food, titleEn = n.title }
         e.tex = ns.Pins and ns.Pins.NpcIcon and ns.Pins.NpcIcon(e) or nil
         all[#all + 1] = e
       end
@@ -21090,7 +21190,7 @@ function G.SearchPlacesPlain(text, max)
     if e.shipped then e.sub = e.title or npcWord end -- (its place, once shown: below)
     if e.mob then e.sub = enemyWord end
     local sells = sold and sold[e.shipped and e.id or e.seller or false]
-    e.sells = nil
+    e.sells, e.why = nil, nil
     local t -- (how well it matches: G.SEARCH_TIER)
     if e.kindOnly then
       if G.EntryKindTyped(words, e, memo) then
@@ -21218,9 +21318,13 @@ function G.SearchPlacesPlain(text, max)
     return order(a, b)
   end)
   -- (a shipped NPC shown: its title and where it is, "Armorer, Brill", as one talked to; "Sells Sharp Arrow, Orgrimmar")
+  -- (a food or drink seller found by "food", "drink" or "water": why, when its title doesn't say, "Innkeeper (sells
+  -- food & drink), Hammerfall")
+  local foodTyped = generic and (G.MemoKindTyped(words, "food", memo) or G.MemoKindTyped(words, "drink", memo))
   for k, e in ipairs(out) do
     SearchBreathe(k)
-    if e.shipped or e.sells then e.sub = G.SearchSub(e) end
+    if foodTyped and e.food and tier[e] == 2 then e.why = G.FoodWhy(e) end
+    if e.shipped or e.sells or e.why then e.sub = G.SearchSub(e) end
   end
   -- (and how many match in all, for the list's "N of M" (item 270): those found and the mobs not placed. Questie's are
   -- `max` at most. Kept aside, not a second value: callers take the list alone)
