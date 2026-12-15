@@ -569,7 +569,8 @@
         "npcs": [
           "Baelog",
           "Olaf",
-          "Eric \"The Swift\""
+          "Eric \"The Swift\"",
+          "The Lost Dwarves"
         ]
       },
       {
@@ -1008,7 +1009,8 @@
           "Gloom'rel",
           "Vile'rel",
           "Hate'rel",
-          "Doom'rel"
+          "Doom'rel",
+          "The Seven"
         ]
       },
       {
@@ -1021,7 +1023,11 @@
         "boss": "Emperor Dagran Thaurissan",
         "optional": false,
         "wing": null,
-        "note": "Imperial Seat; final boss, with Princess Moira Bronzebeard."
+        "note": "Imperial Seat; final boss, with Princess Moira Bronzebeard.",
+        "npcs": [
+          "Emperor Dagran Thaurissan",
+          "Princess Moira Bronzebeard"
+        ]
       }
     ],
     "sources": [
@@ -1856,7 +1862,8 @@
         "npcs": [
           "Vem",
           "Lord Kri",
-          "Princess Yauj"
+          "Princess Yauj",
+          "Silithid Royalty"
         ]
       },
       {
@@ -1890,7 +1897,8 @@
         "note": "Twin Emperors.",
         "npcs": [
           "Emperor Vek'lor",
-          "Emperor Vek'nilash"
+          "Emperor Vek'nilash",
+          "Twin Emperors"
         ]
       },
       {

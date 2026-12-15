@@ -46,7 +46,7 @@ SOURCE_NAME = "World of Warcraft (retail)"
 SOURCE_URL = "https://wago.tools/db2/UiMap?build={build}"  # the same tables online, for that build
 INVENTORY = Path(__file__).parent / "data" / "dungeon_maps.json"
 DOC = REPO / "docs" / "dungeon-maps.md"
-INCLUDE_RAIDS = False  # issue #4: dungeons only (the checks work for raids as they are)
+INCLUDE_RAIDS = True  # raids too since 1.4.14 (issue #4 was dungeons only; the same checks pass 7 raids)
 
 POS_YD = 0.5  # a model placed this near in both clients is the same placement
 YAW_DEG = 0.5
@@ -609,7 +609,7 @@ def inventory_md(inv: dict) -> str:
              "  are inside its bounds (`inside_bounds`) and its art tiles are in WoW Forever's own client with the same",
              "  content: see the module's docstring. `vertices_matched` is evidence only (WoW Forever re-meshed some",
              "  models whose rooms are the same). A skipped dungeon keeps the map it had (its models' minimap art, or",
-             "  its terrain's). Raids are out of this import's scope.",
+             "  its terrain's). Raids are checked the same way (in scope since 1.4.14).",
              "- The source's art has its own version's boss marks drawn in; the addon's boss icons are drawn over it.",
              "- Pictures of each floor with WoW Forever's rooms outlined over it: `data/debug/dungeonmaps/` (not in git).",
              ""]

@@ -7,6 +7,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### New
 
 - Options > Map icons: a "Quest area fill opacity" slider (20% by default).
+- Raid maps: Onyxia's Lair, Zul'Gurub, Molten Core, Blackwing Lair, both Ahn'Qiraj raids and Naxxramas show the game's own map inside.
 
 ### Changed
 
@@ -21,6 +22,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Data volunteers: walking through a dungeon's or raid's door (underwater ones too) is noted for every volunteer, even after casting a spell on the way in, and new dungeons and raids found this way can be shipped with their entrance.
 - Inside a dungeon, the gold elite and red enemy areas from outside no longer stay stuck on the screen while you pan its map.
 - Find Herbs and Ore on a German, French, Spanish, Russian, Korean or Chinese client lists each herb and vein once, by its name in your language (no more "Copper Vein" next to "Kupfervorkommen"), with variants like "Mageres Kupfervorkommen" in its row and the right skill for each.
+- A dungeon's dotted way no longer goes back to a boss fought earlier with another (Uldaman, Blackrock Depths, Scholomance and others).
 
 ## 1.4.12
 
