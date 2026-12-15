@@ -27,6 +27,17 @@ ELITE_MIN spawns (a lone rare elite or a quest's one elite is no area). Each are
 avoids the areas whose top level is at or above the player's level plus the option's offset (Router.EliteMin), through
 the guard zones' code (Router.HostileSide).
 
+Gathered elites (1.4.13, Kooki3z 2026-12-14: "elite enemy areas must also come from the NPCs players gather"): the data
+volunteers' enemies that passed the ship rule (overrides/volunteer_homes.json's "mobs", volunteer_homes.py: Kooki3z's
+own sightings, or 2+ outside reporters') whose classification was elite, rare elite or world boss and whose level was
+seen join the dump's elites (gathered_elites): each camp of theirs on the continents or Zephras Isle one more elite
+spawn, unless the dump has an elite of that name within GATHERED_SAME_YD there (the same mob, counted once). They make
+areas where the dump has none (WoW Forever's own spawns) and widen the levels and circles of an area they join. A camp
+stands for the mobs players saw there, not one spawn: an elite's or a world boss's counts ELITE_MIN (an area by
+itself), a rare elite's one (GATHERED_WEIGHT). Its side is the dump's mob of that name's, else both (uploads carry no
+faction). Their plain enemies are camps already (volunteer_homes.write_mobs: one more camp on the line of their name
+where the dump has none within CAMP_YD; gathered_camps counts them).
+
 `agps mobs` reports; `--write` writes Data/Mobs.lua and Data/Elites.lua. Run it again when the dump changes.
 """
 from __future__ import annotations
@@ -58,6 +69,14 @@ ELITE_WANDER_YD = 15.0  # (its wander counted up to this)
 ELITE_CELL_YD = 10.0  # elites' circles in one cell this size: one circle
 AREA_GAP_YD = 40.0  # circles whose edges are this near each other: one area
 ELITE_MIN = 3  # spawns an area needs
+GATHERED_SAME_YD = ELITE_YD + ELITE_WANDER_YD  # (a gathered elite this near the dump's of its name: that one)
+GATHERED_WEIGHT = {1: ELITE_MIN, 2: 1, 3: ELITE_MIN}  # (a gathered camp's spawns, by rank: see the top)
+GATHERED_LEVELS = (0, 1, ISLE)  # (the levels elite areas are on: the continents' outdoors and Zephras Isle)
+# Gathered elites held out of the areas (by id: overrides/volunteer_homes.json's key), and why. The Theramore Elites'
+# two camps stand on the Barrens-Dustwallow road, 1,500 yd from Theramore: their area slowed Orgrimmar's walk to
+# Thousand Needles past the zeppelin-and-boat way, and the ride check then loaded four Eastern Kingdoms map regions
+# for the session (+11 MB, test_memory_session). Held till that check lets go of them (1.4.14).
+GATHERED_HELD = {"269453": "the Theramore Elites' road camps: the ride check's Eastern Kingdoms regions (1.4.14)"}
 
 
 def mob_side(f: dict, alliance: dict, horde: dict) -> str | None:
@@ -104,7 +123,7 @@ def build(data_dir: Path, ft: dict[int, dict] | None = None, isle: list[dict] | 
     """(mobs {name: {id, name, lo, hi, side, rank, spawns [(level, x, y, z)]}}, report {why left out: count}).
     Spawns as in the data (camps(): thinned); down in Undercity on its level (10001: the Apothecarium's captives), as
     npcs.py's `undercity(x, y, z)`. With `elites` (a list), each elite's outdoor spawn appended to it: (continent, x, y,
-    min level, max level, side, wander yards), for elite_areas()."""
+    min level, max level, side, wander yards, name), for elite_areas() and gathered_elites()."""
     ft = ft if ft is not None else faction_templates()
     if undercity is None:
         undercity = _undercity()
@@ -141,7 +160,8 @@ def build(data_dir: Path, ft: dict[int, dict] | None = None, isle: list[dict] | 
             rank = int(t.get("Rank") or 0)
             _add(mobs, t["Name"], int(e), t["Name"], int(t["MinLevel"]), int(t["MaxLevel"]), sd, (level, x, y, z), rank)
             if elites is not None and rank in ELITE_RANKS and level == m:
-                elites.append((m, x, y, int(t["MinLevel"]), int(t["MaxLevel"]), sd, float(s.get("spawndist") or 0)))
+                elites.append((m, x, y, int(t["MinLevel"]), int(t["MaxLevel"]), sd, float(s.get("spawndist") or 0),
+                               t["Name"]))
             report["kept"] += 1
     for r in (isle if isle is not None else isle_rows()):
         f = ft.get(int(r["faction"]))
@@ -157,7 +177,8 @@ def build(data_dir: Path, ft: dict[int, dict] | None = None, isle: list[dict] | 
         _add(mobs, r["name"], int(r["id"]), r["name"], int(r["minlevel"]), int(r["maxlevel"]), sd,
              (ISLE, float(r["x"]), float(r["y"]), float(r["z"])), rank)
         if elites is not None and rank in ELITE_RANKS:
-            elites.append((ISLE, float(r["x"]), float(r["y"]), int(r["minlevel"]), int(r["maxlevel"]), sd, 0.0))
+            elites.append((ISLE, float(r["x"]), float(r["y"]), int(r["minlevel"]), int(r["maxlevel"]), sd, 0.0,
+                           r["name"]))
         report["kept"] += 1
     return mobs, dict(report)
 
@@ -252,56 +273,105 @@ def lua_text(mobs: dict, yd: float = CAMP_YD) -> str:
     return "\n".join(out) + "\n"
 
 
+def _clusters(pts: list) -> list[list]:
+    """`pts` (x, y, reach, ...) in groups: circles whose edges are within AREA_GAP_YD of each other, chained."""
+    n = len(pts)
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    cell = 2 * (ELITE_YD + ELITE_WANDER_YD) + AREA_GAP_YD
+    buckets: dict = defaultdict(list)
+    for i, p in enumerate(pts):
+        buckets[(math.floor(p[0] / cell), math.floor(p[1] / cell))].append(i)
+    for i, p in enumerate(pts):
+        kx, ky = math.floor(p[0] / cell), math.floor(p[1] / cell)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for j in buckets.get((kx + dx, ky + dy), ()):
+                    q = pts[j]
+                    if j > i and math.hypot(p[0] - q[0], p[1] - q[1]) <= p[2] + q[2] + AREA_GAP_YD:
+                        a, b = find(i), find(j)
+                        if a != b:
+                            parent[a] = b
+    members: dict = defaultdict(list)
+    for i in range(n):
+        members[find(i)].append(pts[i])
+    return list(members.values())
+
+
+def _circles(ms: list) -> list:
+    """Spawns `ms` (x, y, reach, ...) as circles: those in one ELITE_CELL_YD cell one (their middle, the biggest reach
+    plus half a cell), sorted."""
+    cells: dict = {}
+    for x, y, r, *_ in ms:
+        c = cells.setdefault((math.floor(x / ELITE_CELL_YD), math.floor(y / ELITE_CELL_YD)), [0.0, 0.0, 0, 0.0])
+        c[0], c[1], c[2], c[3] = c[0] + x, c[1] + y, c[2] + 1, max(c[3], r)
+    return sorted((round(c[0] / c[2]), round(c[1] / c[2]), round(c[3] + ELITE_CELL_YD / 2)) for c in cells.values())
+
+
 def elite_areas(elites: list) -> dict:
-    """{ continent: [ {lo, hi, side, n (spawns), circles [(x, y, r)]} ] }: the elites' spawns (build()'s `elites`) as
+    """{ continent: [ {lo, hi, side, n (spawns), gathered (of them), circles [(x, y, r)][, extends]} ] }: the elites'
+    spawns (build()'s `elites`, and gathered_elites()': (continent, x, y, lo, hi, side, wander[, name[, weight]])) as
     areas: each a circle of ELITE_YD plus its wander (up to ELITE_WANDER_YD); circles in one ELITE_CELL_YD cell merged
     (their middle, the biggest reach plus half a cell); circles whose edges are within AREA_GAP_YD one area, per enemy
-    side; ELITE_MIN spawns at least. Sorted by continent, then the area's first circle, for a stable file."""
+    side; ELITE_MIN spawns at least. Sorted by continent, then the area's first circle, for a stable file.
+
+    The dump's spawns make the dump's areas exactly as without gathered ones, first in each continent's list: the Router
+    numbers each area's town by its first circle's place in the list (Router.HostileTowns), and a dump area's town (a
+    stop's walled keep, Stromgarde's in test_regress_142) must keep its number. Then the gathered spawns, clustered the
+    same way among themselves (a gathered one counts its weight): a cluster that reaches a dump area widens that area's
+    levels and adds the cells it doesn't cover as an area of its own after every dump area (`extends`: the same levels
+    and side; never joining two dump areas into one), and one that reaches none is a new area when it weighs ELITE_MIN."""
     groups: dict = defaultdict(list)
-    for cont, x, y, lo, hi, sd, wander in elites:
-        groups[(cont, sd)].append((x, y, ELITE_YD + min(max(wander, 0.0), ELITE_WANDER_YD), lo, hi))
+    for e in elites:
+        cont, x, y, lo, hi, sd, wander = e[:7]
+        w = e[8] if len(e) > 8 else 0  # (0: the dump's, one spawn; a gathered camp's its weight)
+        groups[(cont, sd)].append((x, y, ELITE_YD + min(max(wander, 0.0), ELITE_WANDER_YD), lo, hi, w))
     out: dict = defaultdict(list)
-    cell = 2 * (ELITE_YD + ELITE_WANDER_YD) + AREA_GAP_YD
     for (cont, sd), pts in sorted(groups.items()):
-        n = len(pts)
-        parent = list(range(n))
-
-        def find(i):
-            while parent[i] != i:
-                parent[i] = parent[parent[i]]
-                i = parent[i]
-            return i
-
-        buckets: dict = defaultdict(list)
-        for i, p in enumerate(pts):
-            buckets[(math.floor(p[0] / cell), math.floor(p[1] / cell))].append(i)
-        for i, p in enumerate(pts):
-            kx, ky = math.floor(p[0] / cell), math.floor(p[1] / cell)
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    for j in buckets.get((kx + dx, ky + dy), ()):
-                        q = pts[j]
-                        if j > i and math.hypot(p[0] - q[0], p[1] - q[1]) <= p[2] + q[2] + AREA_GAP_YD:
-                            a, b = find(i), find(j)
-                            if a != b:
-                                parent[a] = b
-        members: dict = defaultdict(list)
-        for i in range(n):
-            members[find(i)].append(pts[i])
-        for ms in members.values():
+        dump = [p for p in pts if not p[5]]
+        mine = []
+        for ms in _clusters(dump):
             if len(ms) < ELITE_MIN:
                 continue
-            cells: dict = {}
-            for x, y, r, *_ in ms:
-                k = (math.floor(x / ELITE_CELL_YD), math.floor(y / ELITE_CELL_YD))
-                c = cells.setdefault(k, [0.0, 0.0, 0, 0.0])
-                c[0], c[1], c[2], c[3] = c[0] + x, c[1] + y, c[2] + 1, max(c[3], r)
-            circles = sorted((round(c[0] / c[2]), round(c[1] / c[2]), round(c[3] + ELITE_CELL_YD / 2))
-                             for c in cells.values())
-            out[cont].append({"lo": min(m[3] for m in ms), "hi": max(m[4] for m in ms), "side": sd, "n": len(ms),
-                              "circles": circles})
-    for cont in out:
-        out[cont].sort(key=lambda a: (a["circles"][0], a["side"]))
+            mine.append({"lo": min(m[3] for m in ms), "hi": max(m[4] for m in ms), "side": sd, "n": len(ms),
+                         "gathered": 0, "circles": _circles(ms), "pts": ms})
+        mine.sort(key=lambda a: (a["circles"][0], a["side"]))
+        more = []
+        for gs in _clusters([p for p in pts if p[5]]):
+            weight = sum(g[5] for g in gs)
+            hit = next((a for a in mine if any(math.hypot(g[0] - d[0], g[1] - d[1]) <= g[2] + d[2] + AREA_GAP_YD
+                                               for g in gs for d in a["pts"])), None)
+            if hit is None:
+                if weight >= ELITE_MIN:
+                    more.append({"lo": min(g[3] for g in gs), "hi": max(g[4] for g in gs), "side": sd, "n": weight,
+                                 "gathered": weight, "circles": _circles(gs)})
+                continue
+            hit["lo"], hit["hi"] = min(hit["lo"], *(g[3] for g in gs)), max(hit["hi"], *(g[4] for g in gs))
+            hit["n"] += weight
+            hit["gathered"] += weight
+            have = {(math.floor(x / ELITE_CELL_YD), math.floor(y / ELITE_CELL_YD)) for x, y, *_ in hit["pts"]}
+            new = [g for g in gs if (math.floor(g[0] / ELITE_CELL_YD), math.floor(g[1] / ELITE_CELL_YD)) not in have]
+            if new:
+                more.append({"side": sd, "n": weight, "gathered": weight, "circles": _circles(new), "extends": hit})
+        for a in more:  # (an extension's levels: its dump area's, widened)
+            if "extends" in a:
+                a["lo"], a["hi"], a["extends"] = a["extends"]["lo"], a["extends"]["hi"], True
+        more.sort(key=lambda a: (a["circles"][0], a["side"]))
+        for a in mine:
+            del a["pts"]
+        if mine or more:
+            out[cont] += mine + more
+    # (each continent's: the dump's areas sorted, then the gathered ones' sorted; both sides' dump areas before either
+    # side's gathered ones)
+    for cont, list_ in out.items():
+        list_.sort(key=lambda a: ("gathered" in a and a["gathered"] >= a["n"] or bool(a.get("extends")),
+                                  a["circles"][0], a["side"]))
     return dict(sorted(out.items()))
 
 
@@ -312,6 +382,7 @@ def elites_lua(areas: dict) -> str:
            "-- { min level, max level, side (the enemy of A, H or B: both), { x, y, reach, ... } } in world yards.",
            "-- Routes keep out of the ones at or above the player's level plus the option's offset (Router.EliteMin), as",
            "-- they keep out of the other faction's guards (Router.HostileSide); drawn gold on the map.",
+           "-- With the data volunteers' elites (overrides/volunteer_homes.json, 1.4.13) where the dump has none.",
            "local _, ns = ...",
            "ns.EliteAreas = {"]
     for cont, areas in areas.items():
@@ -322,3 +393,84 @@ def elites_lua(areas: dict) -> str:
         out.append("  },")
     out.append("}")
     return "\n".join(out) + "\n"
+
+
+def gathered_elites(homes: dict, elites: list, mobs: dict | None = None) -> tuple[list, dict]:
+    """The data volunteers' shipped elites (`homes`: overrides/volunteer_homes.json's doc, volunteer_homes.load) as
+    elite spawns for elite_areas: (level, x, y, lo, hi, side, 0, name, weight) for each camp of a mob of rank 1 to 3
+    with its level seen, on GATHERED_LEVELS, that no elite of its name in the dump's `elites` (build()'s) is within
+    GATHERED_SAME_YD of on that level, nor one GATHERED_HELD holds out; its side its own ("side", when given), else the dump's mob of its name's
+    (`mobs`, build()'s), else "B". And a report {why: camps}."""
+    dump: dict = defaultdict(list)
+    for e in elites:
+        if len(e) > 7 and not (len(e) > 8 and e[8]):
+            dump[(e[7].lower(), e[0])].append((e[1], e[2]))
+    out: list = []
+    report: dict[str, int] = defaultdict(int)
+    for key, m in sorted(homes.get("mobs", {}).items(), key=lambda kv: int(kv[0])):
+        rank = int(m.get("rank") or 0)
+        if rank not in ELITE_RANKS:
+            continue
+        if str(key) in GATHERED_HELD:
+            report["held out (GATHERED_HELD)"] += len(m.get("spawns", []))
+            continue
+        lo, hi, name = int(m.get("lo") or 0), int(m.get("hi") or 0), m["name"]
+        side = m.get("side") or (mobs or {}).get(name, {}).get("side") or "B"
+        for lv, x, y, *_ in m.get("spawns", []):
+            lv = int(lv)
+            if lo <= 0 or hi < lo:
+                report["no level seen"] += 1
+            elif lv not in GATHERED_LEVELS:
+                report["not outdoors on the continents or Zephras Isle"] += 1
+            elif any(math.hypot(px - x, py - y) <= GATHERED_SAME_YD for px, py in dump.get((name.lower(), lv), ())):
+                report["the dump's own"] += 1
+            else:
+                out.append((lv, float(x), float(y), lo, hi, side, 0.0, name, GATHERED_WEIGHT[rank]))
+                report["added"] += 1
+    return out, dict(report)
+
+
+def gathered_counts(areas: dict) -> tuple[int, int]:
+    """(areas made by gathered elites alone, the dump's areas gathered ones joined), of elite_areas()' `areas`."""
+    new = sum(1 for list_ in areas.values() for a in list_
+              if a.get("gathered") and a["gathered"] >= a["n"] and not a.get("extends"))
+    joined = sum(1 for list_ in areas.values() for a in list_ if 0 < a.get("gathered", 0) < a["n"]
+                 and not a.get("extends"))
+    return new, joined
+
+
+def gathered_camps(homes: dict, mobs: dict, yd: float = CAMP_YD) -> int:
+    """How many of the data volunteers' plain enemies' camps (rank 0 or 4, their level seen) the dump has no camp of
+    their name within `yd` of on their level: the camps they add to Data/Mobs.lua (volunteer_homes.write_mobs)."""
+    n = 0
+    for m in homes.get("mobs", {}).values():
+        if int(m.get("rank") or 0) in ELITE_RANKS or not m.get("lo"):
+            continue
+        have = camps(mobs[m["name"]]["spawns"], yd) if m["name"] in mobs else []
+        kept: list = []
+        for lv, x, y, *_ in m.get("spawns", []):
+            if any(h[0] == lv and math.hypot(h[1] - x, h[2] - y) <= yd for h in have + kept):
+                continue
+            kept.append((lv, x, y))
+            n += 1
+    return n
+
+
+def refresh_elites(addon: Path, homes: dict, data: Path | None = None) -> bool | None:
+    """Data/Elites.lua again with `homes`' elites (the review's, when it ships one); None: no dump here to build from
+    (`agps mobs --write` on a PC with one), else whether the file changed."""
+    from .paths import data_dir
+
+    data = Path(data) if data else data_dir()
+    if not (data / DUMP).exists():
+        return None
+    elites: list = []
+    mobs, _ = build(data, elites=elites)
+    extra, _ = gathered_elites(homes, elites, mobs)
+    p = Path(addon) / "Data" / ELITES_FILE.name
+    new = elites_lua(elite_areas(elites + extra))
+    old = p.read_text(encoding="utf-8").replace("\r\n", "\n") if p.exists() else ""
+    if new == old:
+        return False
+    p.write_text(new, encoding="utf-8", newline="\n")
+    return True

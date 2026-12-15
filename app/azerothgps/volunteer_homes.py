@@ -9,6 +9,8 @@ spot that looks wrong is held) and ships them here:
   Warriors at 40-41 beside the dump's at 15-16, Kooki3z 2026-12-05: "split by camp"). Side "B" (an enemy of both:
   uploads carry no faction), the levels seen, the rank its own line ("u") gave. The regular game's ids stay listed (the dump's camps; a sighting off them is a mob
   roaming).
+  One whose rank is elite, rare elite or world boss is an elite area too (1.4.13: mobs.gathered_elites, Data/Elites.lua;
+  the review rebuilds it where the dump is, else `agps mobs --write` does).
 - **Portals** (a link record "l" of kind "portal": where the player stood by it, where it put them): one-way
   teleporter rows the planner takes (Nav.lua: a row's `oneway`, from its first end only), in Data/VolunteerPlaces.lua.
   A player's portal never ships (a mage's, a warlock's summoning: PLAYER_PORTALS, gone in a minute), nor one with an
@@ -16,7 +18,11 @@ spot that looks wrong is held) and ships them here:
 - **Dungeons' ways in** (a link of kind "instance": into a dungeon from the world, or out of one to the world: the
   game's exit puts you at its door, instances.py's "entrance"): the dungeon's `entrances` in Data/VolunteerPlaces.lua
   (added at load to Data/Instances.lua's, the map's entrance icons and a dungeon stop's spot), one not within
-  ENTRANCE_SAME_YD of one shipped. A dungeon our data doesn't have is listed.
+  ENTRANCE_SAME_YD of one shipped. A dungeon our data doesn't have (1.4.13, Kooki3z 2026-12-14: The Drowned City, a
+  new dungeon behind an underwater door in Stranglethorn Vale) ships as one of its own: its `dungeons` row, named as
+  the game named it to the volunteer (GetInstanceInfo), becomes a level of its own at load (ns.CityLevels and
+  ns.Instances, its map only: the way in, no walk network, no bosses), so the search, the map's icon and a route take
+  players to its door. Never a battleground's map (a queue's jump: NOT_DOOR_MAPS) nor the Deeprun Tram's (Transit.lua).
 - **Flight masters' nodes** (an NPC line "u" of kind "flight", `ex` its taxi node from the flight map): a node the
   client's data lacks (Data/Pois.lua's flight masters, its TaxiNodes) gets a flight master there, the map's icon and the
   search's "flight master" (Data/VolunteerPlaces.lua into ns.Pois). Its flights come from the client's TaxiPath when
@@ -59,6 +65,10 @@ PLAYER_PORTALS = frozenset({
 # was noted mid loading screen (2026-12-05's uploads: Sunken Temple's, Blackrock Spire's and Blackrock Depths' ways out
 # at their insides' coordinates, map 1415), never a door's spot
 WIDE_MAPS = frozenset({946, 947, 1414, 1415})
+# Maps a link of kind "instance" never makes a new dungeon of: the battlegrounds' and WoW Forever's other PvP maps
+# (the client's Map InstanceType 3: Warsong Gulch and its winter copy, Arathi Basin, Alterac Valley, the Darkspear
+# Islands, the Battle for Gilneas), joined by a queue from anywhere, never a door. (1.4.13's addon notes none.)
+NOT_DOOR_MAPS = frozenset({30, 489, 529, 2996, 2997, 3005})
 # A notable line's classification as Mobs.lua's rank (mobs.py: 0 normal, 1 elite, 2 rare elite, 3 boss, 4 rare)
 RANKS = {"elite": 1, "rareelite": 2, "worldboss": 3, "rare": 4}
 # The review's categories for these (volunteer_review.CATS' order)
@@ -85,6 +95,7 @@ def load(path: Path | None = None) -> dict:
     doc.setdefault("entrances", {})
     doc.setdefault("flights", {})
     doc.setdefault("enemy_spots", {})
+    doc.setdefault("dungeons", {})  # (1.4.13: dungeons our data didn't have, { map: { "name": ... } })
     return doc
 
 
@@ -101,9 +112,12 @@ def save(doc: dict, path: Path | None = None) -> None:
     entrances = {k: sorted(v) for k, v in sorted(doc["entrances"].items(), key=lambda kv: int(kv[0]))}
     flights = dict(sorted(doc["flights"].items(), key=lambda kv: int(kv[0])))
     enemy = {k: sorted(v) for k, v in sorted(doc.get("enemy_spots", {}).items(), key=lambda kv: int(kv[0]))}
+    dungeons = dict(sorted(doc.get("dungeons", {}).items(), key=lambda kv: int(kv[0])))
+    parts = [("mobs", mobs), ("portals", portals), ("entrances", entrances), ("flights", flights),
+             ("enemy_spots", enemy)] + ([("dungeons", dungeons)] if dungeons else [])  # (no empty one: old files)
     lines = ["{"]
-    for name, body, last in (("mobs", mobs, False), ("portals", portals, False), ("entrances", entrances, False),
-                             ("flights", flights, False), ("enemy_spots", enemy, True)):
+    for i, (name, body) in enumerate(parts):
+        last = i == len(parts) - 1
         if isinstance(body, dict):
             lines.append(f' "{name}": {{')
             lines += [f"  {one(k)}: {one(v)}," for k, v in body.items()]
@@ -156,6 +170,15 @@ def instance_entrances(data: Path) -> dict[int, list[tuple]]:
                 spots.append((int(e[1]), float(e[2]), float(e[3])))
         out[int(m[2])] = spots
     return out
+
+
+def transit_maps(data: Path) -> frozenset:
+    """Data/Transit.lua's maps between places (the Deeprun Tram's): never a dungeon of the volunteers'."""
+    p = Path(data) / "Transit.lua"
+    if not p.exists():
+        return frozenset()
+    text = p.read_text(encoding="utf-8", errors="replace")
+    return frozenset(int(m[1]) for m in re.finditer(r"^ns\.Instances\[\d+\] = \{[^\n]*?\bmap = (\d+)", text, re.M))
 
 
 def level_of(cont, mapid) -> int | None:
@@ -223,8 +246,9 @@ def _spread(pts: list[tuple]) -> float:
 
 
 def decide_link(d: dict, row: dict, g: list[dict], trust, maps, shipped, approved: bool, name_problem,
-                place_problem, entrances: dict) -> dict | None:
-    """A link find (a portal, a dungeon's door): ship_portal / ship_entrance, held, or listed; None: not a link."""
+                place_problem, entrances: dict, transit: frozenset = frozenset()) -> dict | None:
+    """A link find (a portal, a dungeon's door): ship_portal / ship_entrance (a dungeon our data doesn't have: `new`,
+    one of its own), held, or listed; None: not a link. `transit`: the maps between places (transit_maps)."""
     if g[0]["key"][0] != "link":
         return None
     kind = g[0]["key"][1]
@@ -262,7 +286,7 @@ def decide_link(d: dict, row: dict, g: list[dict], trust, maps, shipped, approve
         if why and not approved:
             return dict(d, cat="held", why=why)
         return dict(d, cat="ship_portal", why=why)
-    if kind == "instance":
+    if kind in ("instance", "raid"):  # ("raid": a raid's door, 1.4.13's addon; an older one's raids are "instance")
         spots = []  # (the dungeon's map, its door's level, x, y)
         for r in rs:
             if r.get("m1") in WIDE_MAPS or r.get("m2") in WIDE_MAPS:
@@ -275,17 +299,26 @@ def decide_link(d: dict, row: dict, g: list[dict], trust, maps, shipped, approve
         if not spots:
             return dict(d, cat="listed", why=["not a way into a dungeon (no end on the world)"])
         inst, lv, cont, mapid = Counter((s[0], s[1], s[4], s[5]) for s in spots).most_common(1)[0][0]
-        if inst not in entrances:
-            return dict(d, cat="listed", why=[f"a dungeon our data doesn't have (map {inst})"])
+        new = inst not in entrances
+        if new and inst in NOT_DOOR_MAPS:
+            return dict(d, cat="listed", why=[f"a battleground's map (map {inst}): a queue's jump, never a door"])
+        if new and inst in transit:
+            return dict(d, cat="listed", why=[f"a map between places (map {inst}, Data/Transit.lua's)"])
         mine = [(s[2], s[3]) for s in spots if (s[0], s[1]) == (inst, lv)]
         x, y = _mean([p[0] for p in mine]), _mean([p[1] for p in mine])
         on = 0 if lv == VD.UNDERCITY_LEVEL else lv  # (Data/Instances.lua's ways in are on a continent)
-        if any(e[0] == on and math.hypot(e[1] - x, e[2] - y) <= ENTRANCE_SAME_YD for e in entrances[inst]):
+        if not new and any(e[0] == on and math.hypot(e[1] - x, e[2] - y) <= ENTRANCE_SAME_YD for e in entrances[inst]):
             return dict(d, cat="listed", why=["a dungeon's known way in"])
         lv = on
+        if new:  # (its name as the game gave it to its reporters: the most of them)
+            names = Counter((r.get("name") or "").strip() for r in rs if (r.get("name") or "").strip()).most_common(1)
+            name = names[0][0] if names else ""
         why = [w for w in (trust, "its doors disagree" if _spread(mine) > LAND_SPREAD_YD else None,
+                           name_problem(name, False) if new else None,
                            place_problem(cont, mapid, x, y, 10, maps, shipped)) if w]
-        d = dict(d, payload={"kind": "entrance", "map": inst, "name": name, "cont": lv, "x": x, "y": y})
+        raid = new and any(r.get("kind") == "raid" for r in rs)  # (an older addon's reporters say "instance")
+        d = dict(d, payload={"kind": "entrance", "map": inst, "name": name, "cont": lv, "x": x, "y": y,
+                             **({"new": True} if new else {}), **({"raid": True} if raid else {})})
         if why and not approved:
             return dict(d, cat="held", why=why)
         return dict(d, cat="ship_entrance", why=why)
@@ -367,6 +400,10 @@ def add_to_doc(doc: dict, d: dict) -> bool:
         return True
     if d["cat"] == "ship_entrance":
         have = doc["entrances"].setdefault(str(p["map"]), [])
+        if p.get("new"):  # (a dungeon our data didn't have: its own row, its first name kept)
+            row = doc.setdefault("dungeons", {}).setdefault(str(p["map"]), {"name": p["name"]})
+            if p.get("raid"):
+                row["raid"] = True
         if any(e[0] == p["cont"] and math.hypot(e[1] - p["x"], e[2] - p["y"]) <= ENTRANCE_SAME_YD for e in have):
             return False
         have.append([p["cont"], p["x"], p["y"]])
@@ -398,7 +435,8 @@ def describe(d: dict) -> str:
     if d["cat"] == "ship_portal":
         return f"portal \"{p['name']}\" to {p['to']}"
     if d["cat"] == "ship_entrance":
-        return f"way into {p['name']} (map {p['map']})"
+        new = (", a raid new to the data" if p.get("raid") else ", a dungeon new to the data") if p.get("new") else ""
+        return f"way into {p['name']} (map {p['map']}{new})"
     if d["cat"] == "ship_enemy_spot":
         return f"enemy ground at {p['name']} ({p['id']}, {p['x']:.0f}, {p['y']:.0f})"
     return f"flight master node {p['node']} ({p['name']})"
@@ -425,7 +463,8 @@ def write_mobs(addon: Path, doc: dict) -> bool:
         spawns = [(int(s[0]), float(s[1]), float(s[2]), float(s[3]), m["lo"], m["hi"]) for s in m["spawns"]]
         i = by_id.get(key, by_name.get(m["name"]))
         if i is None:
-            lines.append("|".join((key, m["name"], str(m["lo"]), str(m["hi"]), "B", str(m.get("rank", 0)),
+            lines.append("|".join((key, m["name"], str(m["lo"]), str(m["hi"]), m.get("side") or "B",
+                                   str(m.get("rank", 0)),
                                    spawns_text(spawns, m["lo"], m["hi"]))))
             by_id[key] = by_name[m["name"]] = len(lines) - 1
             continue
@@ -464,12 +503,15 @@ def _lua_str(s: str) -> str:
 
 
 def places_lua(doc: dict) -> str:
-    """Data/VolunteerPlaces.lua: the portals, dungeons' ways in and flight masters, added at load to the data the addon
-    already reads (ns.Transports, ns.Instances' entrances, ns.Pois)."""
+    """Data/VolunteerPlaces.lua: the portals, dungeons' ways in, dungeons our data didn't have (1.4.13) and flight
+    masters, added at load to the data the addon already reads (ns.Transports, ns.CityLevels and ns.Instances,
+    ns.Pois)."""
     L = ["-- GENERATED by `agps volunteers review` (app/azerothgps/volunteer_homes.py) from overrides/volunteer_homes.json.",
          "-- Do not edit by hand. The data volunteers' finds with no other shipped home (1.4.8): portals (one-way",
          "-- teleporters the planner takes from their first end only), dungeons' ways in, flight masters the client's",
-         "-- data lacks. Added at load to ns.Transports, ns.Instances[level].entrances and ns.Pois.",
+         "-- data lacks; dungeons the client's data lacks, their map only (1.4.13). Added at load to ns.Transports,",
+         "-- ns.CityLevels and ns.Instances (a dungeon of its own, unless the data has it), ns.Instances[level].entrances",
+         "-- and ns.Pois.",
          "local _, ns = ...",
          "ns.VolunteerPortals = {"]
     for r in sorted(doc.get("portals", []), key=lambda r: (r["c1"], r["x1"], r["y1"], r["name"])):
@@ -482,6 +524,11 @@ def places_lua(doc: dict) -> str:
     for k, es in sorted(doc.get("entrances", {}).items(), key=lambda kv: int(kv[0])):
         spots = ", ".join(f"{{ {e[0]}, {e[1]:.1f}, {e[2]:.1f} }}" for e in sorted(es))
         L.append(f"  [{LEVEL_BASE + int(k)}] = {{ {spots} }},")
+    L.append("}")
+    L.append("ns.VolunteerDungeons = {")
+    for k, dn in sorted(doc.get("dungeons", {}).items(), key=lambda kv: int(kv[0])):
+        L.append(f"  [{LEVEL_BASE + int(k)}] = {{ map = {int(k)}, name = {_lua_str(dn['name'])}"
+                 f"{', raid = true' if dn.get('raid') else ''} }},")
     L.append("}")
     L.append("ns.VolunteerFlightMasters = {")
     by: dict[int, list[str]] = {}
@@ -497,6 +544,18 @@ def places_lua(doc: dict) -> str:
         "-- ENTRANCE_YD is there (the next `agps instances --write` may ship it too); a flight master one more of its",
         "-- continent's, unless its node is there)",
         f"local ENTRANCE_YD = {ENTRANCE_SAME_YD:.0f}",
+        "-- (a dungeon the data doesn't have: a level of its own, its map only, as Data/Instances.lua's WoW Forever ones;",
+        "-- one the data has since is the data's)",
+        "if ns.Instances then",
+        "  ns.CityLevels = ns.CityLevels or {}",
+        "  for level, d in pairs(ns.VolunteerDungeons) do",
+        "    if not ns.Instances[level] then",
+        "      ns.CityLevels[level] = ns.CityLevels[level] or { base = d.map, name = d.name, instance = true, raid = d.raid }",
+        "      ns.Instances[level] = { name = d.name, map = d.map, raid = d.raid or false, entrances = {}, bosses = {},",
+        "        volunteer = true }",
+        "    end",
+        "  end",
+        "end",
         "if ns.Transports then",
         "  for _, t in ipairs(ns.VolunteerPortals) do ns.Transports[#ns.Transports + 1] = t end",
         "end",

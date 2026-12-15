@@ -2750,3 +2750,5 @@ L["Floor checks while standing still, every"] = "멈춰 있을 때 층 확인 �
 L["How often the floor you're on is looked up again while you stand still. Higher: smoother, a floor change is noticed later. Lower: noticed sooner, more FPS drop."] = "멈춰 있는 동안 현재 층을 다시 확인하는 빈도입니다. 높게: 더 부드럽지만 층 변화를 늦게 알아챕니다. 낮게: 더 빨리 알아채지만 FPS 저하가 늘어납니다."
 L["Load map data in the background"] = "지도 데이터를 백그라운드에서 불러오기"
 L["Walls, lava, a dungeon's usual way through, herb and ore spots and this window are worked out in small slices after login or on entering, never in one frame. On: smoother. Off: faster routes, more FPS drop."] = "벽, 용암, 던전의 일반 경로, 약초와 광석 위치, 이 창을 접속 후나 입장할 때 한 프레임이 아니라 작은 몫으로 나눠 계산합니다. 켜기: 더 부드럽습니다. 끄기: 경로가 빨라지지만 FPS가 더 떨어집니다."
+L["Quest area fill opacity"] = "퀘스트 지역 채우기 불투명도"
+L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. Colorized Quest Areas has its own setting for the areas it draws."] = "지도, 미니맵 사각형, 게임의 세계 지도에서 각 퀘스트 지역 안쪽의 불투명도입니다. 테두리는 그대로입니다. Colorized Quest Areas는 자신이 그리는 지역에 대해 별도의 설정이 있습니다."

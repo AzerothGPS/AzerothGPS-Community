@@ -20,9 +20,16 @@
 -- barbers.
 --
 -- Links (`links`, type "l"): where a portal took the player (a portal's tooltip seen just before, near the spot left)
--- or an instance's door (in or out, not the dungeon finder's): from-spot to to-spot, continent, map and height on both
--- ends. Never a hearthstone or the player's own teleport (a spell of theirs cast just before), a summon, a flight, a
+-- or an instance's door (in or out, not the dungeon finder's; kind "raid" a raid's, else "instance"): from-spot to
+-- to-spot, continent, map and height on both ends. Never a hearthstone or the player's own teleport (a teleport of theirs cast just before), a summon, a flight, a
 -- death's or a ghost's jump.
+-- (1.4.13, Kooki3z 2026-12-14: "i just went into the drowned city instance myself and reloaded, make sure that was
+-- tracked": it wasn't. Two ways the client's own readings lost a door, each a test in test_drowned_city_door_1413.py:
+-- any spell of the player's cast within SELF_CAST_S of the door (a druid's Aquatic Form or a heal on the way in) was
+-- read as their own teleport; and a look between maps, the spot gone and not yet in the dungeon, forgot the last spot
+-- outside. Now only a teleport cast counts (V.TeleportCast), and a look with no spot keeps the last one. A door into
+-- any map of its own counts too (one whose spot the game hides, or another map than the continents'), never a boat's,
+-- a zeppelin's or a skycutter's crossing between the continents, nor a battleground's queue.)
 local _, ns = ...
 local V = ns.Volunteers
 if not V then return end
@@ -33,8 +40,13 @@ V.LINK_JUMP_YD = 150 -- (a jump this far between two looks a second apart: a tel
 V.LINK_GAP = 90 -- (seconds a loading screen may take between them)
 V.LINK_HOVER_S = 30 -- (a portal's tooltip seen this long before at most)
 V.LINK_HOVER_YD = 40 -- (and the player this near where they saw it)
-V.SELF_CAST_S = 15 -- (a spell of the player's own cast this long before: their own teleport, not the portal's)
+V.SELF_CAST_S = 15 -- (a teleport of the player's own cast this long before: their own, not the portal's or the door's)
 V.SUMMON_S = 120
+-- The maps players cross between on boats, zeppelins and skycutters (the continents, Zephras Isle, the skycutters' own):
+-- a jump from one to another of these is never a door
+V.OPEN_MAPS = { [0] = true, [1] = true, [530] = true, [571] = true, [2991] = true, [3217] = true, [3218] = true }
+-- Instances reached by a queue, never a door (GetInstanceInfo's type)
+V.QUEUE_TYPES = { pvp = true, arena = true }
 
 local function Safe(fn, ...)
   if type(fn) ~= "function" then return nil end
@@ -48,23 +60,27 @@ end
 local function Now() return time and time() or 0 end
 local function Str(v) return type(v) == "string" and v ~= "" and not (ns.IsSecret and ns.IsSecret(v)) and v or nil end
 
--- Where the player really is (never a simulated player): { x, y, cont, z, map, sub, inst }; x and y nil in an instance
--- whose spot the game hides (cont: the instance's id then). nil when unknown.
+-- Where the player really is (never a simulated player): { x, y, cont, z, map, sub, inst, itype }; x and y nil in an
+-- instance whose spot the game hides (cont: the instance's id then; a map of its own whose spot the game hides is one
+-- too). nil when unknown (between maps: no spot, still on a continent).
 function V.Where()
   local x, y, cont = ns.Geo.RealPlayerWorld()
-  local inst = (IsInInstance and Safe(IsInInstance)) and true or false
+  local inInst, itype = Safe(IsInInstance)
+  local inst = inInst and true or false
   if not x then
-    if not inst or not GetInstanceInfo then return nil end
-    local ok, _, _, _, _, _, _, _, iid = pcall(GetInstanceInfo)
+    if not GetInstanceInfo then return nil end
+    local ok, _, ty, _, _, _, _, _, iid = pcall(GetInstanceInfo)
     cont = ok and tonumber(iid) or nil
-    if not cont then return nil end
+    if not cont or (not inst and V.OPEN_MAPS[cont]) then return nil end
+    inst, itype = true, inInst and itype or Str(ty)
   end
   local indoors = ns.Nav and ns.Nav.Indoors and Safe(ns.Nav.Indoors)
   local z, zsrc
   if x then z, zsrc = V.HeightHere(cont, x, y, indoors) end -- (AzerothGPS's own floor, never UnitPosition's 0)
   local zone, sub0, map = V.ZoneNow()
   local sub = sub0 or zone
-  return { x = x, y = y, cont = cont, z = z, zsrc = zsrc, map = map, sub = sub, inst = inst }
+  return { x = x, y = y, cont = cont, z = z, zsrc = zsrc, map = map, sub = sub, inst = inst,
+    itype = inst and Str(itype) or nil }
 end
 
 -- The kind an object's name is, or nil (not one we want). The shipped crafting stations' names first (anvil, forge,
@@ -332,13 +348,16 @@ local function Dist(ax, ay, bx, by)
   if not (ax and ay and bx and by) then return math.huge end
   return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
 end
--- The instance's name (an instance's door's link).
+-- The instance's name, or a map's of its own (a door's link): the name the game gives it.
 local function InstanceName()
   local ok, name = pcall(GetInstanceInfo)
   return ok and Str(name) or nil
 end
+-- Whether spot `w` is through a door: in an instance, or on a map of its own (not a continent's).
+local function Behind(w) return w.inst or not V.OPEN_MAPS[w.cont] end
 -- Each second while a volunteer: where the player is now against a second ago. A link when they jumped (another
--- continent or instance, or LINK_JUMP_YD and more) through a portal or an instance's door. The link noted, or nil.
+-- continent or instance, or LINK_JUMP_YD and more) through a portal or a door (an instance's, a map's of its own).
+-- A look with no spot (between maps, the loading screen's) keeps the last one. The link noted, or nil.
 function V.LinkSample(now)
   if not V.On() then
     V.lastSpot = nil
@@ -347,14 +366,17 @@ function V.LinkSample(now)
   now = now or GetTime()
   local w = V.Where()
   local prev = V.lastSpot
-  local away = Away()
-  if w then
-    w.at, w.away, w.lfg = now, away, LFG()
-    w.iname = w.inst and InstanceName() or nil
+  if not w then
+    if prev and now - prev.at > V.LINK_GAP then V.lastSpot = nil end
+    return nil
   end
+  local away = Away()
+  w.at, w.away, w.lfg = now, away, LFG()
+  w.iname = Behind(w) and InstanceName() or nil
   V.lastSpot = w
-  if not (w and prev) or away or prev.away or now - prev.at > V.LINK_GAP then return nil end
-  local jumped = w.cont ~= prev.cont or w.inst ~= prev.inst or Dist(w.x, w.y, prev.x, prev.y) >= V.LINK_JUMP_YD
+  if not prev or away or prev.away or now - prev.at > V.LINK_GAP then return nil end
+  local door = Behind(w) ~= Behind(prev) or (w.cont ~= prev.cont and Behind(w) and Behind(prev))
+  local jumped = door or w.cont ~= prev.cont or Dist(w.x, w.y, prev.x, prev.y) >= V.LINK_JUMP_YD
   if not jumped then return nil end
   if now - V.selfCastAt <= V.SELF_CAST_S or now - V.summonAt <= V.SUMMON_S then return nil end
   local kind, name
@@ -362,8 +384,10 @@ function V.LinkSample(now)
   if p and now - p.at <= V.LINK_HOVER_S and (p.cont == prev.cont or p.cont == nil)
     and (not (p.x and prev.x) or Dist(p.x, p.y, prev.x, prev.y) <= V.LINK_HOVER_YD) then
     kind, name = "portal", p.name
-  elseif w.inst ~= prev.inst and not w.lfg and not prev.lfg then
-    kind, name = "instance", w.inst and w.iname or prev.iname
+  elseif door and not w.lfg and not prev.lfg and not V.QUEUE_TYPES[w.itype or ""]
+    and not V.QUEUE_TYPES[prev.itype or ""] then
+    local side = Behind(w) and w or prev -- (the door's far side: a raid's door kind "raid", 1.4.13)
+    kind, name = side.itype == "raid" and "raid" or "instance", side.iname
   else
     return nil
   end
@@ -372,8 +396,30 @@ function V.LinkSample(now)
   return V.MergeTyped({ t = "l", kind = kind, c1 = prev.cont, x1 = prev.x, y1 = prev.y, z1 = prev.z, m1 = prev.map,
     c2 = w.cont, x2 = w.x, y2 = w.y, z2 = w.z, m2 = w.map, first = stamp, last = stamp, n = 1, name = name })
 end
--- A spell the player cast: one of their own (a teleport, the hearthstone's) makes the next jump theirs, not a portal's.
-V.HEARTH_SPELLS = { [8690] = true, [556] = true }
+-- A spell the player cast: a teleport of their own (the hearthstone's, a mage's, a shaman's Astral Recall: by id, by
+-- its long cast, by its name) makes the next jump theirs, not a portal's or a door's. Their other spells never: a
+-- druid's Aquatic Form or a heal on the way through a door is no teleport (1.4.13: the Drowned City's door lost so).
+V.HEARTH_SPELLS = { [8690] = true, [556] = true, [3561] = true, [3562] = true, [3563] = true, [3565] = true,
+  [3566] = true, [3567] = true, [18960] = true }
+V.TELEPORT_CAST_MS = 5000 -- (a cast this long or longer: a hearthstone's, a teleport's 10 s; a mount's 1.5 to 3)
+V.TELEPORT_WORDS = { "teleport", "portal", "hearth", "recall", "translocat", "return to" }
+function V.TeleportCast(spellID)
+  if V.HEARTH_SPELLS[spellID] then return true end
+  local name, ms
+  local info = C_Spell and C_Spell.GetSpellInfo and Safe(C_Spell.GetSpellInfo, spellID)
+  if type(info) == "table" then
+    name, ms = info.name, info.castTime
+  elseif GetSpellInfo then
+    local ok, n, _, _, cast = pcall(GetSpellInfo, spellID)
+    if ok then name, ms = n, cast end
+  end
+  if type(ms) == "number" and not (ns.IsSecret and ns.IsSecret(ms)) and ms >= V.TELEPORT_CAST_MS then return true end
+  local low = Str(name) and name:lower()
+  for _, w in ipairs(low and V.TELEPORT_WORDS or {}) do
+    if low:find(w, 1, true) then return true end
+  end
+  return false
+end
 function V.OnCast(spellID)
   if type(spellID) ~= "number" or (ns.IsSecret and ns.IsSecret(spellID)) then return end
   if V.CAMP_SPELLS[spellID] then -- (their camp set down here: its stations aren't places)
@@ -381,9 +427,7 @@ function V.OnCast(spellID)
     V.camp = { at = GetTime(), x = x, y = y, cont = cont }
     return
   end
-  local own = V.HEARTH_SPELLS[spellID] or (IsSpellKnown and Safe(IsSpellKnown, spellID))
-    or (IsPlayerSpell and Safe(IsPlayerSpell, spellID))
-  if own then V.selfCastAt = GetTime() end
+  if V.TeleportCast(spellID) then V.selfCastAt = GetTime() end
 end
 
 -- The events and the second's look (with VolunteersFlips.lua's): while a volunteer only ----------------------------

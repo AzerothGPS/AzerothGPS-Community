@@ -371,7 +371,12 @@ end
 QP.MAP_TICK = 0.1 -- (seconds between looks: the hover, what's drawn)
 QP.MAP_REFRESH = 2
 QP.MAP_LINE_PX = 3
-QP.MAP_FILL_ALPHA = 0.14
+QP.MAP_FILL_ALPHA = 0.2 -- (1.4.13, Kooki3z: "make fill opacity 20% as default for quest areas"; was 0.14. The default:
+-- drawn at Options' Quest area fill opacity, GPSFrame's G.QuestAreaFillAlpha)
+function QP.FillAlpha()
+  local g = G()
+  return g and g.QuestAreaFillAlpha and g.QuestAreaFillAlpha() or QP.MAP_FILL_ALPHA
+end
 QP.MAP_COLOR = { 0.45, 0.6, 1 } -- (the GPS map's quest-area blue)
 QP.MAP_ZONE_TYPE = 3 -- (a zone's map or smaller: its own quests' areas traced; a continent's shows what's traced)
 QP.MAP_CLICK_PRIORITY = 100
@@ -396,6 +401,43 @@ function QP.MapOn()
   if g.WorldMapHosted and g.WorldMapHosted() then return false end -- (the GPS map in it: drawn on ours there)
   return st.layerQuests and st.layerQuestAreas and true or false
 end
+-- Colorized Quest Areas draws the areas on the game's own world map now (1.4.13, Layers.CQA): its API while it's on and
+-- the GPS map isn't in the world map, else nil. Ours aren't drawn there then (in GPS map mode as in world-map mode); our
+-- extras go on its areas: the hover's action lines in its tooltip (QP.CQATooltip), the right-click's panel and the
+-- Shift-click's hide (QP.MapClick), asked of its own hit test so they match what it draws. With the GPS map in the world
+-- map, it's asked to step aside there (QP.CQAPause): ours are drawn on the GPS map, in its colors.
+QP.CQA_OWNER = "AzerothGPS"
+function QP.MapCQA()
+  local g, wm = G(), WorldMap()
+  if not (g and wm and wm.IsShown and wm:IsShown()) or g.clone then return nil end
+  if g.WorldMapHosted and g.WorldMapHosted() then return nil end
+  local c = ns.Layers and ns.Layers.CQA and ns.Layers.CQA()
+  if c and not QP.cqaTipHooked and type(c.RegisterCallback) == "function" then
+    QP.cqaTipHooked = pcall(c.RegisterCallback, "Tooltip", function(tip, quests) QP.CQATooltip(tip, quests) end)
+  end
+  return c
+end
+-- Colorized Quest Areas stepping aside on the world map while the GPS map is in it (or back once it's not).
+function QP.CQAPause()
+  local g = G()
+  local c = rawget(_G, "ColorizedQuestAreas")
+  if type(c) ~= "table" or type(c.SetWorldMapPaused) ~= "function" or (g and g.clone) then return end
+  local want = g and g.WorldMapHosted and g.WorldMapHosted() and true or false
+  if QP.cqaPaused == want then return end
+  QP.cqaPaused = want
+  pcall(c.SetWorldMapPaused, QP.CQA_OWNER, want)
+end
+-- Our action lines in its hover tooltip on the game's map (the GPS map's: Right-click for the panel, Shift-click to
+-- hide), in the tooltip actions' blue (ns.TipAction). Not with the game's controller UI on (no clicks of ours there).
+function QP.CQATooltip(tip, quests)
+  local g, st = G(), S()
+  if not (tip and quests and #quests > 0 and st and QP.MapCQA()) then return end
+  if g and g.ControllerUI and g.ControllerUI() then return end
+  if not ns.TipAction then return end
+  ns.TipAction(tip, L["Right-click: quest details"])
+  if st.questAreaShiftClick ~= false then ns.TipAction(tip, L["Shift-click: hide this quest's area"]) end
+end
+
 -- The map the world map shows, and its bounds (world yards), or nil.
 function QP.MapShown()
   local wm = WorldMap()
@@ -433,11 +475,13 @@ function QP.MapTick(dt)
   m.wait = m.wait - (dt or 0)
   if m.wait > 0 then return end
   m.wait = QP.MAP_TICK
-  local on = QP.MapOn()
-  QP.MapClicks(on)
+  QP.CQAPause()
+  local cqa = QP.MapCQA()
+  local on = not cqa and QP.MapOn()
+  QP.MapClicks(on or cqa ~= nil)
   if not on then
     if m.nl > 0 or m.nf > 0 then QP.MapClear() end
-    QP.MapBlobs(false)
+    if cqa then m.blobsHidden = nil else QP.MapBlobs(false) end -- (with it on, the game's own areas are its to hide)
     QP.MapHover(false)
     return
   end
@@ -457,7 +501,7 @@ function QP.MapTick(dt)
   if m.layer:GetFrameLevel() ~= level then m.layer:SetFrameLevel(level) end
   local w, h = child:GetWidth() or 0, child:GetHeight() or 0
   local now = GetTime()
-  local sig = table.concat({ id, ns.Layers and ns.Layers.version or 0, math.floor(w), math.floor(h) }, ":")
+  local sig = table.concat({ id, ns.Layers and ns.Layers.version or 0, math.floor(w), math.floor(h), QP.FillAlpha() }, ":")
   if sig ~= m.sig or not m.t or now - m.t > QP.MAP_REFRESH then
     m.sig, m.t = sig, now
     QP.MapDraw(id, b, w, h)
@@ -499,6 +543,7 @@ function QP.MapDraw(id, b, w, h)
   local pm = Geo and Geo.PlayerMap and Geo.PlayerMap()
   if pm and pm ~= id then maps[#maps + 1] = pm end
   local c = QP.MAP_COLOR
+  local fa = QP.FillAlpha()
   local nl, nf = 0, 0
   local layer = m.layer
   local sc = m.scale or 1
@@ -524,8 +569,11 @@ function QP.MapDraw(id, b, w, h)
     local t = m.fills[nf]
     if not t then
       t = layer:CreateTexture(nil, "BACKGROUND")
-      t:SetColorTexture(c[1], c[2], c[3], QP.MAP_FILL_ALPHA)
       m.fills[nf] = t
+    end
+    if t.agpsFill ~= fa then
+      t:SetColorTexture(c[1], c[2], c[3], fa)
+      t.agpsFill = fa
     end
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT", layer, "TOPLEFT", math.min(u1, u2) * w, -math.min(v1, v2) * h)
@@ -637,11 +685,36 @@ function QP.MapClicks(on)
 end
 -- A click on the game's map at (u, v) (the canvas's own, or the pointer's): a right-click over our areas toggles the
 -- panel there (its first quest's), the map's step out not taken. True when it was ours.
+-- On Colorized Quest Areas' areas (QP.MapCQA): its quests there, and a Shift + left-click hides their areas (here and
+-- there, Layers.ToggleQuestArea; Options > Map's `questAreaShiftClick`), as on the GPS map.
 function QP.MapClick(button, u, v)
-  if button ~= "RightButton" or not QP.MapOn() then return false end
+  local cqa = QP.MapCQA()
+  if not (cqa or QP.MapOn()) then return false end
+  local shift = cqa and button == "LeftButton" and IsShiftKeyDown and IsShiftKeyDown()
+  if button ~= "RightButton" and not shift then return false end
   if type(u) ~= "number" or type(v) ~= "number" then u, v = QP.MapCursor() end
-  local quests = QP.MapQuestsAt(u, v)
+  local quests
+  if cqa then
+    local wm = WorldMap()
+    local okm, id = pcall(function() return wm:GetMapID() end)
+    local ok, got = pcall(cqa.QuestsAt, okm and id or nil, u, v)
+    quests = ok and type(got) == "table" and got or {}
+  else
+    quests = QP.MapQuestsAt(u, v)
+  end
   if #quests == 0 then return false end
+  if shift then
+    local st, Lay = S(), ns.Layers
+    if (st and st.questAreaShiftClick == false) or not (Lay and Lay.ToggleQuestArea) then return false end
+    for _, id in ipairs(quests) do
+      if not Lay.QuestAreaHidden(id) then Lay.ToggleQuestArea(id) end
+    end
+    local g = G()
+    if g and g.Redraw then g.Redraw() end
+    local tip = rawget(_G, "GameTooltip")
+    if tip and tip.Hide then tip:Hide() end -- (its quests' tooltip: their areas are gone)
+    return true
+  end
   return QP.Toggle(quests[1], "gamemap")
 end
 

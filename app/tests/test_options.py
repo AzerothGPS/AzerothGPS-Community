@@ -43,7 +43,8 @@ def _live_optional(ns):
     return [k for k in OPTIONAL_KNOBS if ns.Options.KNOB_BY_KEY[k] is not None]
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
+NEW = ["questAreaFillOpacity",  # (1.4.13, Kooki3z: Quest area fill opacity, Map icons)
+       "avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
        "layerMailboxes", "iconYdMailboxes",  # (1.4.11, item 273: Map icons' Mailboxes and its slider)
        "mapTips",  # (1.4.10, item 252: Show tips when the map menu opens, MapTips.lua)
        "useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly",  # (1.4.10, item 12: each kind of ride, permanent items only)
@@ -138,7 +139,7 @@ HOME = {
     "Window": "locked size width lockSize freeSize navPanelWidth navPanelAlign navPanelDetached navPanelHideButtons "
               "navPanelAlpha navPanelWrap navPanelLocked windowFrame windowTint "
               "windowClose windowButtons charm charmSwing arrivalEffect",
-    "Layers": "iconSize roundIcons iconStack layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
+    "Layers": "iconSize roundIcons iconStack layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick questAreaFillOpacity poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
               "layerOre oreIconOpacity farmNodeCooldown farmRespawnMin farmLoopNodesOnly farmWholeLoop showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
               "iconYdCaves iconYdHerbs iconYdOre iconYdPins layerMailboxes iconYdMailboxes",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
@@ -282,6 +283,7 @@ DEPENDENTS = [
     ("charmSwing", "windowFrame", False), ("charmSwing", "charm", "none"),
     ("cityKeepOrder", "fastestOrder", False), ("importKeepOrder", "fastestOrder", False), ("layerQuestAreas", "layerQuests", False),
     ("layerQuestAreasMinimap", "layerQuests", False), ("questAreaShiftClick", "layerQuests", False),
+    ("questAreaFillOpacity", "layerQuests", False),
     ("seamExploredOnly", "style", "minimap"), ("seamTerrainYd", "style", "minimap"),
     ("seamContinentAt", "style", "zone"), ("seamWorldAt", "style", "nospoiler"),
     ("seamTerrainBlend", "style", "minimap"), ("seamContinentBlend", "style", "zone"), ("seamWorldBlend", "style", "minimap"),

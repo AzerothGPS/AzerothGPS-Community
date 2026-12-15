@@ -4,6 +4,23 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.13 (in progress)
 
+### New
+
+- Options > Map icons: a "Quest area fill opacity" slider (20% by default).
+
+### Changed
+
+- Smoother first map draw near buildings and capitals: their map data is loaded between frames.
+- With Colorized Quest Areas installed, it draws the quest areas on the game's world map; right-click one for the quest's details or Shift-click to hide it, and the GPS map uses its colors.
+- Quest areas are filled at 20% opacity (was 10%), so they're easier to see.
+- Routes also keep out of elite enemy areas that players found in the game, such as WoW Forever's own elite camps.
+
+### Fixed
+
+- Smoother opening of the world map with enemy and elite areas on it: the first areas are worked out between frames.
+- Data volunteers: walking through a dungeon's or raid's door (underwater ones too) is noted for every volunteer, even after casting a spell on the way in, and new dungeons and raids found this way can be shipped with their entrance.
+- Inside a dungeon, the gold elite and red enemy areas from outside no longer stay stuck on the screen while you pan its map.
+
 ## 1.4.12
 
 ### New
@@ -77,6 +94,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Smoother first map draw of a new route: cave entrances are worked out in the background.
 - A new route's line is drawn in over a few frames instead of all at once, so opening the world map with a route doesn't hitch.
 - Walking a route with many stops is smoother: the directions' steps are worked out once a frame, not three times.
+- Smoother flying and riding with enemy and elite areas on the map, and on opening the world map: the areas are worked out between frames.
 
 ## 1.4.11
 

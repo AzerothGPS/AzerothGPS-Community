@@ -488,12 +488,13 @@ def test_the_route_cleared_brings_the_palette_colors_back(game):
     assert _rgb(t[SINGLE]) == one  # (one part, not on the route: its own color, as before)
 
 
-def test_colored_areas_are_light_fill_010_and_a_2px_outline_at_06(game):
-    """(Kooki3z on the 1.4.12 test build: "these are too view blocking, need lower opacity") a tinted area's fill and
-    outline are lighter than the plain blue's: the ground and roads read through, the route's line stands out."""
+def test_colored_areas_are_light_fill_020_and_a_2px_outline_at_06(game):
+    """(Kooki3z on the 1.4.12 test build: "these are too view blocking, need lower opacity") a tinted area's outline is
+    lighter than the plain blue's: the ground and roads read through, the route's line stands out. Its fill: 0.1 in
+    1.4.12, 0.2 since 1.4.13 (Kooki3z: "make fill opacity 20% as default for quest areas"), no heavier than the blue's."""
     lua, ns = game
     G, N = ns.GPS, ns.Nav
-    assert G.AREA_MULTI_FILL_ALPHA <= 0.11 and G.AREA_MULTI_FILL_ALPHA <= G.AREA_FILL_ALPHA
+    assert G.AREA_MULTI_FILL_ALPHA == pytest.approx(0.2) and G.AREA_MULTI_FILL_ALPHA <= G.AREA_FILL_ALPHA
     assert G.AREA_MULTI_THICK <= 3 and G.AREA_MULTI_LINE_ALPHA < G.AREA_LINE_ALPHA
     x, y, c = _w(ns, (0.5, 0.5))
     _at(lua, x, y, c)

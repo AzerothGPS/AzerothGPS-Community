@@ -427,6 +427,8 @@ O.NEW_TAGS = {
   perfBackgroundMs = "1.4.12", perfRouteMs = "1.4.12", perfLoadMs = "1.4.12", perfLinkMs = "1.4.12",
   perfWaterMs = "1.4.12", perfOutlineMs = "1.4.12", perfGlideHz = "1.4.12", perfMinimapHz = "1.4.12",
   perfLoopAhead = "1.4.12", perfStillSeconds = "1.4.12", perfLoadLater = "1.4.12",
+  -- 1.4.13
+  questAreaFillOpacity = "1.4.13", -- (Map icons: Quest area fill opacity; Kooki3z)
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
@@ -3039,6 +3041,14 @@ local function BuildWindow()
       if ns.Layers then ns.Layers.version = ns.Layers.version + 1 end
     end,
     function() return GPS().layerQuests and true or false end, INDENT)
+  -- (1.4.13, Kooki3z: "add option to change the opacity settings in AzerothGPS for the quest areas too": the areas'
+  -- insides we draw, percent opaque; GPSFrame's G.QuestAreaFillAlpha. Drawn again at the areas' next look, no frame work)
+  local QF = ns.GPS.QUEST_FILL_RANGE
+  Key("questAreaFillOpacity")
+  slider(L["Quest area fill opacity"], QF[1], QF[2], QF[3], "%d%%",
+    function() return ns.GPS.QuestAreaFillPct() end, function(v) GPS().questAreaFillOpacity = v end,
+    function() return GPS().layerQuests and true or false end,
+    L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. Colorized Quest Areas has its own setting for the areas it draws."])
   Key("poiTaxi")
   check(L["Flight masters"], L["Green: known. Gray: not learned. Yellow: open a flight map once so the addon can tell."],
     function() return GPS().poiTaxi end, function(v) GPS().poiTaxi = v end)

@@ -214,6 +214,7 @@ function T.RestoreLive(snap, tweak, keepOut)
     -- (a quest area hidden or shown again meanwhile: the map and the route count them again, as a Shift-click does)
     if hidden ~= T.Keys(cdb.hiddenQuestAreas) and ns.Layers then
       ns.Layers.version = (ns.Layers.version or 0) + 1
+      ns.Layers.cqaSynced = nil -- (Colorized Quest Areas' hidden ones given again, Layers.CQASyncHidden)
       if ns.Nav and ns.Nav.QuestAreasChanged then ns.Nav.QuestAreasChanged() end
     end
   end)

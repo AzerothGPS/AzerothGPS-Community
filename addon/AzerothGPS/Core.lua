@@ -152,6 +152,7 @@ ns.DEFAULTS = {
     layerQuestAreas = true, -- ... and their objective areas, outlined (on the map)
     layerQuestAreasMinimap = true, -- ... and on the GPS map as the minimap (asked 2026-11-15: "2 choices")
     questAreaShiftClick = true, -- Shift-click a quest's objective icon: its area hidden or shown (item 202)
+    questAreaFillOpacity = 20, -- (1.4.13) the inside of each quest area we draw, percent opaque (outlines apart)
     layerHerbs = true, -- herbs you've gathered, hovered on the minimap, right-clicked or imported
     layerOre = true, -- ... and ore
     nodeFilter = {}, -- the herbs and veins picked in Find Herbs and Ore, { [name] = true }: only those shown (none: all)
