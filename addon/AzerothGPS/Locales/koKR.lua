@@ -2751,7 +2751,7 @@ L["How often the floor you're on is looked up again while you stand still. Highe
 L["Load map data in the background"] = "지도 데이터를 백그라운드에서 불러오기"
 L["Walls, lava, a dungeon's usual way through, herb and ore spots and this window are worked out in small slices after login or on entering, never in one frame. On: smoother. Off: faster routes, more FPS drop."] = "벽, 용암, 던전의 일반 경로, 약초와 광석 위치, 이 창을 접속 후나 입장할 때 한 프레임이 아니라 작은 몫으로 나눠 계산합니다. 켜기: 더 부드럽습니다. 끄기: 경로가 빨라지지만 FPS가 더 떨어집니다."
 L["Quest area fill opacity"] = "퀘스트 지역 채우기 불투명도"
-L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. Colorized Quest Areas has its own setting for the areas it draws."] = "지도, 미니맵 사각형, 게임의 세계 지도에서 각 퀘스트 지역 안쪽의 불투명도입니다. 테두리는 그대로입니다. Colorized Quest Areas는 자신이 그리는 지역에 대해 별도의 설정이 있습니다."
+L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. With Colorized Quest Areas on, it draws the quest areas and controls their opacity: this is grayed out then, use its own Fill opacity."] = "지도, 미니맵 사각형, 게임의 세계 지도에서 각 퀘스트 지역 안쪽의 불투명도입니다. 테두리는 그대로입니다. Colorized Quest Areas가 켜져 있으면 그 애드온이 퀘스트 지역을 그리고 불투명도를 정합니다. 이때 이 설정은 회색으로 표시되니 그 애드온의 채우기 불투명도를 사용하세요."
 L["food"] = "음식"
 L["drink"] = "음료"
 L["water"] = "물"

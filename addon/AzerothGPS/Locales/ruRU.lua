@@ -2751,7 +2751,7 @@ L["How often the floor you're on is looked up again while you stand still. Highe
 L["Load map data in the background"] = "Загружать данные карты в фоне"
 L["Walls, lava, a dungeon's usual way through, herb and ore spots and this window are worked out in small slices after login or on entering, never in one frame. On: smoother. Off: faster routes, more FPS drop."] = "Стены, лава, обычный путь через подземелье, точки трав и руды и это окно рассчитываются небольшими долями после входа в игру или при входе, никогда за один кадр. Вкл.: плавнее. Выкл.: маршруты быстрее, сильнее просадки FPS."
 L["Quest area fill opacity"] = "Непрозрачность заливки областей заданий"
-L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. Colorized Quest Areas has its own setting for the areas it draws."] = "Насколько непрозрачна заливка каждой области задания на карте, в квадрате миникарты и на карте мира игры. Контуры остаются как есть. У Colorized Quest Areas есть своя настройка для областей, которые рисует он."
+L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. With Colorized Quest Areas on, it draws the quest areas and controls their opacity: this is grayed out then, use its own Fill opacity."] = "Насколько непрозрачна заливка каждой области задания на карте, в квадрате миникарты и на карте мира игры. Контуры остаются как есть. Когда включён Colorized Quest Areas, области заданий рисует он и сам задаёт их непрозрачность: эта настройка тогда недоступна, используйте его собственную непрозрачность заливки."
 L["food"] = "еда"
 L["drink"] = "напиток"
 L["water"] = "вода"

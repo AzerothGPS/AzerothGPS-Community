@@ -150,16 +150,95 @@ def test_its_tooltip_gets_our_action_lines(cqa):
     assert len(list(lua.eval("AGPS_TL").values())) == 0
 
 
-def test_with_the_gps_map_in_the_world_map_it_steps_aside(cqa):
+def _ours_shown(lua, ns):
+    """How many of our quest-area textures are shown: the GPS map's (window, square, in the world map) and the game's
+    map's layer (QuestPanel)."""
+    G, m = ns.GPS, ns.QuestPanel.map
+    n = 0
+    for t in list(G.areaFills.values()) + list(G.areaLines.values()):
+        if t._shown:
+            n += 1
+    if m:
+        for t in list(m.fills.values()) + list(m.lines.values()):
+            if t._shown:
+                n += 1
+    return n
+
+
+def _draw(lua, ns):
+    G = ns.GPS
+    G.Redraw()
+    lua.execute("AGPS_T = AGPS_T + 5")  # (past the areas' refresh)
+    G.Update()
+
+
+# (Kooki3z on 9cf241fb: "when Colorized Quest Area is installed you are still drawing quest areas, you shouldn't be in
+# AzerothGPS") with it on: none of ours anywhere, in every map mode; it draws them.
+@pytest.mark.parametrize("mode", ["gps window", "minimap square", "gps map in the world map", "game map", "gps mode"])
+def test_with_it_on_none_of_our_quest_areas_in_any_map_mode(cqa, mode):
+    lua, ns = cqa
+    G = ns.GPS
+    keep = G.MinimapMode
+    try:
+        lua.execute("CQA_ON = false")  # (drawn first without it: something to clear)
+        if mode == "minimap square":
+            lua.execute("AGPS_NS.GPS.MinimapMode = function() return true end")
+        if mode == "gps map in the world map":
+            _hosted(lua, ns)
+        elif mode in ("game map", "gps mode"):
+            _game_map(lua, ns, gps_mode=(mode == "gps mode"))
+        _draw(lua, ns)
+        if mode != "gps mode":
+            assert _ours_shown(lua, ns) > 0, "nothing drawn without it: the test draws nothing"
+        lua.execute("CQA_ON = true")
+        _draw(lua, ns)
+        ns.QuestPanel.MapTick(1)
+        assert _ours_shown(lua, ns) == 0
+        # (and staying so: a later redraw draws none again)
+        _draw(lua, ns)
+        assert _ours_shown(lua, ns) == 0
+    finally:
+        G.MinimapMode = keep
+        lua.execute("CQA_ON = true")
+
+
+def test_in_the_world_map_it_draws_and_is_never_asked_to_step_aside(cqa):
+    """Its areas in the GPS map's world-map mode too: no pause asked of it; our clicks and lines on its areas there."""
     lua, ns = cqa
     _hosted(lua, ns)
     ns.QuestPanel.MapTick(1)
-    assert lua.eval('CQA_PAUSES["AzerothGPS"]') is True
-    G = ns.GPS
-    assert G.QuestAreasOn() and G.areaFillUsed > 0  # (ours on the GPS map there)
-    lua.globals().AzerothGPS_ToggleMap()  # (the GPS map out of it)
-    _game_map(lua, ns, gps_mode=True)
+    _draw(lua, ns)
     assert lua.eval("next(CQA_PAUSES)") is None
+    assert _ours_shown(lua, ns) == 0
+    G, QP = ns.GPS, ns.QuestPanel
+    # (the GPS map's own right-click and Shift-click there go by its areas: the world map's pointer spot)
+    lua.execute(f"AGPS_UV = {{ {IN_UV[0]}, {IN_UV[1]} }}")
+    assert list(G.AreaQuestsUnder(False).values()) == [QUEST]
+    lua.execute(f"AGPS_UV = {{ {OUT_UV[0]}, {OUT_UV[1]} }}")
+    assert len(G.AreaQuestsUnder(False)) == 0
+    lua.execute(f"AGPS_UV = {{ {IN_UV[0]}, {IN_UV[1]} }}")
+    f = G.Frame()
+    f.GetScript(f, "OnMouseDown")(f, "RightButton")
+    assert QP.IsShown() and QP.id == QUEST and QP.mode == "worldmap"
+    QP.Hide()
+    # (its tooltip gets our lines there too)
+    lua.execute("AGPS_TL = {} AGPS_AL = GameTooltip.AddLine "
+                "GameTooltip.AddLine = function(s, t, ...) AGPS_TL[#AGPS_TL + 1] = t return AGPS_AL(s, t, ...) end")
+    try:
+        lua.execute(f"CQA_TIPCB[#CQA_TIPCB](GameTooltip, {{ {QUEST} }})")
+        assert "Right-click: quest details" in [str(v) for v in lua.eval("AGPS_TL").values()]
+    finally:
+        lua.execute("GameTooltip.AddLine = AGPS_AL")
+    # (no tooltip of our own over its areas: its tooltip has them)
+    assert not G.areaTip
+
+
+def test_on_our_own_window_no_areas_and_no_clicks_on_them(cqa):
+    """In the GPS map's own window (and the square) it draws nothing and neither do we: nothing there to click."""
+    lua, ns = cqa
+    G = ns.GPS
+    assert not G.WorldMapHosted()
+    assert len(G.AreaQuestsUnder(True)) == 0
 
 
 @pytest.mark.parametrize("how", ["off", "old", "broken"])
@@ -278,3 +357,22 @@ def test_fill_opacity_option_drives_the_game_map_without_it(world_map):
         assert all(m.fills[i].agpsFill == pytest.approx(0.1) for i in range(1, int(m.nf) + 1))
     finally:
         st.questAreaFillOpacity = was
+
+
+def test_the_fill_opacity_slider_is_gray_while_it_is_on(cqa):
+    """(Kooki3z: with it on it draws the areas, its own Fill opacity is theirs) our slider grayed, its tooltip saying
+    so; off: ours again."""
+    lua, ns = cqa
+    O = ns.Options
+    O.Show()
+    try:
+        ctl = next(c.control for c in O.settingControls.values() if str(c.key) == "questAreaFillOpacity" and not c.mirror)
+        O.Refresh()
+        assert ctl.agpsOn is False
+        lua.execute("CQA_ON = false")
+        O.Refresh()
+        assert ctl.agpsOn is True
+    finally:
+        lua.execute("CQA_ON = true")
+    src = (__import__("pathlib").Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Options.lua").read_text(encoding="utf-8")
+    assert "With Colorized Quest Areas on, it draws the quest areas and controls their opacity" in src

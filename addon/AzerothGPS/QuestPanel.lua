@@ -402,30 +402,19 @@ function QP.MapOn()
   return st.layerQuests and st.layerQuestAreas and true or false
 end
 -- Colorized Quest Areas draws the areas on the game's own world map now (1.4.13, Layers.CQA): its API while it's on and
--- the GPS map isn't in the world map, else nil. Ours aren't drawn there then (in GPS map mode as in world-map mode); our
+-- the world map shows, else nil. None of ours are drawn then, anywhere (GPSFrame's G.OwnQuestAreasDrawn; with the GPS
+-- map in the world map too, where it draws over the GPS map: the game's map under ours is kept on its ground); our
 -- extras go on its areas: the hover's action lines in its tooltip (QP.CQATooltip), the right-click's panel and the
--- Shift-click's hide (QP.MapClick), asked of its own hit test so they match what it draws. With the GPS map in the world
--- map, it's asked to step aside there (QP.CQAPause): ours are drawn on the GPS map, in its colors.
-QP.CQA_OWNER = "AzerothGPS"
+-- Shift-click's hide (QP.MapClick here; on the GPS map in the world map, its own clicks, G.AreaQuestsUnder), asked of
+-- its own hit test so they match what it draws.
 function QP.MapCQA()
   local g, wm = G(), WorldMap()
   if not (g and wm and wm.IsShown and wm:IsShown()) or g.clone then return nil end
-  if g.WorldMapHosted and g.WorldMapHosted() then return nil end
   local c = ns.Layers and ns.Layers.CQA and ns.Layers.CQA()
   if c and not QP.cqaTipHooked and type(c.RegisterCallback) == "function" then
     QP.cqaTipHooked = pcall(c.RegisterCallback, "Tooltip", function(tip, quests) QP.CQATooltip(tip, quests) end)
   end
   return c
-end
--- Colorized Quest Areas stepping aside on the world map while the GPS map is in it (or back once it's not).
-function QP.CQAPause()
-  local g = G()
-  local c = rawget(_G, "ColorizedQuestAreas")
-  if type(c) ~= "table" or type(c.SetWorldMapPaused) ~= "function" or (g and g.clone) then return end
-  local want = g and g.WorldMapHosted and g.WorldMapHosted() and true or false
-  if QP.cqaPaused == want then return end
-  QP.cqaPaused = want
-  pcall(c.SetWorldMapPaused, QP.CQA_OWNER, want)
 end
 -- Our action lines in its hover tooltip on the game's map (the GPS map's: Right-click for the panel, Shift-click to
 -- hide), in the tooltip actions' blue (ns.TipAction). Not with the game's controller UI on (no clicks of ours there).
@@ -475,10 +464,10 @@ function QP.MapTick(dt)
   m.wait = m.wait - (dt or 0)
   if m.wait > 0 then return end
   m.wait = QP.MAP_TICK
-  QP.CQAPause()
   local cqa = QP.MapCQA()
   local on = not cqa and QP.MapOn()
-  QP.MapClicks(on or cqa ~= nil)
+  -- (with the GPS map in it, its own frame takes the clicks: G.AreaQuestsUnder)
+  QP.MapClicks(on or (cqa ~= nil and not (G() and G().WorldMapHosted and G().WorldMapHosted())))
   if not on then
     if m.nl > 0 or m.nf > 0 then QP.MapClear() end
     if cqa then m.blobsHidden = nil else QP.MapBlobs(false) end -- (with it on, the game's own areas are its to hide)
