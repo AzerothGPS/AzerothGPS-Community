@@ -96,6 +96,7 @@ Data\PlaceNames\zhTW.lua
 Data\IconSizes.lua
 Data\FinePatches.lua
 Data\Walks.lua
+Data\NodeNames.lua
 Passability.lua
 Router.lua
 HeightBand.lua

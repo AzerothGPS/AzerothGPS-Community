@@ -1679,6 +1679,20 @@ def cmd_npc_names(args) -> int:
     return 0
 
 
+def cmd_node_names(args) -> int:
+    """The herbs' and veins' names in each client language (Data/NodeNames.lua, from AzerothCore and HAND)."""
+    from .node_names import OUT, build, lua_text
+    from .paths import data_dir
+
+    names, rep = build(data_dir())
+    for k, v in rep.items():
+        print(f"  {k}: {v}")
+    if args.write:
+        OUT.write_text(lua_text(names), encoding="utf-8", newline="\n")
+        print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
+    return 0
+
+
 def cmd_place_names(args) -> int:
     """The shipped places' names in each client language (Data/PlaceNames/<locale>.lua, from WMOAreaTable and
     AreaTable)."""
@@ -2648,6 +2662,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("npc-names", help="the shipped NPCs' names in each client language (Data/NpcNames/, AzerothCore)")
     sp.add_argument("--write", action="store_true")
     sp.set_defaults(fn=cmd_npc_names)
+
+    sp = sub.add_parser("node-names", help="the herbs' and veins' names in each client language (Data/NodeNames.lua)")
+    sp.add_argument("--write", action="store_true")
+    sp.set_defaults(fn=cmd_node_names)
 
     sp = sub.add_parser("locale-glossary", help="the game's own words for its terms in each language "
                         "(app/azerothgps/data/locale_glossary.json, the client's GlobalStrings and item names), and the "
