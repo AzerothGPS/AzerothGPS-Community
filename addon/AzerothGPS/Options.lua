@@ -3047,8 +3047,9 @@ local function BuildWindow()
   Key("questAreaFillOpacity")
   slider(L["Quest area fill opacity"], QF[1], QF[2], QF[3], "%d%%",
     function() return ns.GPS.QuestAreaFillPct() end, function(v) GPS().questAreaFillOpacity = v end,
-    function() return GPS().layerQuests and true or false end,
-    L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. Colorized Quest Areas has its own setting for the areas it draws."])
+    -- (grayed while Colorized Quest Areas is on: it draws the areas, its own Fill opacity is theirs; Layers.CQA)
+    function() return GPS().layerQuests and not (ns.Layers and ns.Layers.CQA and ns.Layers.CQA()) and true or false end,
+    L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. With Colorized Quest Areas on, it draws the quest areas and controls their opacity: this is grayed out then, use its own Fill opacity."])
   Key("poiTaxi")
   check(L["Flight masters"], L["Green: known. Gray: not learned. Yellow: open a flight map once so the addon can tell."],
     function() return GPS().poiTaxi end, function(v) GPS().poiTaxi = v end)

@@ -9842,6 +9842,15 @@ function G.QuestAreasOn()
   if G.MinimapMode() then return st.layerQuestAreasMinimap ~= false end
   return st.layerQuestAreas and true or false
 end
+-- Ours drawn here (DrawAreas): not while Colorized Quest Areas is on (Layers.CQA). Kooki3z on 1.4.13's main 9cf241fb:
+-- "when Colorized Quest Area is installed you are still drawing quest areas, you shouldn't be in AzerothGPS": none of
+-- ours anywhere then (the GPS map's window, the square, the GPS map in the world map), it draws them on the world map
+-- (and the minimap, its own option); our quest icons and the route stay ours, our clicks go on its areas
+-- (G.AreaQuestsUnder).
+function G.OwnQuestAreasDrawn()
+  if not G.QuestAreasOn() then return false end
+  return not (ns.Layers and ns.Layers.CQA and ns.Layers.CQA())
+end
 -- The square's button: the window's corner logo on its plate, as big as the window's (asked 2026-11-09, "overlay like
 -- we do for the top left corner just make it bottom left"), pixel for pixel.
 G.MINIMAP_LOGO_UNITS = ns.CORNER_LOGO_UNITS or 62
@@ -11348,8 +11357,6 @@ function G.WorldMapLook()
     pcall(ns.QuestPanel.HookGameMap)
   end
   pcall(G.UpdateEscCatcher)
-  -- (Colorized Quest Areas stepping aside there while the GPS map is in it: set as the map opens, before its first draw)
-  if ns.QuestPanel and ns.QuestPanel.CQAPause then pcall(ns.QuestPanel.CQAPause) end
   local on = G.WorldMapHosted()
   local w, h = 0, 0
   if on then w, h = G.WorldMapSize() end
@@ -15739,7 +15746,7 @@ function G.UpdateNow()
   end
   -- Quest objective areas (Layers.lua), outlined in the minimap's blue, on their own layer.
   local layerMaps = G.QuestLayerMaps(viewCont, cx, cy)
-  DrawAreas(ns.Layers and G.QuestAreasOn() and not place and not inst, viewCont, cx, cy, zoom, rot, s, half, layerMaps)
+  DrawAreas(ns.Layers and G.OwnQuestAreasDrawn() and not place and not inst, viewCont, cx, cy, zoom, rot, s, half, layerMaps)
   ns.PerfEnd("redraw: roads and quest areas", pt)
   pt = ns.PerfStart()
   -- Route: solid along roads, dotted for the legs to and from the road; destination pin.
@@ -22192,6 +22199,23 @@ end
 function G.AreaQuestsUnder(pad)
   if not (canvas and view.cont and ns.Layers and ns.Layers.QuestsAt and G.QuestAreasOn()) then return {} end
   if G.roadMode or G.wallMode or G.drawMode then return {} end
+  -- (Colorized Quest Areas on: its areas, drawn on the game's world map under ours there, asked of its own hit test at
+  -- the pointer's spot on the world map; none in our own window or the square, where nobody draws them)
+  local cqa = ns.Layers.CQA and ns.Layers.CQA()
+  if cqa then
+    if pad or not G.WorldMapHosted() then return {} end
+    local wm = rawget(_G, "WorldMapFrame")
+    local ok, id, u, v = pcall(function()
+      local a, b = wm:GetNormalizedCursorPosition()
+      return wm:GetMapID(), a, b
+    end)
+    if not (ok and id and u and v) then return {} end
+    local okQ, got = pcall(cqa.QuestsAt, id, u, v)
+    local quests = {}
+    for _, q in ipairs(okQ and type(got) == "table" and got or {}) do quests[#quests + 1] = q end
+    table.sort(quests)
+    return quests
+  end
   local x, y = view.x, view.y
   if not pad then
     local mx, my = GetCursorPosition()
@@ -22234,8 +22258,9 @@ function G.AreaTooltip(dt)
   -- controller to pan map to show tooltips based on crosshair like this?")
   local P = ns.Pad
   local pad = P and P.used and P.marksOn and canvas and not canvas:IsMouseOver() and not (P.MenuOpen and P.MenuOpen())
-  local over = canvas and (G.MapHoverOK() or pad) and not drag and ns.Layers and G.QuestAreasOn()
+  local over = canvas and (G.MapHoverOK() or pad) and not drag and ns.Layers and G.OwnQuestAreasDrawn()
     and not (G.roadMode or G.wallMode) -- (the road tools: the roads' heights instead, G.RoadHover)
+  -- (Colorized Quest Areas on: its own tooltip over its areas, our lines in it, QuestPanel's QP.CQATooltip)
   local owned = GameTooltip:IsShown() and GameTooltip:GetOwner() == frame
   if over and GameTooltip:IsShown() and not owned then return end -- another tooltip (an icon) has it
   local quests = {}

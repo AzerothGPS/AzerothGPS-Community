@@ -6,13 +6,13 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### New
 
-- Options > Map icons: a "Quest area fill opacity" slider (20% by default).
+- Options > Map icons: a "Quest area fill opacity" slider (20% by default; grayed out while Colorized Quest Areas draws the areas).
 - Raid maps: Onyxia's Lair, Zul'Gurub, Molten Core, Blackwing Lair, both Ahn'Qiraj raids and Naxxramas show the game's own map inside.
 
 ### Changed
 
 - Smoother first map draw near buildings and capitals: their map data is loaded between frames.
-- With Colorized Quest Areas installed, it draws the quest areas on the game's world map; right-click one for the quest's details or Shift-click to hide it, and the GPS map uses its colors.
+- With Colorized Quest Areas installed, it draws all the quest areas and AzerothGPS draws none of its own; right-click one for the quest's details or Shift-click to hide it.
 - Quest areas are filled at 20% opacity (was 10%), so they're easier to see.
 - Routes also keep out of elite enemy areas that players found in the game, such as WoW Forever's own elite camps.
 

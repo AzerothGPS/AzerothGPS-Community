@@ -2751,7 +2751,7 @@ L["How often the floor you're on is looked up again while you stand still. Highe
 L["Load map data in the background"] = "在后台加载地图数据"
 L["Walls, lava, a dungeon's usual way through, herb and ore spots and this window are worked out in small slices after login or on entering, never in one frame. On: smoother. Off: faster routes, more FPS drop."] = "登录后或进入时，墙壁、岩浆、地下城的常规路线、草药和矿点以及此窗口分小段计算，绝不在一帧内完成。开启：更流畅。关闭：路线更快，帧数下降更多。"
 L["Quest area fill opacity"] = "任务区域填充不透明度"
-L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. Colorized Quest Areas has its own setting for the areas it draws."] = "每个任务区域内部在地图、小地图方块和游戏世界地图上的不透明度。轮廓保持不变。Colorized Quest Areas 对它绘制的区域有自己的设置。"
+L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. With Colorized Quest Areas on, it draws the quest areas and controls their opacity: this is grayed out then, use its own Fill opacity."] = "每个任务区域内部在地图、小地图方块和游戏世界地图上的不透明度。轮廓保持不变。启用 Colorized Quest Areas 时，由它绘制任务区域并控制其不透明度：此设置会变灰，请使用它自己的填充不透明度。"
 L["food"] = "食物"
 L["drink"] = "饮料"
 L["water"] = "水"
