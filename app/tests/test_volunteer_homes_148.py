@@ -357,3 +357,22 @@ def test_the_planner_takes_a_one_way_portal_from_its_first_end_only(nav_env):
     legs, _ = N.Plan(1, 1600.0, -4380.0, 7.0)
     rides = [legs[i].ride for i in range(1, len(legs) + 1) if legs[i].ride]
     assert rides and all(r[8] != "teleporter" for r in rides)  # (back: never through it the wrong way)
+
+
+def test_a_marked_enemy_camp_is_listed_not_shipped_till_approved(world):
+    """1.4.13: mark_failed_checks holds an enemy's camp too, not only an NPC's spot. The 2026-12-11..14 daily PRs went
+    red on CI (test_nogo_areas, test_enemy_territory: routes bent round newly shipped enemies) with no way to hold the
+    enemy finds back, so each day's PR carried them again, stayed red and never merged."""
+    d0 = _one(world["go"](dry_run=True), id=300601)  # (nothing written: the camp isn't in Mobs.lua yet)
+    why = "test_nogo_areas: the route bends round its camp"
+    st = world["cache"].parent / VR.STATE_FILE
+    st.write_text(json.dumps({"finds": {d0["key"]: {"ident": d0["ident"], "cont": d0["cont"], "x": d0["row"]["x"],
+                                                    "y": d0["row"]["y"], "name": "Forever Ravager", "kind": "npc",
+                                                    "status": "ship_mob", "why": [], "first": "2026-12-05",
+                                                    "last": "2026-12-05"}}, "flips": {}}), encoding="utf-8")
+    assert VR.mark_failed_checks(world["cache"].parent, {d0["key"]: why}) == []
+    res = world["go"]()
+    d = _one(res, id=300601)
+    assert d["cat"] == "listed" and d["why"] == [why], d
+    assert "Forever Ravager" not in (world["data"] / "Mobs.lua").read_text(encoding="utf-8")
+    assert _one(res, id=300700)["cat"] == "ship_mob"  # (another enemy's camp: not held)
