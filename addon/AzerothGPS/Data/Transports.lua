@@ -18,4 +18,5 @@ ns.Transports = {
   { 0, -8346.5, 514.0, 0, -4840.3, -1330.5, 130, "tram", "Stormwind City", "Ironforge", "Deeprun Tram", z1 = 91.8, z2 = 502.0, map1 = 1453, map2 = 1455 },
   { 1, 9947.5, 2630.0, 1, 8799.4, 969.8, 5, "teleporter", "The Temple Gardens, Darnassus", "Rut'theran Village, Teldrassil", "teleporter", z1 = 1318.6, area1 = 1661, map1 = 1457, area2 = 702, map2 = 1438 },
   { 0, -9020.1, 880.5, 0, -9023.3, 892.4, 5, "teleporter", "Wizard's Sanctum, Stormwind City", "Wizard's Sanctum, Stormwind City", "teleporter", z1 = 151.6, z2 = 33.5, room = 2, land1 = { -9014.94, 873.33 }, land2 = { -9017.46, 885.90 }, face = 5.4978 },
+  { 0, -14468.1, 457.6, 0, -5096.6, 750.1, 10, "teleporter", "Booty Bay, Stranglethorn Vale", "Gnomeregan, Dun Morogh", "teleporter", z1 = 15.2, z2 = 260.6, called = "Transpolyporter", item = 9173, quest = 2843, area1 = 35, map1 = 1434, area2 = 133, map2 = 1426 },
 }

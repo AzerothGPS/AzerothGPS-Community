@@ -407,6 +407,14 @@ def transports_lua(cd: ClientData) -> str:
                         + (f', land1 = {{ {opts["land"][0][0]:.2f}, {opts["land"][0][1]:.2f} }}, land2 = {{ {opts["land"][1][0]:.2f}, '
                            f'{opts["land"][1][1]:.2f} }}, face = {opts["face"]:.4f}' if opts.get("land") else '')
                         + ('' if opts.get("names") else place_ids(1, n1) + place_ids(2, n2)) + ' },')
+    # Pads only some characters can use (GATED_TELEPORTERS): the server's objects, so their ends are fixed here
+    for g in GATED_TELEPORTERS:
+        (c1, x1, y1, z1), (c2, x2, y2, z2) = g["ends"]
+        n1, n2 = place_name(c1, x1, y1), place_name(c2, x2, y2)
+        rows.append(f'  {{ {c1}, {x1:.1f}, {y1:.1f}, {c2}, {x2:.1f}, {y2:.1f}, {g["seconds"]}, "teleporter", '
+                    f'{_lua_str(n1)}, {_lua_str(n2)}, "teleporter", z1 = {z1:.1f}, z2 = {z2:.1f}, '
+                    f'called = {_lua_str(g["called"])}, item = {g["item"]}, quest = {g["quest"]}'
+                    + place_ids(1, n1) + place_ids(2, n2) + ' },')
     return "\n".join([_header(cd, "Zeppelins and boats: docks, ride + average wait; the timetable: cycle (s), ride1 (dock 1"
                               " to 2), ride2 (back round), wait1 / wait2 (at each dock). And the Deeprun Tram, and"
                               " portals used like a lift (Darnassus's to Rut'theran Village)."),
@@ -437,6 +445,20 @@ TELEPORTERS = (
                 "land": ((-9014.94, 873.33), (-9017.46, 885.90)), "face": 5.49779}),
 )
 TELEPORTER_SECONDS = 5
+# Teleporter pads usable only with an item in the bags (`item`) and a quest done (`quest`): Nav.RideGateOpen; anyone
+# else is never routed by them and never shown them. `called`: the name the steps use ("Take the Transpolyporter to
+# ..."). `ends`: (continent, x, y, z) of each pad, the server's gameobject spawns.
+# - The Transpolyporter (asked 2026-12-15): Booty Bay's pad by Chief Engineer Scooty (gameobject 142172, its trap: spell
+#   11362 "Teleport to Gnomeregan", landing at -5095, 757, 261) and the pad outside Gnomeregan in Dun Morogh (142175, its
+#   linked trap 142176: spell 11409, landing at -14462, 460, 16 in Booty Bay), both ways. Item 9173, Goblin Transponder,
+#   is quest 2843's ("Gnomer-gooooone!", Horde, from Scooty, after 2841 "Rig Wars" and 2842 "Chief Engineer Scooty")
+#   only reward; the quest says the pad works while it's in your possession. The client's data asks nothing of either
+#   spell (no reagent, tool or aura): the check is the server's. The CMaNGOS dump and the test server's world database
+#   agree on the pads and the quests. 10 s: the step onto the pad and the loading screen.
+GATED_TELEPORTERS = (
+    {"ends": ((0, -14468.1, 457.6, 15.2), (0, -5096.6, 750.1, 260.6)), "seconds": 10,
+     "called": "Transpolyporter", "item": 9173, "quest": 2843},
+)
 
 
 def flights_lua(cd: ClientData) -> str:
