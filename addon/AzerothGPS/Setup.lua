@@ -607,8 +607,11 @@ function S.Window()
   f.hint:SetPoint("BOTTOM", 0, 40)
   f.focus = Outline(f, { 1, 1, 1, 0.9 }, 1)
   -- (closed any other way than Finish, the X and Escape too: what it found put back)
-  f:SetScript("OnHide", function()
-    if S.open then S.Close(false) end
+  -- (only the window's own hiding: the whole UI hidden, a new character's intro cinematic or Alt+Z, runs OnHide too with
+  -- the window still shown, and it comes back with the UI; closing it then put the picks back and stamped it seen, so
+  -- a new account never saw it, 1.4.13)
+  f:SetScript("OnHide", function(self)
+    if S.open and not self:IsShown() then S.Close(false) end
   end)
   f:HookScript("OnShow", function() S.PadApply() end)
   S.window = f
@@ -1067,9 +1070,17 @@ function S.Due()
   local su = db and db.setup
   return (su and su.fresh and (tonumber(su.shown) or 0) < S.VERSION) and true or false
 end
+-- The whole UI out of sight: a cinematic (a new character's intro) or Alt+Z. A popup opened then is never seen.
+function S.UIHidden()
+  local f = rawget(_G, "InCinematic")
+  if f and f() then return true end
+  f = rawget(_G, "IsInCinematicScene")
+  if f and f() then return true end
+  return (UIParent and UIParent.IsVisible and not UIParent:IsVisible()) and true or false
+end
 function S.MaybeShow()
   if not S.Due() or S.open then return false end
-  if InCombat() or (ns.Tutorial and ns.Tutorial.run) then
+  if InCombat() or (ns.Tutorial and ns.Tutorial.run) or S.UIHidden() then
     S.waiting = true
     return false
   end
@@ -1102,7 +1113,9 @@ function S.OnEnteringWorld(_initial, reloading)
   if first and not S.asked and S.VolunteerDue() and C_Timer and C_Timer.After then
     S.asked = true
     C_Timer.After(S.DELAY, function()
-      if not InCombat() and S.VolunteerDue() then pcall(S.OpenVolunteers) end
+      if InCombat() or not S.VolunteerDue() then return end
+      if S.UIHidden() then S.volunteersWaiting = true return end -- (S.Retry when the UI is back)
+      pcall(S.OpenVolunteers)
     end)
     return
   end
@@ -1122,8 +1135,11 @@ end
 -- one; both unlocked to drag and resize while here (Arrow.lua shows them with no route then: A.Placing).
 S.EXAMPLE_KINDS = { "flight master", "innkeeper" }
 function S.OnDirections()
-  local page = S.open and S.pages and S.pages[S.at]
-  return page ~= nil and page.id == "directions"
+  -- (S.open is false once closed, not nil: the arrow asks this every update with no route, 1.4.13's "attempt to index
+  -- local 'page' (a boolean value)")
+  if not S.open or type(S.pages) ~= "table" then return false end
+  local page = S.pages[S.at]
+  return type(page) == "table" and page.id == "directions"
 end
 function S.EnterDirections()
   local st, N, G = GPS(), ns.Nav, ns.GPS
@@ -1785,6 +1801,14 @@ function S.OnArrive(info)
   if info and info.last and S.TipsOn() then S.HideTips() end
 end
 
+-- A popup that waited (combat, a cinematic, the UI hidden): tried again.
+function S.Retry()
+  if S.waiting then pcall(S.MaybeShow) end
+  if S.volunteersWaiting and not S.UIHidden() and not InCombat() then
+    S.volunteersWaiting = nil
+    if S.VolunteerDue() then pcall(S.OpenVolunteers) end
+  end
+end
 function S.Init()
   if S.inited then return end
   S.inited = true
@@ -1793,8 +1817,9 @@ function S.Init()
   if ns.Nav and ns.Nav.arriveHooks then ns.Nav.arriveHooks[S.TIP_OWNER] = S.OnArrive end
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-  ev:SetScript("OnEvent", function()
-    if S.waiting then pcall(S.MaybeShow) end
-  end)
+  ev:RegisterEvent("CINEMATIC_STOP")
+  ev:SetScript("OnEvent", function() S.Retry() end)
   S.events = ev
+  -- (the UI shown again after Alt+Z or a cinematic: a popup that waited for it)
+  if UIParent and UIParent.HookScript then UIParent:HookScript("OnShow", function() S.Retry() end) end
 end

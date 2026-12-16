@@ -197,6 +197,69 @@ def test_a_first_install_in_combat_gets_the_setup_when_the_fight_ends():
     _close(S.window)
 
 
+def test_the_arrow_has_no_error_after_the_setup_is_closed():
+    # (1.4.13, Kooki3z on a new account: "AzerothGPS direction arrow error: Setup.lua:1126: attempt to index local
+    # 'page' (a boolean value)". Closed, S.open is false, not nil: the arrow's A.Placing asks S.OnDirections with no
+    # route, and `false ~= nil` let it index the false)
+    lua, ns = _start()
+    S, A = ns.Setup, ns.Arrow
+    assert S.OnDirections() is False and A.Placing() is False  # (never opened)
+    assert S.Open() is True
+    assert S.OnDirections() is False
+    _close(S.window)
+    assert S.open is False
+    assert S.OnDirections() is False and A.Placing() is False
+
+
+def test_the_setup_hidden_with_the_whole_ui_stays_open_and_comes_back():
+    # (1.4.13, Kooki3z on a new account: no setup, the tips instead. A new character's intro cinematic hides the whole
+    # UI (Alt+Z too): the game runs the window's OnHide with the window itself still shown. That closed it as Skip
+    # would: the picks put back, stamped seen, never shown again. Now only the window's own hiding closes it)
+    lua, ns = _start()
+    S = ns.Setup
+    enter_world(lua, ns)
+    f = S.window
+    assert S.Shown() is True
+    lua.execute("UIParent:Hide()")
+    f._scripts.OnHide(f)  # (the game's, for a parent hidden: the window's own shown flag kept)
+    assert S.open is True and f._shown
+    lua.execute("UIParent:Show()")
+    assert S.Shown() is True and str(S.pages[S.at].id) == "preset"
+    assert ns.db.tips.due is True and S.TipsWanted(ns.GPS) is False  # (the tips wait for the setup)
+    _close(f)  # (the X or Escape still closes it)
+    assert S.Shown() is False and S.open is False
+
+
+def test_a_first_install_in_a_cinematic_gets_the_setup_when_it_ends():
+    # (a new character's intro cinematic, or the whole UI hidden: opened then, the player never saw it)
+    lua, ns = _start()
+    S = ns.Setup
+    lua.execute("AGPS_CINEMATIC = true; InCinematic = function() return AGPS_CINEMATIC end")
+    assert S.MaybeShow() is False and S.waiting is True and S.open is not True
+    lua.execute("AGPS_CINEMATIC = false")
+    S.events._scripts.OnEvent(S.events, "CINEMATIC_STOP")
+    assert S.Shown() is True
+    _close(S.window)
+    # (the UI hidden by Alt+Z: waits for it to show again)
+    lua, ns = _start()
+    S = ns.Setup
+    lua.execute("UIParent:Hide()")
+    assert S.MaybeShow() is False and S.waiting is True
+    lua.execute("UIParent:Show(); UIParent:GetScript('OnShow')(UIParent)")  # (the game's OnShow, hooked)
+    assert S.Shown() is True
+    _close(S.window)
+    # (a player updating, a new character's cinematic: the volunteers' page alone waits for it too)
+    lua, ns = _start(saved=UPGRADE)
+    S = ns.Setup
+    lua.execute("AGPS_CINEMATIC = true; InCinematic = function() return AGPS_CINEMATIC end")
+    enter_world(lua, ns)
+    assert popups(lua) == [] and S.volunteersWaiting is True and not ns.db.volunteerAsked
+    lua.execute("AGPS_CINEMATIC = false")
+    S.events._scripts.OnEvent(S.events, "CINEMATIC_STOP")
+    assert popups(lua) == ["AzerothGPSSetup"] and S.only == "volunteers"
+    _close(S.window)
+
+
 def test_run_setup_again_from_options_and_the_slash_command():
     lua, ns = _start(saved=UPGRADE)
     S, O = ns.Setup, ns.Options
