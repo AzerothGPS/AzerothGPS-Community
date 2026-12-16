@@ -1,5 +1,5 @@
 {
- "next": "1.4.12",
+ "next": "1.4.13",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -675,6 +675,77 @@
    "control": true,
    "default": true
   },
+  "perfAuto": {
+   "control": true,
+   "default": false
+  },
+  "perfBackgroundMs": {
+   "control": true,
+   "default": false,
+   "max": 10,
+   "min": 2
+  },
+  "perfGlideHz": {
+   "control": true,
+   "default": false,
+   "max": 10,
+   "min": 2
+  },
+  "perfLinkMs": {
+   "control": true,
+   "default": false,
+   "max": 20,
+   "min": 2
+  },
+  "perfLoadLater": {
+   "control": true,
+   "default": false
+  },
+  "perfLoadMs": {
+   "control": true,
+   "default": false,
+   "max": 10,
+   "min": 1
+  },
+  "perfLoopAhead": {
+   "control": true,
+   "default": false,
+   "max": 8,
+   "min": 2
+  },
+  "perfMinimapHz": {
+   "control": true,
+   "default": false,
+   "max": 30,
+   "min": 5
+  },
+  "perfOutlineMs": {
+   "control": true,
+   "default": false,
+   "max": 4,
+   "min": 0.5
+  },
+  "perfPreset": {
+   "default": "balanced"
+  },
+  "perfRouteMs": {
+   "control": true,
+   "default": false,
+   "max": 3,
+   "min": 0.25
+  },
+  "perfStillSeconds": {
+   "control": true,
+   "default": false,
+   "max": 6,
+   "min": 1
+  },
+  "perfWaterMs": {
+   "control": true,
+   "default": false,
+   "max": 4,
+   "min": 0.5
+  },
   "pinning": {
    "control": true,
    "default": true
@@ -1083,5 +1154,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.11"
+ "release": "1.4.12"
 }
