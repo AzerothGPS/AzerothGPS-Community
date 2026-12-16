@@ -2612,25 +2612,30 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
   if not f then
     f = ns.Window(opts.parent and nil or name, 300, 120, "AzerothGPS", opts.strata, { parent = opts.parent,
       fixed = opts.parent ~= nil })
+    -- (its width given each time, ns.FitAsk, not by two anchors: the text's height was measured before the window was
+    -- laid out, one line's, and a long question ran behind the buttons; 1.4.13, Kooki3z's screenshot of "This route
+    -- goes through Dun Algaz, Helm's Bed Lake, North Gate Outpost (Alliance guards). Take it?")
     f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.text:SetPoint("TOPLEFT", 16, f.top - 4)
-    f.text:SetPoint("TOPRIGHT", -16, f.top - 4)
+    f.text:SetPoint("TOPLEFT", f, "TOPLEFT", ns.ASK_PAD, f.top - 4)
     f.text:SetJustifyH("LEFT")
     local function Btn(x) -- (the standard gold button, Buttons.lua; yes the forward one's look)
       local b = ns.UI.NewButton(f, nil, nil, x < 0)
-      b:SetSize(110, 22)
-      if x < 0 then b:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -5, 14) else b:SetPoint("BOTTOMLEFT", f, "BOTTOM", 5, 14) end
+      b:SetSize(110, ns.ASK_BUTTON_H)
       return b
     end
     f.yes, f.no = Btn(-60), Btn(60)
-    -- (`opts.single`: something told, not asked: the one button, in the middle)
+    -- (`opts.single`: something told, not asked: the one button, in the middle. The buttons hang under the text (and
+    -- the checkbox), never under the window's bottom: a text taller than measured pushes them down, not over it)
     function f.Buttons(single)
+      local y = -(ns.ASK_TEXT_GAP + (f.check and f.check:IsShown() and ns.ASK_CHECK_ROOM or 0))
       f.yes:ClearAllPoints()
+      f.no:ClearAllPoints()
       if single then
-        f.yes:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
+        f.yes:SetPoint("TOP", f.text, "BOTTOM", 0, y)
       else
-        f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -5, 14)
+        f.yes:SetPoint("TOPRIGHT", f.text, "BOTTOM", -5, y)
       end
+      f.no:SetPoint("TOPLEFT", f.text, "BOTTOM", 5, y)
       f.no:SetShown(not single)
     end
     local function Checked() return f.check and f.check:IsShown() and f.check:GetChecked() and true or false end
@@ -2655,6 +2660,10 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
       f.answered = true
     end)
     f:SetScript("OnUpdate", function(self)
+      if self.refit then -- (measured again once shown and laid out)
+        self.refit = nil
+        ns.FitAsk(self)
+      end
       if self.until_ and GetTime() > self.until_ then self:Hide() end
     end)
     -- (the keys, item 93: Enter answers yes, Escape no (the one button of something told: Escape takes it); every other
@@ -2690,7 +2699,6 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
   f.answered = false
   f.agpsTrip = nil -- (the trip a route's question is about: set by its asker, Nav.MarkAsked)
   f.onYes, f.onNo = onYes, onNo
-  f.Buttons(opts.single and true or false)
   f.yes:SetText(yes or YES or L["Yes"])
   f.no:SetText(no or NO or L["No"])
   -- (as wide as their labels, longer in some languages: side by side from the middle, the window wider to fit)
@@ -2699,9 +2707,9 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
   if f.no.GetTextWidth then wn = math.max(110, (f.no:GetTextWidth() or 0) + 24) end
   f.yes:SetWidth(wy)
   f.no:SetWidth(wn)
-  f:SetWidth(math.max(300, 2 * math.max(wy, wn) + 50))
+  f.fitW = math.max(300, 2 * math.max(wy, wn) + 50)
+  f:SetWidth(f.fitW)
   f.text:SetText(text)
-  local checkRoom = 0
   if opts.check then
     if not f.check then
       local ok, c = pcall(CreateFrame, "CheckButton", nil, f, "UICheckButtonTemplate")
@@ -2712,15 +2720,16 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
       f.check = c
     end
     f.check:ClearAllPoints()
-    f.check:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 40)
+    f.check:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", -4, -4)
     f.check.label:SetText(opts.check)
     f.check:SetChecked(false)
     f.check:Show()
-    checkRoom = 26
   elseif f.check then
     f.check:Hide()
   end
-  f:SetHeight(f.text:GetStringHeight() + 22 - f.top + 34 + checkRoom)
+  f.Buttons(opts.single and true or false)
+  ns.FitAsk(f)
+  f.refit = true
   f.until_ = opts.timeout and GetTime() + opts.timeout or nil
   f:ClearAllPoints()
   if opts.place then opts.place(f) else f:SetPoint("CENTER", 0, 120) end
@@ -2733,6 +2742,24 @@ function ns.Ask(name, text, yes, no, onYes, onNo, opts)
   return f
 end
 ns.ASK_BUTTON_LEVELS = 5 -- (a question's buttons this many levels over its window: over its border's art)
+-- A question's window as tall as its text (Kooki3z 1.4.13: a long list of towns ran behind Yes and No): the text given
+-- the window's width less its margins (so it wraps as it will show, measured before it's laid out), its height
+-- measured, the window that tall with the gap, the checkbox's room and the buttons under it. Returns the height.
+function ns.FitAsk(f)
+  local w = (f.fitW or (f.GetWidth and f:GetWidth()) or 300) - 2 * ns.ASK_PAD
+  f.text:SetWidth(w)
+  local h = f.text.GetStringHeight and f.text:GetStringHeight() or 0
+  if type(h) ~= "number" or h < 0 then h = 0 end
+  local check = f.check and f.check:IsShown() and ns.ASK_CHECK_ROOM or 0
+  local total = math.floor(-f.top + 4 + h + ns.ASK_TEXT_GAP + check + ns.ASK_BUTTON_H + ns.ASK_BOTTOM + 0.5)
+  f:SetHeight(total)
+  return total
+end
+ns.ASK_PAD = 16 -- (the text's margin either side)
+ns.ASK_TEXT_GAP = 16 -- (the text's bottom to the buttons' top)
+ns.ASK_CHECK_ROOM = 26 -- (the checkbox's row, between the text and the buttons)
+ns.ASK_BUTTON_H = 22
+ns.ASK_BOTTOM = 14 -- (the buttons' bottom to the window's)
 -- A question's keys on (out of combat) or off (in it).
 function ns.AskKeys(f)
   if not f.EnableKeyboard then return end
