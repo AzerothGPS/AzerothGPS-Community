@@ -628,13 +628,14 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.12"
+O.WHATS_NEW_VERSION = "1.4.13"
 O.WHATS_NEW = {
-  -- (1.4.12: the smoothness release, its many fixes in one line first; no What's New popup again; text only)
-  L["- Smoother play: many stutters and hitches fixed, from login and loading to walking, flying and redrawing the map."],
-  L["- Options > Performance: Smooth, Balanced and Fast presets, plus sliders for how much of each frame the addon may use."],
-  L["- Quests with several areas: each quest's areas get a color of their own, and the route goes to the nearest one."],
-  L["- Memory use no longer climbs over a long session."],
+  -- (1.4.13: raid maps first; no What's New popup again; text only)
+  L["- Raid maps: seven classic raids show the game's own map inside, floor by floor."],
+  L["- With Colorized Quest Areas installed, it draws the quest areas in its own colors, and quest areas are filled more clearly."],
+  L["- Inside a dungeon or raid, right-click the map to see the zone outside with its entrance."],
+  L["- Routes take the Transpolyporter, the Gnomish Transporter trinket and the Orb of Command into Blackwing Lair when you have them."],
+  L["- Searching food, drink or water finds every innkeeper and vendor selling them, nearest first."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end

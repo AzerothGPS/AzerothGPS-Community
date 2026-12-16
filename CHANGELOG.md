@@ -2,44 +2,46 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.13 (in progress)
+## 1.4.13
+
+This one brings a new file, so restart the game fully after updating instead of just doing a /reload.
+
+### New
+
+- Raid maps: Onyxia's Lair, Zul'Gurub, Molten Core, Blackwing Lair, both Ahn'Qiraj raids and Naxxramas show the game's own map inside.
+- Options > Map icons: a "Quest area fill opacity" slider (20% by default).
+- Routes take the Transpolyporter between Booty Bay and Gnomeregan when you carry the Goblin Transponder and it's faster.
+- Routes into Blackwing Lair take the Orb of Command once you've done Blackhand's Command.
+- Routes use WoW Forever's Gnomish Transporter trinket to Gadgetzan when you wear it and it has charges.
 
 ### Added
 
 - Data volunteers found 715 more enemies for the search, 5 dungeon ways in and 44 other-faction NPCs where routes now keep off.
 - Search knows 62 more NPCs, 1457 more spots of known NPCs and 172 more places found by data volunteers.
 
-### New
-
-- Options > Map icons: a "Quest area fill opacity" slider (20% by default; grayed out while Colorized Quest Areas draws the areas).
-- Raid maps: Onyxia's Lair, Zul'Gurub, Molten Core, Blackwing Lair, both Ahn'Qiraj raids and Naxxramas show the game's own map inside.
-- Routes take the Transpolyporter between Booty Bay and Gnomeregan when you have the Goblin Transponder in your bags and it's faster.
-- Routes into Blackwing Lair take the Orb of Command once you've done Blackhand's Command.
-- Routes use WoW Forever's Gnomish Transporter trinket to Gadgetzan when you wear it and it has charges.
-
 ### Changed
 
-- Smoother first map draw near buildings and capitals: their map data is loaded between frames.
-- With Colorized Quest Areas installed, it draws all the quest areas and AzerothGPS draws none of its own; right-click one for the quest's details or Shift-click to hide it.
+- With Colorized Quest Areas installed, it draws the quest areas and AzerothGPS draws none of its own; right-click one for the quest's details or Shift-click to hide it.
 - Quest areas are filled at 20% opacity (was 10%), so they're easier to see.
-- Routes also keep out of elite enemy areas that players found in the game, such as WoW Forever's own elite camps.
-- Inside a dungeon or raid, right-click the map to see the zone outside with its entrance (dungeons with no map of their own included); Back to Your Position returns.
+- Routes also keep out of elite enemy areas that players found in the game.
+- Inside a dungeon or raid, right-click the map to see the zone outside with its entrance; Back to Your Position returns.
+- Smoother first map draw near buildings and capitals.
 
 ### Fixed
 
 - Routes into Molten Core go through Blackrock Depths until you're attuned, instead of to the window that won't let you in.
 - Routes into Onyxia's Lair, Blackwing Lair and Naxxramas say when you're missing the item or quest the way in asks for.
-- On a flight, the way on from where it lands is worked out from there: flying to Freewind Post for the top of the Great Lift no longer says to fly back to Camp Taurajo.
-- Smoother opening of the world map with enemy and elite areas on it: the first areas are worked out between frames.
-- Data volunteers: walking through a dungeon's or raid's door (underwater ones too) is noted for every volunteer, even after casting a spell on the way in, and new dungeons and raids found this way can be shipped with their entrance.
-- Inside a dungeon, the gold elite and red enemy areas from outside no longer stay stuck on the screen while you pan its map.
-- The map no longer flickers black for a frame every few seconds around a cave's map (such as the Defias Hideout's by Moonbrook) while you stand or walk slowly.
-- Find Herbs and Ore on a German, French, Spanish, Russian, Korean or Chinese client lists each herb and vein once, by its name in your language (no more "Copper Vein" next to "Kupfervorkommen"), with variants like "Mageres Kupfervorkommen" in its row and the right skill for each.
+- Flying to Freewind Post for the top of the Great Lift no longer says to fly back to Camp Taurajo.
+- Smoother opening of the world map with enemy and elite areas on it.
+- Data volunteers: walking through a dungeon's or raid's door, underwater ones too, is noted even after casting a spell on the way in.
+- Inside a dungeon, the elite and enemy areas from outside no longer stay stuck on the screen while you pan its map.
+- The map no longer flickers black for a frame around a cave's map (such as the Defias Hideout's) while you stand or walk slowly.
+- Find Herbs and Ore on a non-English client lists each herb and vein once, by its name in your language, with the right skill for each.
 - A dungeon's dotted way no longer goes back to a boss fought earlier with another (Uldaman, Blackrock Depths, Scholomance and others).
-- Searching "food", "drink" or "water" lists every friendly innkeeper, butcher, baker and other vendor selling them, nearest first (it found only "Food & Drink" vendors).
-- On a flight, boat or zeppelin the map draws the whole route on from where it lands without flickering, and on landing the directions move straight on from "Flying to ... lands in 0s" (with less background work during the ride).
-- Yes/No questions with a long list of towns (such as "This route goes through ... Take it?") grow to fit their text instead of running behind the buttons.
-- With Slow Fall or Levitate, routes off Thunder Bluff's rises to the land below jump off the nearest edge instead of going back to a lift, and a nearby lift is preferred over a spell jump only when it is up to 15 seconds slower (was 30).
+- Searching "food", "drink" or "water" lists every friendly innkeeper and vendor selling them, nearest first.
+- On a flight, boat or zeppelin the route on from where it lands draws without flickering, and the directions move straight on when you land.
+- Yes/No questions with a long list of towns grow to fit their text instead of running behind the buttons.
+- With Slow Fall or Levitate, routes off Thunder Bluff's rises jump off the nearest edge instead of going back to a lift.
 
 ## 1.4.12
 
