@@ -39,12 +39,15 @@ T.SPELLS = {
 -- Gnomish Transporter's success). 260820 (item 109): WoW Forever's own item with the Everlook Transporter's spell (the
 -- client's ItemEffect, 3 charges, the same 4 h cooldown category 68003), a trinket: used worn, and only when the game
 -- says it's usable (IsUsableItem: its skill and charges), since its own requirements aren't in the client's readable data.
+-- 260819 (1.4.13, read 2026-12-15): its twin, a trinket casting the Gnomish Transporter (23453: 3 charges, category
+-- 68003), whose success lands at Gadgetzan Transporter's (23441) spot, the same gate.
 -- `charges`: used up (1.4.10, item 12: option "Permanent items only", gps.teleportsPermanentOnly, leaves those out; the
 -- spells and the items kept for good, the hearthstones and the engineers' two, stay).
 T.ITEMS = {
   { 18984, 1, 6755.3, -4658.1, "Everlook", 20222, "Dimensional Ripper - Everlook" }, -- Goblin Engineer
   { 18986, 1, -7109.1, -3825.2, "Gadgetzan", 20219, "Ultrasafe Transporter: Gadgetzan" }, -- Gnomish Engineer
   { 260820, 1, 6755.3, -4658.1, "Everlook", nil, "Everlook Transporter", worn = true, charges = true },
+  { 260819, 1, -7109.1, -3825.2, "Gadgetzan", nil, "Gnomish Transporter", worn = true, charges = true },
 }
 T.HEARTHSTONE_ITEM, T.ASTRAL_RECALL = HEARTHSTONE_ITEM, ASTRAL_RECALL
 

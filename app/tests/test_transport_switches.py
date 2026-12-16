@@ -106,7 +106,7 @@ def test_permanent_items_only_leaves_out_the_items_with_charges(nav_env):  # noq
     ns.settings.gps.teleportsPermanentOnly = False
     T.Changed()
     assert items() == [6948, 18984, 260820]
-    assert [int(T.ITEMS[i][1]) for i in range(1, len(T.ITEMS) + 1) if T.ITEMS[i].charges] == [260820]
+    assert sorted(int(T.ITEMS[i][1]) for i in range(1, len(T.ITEMS) + 1) if T.ITEMS[i].charges) == [260819, 260820]
 
 
 def test_defaults_controls_new_tags_and_the_flyout(pad):  # noqa: F811
