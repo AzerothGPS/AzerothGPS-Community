@@ -4169,8 +4169,31 @@ function N.SetRideAllowed(t, on)
   N.OptionsChanged()
 end
 
+-- Whether the character can use ride row `t` at all, by what it asks (GATED_TELEPORTERS in addon_data.py): `item` in
+-- the bags (C_Item.GetItemCount: bags only, not the bank) and `quest` done (C_QuestLog.IsQuestFlaggedCompleted; a client
+-- without it, the item alone). Looked at each time (cheap), never kept: the item picked up or the quest handed in opens
+-- it at the next plan. The Transpolyporter's Goblin Transponder and its quest.
+-- (no locals of their own: Nav.lua's main chunk is at Lua's 200)
+function N.RideGateOpen(t)
+  if t.item then
+    local get = (C_Item and C_Item.GetItemCount) or GetItemCount
+    local ok, n = false, nil
+    if get then ok, n = pcall(get, t.item) end
+    if not (ok and type(n) == "number" and n > 0) then return false end
+  end
+  if t.quest then
+    local done = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
+    if done then
+      local ok, v = pcall(done, t.quest)
+      if not (ok and v == true) then return false end
+    end
+  end
+  return true
+end
+
 local usable = {}
 function N.TransportUsable(t)
+  if (t.item or t.quest) and not N.RideGateOpen(t) then return false end
   local side = Faction()
   -- (a row's own `faction`, where the guards can't tell: Data/Transports.lua, addon_data.TRANSPORT_FACTIONS)
   if t.faction == "both" then return true end
@@ -4199,6 +4222,7 @@ end
 -- one's guard check is 128 looks at the guards round its two docks, and the first asks the guards' buckets built: the
 -- map's first draw at login was 17 ms of them on the slow client's clock (the stutter sweep, 2026-12-09).
 function N.TransportUsableNow(t)
+  if (t.item or t.quest) and not N.RideGateOpen(t) then return false end
   local side = Faction()
   local v = side and usable[side] and usable[side][t]
   if v ~= nil then return v end
@@ -4396,7 +4420,8 @@ function N.RidePins(r)
           end
           local i = rowIndex[t]
           add({ cont = back and t[4] or t[1], x = back and t[5] or t[2], y = back and t[6] or t[3], kind = t[8], ride = t,
-            title = Format(N.RIDE_TO[t[8]] or L["Ride to %s"], tostring(ns.RideEndName(t, back and 1 or 2))),
+            title = t.called and Format(L["%s to %s"], t.called, tostring(ns.RideEndName(t, back and 1 or 2)))
+              or Format(N.RIDE_TO[t[8]] or L["Ride to %s"], tostring(ns.RideEndName(t, back and 1 or 2))),
             dock = i and { i, back and 2 or 1 } or nil })
         end
       end
@@ -12080,8 +12105,8 @@ function N.StepsWork()
             or t.ask and Format(L["Ask %s for a portal (to %s)"], t.ask, t[10])
             or t.use and Format(L["Use %s (to %s)"], t[8], t[10])
             or t.learn and Format(L["Learn the flight path, then take the flight to %s"], t[10])
-            or N.TAKE[t[8]] and Format(N.TAKE[t[8]], ns.RideEndName(t, from == 1 and 2 or 1))
-            or Format(L["Take the %s to %s"], t[8], ns.RideEndName(t, from == 1 and 2 or 1))
+            or N.TAKE[t[8]] and not t.called and Format(N.TAKE[t[8]], ns.RideEndName(t, from == 1 and 2 or 1))
+            or Format(L["Take the %s to %s"], t.called or t[8], ns.RideEndName(t, from == 1 and 2 or 1))
           -- (the hearthstone or a teleport kept for a later stop, AssignTeleports: N.TeleportAheadText)
           if t.use and not t.ask and i > 1 and not steps.teleportAt then
             steps.teleportAt = #steps
@@ -12103,12 +12128,12 @@ function N.StepsWork()
           if into then nxt = { ride = into, from = st.inside.from } end
           if nxt and nxt.ride then
             local t = nxt.ride
-            local at = N.WALK_TO[t[11] or t[8]]
+            local at = not t.called and N.WALK_TO[t[11] or t[8]]
             local e = nxt.from == 1 and 1 or 2
             if into then e = 3 - e end -- (its far end, the dungeon)
             local here = ns.RideEndName(t, e)
             steps[#steps + 1] = last and last.swim and Format(L["Swim %s to %s"], dist, here) .. time
-              or (at and Format(at, dist, here) or Format(L["Walk %s to the %s (%s)"], dist, t[11] or t[8], here))
+              or (at and Format(at, dist, here) or Format(L["Walk %s to the %s (%s)"], dist, t.called or t[11] or t[8], here))
                 .. (last and time or "")
           else
             local to = StopLabel(i, d, count)
@@ -14022,15 +14047,16 @@ function N.Status(px, py, cont)
     elseif atDock and t.learn then
       head = Format(L["|cffffd100Learn the flight path, then fly to %s|r"], to)
     elseif atDock then
-      head = "|cffffd100" .. (N.BOARD[t[8]] and Format(N.BOARD[t[8]], to) or Format(L["Board the %s to %s"], t[8], to)) .. "|r"
+      head = "|cffffd100" .. (t.called and Format(L["Take the %s to %s"], t.called, to)
+        or N.BOARD[t[8]] and Format(N.BOARD[t[8]], to) or Format(L["Board the %s to %s"], t[8], to)) .. "|r"
       -- (a lift's: its next car there when known, item 118, Lifts.lua)
       local LT = t[8] == "lift" and ns.Lifts
       local lift = LT and LT.RideLift and LT.RideLift(t, from)
       local w = lift and LT.WaitWords(lift.level, lift.x, lift.y, lift.floor)
       if w then head = head .. "  " .. w end
     else
-      local there = N.TO_RIDE[t[11] or t[8]]
-      head = head .. "  " .. (there and Format(there, to) or Format(L["to the %s (then to %s)"], t[11] or t[8], to))
+      local there = not t.called and N.TO_RIDE[t[11] or t[8]]
+      head = head .. "  " .. (there and Format(there, to) or Format(L["to the %s (then to %s)"], t.called or t[11] or t[8], to))
     end
   end
   if cur and cur > 0.5 and not r.flying then

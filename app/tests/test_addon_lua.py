@@ -8164,7 +8164,8 @@ def test_stormwinds_mage_trainers_are_reached_through_the_wizards_sanctum_portal
     # (AreaTrigger 704, z 151.6), which lands in the room by 702; 702 goes back up
     lua, ns = nav_env
     N = ns.Nav
-    rows = [t for t in ns.Transports.values() if t[8] == "teleporter" and t[1] == 0]
+    # (the Eastern Kingdoms' teleporter with a room: the Transpolyporter, 1.4.13, is one without)
+    rows = [t for t in ns.Transports.values() if t[8] == "teleporter" and t[1] == 0 and t.room]
     assert len(rows) == 1 and rows[0].room == 2 and rows[0].z1 > 140 and rows[0].z2 < 40
     trainer = "{ x = -8990.0, y = 862.9, z = 29.6, cont = 0, name = 'Stormwind Mage Trainer' }"
     street = (-8990.0, 830.0)

@@ -94,8 +94,8 @@ local function RideText(t, from, r)
     or t.ask and Format(L["Ask %s for a portal (to %s)"], t.ask, t[10])
     or t.use and Format(L["Use %s (to %s)"], t[8], t[10])
     or t.learn and Format(L["Learn the flight path, then take the flight to %s"], t[10])
-    or N.TAKE[t[8]] and Format(N.TAKE[t[8]], ns.RideEndName(t, from == 1 and 2 or 1))
-    or Format(L["Take the %s to %s"], tostring(t[8]), tostring(ns.RideEndName(t, from == 1 and 2 or 1)))
+    or N.TAKE[t[8]] and not t.called and Format(N.TAKE[t[8]], ns.RideEndName(t, from == 1 and 2 or 1))
+    or Format(L["Take the %s to %s"], tostring(t.called or t[8]), tostring(ns.RideEndName(t, from == 1 and 2 or 1)))
   return Plain(text)
 end
 
@@ -163,8 +163,8 @@ local function Legs(r)
               local e = nxt.from == 1 and 1 or 2
               if into then e = 3 - e end
               local here = ns.RideEndName(t, e)
-              local at = N.WALK_TO[t[11] or t[8]]
-              text = at and Format(at, dist, here) or Format(L["Walk %s to the %s (%s)"], dist, tostring(t[11] or t[8]), tostring(here))
+              local at = not t.called and N.WALK_TO[t[11] or t[8]]
+              text = at and Format(at, dist, here) or Format(L["Walk %s to the %s (%s)"], dist, tostring(t.called or t[11] or t[8]), tostring(here))
               if not into then tz = tz or RideEnds(t, nxt.from)[4] end
             else
               text = Format(L["Walk %s to %s"], dist, StopName(i, d, count))
