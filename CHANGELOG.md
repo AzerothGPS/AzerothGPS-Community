@@ -4,10 +4,12 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.14 (in progress)
 
+## 1.4.13.1
+
 ### Fixed
 
-- With DaylightUI, the GPS minimap sits centered in its minimap panel at its size, and its addon drawer button stays on top.
-- A new character's first login shows the setup after the intro cinematic instead of skipping it, and closing the setup no longer causes a direction arrow error.
+- With DaylightUI, the GPS minimap sits centered in its minimap panel, and its buttons stay on top.
+- A new character's first login shows the setup after the intro cinematic, and closing the setup no longer causes an arrow error.
 
 ## 1.4.13
 

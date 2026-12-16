@@ -628,7 +628,7 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.13"
+O.WHATS_NEW_VERSION = "1.4.13.1"
 O.WHATS_NEW = {
   -- (1.4.13: raid maps first; no What's New popup again; text only)
   L["- Raid maps: seven classic raids show the game's own map inside, floor by floor."],
