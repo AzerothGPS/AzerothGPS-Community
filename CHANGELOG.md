@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.14 (in progress)
 
+### Fixed
+
+- On a first install, the map's tips wait until the setup is done or skipped.
+
 ## 1.4.13.1
 
 ### Fixed
