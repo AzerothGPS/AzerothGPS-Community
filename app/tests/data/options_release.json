@@ -1,5 +1,5 @@
 {
- "next": "1.4.13",
+ "next": "1.4.14",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -765,6 +765,12 @@
   "point": {
    "default": "{1=BOTTOM,2=UIParent,3=BOTTOM,4=495,5=191}"
   },
+  "questAreaFillOpacity": {
+   "control": true,
+   "default": 20,
+   "max": 100,
+   "min": 0
+  },
   "questAreaShiftClick": {
    "control": true,
    "default": true
@@ -1154,5 +1160,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.12"
+ "release": "1.4.13"
 }
