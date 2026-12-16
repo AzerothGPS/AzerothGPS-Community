@@ -3947,7 +3947,7 @@ function G.BeginBackLay(floorSig)
   -- left as they are; on the hidden one every tile was placed again, 0.35 ms a frame standing in Undercity)
   if v and lt.s == v.s and lt.half == v.half and math.abs(lt.rot - v.rot) < G.STILL_ROT
       and math.abs((v.x - lt.x) * v.s) < G.STILL_PX and math.abs((v.y - lt.y) * v.s) < G.STILL_PX then
-    return
+    return "same" -- (DrawQuads: the old tiles left shown till their slice, G.quadsSameView)
   end
   G.quadLayerOld, G.oldLaid = A, G.laidTiles
   G.quadLayer, G.quadLayerB = B, A
@@ -3982,7 +3982,8 @@ function G.PlaceOldLayer(cx, cy, s, rot)
 end
 local function DrawQuads(quads, dRot, from)
   if not from then
-    if not dRot and not G.center and G.QuadSliced() then G.BeginBackLay(G.nextLaySig)
+    G.quadsSameView = nil
+    if not dRot and not G.center and G.QuadSliced() then G.quadsSameView = G.BeginBackLay(G.nextLaySig) == "same" or nil
     elseif G.quadLayerOld then G.FinishBackLay() end -- (placed whole now: on the one shown)
   end
   local parent = G.quadLayer or canvas
@@ -4012,6 +4013,11 @@ local function DrawQuads(quads, dRot, from)
   for i = from or 1, #quads do
     local q = quads[i]
     if over and G.quadLayerOld then break end -- (on the hidden layer: the rest placed before it's shown)
+    -- (the same view laid again on the one shown, G.quadsSameView: the rest left as the lay before had them for this
+    -- view till their slice. Hidden till then, as another lay's are, a middle moved a fraction of a pixel moved every
+    -- tile: the ground round the Defias Hideout's map went black a frame every few seconds walking slowly, Kooki3z's
+    -- video 2026-12-15)
+    if over and G.quadsSameView then break end
     -- (past this frame's slice a texture isn't made only to be hidden: none yet is none shown; it's made when its turn
     -- comes. Ironforge's first lay on a layer made all its ~900 in its first slice's frame, 19.7 ms on the slow client)
     local t
@@ -4091,15 +4097,20 @@ local function DrawQuads(quads, dRot, from)
   end
   local L = G.quadLayer
   local lp = L and L.agpsPool or pool
-  for i = #quads + 1, L and L.agpsUsed or poolUsed do
-    local t = lp[i] -- (nil: a pass on the hidden layer stopped before it was made)
-    if t then
-      t:Hide()
-      t.qShown = nil
+  if over and G.quadsSameView then -- (the same view's: the old ones past its count shown too till it's all placed)
+    poolUsed = math.max(poolUsed, #quads)
+    if L then L.agpsUsed = math.max(L.agpsUsed or 0, #quads) end
+  else
+    for i = #quads + 1, L and L.agpsUsed or poolUsed do
+      local t = lp[i] -- (nil: a pass on the hidden layer stopped before it was made)
+      if t then
+        t:Hide()
+        t.qShown = nil
+      end
     end
+    poolUsed = #quads
+    if L then L.agpsUsed = #quads end
   end
-  poolUsed = #quads
-  if L then L.agpsUsed = #quads end
   if slice then G.TileSpent(debugprofilestop() - t0) end
   if not over and G.quadLayerOld then G.FinishBackLay() end
   if over then
