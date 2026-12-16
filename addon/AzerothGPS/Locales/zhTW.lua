@@ -1900,6 +1900,8 @@ L["Clicking the Target button also puts your route's marker for that stop (the s
 L["Mark the NPC in a party or raid"] = "在隊伍或團隊中標記NPC"
 L["The same in a group. Everyone in it sees the mark, so it's off by default. In a raid it marks only while you're the leader or an assistant."] = "在隊伍中也是如此。隊伍裡的每個人都能看到標記，所以預設關閉。在團隊中只有你是團長或助理時才會標記。"
 L["Then inside: %s"] = "接著在副本內：%s"
+L["You need %s in your bags to go in"] = "背包裡需要有%s才能進入"
+L["You need the quest %s done to go in"] = "需要完成任務%s才能進入"
 L["Map and routes inside coming soon"] = "內部地圖和路線即將推出"
 L["%s is turned off in the AddOn List, so routes there use the older routing. To turn it back on, tick the AzerothGPS map data rows under AzerothGPS in the AddOn List, then /reload."] = "%s 在插件列表中已關閉，那裡的路線會使用舊的尋路。要重新開啟，請在插件列表中勾選 AzerothGPS 下的「AzerothGPS map data」各列，然後輸入 /reload。"
 L["%1$s couldn't be loaded (%2$s), so routes there use the older routing. Installing AzerothGPS again puts it back."] = "無法載入 %1$s（%2$s），那裡的路線會使用舊的尋路。重新安裝 AzerothGPS 即可恢復。"

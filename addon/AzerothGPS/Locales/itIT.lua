@@ -1900,6 +1900,8 @@ L["Clicking the Target button also puts your route's marker for that stop (the s
 L["Mark the NPC in a party or raid"] = "Contrassegna il PNG in gruppo o incursione"
 L["The same in a group. Everyone in it sees the mark, so it's off by default. In a raid it marks only while you're the leader or an assistant."] = "Lo stesso in un gruppo. Tutti nel gruppo vedono il segno, quindi è disattivato in partenza. In un'incursione segna solo mentre sei capo o assistente."
 L["Then inside: %s"] = "Poi all'interno: %s"
+L["You need %s in your bags to go in"] = "Ti serve %s nelle borse per entrare"
+L["You need the quest %s done to go in"] = "Devi aver completato la missione %s per entrare"
 L["Map and routes inside coming soon"] = "Mappa e percorsi interni in arrivo"
 L["%s is turned off in the AddOn List, so routes there use the older routing. To turn it back on, tick the AzerothGPS map data rows under AzerothGPS in the AddOn List, then /reload."] = "%s è disattivato nell'elenco degli addon, quindi i percorsi lì usano il vecchio calcolo. Per riattivarlo, spunta le righe \"AzerothGPS map data\" sotto AzerothGPS nell'elenco degli addon, poi digita /reload."
 L["%1$s couldn't be loaded (%2$s), so routes there use the older routing. Installing AzerothGPS again puts it back."] = "Impossibile caricare %1$s (%2$s), quindi i percorsi lì usano il vecchio calcolo. Reinstalla AzerothGPS per ripristinarlo."
