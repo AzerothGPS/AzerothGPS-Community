@@ -361,8 +361,46 @@ def test_a_disabled_card_cant_be_picked():
 
 # ---------------------------------------------------------------- the tips, in the route panel's place
 
-def test_the_tips_show_where_the_route_goes_until_the_first_route_is_done():
+def _start_set_up():
+    """A first install whose setup was opened and skipped: the tips' turn (1.4.14: never before the setup)."""
     lua, ns = _start()
+    assert ns.Setup.Open() is True
+    _close(ns.Setup.window)
+    return lua, ns
+
+
+def test_a_first_install_sees_the_setup_first_and_the_tips_after():
+    # (1.4.14, Kooki3z: a new player sees only the setup first, the tips after. The tips showed on the map in the
+    # seconds before the setup opened, and through its wait for the intro cinematic, then hid under it and came back)
+    for finish in (False, True):
+        lua, ns = _start()
+        S, G = ns.Setup, ns.GPS
+        assert ns.db.tips.due is True and S.Due() is True
+        _redraw(lua, ns)  # (before the setup opens: the map up, no route)
+        assert S.TipsWanted(G) is False and not (S.tipPanel and S.tipPanel._shown)
+        lua.execute("AGPS_CINEMATIC = true; InCinematic = function() return AGPS_CINEMATIC end")
+        assert S.MaybeShow() is False and S.waiting is True
+        _redraw(lua, ns)  # (the setup waiting out the cinematic)
+        assert S.TipsWanted(G) is False and not (S.tipPanel and S.tipPanel._shown)
+        lua.execute("AGPS_CINEMATIC = false")
+        S.events._scripts.OnEvent(S.events, "CINEMATIC_STOP")
+        assert S.Shown() is True
+        _redraw(lua, ns)
+        assert S.TipsWanted(G) is False
+        if finish:  # (Recommended, the game's minimap kept: the map shows as a map, where the tips go)
+            _full(lua, ns)
+            while S.open:
+                lua.globals().AGPS_CLICK(S.window.next)
+        else:
+            lua.globals().AGPS_CLICK(S.window.skip)
+        assert S.Shown() is False and S.Due() is False
+        _redraw(lua, ns)  # (after Skip or Done: the tips)
+        assert S.TipsWanted(G) is True and S.tipPanel._shown
+        assert str(S.tipPanel.head._text) == "Tip 1 of 5: Place a stop"
+
+
+def test_the_tips_show_where_the_route_goes_until_the_first_route_is_done():
+    lua, ns = _start_set_up()
     S, G, N = ns.Setup, ns.GPS, ns.Nav
     _redraw(lua, ns)
     p = S.tipPanel
@@ -386,7 +424,7 @@ def test_the_tips_show_where_the_route_goes_until_the_first_route_is_done():
 
 
 def test_the_tips_follow_a_detached_route_panel_and_hide_with_the_map():
-    lua, ns = _start()
+    lua, ns = _start_set_up()
     S, G = ns.Setup, ns.GPS
     ns.settings.gps.navPanelDetached = True
     G.ApplySettings()
@@ -409,7 +447,7 @@ def test_the_tip_buttons_sit_above_the_tip_panel_so_they_take_clicks():
     # (1.3.10, a player: "Hide Tips" and "Next" weren't clickable, on the map and detached. The buttons were made while
     # the panel was on UIParent and kept that low level when it was raised; the panel's own mouse took their clicks.)
     for detached in (False, True):
-        lua, ns = _start()
+        lua, ns = _start_set_up()
         S, G = ns.Setup, ns.GPS
         if detached:
             ns.settings.gps.navPanelDetached = True
@@ -422,7 +460,7 @@ def test_the_tip_buttons_sit_above_the_tip_panel_so_they_take_clicks():
 
 
 def test_got_it_on_the_last_tip_and_hide_tips_stop_them():
-    lua, ns = _start()
+    lua, ns = _start_set_up()
     S = ns.Setup
     _redraw(lua, ns)
     p = S.tipPanel
@@ -432,7 +470,7 @@ def test_got_it_on_the_last_tip_and_hide_tips_stop_them():
     assert str(p.head._text).startswith("Tip 5 of 5") and str(p.next._text) == "Got It"
     lua.globals().AGPS_CLICK(p.next)
     assert ns.db.tips.due is None and not p._shown
-    lua, ns = _start()
+    lua, ns = _start_set_up()
     _redraw(lua, ns)
     p = ns.Setup.tipPanel
     lua.globals().AGPS_CLICK(p.hide)

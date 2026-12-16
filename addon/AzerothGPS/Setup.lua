@@ -1711,6 +1711,9 @@ function S.TipsWanted(G)
   if G.MinimapMode and G.MinimapMode() then return false end
   if G.Held and G.Held() then return false end
   if S.Shown() or (ns.Tutorial and ns.Tutorial.run) then return false end
+  -- (a first install's setup still to come, waiting out a cinematic or open: the setup first, the tips after it's
+  -- done or skipped, 1.4.14)
+  if S.open or S.Due() then return false end
   return true
 end
 function S.TipPanel()
