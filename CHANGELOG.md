@@ -14,6 +14,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Options > Map icons: a "Quest area fill opacity" slider (20% by default; grayed out while Colorized Quest Areas draws the areas).
 - Raid maps: Onyxia's Lair, Zul'Gurub, Molten Core, Blackwing Lair, both Ahn'Qiraj raids and Naxxramas show the game's own map inside.
 - Routes take the Transpolyporter between Booty Bay and Gnomeregan when you have the Goblin Transponder in your bags and it's faster.
+- Routes use WoW Forever's Gnomish Transporter trinket to Gadgetzan when you wear it and it has charges.
 
 ### Changed
 
