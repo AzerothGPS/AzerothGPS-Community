@@ -94,16 +94,26 @@ def _first_session(lua, ns, masters):
     return _fly(lua, ns, masters, x, y, 60)
 
 
+class _Seen(list):
+    """The routes seen, and (`secs`) the flight's seconds left at each."""
+
+    def __init__(self):
+        super().__init__()
+        self.secs = []
+
+
 def _fly(lua, ns, masters, x, y, seconds, step=0.5):
     """Carried towards Undercity for `seconds` (GetTime and the server's clock on), the map redrawn. The routes seen."""
     _, tx, ty = masters[UNDERCITY]
-    seen = []
+    seen = _Seen()
     for _ in range(int(seconds / step)):
         x += (tx - x) * 0.004
         y += (ty - y) * 0.004
         lua.execute(f"AGPS_T = AGPS_T + {step}; AGPS_ST = AGPS_ST + {step}; AGPS_POS = {{ {x}, {y}, 0 }}")
         ns.GPS.Update()
         seen.append(ns.Nav.route)
+        # (its seconds then: the one route of the flight counts them down, 1.4.13)
+        seen.secs.append(ns.Nav.route.flying.seconds if ns.Nav.route and ns.Nav.route.flying else None)
     return x, y, seen
 
 
@@ -133,7 +143,7 @@ def test_a_reload_in_the_air_keeps_the_flight_its_countdown_and_learns_its_time_
     x, y, seen = _first_session(lua, ns, masters)
     _assert_flying(ns, seen, x, y)
     took_off = lua.eval("AGPS_ST") - 59.5  # (seen in the air at the first redraw)
-    left_before = seen[-1].flying.seconds
+    left_before = seen.secs[-1]
     assert left_before == pytest.approx(LEARNED - 60, abs=1.5)
 
     gap = 20  # (the loading screen)
@@ -144,8 +154,8 @@ def test_a_reload_in_the_air_keeps_the_flight_its_countdown_and_learns_its_time_
     x, y, seen = _fly(lua, ns, masters, pos[1], pos[2], 30)
     _assert_flying(ns, seen, x, y)
     # (counting down from the real take-off: not the whole flight again from the /reload)
-    assert seen[0].flying.seconds == pytest.approx(left_before - gap - 0.5, abs=1.5)
-    assert seen[-1].flying.seconds == pytest.approx(LEARNED - 60 - gap - 30, abs=1.5)
+    assert seen.secs[0] == pytest.approx(left_before - gap - 0.5, abs=1.5)
+    assert seen.secs[-1] == pytest.approx(LEARNED - 60 - gap - 30, abs=1.5)
 
     # landed at Undercity: its time learned once, as the whole flight (not the part after the /reload)
     _, ux, uy = masters[UNDERCITY]
