@@ -9763,11 +9763,88 @@ function G.LiftMinimap()
       G.mmLift = lift
     end
     if now <= top then pcall(Minimap.SetFrameLevel, Minimap, top + 1) end
+    local up = (Minimap:GetFrameLevel() or now) - lift.own
+    G.LiftPanelOver(up > 0 and up or nil, lift.own)
   else
     G.mmLift = nil
     if now ~= lift.own then pcall(Minimap.SetFrameLevel, Minimap, lift.own) end
+    G.LiftPanelOver(nil)
   end
   G.minimapLeveling = nil
+end
+-- The panel's own frames it put over its Minimap (DaylightUI's addon drawer: its strip and corner button are its map
+-- area's children, the Minimap's level + 8 and + 20 as it was built, not the Minimap's): lifted as far as the Minimap
+-- is (`up`), so they stay over it, and over the square under it. A player's report 2026-12-16, 1.4.13: "some of their
+-- buttons like the addon drawer is positioned under the minimap". The ones under the Minimap (`own`, its own level)
+-- stay put; each back to its own level with `up` nil. A frame set to another level by its UI meanwhile: that one is
+-- its own from then on. Only the area's direct children, a handful, when the levels change (not per frame).
+-- And the game's buttons that UI hangs on its Minimap (the calendar, its "16", and the tracking magnifier down the
+-- map's top right, the addon compartment and the mail icon), put at the Minimap's level + 5 as it applies its
+-- settings: it sets the Minimap's level first, then theirs from it, so with the Minimap lifted back over the square a
+-- frame later they were left under the square (the player's screenshots 2026-12-16: none of its corner buttons showed).
+-- Each one under the Minimap is put PANEL_BUTTON_LIFT over it again. By name only: the Minimap's other children
+-- (other addons' map pins, a thousand of them in places) are never walked. Not the group finder's eye (the game's
+-- controller UI runs protected code through it, G.PlaceQueueEye).
+G.PANEL_BUTTON_LIFT = 5
+function G.PanelButtons()
+  local c = rawget(_G, "MinimapCluster")
+  c = type(c) == "table" and c or nil
+  local tracking = (c and c.Tracking) or rawget(_G, "MiniMapTrackingButton")
+  return { rawget(_G, "GameTimeFrame"), tracking, rawget(_G, "AddonCompartmentFrame"),
+    c and (c.IndicatorFrame or c.MailFrame) or nil }
+end
+-- A frame's level, also where the game's XML fixed it (unfixed to set it, fixed again after).
+function G.SetLevelFree(f, l)
+  local fixed = f.HasFixedFrameLevel and f:HasFixedFrameLevel()
+  if fixed and f.SetFixedFrameLevel then f:SetFixedFrameLevel(false) end
+  pcall(f.SetFrameLevel, f, l)
+  if fixed and f.SetFixedFrameLevel then f:SetFixedFrameLevel(true) end
+end
+G.panelOver = {} -- [frame] = { own = its level, set = ours }
+function G.LiftPanelOver(up, own)
+  local panel = up and G.SquarePanel() or nil
+  local kept = G.panelOver
+  if panel and panel.GetChildren then
+    local mm = rawget(_G, "Minimap")
+    local mmLevel = mm and mm.GetFrameLevel and mm:GetFrameLevel() or 0
+    for _, btn in ipairs(G.PanelButtons()) do
+      if type(btn) == "table" and btn.GetFrameLevel and btn.SetFrameLevel and btn.GetParent and btn:GetParent() == mm then
+        local lvl = btn:GetFrameLevel() or 0
+        local e = kept[btn]
+        if lvl <= mmLevel then
+          e = { own = lvl } -- (where its UI has it now)
+          kept[btn] = e
+          e.set = mmLevel + G.PANEL_BUTTON_LIFT
+          G.SetLevelFree(btn, e.set)
+        elseif e and lvl ~= e.set then
+          kept[btn] = nil -- (its UI put it over the Minimap itself)
+        end
+      end
+    end
+    for _, kid in ipairs({ panel:GetChildren() }) do
+      if kid ~= mm and kid ~= frame and kid.GetFrameLevel and kid.SetFrameLevel then
+        local e = kept[kid]
+        local lvl = kid:GetFrameLevel() or 0
+        if e and lvl ~= e.set then e = nil end -- (its UI set it again: from there)
+        local base = e and e.own or lvl
+        if base > own then
+          if not e then
+            e = { own = base }
+            kept[kid] = e
+          end
+          e.set = base + up
+          if lvl ~= e.set then G.SetLevelFree(kid, e.set) end
+        elseif e then
+          kept[kid] = nil
+        end
+      end
+    end
+    return
+  end
+  for kid, e in pairs(kept) do
+    if kid.GetFrameLevel and kid:GetFrameLevel() == e.set then G.SetLevelFree(kid, e.own) end
+    kept[kid] = nil
+  end
 end
 -- (the other UI putting the Minimap at its own level again, as DaylightUI does when its settings are applied: over
 -- the square again once that's done)
@@ -11622,13 +11699,28 @@ end
 -- map area), and a bigger square had EllesmereUI's buttons half over the map and covered DaylightUI's strip. The size:
 -- DaylightUI's map area (the Minimap's parent there, G.SquarePanel), else the Minimap's own when it was taken
 -- (`m.home`), in the map's units, the border round it. nil: the size option's.
+-- In DaylightUI's panel a picked size is not used either (a player's report 2026-12-16, 1.4.13: "it doesnt want to
+-- center into their 'minimap' element and some of their buttons like the addon drawer is positioned under the
+-- minimap"): the panel is laid out round its map area at that area's size, so the square is that size there, centered
+-- on it, whatever was picked in the setup or Options (the option grayed with a note meanwhile, never written; the
+-- area's size is DaylightUI's own map size setting). EllesmereUI's as before: a picked size is the player's.
 G.SQUARE_FIT_MIN, G.SQUARE_FIT_MAX = 100, 600
 function G.SquareFitSide()
-  if G.extra or G.center or S().replaceMinimapSizePicked == true or not G.SupportedMinimapUI() or not frame then return nil end
+  if G.extra or G.center or not frame then return nil end
+  local panel
+  if S().replaceMinimapSizePicked == true then
+    -- (cheap first: only DaylightUI's panel fits a picked size)
+    if not G.AddOnLoaded("DaylightUI_InfoPanel") then return nil end
+    panel = G.SquarePanel()
+    if not panel then return nil end
+  elseif not G.SupportedMinimapUI() then
+    return nil
+  else
+    panel = G.SquarePanel()
+  end
   local fes = G.SquareES()
   if fes <= 0 then return nil end
   local size
-  local panel = G.SquarePanel()
   if panel and panel.GetWidth then
     local w = panel:GetWidth()
     if type(w) == "number" and w > 0 then size = w * (panel:GetEffectiveScale() or 1) / fes end
@@ -11646,6 +11738,12 @@ end
 -- now: in the game's world map the first map's frame is that window's child at its canvas's scale, and the square's
 -- size, the game's Minimap's on it and the logo's place were worked out by that one, the logo jumping as the world map
 -- opened and closed (Kooki3z's recording 2026-11-27 under EllesmereUI).
+-- The UI whose own minimap sets the square's size whatever size is picked (DaylightUI's panel, G.SquareFitSide), else
+-- nil: Options grays its size choice with a note meanwhile.
+function G.SquareSizeOwner()
+  if G.SquarePanel() then return "DaylightUI" end
+  return nil
+end
 function G.SquareES()
   local es = UIParent and UIParent:GetEffectiveScale() or 1
   return (type(es) == "number" and es > 0) and es or 1
