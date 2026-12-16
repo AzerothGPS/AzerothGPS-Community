@@ -7215,7 +7215,12 @@ local function RideInstead(cont, sx, sy, d, walk, tps, opts, sz, planRides)
     -- which was dropped half searched, and the route settled on walking round by Steamwheedle Port)
     if queued == false then N.rideAgain[key] = true end -- (already queued or running: asked again once it's done)
     won = rideCheck[key]
-    if won == nil then won = rideLast[stopKey] end
+    -- (not for a ride's landing, `opts.landing` (RideOn): the stop's last answer came from where the ride was boarded, the
+    -- far end of the flight. 1.4.13, Kooki3z 2026-12-15, flying to Freewind Post for the Great Lift's top: that answer,
+    -- "rides" (the flight to Freewind), was taken at the landing, and its plan with a ride wanted flew on to Camp Taurajo
+    -- and walked back south; with the boarding spot's plan kept, back to that flight master to fly to Freewind again.
+    -- The landing's own check meanwhile, the plan's own way till it's in)
+    if won == nil and not opts.landing then won = rideLast[stopKey] end
     -- (nothing said for this stop yet, the plan itself rides and is ahead of the walk on paper, RideAhead: the ride
     -- meanwhile, the walk all the way never asked for; the check, queued above, says so or routes the walk after all)
     if won == nil and planRides and RideAhead(cont, sx, sy, d, legs, walk) then won = true end
@@ -7239,13 +7244,15 @@ local function RideInstead(cont, sx, sy, d, walk, tps, opts, sz, planRides)
     local said = N.lastRideCheck or ""
     if said:sub(-13) ~= " [remembered]" then N.lastRideCheck = said .. " [remembered]" end
   end
-  if not won then return nil, nil, won end
+  -- (`open`: a landing's own check not in yet; RideOn works the way on out again till it is)
+  local open = opts.landing and rideCheck[key] == nil or nil
+  if not won then return nil, nil, won, open end
   -- (the ride that won the check is the one taken: planned again past a long way round, or from the check's spot)
   -- (a square not checked yet: the stop's last plan with a ride, not the plan's own guess, which may be the walk;
   -- 2026-11-16, a step indoors at Tarren Mill and the route past Dun Algaz while the safe way was the answer)
-  local plan = ridePlan[key] or ridePlanLast[stopKey]
+  local plan = ridePlan[key] or (not opts.landing and ridePlanLast[stopKey]) or nil
   if plan then legs = PlanFrom(plan, sx, sy) end
-  return legs, WalkRoutes(legs, sx, sy, d, opts, sz), true
+  return legs, WalkRoutes(legs, sx, sy, d, opts, sz), true, open
 end
 
 -- A walk the plan took that isn't one (asked 2026-10-07: from Dolanaar the route to the boat at Rut'theran Village
@@ -7609,7 +7616,7 @@ local function Stretch(cont, sx, sy, d, walk, opts, sz)
   -- (walk vs ride, both routed: when the plan walks all the way, and when it rides, not a teleport,
   -- on this continent: its straight lines can pick a ride that's slower, a walk round to a flight
   -- master far off; reported, Winterspring to Aldrassil at level 14)
-  local rides = false
+  local rides, rideOpen = false, nil
   for _, leg in ipairs(legs) do rides = rides or (leg.ride ~= nil and not leg.ride.use) end
   local check = math.sqrt((d.x - sx) ^ 2 + (d.y - sy) ^ 2) >= N.RIDE_CHECK_MIN_YD / N.WALK_FACTOR
   if not check and #legs == 1 and legs[1].walk and legs[1].cont == cont and d.cont == cont then
@@ -7625,7 +7632,8 @@ local function Stretch(cont, sx, sy, d, walk, opts, sz)
   -- (and from down in a city on the stop's continent with a ride, N.CityStart: the rides weighed, not the walk)
   local city = rides and N.CityStart(cont, d)
   if ((#legs == 1 and legs[1].walk) or rides) and legs[1].cont == cont and (d.cont == cont or city) and check then
-    local ride, rideRoutes, won = RideInstead(cont, sx, sy, d, walk, tps, opts, sz, rides)
+    local ride, rideRoutes, won, open = RideInstead(cont, sx, sy, d, walk, tps, opts, sz, rides)
+    rideOpen = open
     if ride then
       legs, routes = ride, rideRoutes
     elseif won == false and rides and not city then -- (walking all the way wins)
@@ -7688,7 +7696,7 @@ local function Stretch(cont, sx, sy, d, walk, opts, sz)
       return nil
     end
   end
-  local st = { parts = {}, legs = legs, first = 0, walk = 0, ride = 0, road = 0, inside = inside }
+  local st = { parts = {}, legs = legs, first = 0, walk = 0, ride = 0, road = 0, inside = inside, rideOpen = rideOpen }
   local rode = false
   for li, leg in ipairs(legs) do
     if leg.ride then
@@ -8510,6 +8518,9 @@ local flyingRest -- { key, st, at }: the route on from the landing, worked out o
 -- (the walk on from the landing still searched, or none yet: worked out again every FLYING_REST_EVERY s; once it was
 -- for the whole flight, a straight line's guess kept, "Walk 33m" for a 10m walk)
 N.FLYING_REST_EVERY = 2
+-- (and while the landing's own ride check isn't in, Stretch's `rideOpen`: at most this many times a ride, so a check that
+-- stays provisional doesn't make the route anew every FLYING_REST_EVERY the whole flight, 1.4.13's kept route)
+N.FLYING_REST_OPEN_MAX = 10
 
 local function MasterNamed(name, node)
   -- (by its node id first, when the flight map gave it: Taxi.lua's toNode)
@@ -8579,8 +8590,11 @@ local function RideOn(px, py, cont, walk, offroad, L, key, path, secs, row, info
   local d = N.dest
   local now = GetTime()
   local fresh = not flyingRest or flyingRest.key ~= key
-  if fresh or (not flyingRest.busy and (not flyingRest.st or flyingRest.st.pending)
+  local open = not fresh and flyingRest.st and flyingRest.st.rideOpen and not flyingRest.st.pending
+    and (flyingRest.openRedos or 0) < N.FLYING_REST_OPEN_MAX
+  if fresh or (not flyingRest.busy and (not flyingRest.st or flyingRest.st.pending or open)
       and now - flyingRest.at >= N.FLYING_REST_EVERY) then
+    if open then flyingRest.openRedos = (flyingRest.openRedos or 0) + 1 end
     local fixed = { offroad = offroad }
     -- (the landing's roads not built yet, Undercity's down in the city: built in the background meanwhile, the flight
     -- alone shown; worked out in the frame they took 0.8 s on boarding a flight there, 2026-11-15)
@@ -8596,7 +8610,7 @@ local function RideOn(px, py, cont, walk, offroad, L, key, path, secs, row, info
     if not warming then
       local mine = flyingRest
       local function work()
-        local rest = Stretch(L[1], L[2], L[3], d, walk, { offroad = offroad, fixed = fixed }, landZ) or nil
+        local rest = Stretch(L[1], L[2], L[3], d, walk, { offroad = offroad, fixed = fixed, landing = true }, landZ) or nil
         -- the stops after this one, as usual
         local laterSt = {}
         for i = 2, N.PlannedStops() do
