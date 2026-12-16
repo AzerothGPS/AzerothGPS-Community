@@ -34,6 +34,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Searching "food", "drink" or "water" lists every friendly innkeeper, butcher, baker and other vendor selling them, nearest first (it found only "Food & Drink" vendors).
 - On a flight, boat or zeppelin the map draws the whole route on from where it lands without flickering, and on landing the directions move straight on from "Flying to ... lands in 0s" (with less background work during the ride).
 - Yes/No questions with a long list of towns (such as "This route goes through ... Take it?") grow to fit their text instead of running behind the buttons.
+- With Slow Fall or Levitate, routes off Thunder Bluff's rises to the land below jump off the nearest edge instead of going back to a lift, and a nearby lift is preferred over a spell jump only when it is up to 15 seconds slower (was 30).
 
 ## 1.4.12
 

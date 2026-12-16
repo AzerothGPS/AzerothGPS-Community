@@ -163,7 +163,9 @@ end
 -- way is LIFT_FIRST_S or more slower. Every search that prices a spell drop adds it (the world grid's falls and drop
 -- links, the city grid's drop links, the Router's road drops and its spell jumping ways). Plain drops, a ghost's (no
 -- spell needed) and drops with no lift near cost what they did; with no fall spell ready there's no spell drop at all.
-R.LIFT_FIRST_S = 30
+-- (Halved to 15 s in 1.4.13, Kooki3z 2026-12-15 on Thunder Bluff's Spirit Rise: "maybe the preference for lifts is a bit
+-- too strong, cut in half")
+R.LIFT_FIRST_S = 15
 R.LIFT_FIRST_REACH_YD = 300
 R.LIFT_FIRST_Z_TOL = 15
 function R.LiftOnLevel(c, level) return level == c.cont or (c.city ~= nil and level == c.city) end

@@ -5365,15 +5365,21 @@ end
 
 -- Whether the grid gets out from (qx, qy, qz) toward (ox, oy, oz): a small search (CROSS_ESCAPE_NODES) from there,
 -- its surfaces, else (a speck: the city's cells are the city grid's) the floors round it as WG.Walk starts, that finds
--- it or runs out of budget, not out of ground. No drops: the way out is walked in the other way too.
+-- it or runs out of budget, not out of ground. No drops on a trip into the capital: its walk outside goes the other
+-- way, up them. Leaving it (`out`), the trip's own drops: its walk outside goes this way, off the spot's ledge. Kooki3z
+-- 2026-12-15, a mage on Thunder Bluff's Spirit Rise to the land north of the bluff: the city's edge there is all on the
+-- rise's top, no spot got out without the Slow Fall jump, and the route went back over the bridge and down the lift.
+-- Only the spots on the straight line's edge (WG.Leg's CrossDetour spots) are tried so: the gates' and the other
+-- crossings' stay walked (with drops, Orgrimmar's west gate went off its bridge into the canyon: item 229's test)
 -- (WG.OtherCrossings' spots on Thunder Bluff's north lift's rise flooded the land for seconds each before failing.)
 WG.CROSS_ESCAPE_NODES = 4000
-function WG.CrossEscapes(c, qx, qy, qz, ox, oy, oz, opts)
+function WG.CrossEscapes(c, qx, qy, qz, ox, oy, oz, opts, out)
   local goals = {}
   for _, e in ipairs(Ends(c, ox, oy, oz)) do goals[e.id] = e.cost end
   if not next(goals) then return true end
   local x = WG.Costs(c, qx, qy, ox, oy, opts) or {}
-  x.nodeCap, x.maxDrop, x.slopeDrop, x.waterDrop = WG.CROSS_ESCAPE_NODES, 0, 0, false
+  x.nodeCap = WG.CROSS_ESCAPE_NODES
+  if not out then x.maxDrop, x.slopeDrop, x.waterDrop = 0, 0, false end
   local starts, tried = Ends(c, qx, qy, qz), {}
   for _ = 0, WG.NEAR_CELLS do
     if starts[1] then
@@ -5525,7 +5531,7 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
       for _, q in ipairs(WG.DetourCrossings(cont, name, cc, px, py, ox, oy, ix, iy)) do
         if WG.stats.nodes - n0 > WG.CROSS_RETRY_NODES then break end
         local i2, o2
-        if WG.CrossEscapes(c, q[1], q[2], q[3], ox, oy, oz, opts) then i2, o2 = Splice(q[1], q[2], q[3], true) end
+        if WG.CrossEscapes(c, q[1], q[2], q[3], ox, oy, oz, opts, a ~= nil) then i2, o2 = Splice(q[1], q[2], q[3], true) end
         if i2 == "pending" then return "pending" end
         if i2 and o2 and WG.SpliceYards(i2, o2) < best - WG.CROSS_DETOUR_GAIN_YD then
           inside, outside, best = i2, o2, WG.SpliceYards(i2, o2)
