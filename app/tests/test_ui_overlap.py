@@ -85,9 +85,24 @@ def test_the_square_is_over_daylightuis_panel_and_under_the_minimap(uis):  # noq
         finally:
             lua.execute("AGPS_NS.Nav.paused = nil")
             G.PlaceMinimapButton()
-        # (a size the player picks: theirs)
+        # (a size the player picked, in the setup or Options: DaylightUI's map area all the same, centered on it. A
+        # player's report 2026-12-16: "it doesnt want to center into their 'minimap' element": with a size picked the
+        # square was that size, hung from the area's corner, off its middle and over its strip and drawer)
         st.replaceMinimapSizePicked = True
-        assert G.MinimapSquareSide() == G.MINIMAP_SIDES["large"]
+        G.ApplySettings()
+        assert G.MinimapSquareSide() == 225 + 6
+        pt = G.mmAnchor._pt
+        assert lua.eval("rawequal")(pt[2], lua.eval("AGPS_DAREA")) and pt[1] == "CENTER" and pt[3] == "CENTER"
+        assert (pt[4], pt[5]) == (pytest.approx(0), pytest.approx(0))
+        # (Options' size choice grayed meanwhile, the player's pick kept)
+        assert G.SquareSizeOwner() == "DaylightUI"
+        O = ns.Options
+        O.Show()
+        O.ShowPage("Minimap")
+        size = next(c.control for c in O.settingControls.values() if c.key == "replaceMinimapSize")
+        O.Refresh()
+        assert size.agpsOn is False and st.replaceMinimapSize == "large"
+        O.Toggle()
         st.replaceMinimapSizePicked = None
         # (DaylightUI's minimap turned off: the lowest strata and the square's own level again, the Minimap's too)
         lua.execute("AGPS_DUI.map = false")
@@ -96,6 +111,87 @@ def test_the_square_is_over_daylightuis_panel_and_under_the_minimap(uis):  # noq
         assert G.mmLift is None and mm._level == 24
     finally:
         lua.execute(DUI_PANEL_UNDO)
+        st.replaceMinimap, st.replaceMinimapSize, st.replaceMinimapSizePicked = False, "small", None
+        G.ApplySettings()
+
+
+def test_daylightuis_drawer_button_stays_over_the_square(uis):  # noqa: F811
+    # (a player's report 2026-12-16: "some of their buttons like the addon drawer is positioned under the minimap".
+    # DaylightUI 2.4.1's Drawer.lua puts its addon drawer's strip (the Minimap's level + 8) and corner button (+ 20) on
+    # its map area, not on the Minimap: the Minimap lifted over the square, they stayed where they were, under it. Each
+    # of the area's frames it put over its Minimap is kept that far over it; the ones under it stay put; all back as
+    # they were with its minimap off.)
+    lua, ns = uis
+    G, st = ns.GPS, ns.settings.gps
+    _expand_setup(lua)
+    st.replaceMinimap, st.replaceMinimapSizePicked = True, None
+    lua.execute(DAYLIGHT)
+    lua.execute(DUI_PANEL)
+    lua.execute("""
+      local function own(f, l) f._level = l f.GetFrameLevel = function(s) return s._level end return f end
+      AGPS_DSTRIP = own(CreateFrame("Frame", nil, AGPS_DAREA), 24 + 8)
+      AGPS_DGLYPH = own(CreateFrame("Button", nil, AGPS_DAREA), 24 + 20)
+      AGPS_DLOW = own(CreateFrame("Frame", nil, AGPS_DAREA), 23)
+      -- (the game's calendar and tracking buttons, on the Minimap at its level + 5 when DaylightUI applied its
+      -- settings, under the square's top (ours is deeper in the game than here): the calendar's level fixed in the
+      -- game's XML)
+      AGPS_OLD_GTF, AGPS_OLD_TRK = GameTimeFrame, MiniMapTrackingButton
+      GameTimeFrame = own(CreateFrame("Button", "GameTimeFrame", Minimap), 25)
+      GameTimeFrame._fixed = true
+      GameTimeFrame.HasFixedFrameLevel = function(s) return s._fixed end
+      GameTimeFrame.SetFixedFrameLevel = function(s, v) s._fixed = v end
+      GameTimeFrame.SetFrameLevel = function(s, l) if not s._fixed then s._level = l end end
+      MiniMapTrackingButton = own(CreateFrame("Button", nil, Minimap), 25)
+    """)
+    strip, glyph, low = lua.eval("AGPS_DSTRIP"), lua.eval("AGPS_DGLYPH"), lua.eval("AGPS_DLOW")
+    cal, trk = lua.eval("GameTimeFrame"), lua.eval("MiniMapTrackingButton")
+    mm = lua.eval("Minimap")
+    try:
+        G.mmState.moves = None
+        G.ApplySettings()
+        assert G.sqTop is not None and mm._level == G.sqTop + 1
+        lift = mm._level - 24
+        assert glyph._level == 44 + lift and strip._level == 32 + lift  # (over the square, as far over the map)
+        assert low._level == 23  # (under the Minimap: left alone)
+        # (the "16" and the magnifier over the Minimap again, the calendar fixed again after)
+        assert cal._level == mm._level + 5 and trk._level == mm._level + 5 and cal._fixed is True
+        # (DaylightUI applying its settings: the Minimap at its own level, then its buttons from that; a frame later
+        # the Minimap is lifted again and they go over it with it)
+        lua.execute("Minimap._level = 24 GameTimeFrame._fixed = false GameTimeFrame._level = 25 "
+                    "GameTimeFrame._fixed = true MiniMapTrackingButton._level = 25")
+        G.LiftMinimap()
+        assert mm._level == G.sqTop + 1 and cal._level == mm._level + 5 and trk._level == mm._level + 5
+        # (again, nothing changed: nothing creeps)
+        G.LiftMinimap()
+        assert glyph._level == 44 + lift and strip._level == 32 + lift
+        # (DaylightUI setting its own level again, its settings applied: over the square again, from that one)
+        lua.execute("AGPS_DGLYPH._level = 50 Minimap._level = 24")
+        G.LiftMinimap()
+        assert mm._level == G.sqTop + 1 and glyph._level == 50 + lift
+        # (its minimap turned off: theirs back where it put them)
+        lua.execute("AGPS_DUI.map = false")
+        G.ApplySettings()
+        assert G.mmLift is None and mm._level == 24
+        assert glyph._level == 50 and strip._level == 32 and low._level == 23
+        assert cal._level == 25 and trk._level == 25 and cal._fixed is True
+    finally:
+        lua.execute("GameTimeFrame, MiniMapTrackingButton = AGPS_OLD_GTF, AGPS_OLD_TRK")
+        lua.execute(DUI_PANEL_UNDO)
+        st.replaceMinimap, st.replaceMinimapSizePicked = False, None
+        G.ApplySettings()
+
+
+def test_ellesmereuis_square_keeps_a_picked_size(uis):  # noqa: F811
+    # (EllesmereUI's minimap as before: a size the player picked is theirs)
+    lua, ns = uis
+    G, st = ns.GPS, ns.settings.gps
+    lua.execute("AGPS_LOADED.EllesmereUI, AGPS_LOADED.EllesmereUIMinimap = true, true")
+    st.replaceMinimap, st.replaceMinimapSize, st.replaceMinimapSizePicked = True, "large", True
+    try:
+        G.ApplySettings()
+        assert G.SupportedMinimapUI() == "EllesmereUI" and G.SquarePanel() is None
+        assert G.MinimapSquareSide() == G.MINIMAP_SIDES["large"] and G.SquareSizeOwner() is None
+    finally:
         st.replaceMinimap, st.replaceMinimapSize, st.replaceMinimapSizePicked = False, "small", None
         G.ApplySettings()
 

@@ -3241,7 +3241,15 @@ local function BuildWindow()
   }, function() return GPS().replaceMinimapSize or "small" end, function(v)
     GPS().replaceMinimapSize = v
     ns.GPS.SquareSizePicked() -- (under another UI's minimap too: GPSFrame's G.SquareFitSide)
-  end, Replacing, INDENT)
+  end, function() return Replacing() and ns.GPS.SquareSizeOwner() == nil end, INDENT)
+  -- (gray under DaylightUI's minimap, with a note: the square is its map's size there, centered on it, whatever is
+  -- picked; the player's own pick kept for without it. A player's report 2026-12-16, GPSFrame's G.SquareFitSide)
+  local sizeNote
+  sizeNote = note(Format(L["Matches %s's minimap size while it's in use."], "DaylightUI"), function()
+    local ui = ns.GPS.SquareSizeOwner()
+    if ui and sizeNote then sizeNote:SetText(Format(L["Matches %s's minimap size while it's in use."], ui)) end
+    return ui ~= nil and Replacing()
+  end)
   -- (Kooki3z 2026-11-26 for 1.4.1: the square without its border; GPSFrame's G.SquareHidesBorder)
   Key("replaceMinimapNoBorder")
   check(L["Hide the minimap square's border"], L["Only the map shows in the minimap corner, with no metal border around it. The map keeps its size and place. The GPS map opened out of it keeps its usual border."],
