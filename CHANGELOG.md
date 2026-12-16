@@ -26,6 +26,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Smoother opening of the world map with enemy and elite areas on it: the first areas are worked out between frames.
 - Data volunteers: walking through a dungeon's or raid's door (underwater ones too) is noted for every volunteer, even after casting a spell on the way in, and new dungeons and raids found this way can be shipped with their entrance.
 - Inside a dungeon, the gold elite and red enemy areas from outside no longer stay stuck on the screen while you pan its map.
+- The map no longer flickers black for a frame every few seconds around a cave's map (such as the Defias Hideout's by Moonbrook) while you stand or walk slowly.
 - Find Herbs and Ore on a German, French, Spanish, Russian, Korean or Chinese client lists each herb and vein once, by its name in your language (no more "Copper Vein" next to "Kupfervorkommen"), with variants like "Mageres Kupfervorkommen" in its row and the right skill for each.
 - A dungeon's dotted way no longer goes back to a boss fought earlier with another (Uldaman, Blackrock Depths, Scholomance and others).
 - Searching "food", "drink" or "water" lists every friendly innkeeper, butcher, baker and other vendor selling them, nearest first (it found only "Food & Drink" vendors).
