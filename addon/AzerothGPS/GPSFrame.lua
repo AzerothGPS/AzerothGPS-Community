@@ -15123,11 +15123,23 @@ function G.UpdateNow()
     end
   else
     hiddenShown = nil
+    -- (where the map last had the player outdoors: the land outside a dungeon we know no way in to, G.InstanceOutside)
+    local lo = G.lastOutside
+    if lo then lo.x, lo.y, lo.cont = px, py, cont else G.lastOutside = { x = px, y = py, cont = cont } end
+    -- (out of the dungeon whose outside was looked at, right-clicked to: on the player again)
+    if free and free.outside then G.Follow() end
     if G.YouHere() then ns.CharDB().youHere = nil end -- (out of the dungeon: the mark goes)
     if (free or browse) and G.MinimapMode() then G.Follow() end -- (the minimap is always on the player)
     -- (and the center map, which nothing pans: out of a dungeon whose map it was put on, on the player again, as the
     -- GPS map as the minimap is. Kooki3z: "after exiting the instance the center map remains on the dungeon map view")
     if (free or browse) and G.center then G.Follow() end
+  end
+  -- (in a dungeon with no map of ours, the land outside it right-clicked to, G.InstanceOutside, or a map browsed from
+  -- there: that land, with no player on it and no route from it. Kooki3z 2026-12-15)
+  view.outside = nil
+  if not px and not hidden and (browse or (free and free.outside)) then
+    view.outside = true
+    px, py, cont, pz = free.x, free.y, free.cont or browseCont, nil
   end
   if not px then
     DrawQuads({})
@@ -15135,7 +15147,10 @@ function G.UpdateNow()
     DrawPois({}, 0) -- (no names left over from the last map)
     G.DrawFloors(false)
     if G.center and ns.CenterMap then ns.CenterMap.Hide(G) end -- (the center map's outlines: none here either)
-    noMapText:SetText(L["No map here"])
+    -- (the land outside known: said how to see it, G.InstanceOutside)
+    local lvl = ns.Nav.CurrentInstance and ns.Nav.CurrentInstance()
+    noMapText:SetText(G.InstanceOutsideSpot(lvl and G.InstanceOf(lvl)) and L["No map here. Right-click for the map outside."]
+      or L["No map here"])
     noMapText:Show()
     arrow:Hide()
     northLabel:Hide()
@@ -15271,7 +15286,7 @@ function G.UpdateNow()
   end
   -- The continent whose coordinates this view uses (browsing may show the other one).
   local viewCont = ViewCont(cont)
-  local here = viewCont == cont and not hidden
+  local here = viewCont == cont and not hidden and not view.outside
   -- a dungeon or raid: the player in one (the game reports its map), or one opened from its
   -- entrance's icon. Its map: its models' art (or its floors' outline), over its world map where it has one.
   local inst = G.InstanceOf(ns.Nav.InstanceLevel and ns.Nav.InstanceLevel(viewCont) or viewCont)
@@ -15763,10 +15778,10 @@ function G.UpdateNow()
   -- Route: solid along roads, dotted for the legs to and from the road; destination pin.
   ns.Nav.Tick()
   local dest = ns.Nav.dest
-  local route = not hidden and ns.Nav.Route(px, py, cont) or nil
+  local route = not hidden and not view.outside and ns.Nav.Route(px, py, cont) or nil
   -- (the whole farming loop past its live legs, on its own layer: DrawLoopLegs)
   G.HarvestLoopLegs(route)
-  G.DrawLoopLegs(not hidden and not inst and G.LayerOn("route") and not G.Held() and G.LoopLegsOn(), viewCont, cx, cy,
+  G.DrawLoopLegs(not hidden and not view.outside and not inst and G.LayerOn("route") and not G.Held() and G.LoopLegsOn(), viewCont, cx, cy,
     zoom, rot, s, half)
   G.swimSegN = 0 -- (the swims drawn: none till the route's are, G.SwimAtCursor)
   G.jumpSegN = 0 -- (and the jumps, G.JumpAtCursor)
@@ -16496,12 +16511,13 @@ function G.UpdateNow()
   pt = ns.PerfStart()
   -- (not on the center map: it shows no text, and the route's upkeep is the other maps', the arrow's or the pump
   -- frame's; there it was a second Nav.Status a redraw)
-  if not G.center then G.UpdateNavPanel(px, py, cont, hidden, route, dest) end
+  -- (the land outside a dungeon with no map of ours: no directions from the view's middle, the panel as it was)
+  if not G.center and not (view.outside and not hidden) then G.UpdateNavPanel(px, py, cont, hidden, route, dest) end
   ns.PerfEnd("redraw: text", pt)
   -- Once the player starts moving after choosing a destination, follow them again --
   -- but not during the Route Here tour: only dragging or zooming cancels that, and it
   -- ends by zooming in on the player anyway.
-  if dest and free and not browse and dest.watchX and not tour and not hidden then
+  if dest and free and not browse and dest.watchX and not tour and not hidden and not view.outside then
     local mx, my = px - dest.watchX, py - dest.watchY
     if mx * mx + my * my > 4 then
       dest.watchX = nil
@@ -18664,6 +18680,47 @@ function G.SeamOutOfInstance(z)
   end
   G.SetZoom(z)
   if recenter then recenter:Show() end
+  return true
+end
+
+-- In a dungeon or raid the game hides the player's position in, its map put up (G.Redraw's `hidden`) or none of ours
+-- ("No map here"), right-click: the land outside (Kooki3z 2026-12-15, level 38 in a dungeon with no map: "even in a
+-- instance, I should still be able to right click map and see the map outside"). The zone round its way in, the way in
+-- in the middle, its icon on it; in a map style, that zone's map. From there the usual right-clicks go on out (the
+-- continent, the world), and it pans and zooms as anywhere; "Back to your position" comes back to the dungeon's map (or
+-- "No map here"), as the wheel back in does on its map's (free.seamBack). Out of the dungeon: on the player again.
+-- Not while looking at another map already (one opened from an icon, browsed): their usual right-click. true when done.
+-- The spot (cont, x, y): the dungeon's way in (G.InstanceWayOut); with none known (or a dungeon we don't know), where
+-- the map last had the player outdoors (G.lastOutside), likely just outside it; nil, no spot.
+function G.InstanceOutsideSpot(inst)
+  local e = inst and G.InstanceWayOut(inst)
+  if e then return Geo.Base(e[1]), e[2], e[3] end
+  local o = G.lastOutside
+  if o and o.cont then return Geo.Base(o.cont), o.x, o.y end
+  return nil
+end
+function G.InstanceOutside()
+  if browse or Geo.PlayerWorld() then return false end
+  if free and not free.hidden then return false end
+  if G.NoMapOn() then return false end -- (No Change on the game's map: that map's right-click)
+  local lvl = ns.Nav.CurrentInstance and ns.Nav.CurrentInstance()
+  local inst = lvl and G.InstanceOf(lvl)
+  local c, x, y = G.InstanceOutsideSpot(inst)
+  if not c then return false end
+  local zone = G.LocateWorld and G.LocateWorld(c, x, y)
+  local m = zone and ns.Maps[zone]
+  if not (m and m.bounds and m.continent == c) then m, zone = nil, nil end
+  if zone and G.IsMapStyle(G.Style()) then
+    G.Browse(zone)
+    return browse == zone
+  end
+  local back = free and { free = free, openedFrom = openedFrom, zoom = S().zoom, inst = inst } or nil
+  openedFrom = nil
+  free = { x = x, y = y, rot = 0, cross = true, cont = c, land = true, outside = inst or true, seamBack = back }
+  local z = m and G.MapFitZoom(m) or G.LAND_ZOOM * G.ZoomScale()
+  S().zoom = math.max(MIN_ZOOM, math.min(G.MaxZoom(), z))
+  if recenter then recenter:Show() end
+  elapsed = 1
   return true
 end
 
@@ -24442,6 +24499,7 @@ function G.Init()
       if G.JumpClick() then return end -- (a jump on the route: its menu, Kooki3z 2026-11-23)
       if G.NoGoClick() then return end -- (a no-go area's edge: "Remove this no-go area?", NoGo.lua)
       if ns.QuestPanel and ns.QuestPanel.ClickArea() then return end -- (a quest's area: its info panel, item 226)
+      if G.InstanceOutside() then return end -- (in a dungeon, its position hidden: the land outside it)
       if G.NoMapBackOut() then return end -- (No Change on the game's map: the map above, as that map's right-click)
       if G.NoMapWheel(-1) then return end -- (No map: a step out on the map under it)
       if G.IsMapStyle(G.Style()) then

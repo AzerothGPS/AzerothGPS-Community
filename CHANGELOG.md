@@ -20,6 +20,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - With Colorized Quest Areas installed, it draws all the quest areas and AzerothGPS draws none of its own; right-click one for the quest's details or Shift-click to hide it.
 - Quest areas are filled at 20% opacity (was 10%), so they're easier to see.
 - Routes also keep out of elite enemy areas that players found in the game, such as WoW Forever's own elite camps.
+- Inside a dungeon or raid, right-click the map to see the zone outside with its entrance (dungeons with no map of their own included); Back to Your Position returns.
 
 ### Fixed
 
