@@ -60,6 +60,7 @@ SHORT = 15  # the grid's short runs (as the caves': 4 values, 0 to 3)
 HEIGHT_STEP = 2.0  # yards per step of the floor heights written
 PAD = 60.0  # yards: an ADT instance's models within this of a spawn are its own
 SERVER_CACHE = "instances_server.json"
+SERVER_CACHE_VERSION = 2  # (2: the teleports' gates and their names)
 BOSS_ORDER = Path(__file__).parent / "data" / "instance_bosses.json"  # the usual kill order (research)
 SKIP_MAPS = {13, 29, 44, 169}  # test maps, an unused copy, the unused Emerald Dream
 
@@ -68,6 +69,93 @@ SKIP_MAPS = {13, 29, 44, 169}  # test maps, an unused copy, the unused Emerald D
 # map id (item 185, Kooki3z 2026-12-01: Blackwing Lair's stop said "Below you, 148 yd down" at its way in): Blackwing
 # Lair's, the Orb of Command's spawn (the game server's gameobject 179879: -7662.9, -1218.7, 287.8).
 GHOST_Z = {469: 287.8}
+
+# The server's own ways in the client's AreaTrigger table lacks, by trigger id: (map, x, y, z) where they are. The Molten
+# Bridge's (2886), at the bridge's end in Blackrock Depths (the test server's forever_areatrigger_serverside, from
+# Classic Era's): without it the bridge's way in passed for one from the continent and took Molten Core's window's place,
+# so the window's gate (below) went unread.
+SERVER_ONLY_TRIGGERS = {2886: (230, 1097.99, -466.49, -96.07)}
+
+# Ways in written as they are, beside the generated ones (each a portal row of ns.Transports): `map` the instance's, `from`
+# (map or continent, x, y, z: the end out here), `to` (x, y, z inside), `place` (the end's name), and for a shortcut
+# only some characters can take, its gate (`quest` done / `item` in the bags: Nav.RideGateOpen, never routed without)
+# and the name the steps use (`called`).
+# - Molten Core from Blackrock Depths, over the Molten Bridge (trigger 2886: level 50 and a raid group only): the way in
+#   for a character without "Attunement to the Core" (7848), whose window by Lothos Riftwaker (3528, 3529) is shut to
+#   them. The server's teleport lands at (1091.9, -467.0, -105.1), as the window's.
+# - The Orb of Command (the server's gameobject 179879 by Blackrock Spire's door; its spell 23460 "Teleport to
+#   Blackwing Lair DND" lands at the lair's own way in): straight into Blackwing Lair, for a character with
+#   "Blackhand's Command" (7761) done, past the whole of Upper Blackrock Spire.
+EXTRA_WAYS_IN = (
+    {"map": 409, "from": (230, 1098.0, -466.5, -96.1), "to": (1091.9, -467.0, -105.1), "place": "Blackrock Depths"},
+    {"map": 469, "from": (0, -7662.9, -1218.7, 287.8), "to": (-7672.3, -1107.0, 396.7), "place": "Burning Steppes",
+     "quest": 7761, "called": "Orb of Command"},
+)
+
+
+def way_in_gates(map_id: int, labels: list, teleports: list) -> list:
+    """Each way in's gate (by its label, the server's entering teleport's name): what that teleport asks
+    (required_item / required_quest_done). One every teleport into the instance asks is the instance's own: `needs`, the
+    route still goes to its door and the steps say what it asks (Onyxia's Lair's Drakefire Amulet; no other way in, and
+    no route at all helped no one). One only some ask is that way's: `quest` / `item`, never routed without
+    (Nav.RideGateOpen; Molten Core's window, with the Molten Bridge open to all). Returns a dict per label, or None."""
+    ins = [t for t in teleports if t["map"] == map_id]
+
+    def gate(t):
+        g = {}
+        if t.get("item"):
+            g["item"] = t["item"]
+        if t.get("quest"):
+            g["quest"] = t["quest"]
+        return g
+
+    shared = None
+    for t in ins:
+        g = gate(t)
+        shared = g if shared is None else {k: v for k, v in shared.items() if g.get(k) == v}
+    shared = shared or {}
+    out = []
+    for label in labels:
+        t = next((t for t in ins if t["name"] == label), None)
+        g = gate(t) if t else {}
+        own = {k: v for k, v in g.items() if shared.get(k) != v}
+        needs = {k: v for k, v in g.items() if shared.get(k) == v}
+        res = {}
+        if own:
+            res.update(own)
+        if needs:
+            res["needs"] = needs
+        out.append(res or None)
+    return out
+
+
+def extra_way_in_lua(w: dict, level: int, name: str) -> str:
+    """An EXTRA_WAYS_IN way's portal row (a continent's end as is, an instance's as its level)."""
+    c, x, y, z = w["from"]
+    ix, iy, iz = w["to"]
+    c = c if c in (0, 1) else level_id(c)
+    return (f"ns.Transports[#ns.Transports + 1] = {{ {c}, {x:.1f}, {y:.1f}, {level}, {ix:.1f}, {iy:.1f}, {PORTAL_SECONDS}, "
+            f"\"portal\", {_lua_str(w['place'])}, {_lua_str(name)}, \"portal\", iz = {iz:.1f}, z1 = {z:.1f}"
+            + gate_lua({k: w[k] for k in ("quest", "item", "called") if w.get(k)}) + " }")
+
+
+def gate_lua(g: dict | None, names: dict | None = None) -> str:
+    """A portal row's gate fields: ", quest = 7848", ", needs = { item = 16309, name = "Drakefire Amulet" }"."""
+    if not g:
+        return ""
+    names = names or {}
+    out = ""
+    for k in ("item", "quest"):
+        if g.get(k):
+            out += f", {k} = {g[k]}"
+    if g.get("called"):
+        out += f", called = {_lua_str(g['called'])}"
+    n = g.get("needs")
+    if n:
+        k = "item" if n.get("item") else "quest"
+        name = names.get(f"{k[0]}{n[k]}")
+        out += f", needs = {{ {k} = {n[k]}" + (f", name = {_lua_str(name)}" if name else "") + " }"
+    return out
 
 
 def level_id(map_id: int) -> int:
@@ -84,8 +172,8 @@ def server_data(data_dir: Path, log=print) -> dict:
 
     dump = Path(data_dir) / DUMP
     cache = Path(data_dir) / "debug" / "instances" / SERVER_CACHE
-    if cache.exists() and cache.stat().st_mtime >= dump.stat().st_mtime:
-        doc = json.loads(cache.read_text(encoding="utf-8"))
+    doc = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() and cache.stat().st_mtime >= dump.stat().st_mtime else None
+    if doc and doc.get("v") == SERVER_CACHE_VERSION:  # (one from before the teleports' gates: read again)
         doc["spawns"] = {int(k): v for k, v in doc["spawns"].items()}
         doc["npcs"] = {int(k): v for k, v in doc["npcs"].items()}
         return doc
@@ -93,8 +181,16 @@ def server_data(data_dir: Path, log=print) -> dict:
     txt = gzip.open(dump, "rt", encoding="utf-8", errors="replace").read()
     inst_maps = {int(r["map"]) for r in _rows(txt, "instance_template")}
     tele = [{"id": int(r["id"]), "name": r["name"], "map": int(r["target_map"]),
-             "x": float(r["target_position_x"]), "y": float(r["target_position_y"]), "z": float(r["target_position_z"])}
+             "x": float(r["target_position_x"]), "y": float(r["target_position_y"]), "z": float(r["target_position_z"]),
+             "item": int(r["required_item"] or 0), "quest": int(r["required_quest_done"] or 0)}
             for r in _rows(txt, "areatrigger_teleport")]
+    # (the names of what they ask, for the steps: "i16309" the item's, "q7761" the quest's; a flag quest's "DND FLAG"
+    # dropped, Naxxramas's)
+    asked_items = {t["item"] for t in tele if t["item"]}
+    asked_quests = {t["quest"] for t in tele if t["quest"]}
+    names = {f"i{int(r['entry'])}": r["name"] for r in _rows(txt, "item_template") if int(r["entry"]) in asked_items}
+    names.update({f"q{int(r['entry'])}": re.sub(r"^DND FLAG\s+", "", r["Title"])
+                  for r in _rows(txt, "quest_template") if int(r["entry"]) in asked_quests})
     credit = {int(r["entry"]): (int(r["creditType"]), int(r["creditEntry"])) for r in _rows(txt, "instance_encounters")}
     enc = [{"map": int(r["MapId"]), "name": r["EncounterName"], "index": int(r["EncounterIndex"]),
             "credit": credit.get(int(r["Id"]), (None, None))}
@@ -116,7 +212,8 @@ def server_data(data_dir: Path, log=print) -> dict:
     for e in enc:
         used.add(e["credit"][1])
     npcs = {int(r["Entry"]): (r["Name"], int(r["Rank"])) for r in _rows(txt, "creature_template") if int(r["Entry"]) in used}
-    doc = {"teleports": tele, "encounters": enc, "spawns": dict(spawns), "npcs": npcs, "maps": sorted(inst_maps)}
+    doc = {"teleports": tele, "encounters": enc, "spawns": dict(spawns), "npcs": npcs, "maps": sorted(inst_maps),
+           "names": names, "v": SERVER_CACHE_VERSION}
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(doc), encoding="utf-8")
     return server_data(data_dir, log)
@@ -169,6 +266,9 @@ def entrances(cd: ClientData, inst: Instance, server: dict, triggers: list) -> l
     inner = []  # ways in from another instance (Blackrock Spire's orb into Blackwing Lair)
     for t in ins:
         src = by_id.get(t["id"])
+        if src is None and t["id"] in SERVER_ONLY_TRIGGERS:
+            m, x, y, z = SERVER_ONLY_TRIGGERS[t["id"]]
+            src = {"ContinentID": m, "Pos": (x, y, z)}
         if src is not None and src["ContinentID"] not in (0, 1):
             # (from inside another instance: its level, where its trigger is; used when there's
             # no way in from a continent)
@@ -1003,6 +1103,7 @@ def instances_lua(cd: ClientData, built: list, log=print) -> str:
         out.append("}")
         out.append(f"ns.RoadDrops[{L}] = {{ " + ", ".join(f"[{i + 1}] = {h}" for i, h in sorted(drops.items())) + " }")
         names = {i.level: i.name for i, _u in built}
+        gates = way_in_gates(inst.map_id, [e[7] for e in inst.entrances], server.get("teleports", []))
         for i, (c, x, y, _z, ix, iy, iz, _n) in enumerate(inst.entrances):
             mz = inst.heights[i]["z"] if i < len(inst.heights) else measured_entrance_z(inst.map_id, c, x, y)
             if c >= LEVEL_BASE and mz is not None:
@@ -1013,7 +1114,10 @@ def instances_lua(cd: ClientData, built: list, log=print) -> str:
             to = inst.name + (f": {named[i][0]}" if named and named[i][0] else "")  # (a wing's: "Scarlet Monastery: Library")
             out.append(f"ns.Transports[#ns.Transports + 1] = {{ {c}, {x:.1f}, {y:.1f}, {L}, {ix:.1f}, {iy:.1f}, "
                        f"{PORTAL_SECONDS}, \"portal\", {_lua_str(place)}, {_lua_str(to)}, \"portal\", iz = {iz:.1f}"
-                       + (f", z1 = {mz:.1f}" if mz is not None else "") + " }")
+                       + (f", z1 = {mz:.1f}" if mz is not None else "") + gate_lua(gates[i], server.get("names")) + " }")
+        for w in EXTRA_WAYS_IN:
+            if w["map"] == inst.map_id:
+                out.append(extra_way_in_lua(w, L, inst.name))
     # dungeons and raids with their map only (WoW Forever's own): the terrain's minimap tiles,
     # their bosses without spots, entrances when known
     out.append("-- dungeons and raids with their map only (no walk network): ns.MinimapTiles[map id], bosses")

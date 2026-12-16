@@ -20834,7 +20834,7 @@ ns.Roads[20249] = {
   },
 }
 ns.RoadDrops[20249] = {  }
-ns.Transports[#ns.Transports + 1] = { 1, -4750.4, -3754.4, 20249, 30.9, -54.1, 15, "portal", "Dustwallow Marsh", "Onyxia's Lair", "portal", iz = -5.0, z1 = 49.0 }
+ns.Transports[#ns.Transports + 1] = { 1, -4750.4, -3754.4, 20249, 30.9, -54.1, 15, "portal", "Dustwallow Marsh", "Onyxia's Lair", "portal", iz = -5.0, z1 = 49.0, needs = { item = 16309, name = "Drakefire Amulet" } }
 -- Zul'Gurub (map 309, raid)
 ns.CityLevels[20309] = { base = 309, name = "Zul'Gurub", instance = true, raid = true }
 ns.Instances[20309] = { name = "Zul'Gurub", map = 309, raid = true,
@@ -22766,7 +22766,8 @@ ns.Roads[20409] = {
   },
 }
 ns.RoadDrops[20409] = {  }
-ns.Transports[#ns.Transports + 1] = { 0, -7508.3, -1039.7, 20409, 1091.9, -467.0, 15, "portal", "Burning Steppes", "Molten Core", "portal", iz = -105.1, z1 = 180.9 }
+ns.Transports[#ns.Transports + 1] = { 0, -7508.3, -1039.7, 20409, 1091.9, -467.0, 15, "portal", "Burning Steppes", "Molten Core", "portal", iz = -105.1, z1 = 180.9, quest = 7848 }
+ns.Transports[#ns.Transports + 1] = { 20230, 1098.0, -466.5, 20409, 1091.9, -467.0, 15, "portal", "Blackrock Depths", "Molten Core", "portal", iz = -105.1, z1 = -96.1 }
 -- Blackwing Lair (map 469, raid)
 ns.CityLevels[20469] = { base = 469, name = "Blackwing Lair", instance = true, raid = true }
 ns.Instances[20469] = { name = "Blackwing Lair", map = 469, raid = true,
@@ -23472,7 +23473,8 @@ ns.Roads[20469] = {
   },
 }
 ns.RoadDrops[20469] = {  }
-ns.Transports[#ns.Transports + 1] = { 20229, 178.7, -474.4, 20469, -7672.3, -1107.0, 15, "portal", "Blackrock Spire", "Blackwing Lair", "portal", iz = 396.7, z1 = 116.5 }
+ns.Transports[#ns.Transports + 1] = { 20229, 178.7, -474.4, 20469, -7672.3, -1107.0, 15, "portal", "Blackrock Spire", "Blackwing Lair", "portal", iz = 396.7, z1 = 116.5, needs = { quest = 7761, name = "Blackhand's Command" } }
+ns.Transports[#ns.Transports + 1] = { 0, -7662.9, -1218.7, 20469, -7672.3, -1107.0, 15, "portal", "Burning Steppes", "Blackwing Lair", "portal", iz = 396.7, z1 = 287.8, quest = 7761, called = "Orb of Command" }
 -- Ruins of Ahn'Qiraj (map 509, raid)
 ns.CityLevels[20509] = { base = 509, name = "Ruins of Ahn'Qiraj", instance = true, raid = true }
 ns.Instances[20509] = { name = "Ruins of Ahn'Qiraj", map = 509, raid = true,
@@ -32783,7 +32785,7 @@ ns.Roads[20533] = {
   },
 }
 ns.RoadDrops[20533] = {  }
-ns.Transports[#ns.Transports + 1] = { 0, 3133.1, -3730.3, 20533, 3005.9, -3435.0, 15, "portal", "Eastern Plaguelands", "Naxxramas", "portal", iz = 293.9, z1 = 138.7 }
+ns.Transports[#ns.Transports + 1] = { 0, 3133.1, -3730.3, 20533, 3005.9, -3435.0, 15, "portal", "Eastern Plaguelands", "Naxxramas", "portal", iz = 293.9, z1 = 138.7, needs = { quest = 9378, name = "The Dread Citadel - Naxxramas" } }
 -- dungeons and raids with their map only (no walk network): ns.MinimapTiles[map id], bosses
 -- without spots (kills still count), ns.Instances[level].terrain = true
 ns.MinimapTiles = ns.MinimapTiles or {}

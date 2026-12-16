@@ -14,6 +14,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Options > Map icons: a "Quest area fill opacity" slider (20% by default; grayed out while Colorized Quest Areas draws the areas).
 - Raid maps: Onyxia's Lair, Zul'Gurub, Molten Core, Blackwing Lair, both Ahn'Qiraj raids and Naxxramas show the game's own map inside.
 - Routes take the Transpolyporter between Booty Bay and Gnomeregan when you have the Goblin Transponder in your bags and it's faster.
+- Routes into Blackwing Lair take the Orb of Command once you've done Blackhand's Command.
 - Routes use WoW Forever's Gnomish Transporter trinket to Gadgetzan when you wear it and it has charges.
 
 ### Changed
@@ -26,6 +27,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- Routes into Molten Core go through Blackrock Depths until you're attuned, instead of to the window that won't let you in.
+- Routes into Onyxia's Lair, Blackwing Lair and Naxxramas say when you're missing the item or quest the way in asks for.
 - On a flight, the way on from where it lands is worked out from there: flying to Freewind Post for the top of the Great Lift no longer says to fly back to Camp Taurajo.
 - Smoother opening of the world map with enemy and elite areas on it: the first areas are worked out between frames.
 - Data volunteers: walking through a dungeon's or raid's door (underwater ones too) is noted for every volunteer, even after casting a spell on the way in, and new dungeons and raids found this way can be shipped with their entrance.

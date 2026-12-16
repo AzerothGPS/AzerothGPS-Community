@@ -1900,6 +1900,8 @@ L["Clicking the Target button also puts your route's marker for that stop (the s
 L["Mark the NPC in a party or raid"] = "Метить НИП в группе или рейде"
 L["The same in a group. Everyone in it sees the mark, so it's off by default. In a raid it marks only while you're the leader or an assistant."] = "То же в группе. Метку видят все в ней, поэтому по умолчанию выключено. В рейде метит, только пока вы лидер или помощник."
 L["Then inside: %s"] = "Затем внутри: %s"
+L["You need %s in your bags to go in"] = "Чтобы войти, нужен предмет %s в сумках"
+L["You need the quest %s done to go in"] = "Чтобы войти, нужно выполнить задание «%s»"
 L["Map and routes inside coming soon"] = "Карта и маршруты внутри скоро появятся"
 L["%s is turned off in the AddOn List, so routes there use the older routing. To turn it back on, tick the AzerothGPS map data rows under AzerothGPS in the AddOn List, then /reload."] = "%s отключено в списке модификаций, поэтому маршруты там строятся по-старому. Чтобы включить его, отметьте строки \"AzerothGPS map data\" под AzerothGPS в списке модификаций и введите /reload."
 L["%1$s couldn't be loaded (%2$s), so routes there use the older routing. Installing AzerothGPS again puts it back."] = "Не удалось загрузить %1$s (%2$s), поэтому маршруты там строятся по-старому. Переустановите AzerothGPS, чтобы вернуть его."

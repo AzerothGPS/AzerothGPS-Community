@@ -747,7 +747,11 @@ def test_every_entrance_has_its_height(inst_env):
 ])
 def test_entrance_heights_match_their_sources(inst_env, level, name, z):
     _, ns = inst_env
-    hits = [p for p in _portals(ns) if p[4] == level and p[10] == name]
+    from azerothgps.instances import EXTRA_WAYS_IN
+
+    # (the ways in written by hand have their own ends: Molten Core's over the Molten Bridge, Blackwing Lair's orb)
+    extra = {(round(w["from"][1]), round(w["from"][2])) for w in EXTRA_WAYS_IN}
+    hits = [p for p in _portals(ns) if p[4] == level and p[10] == name and (round(p[2]), round(p[3])) not in extra]
     assert hits and all(p.z1 == pytest.approx(z, abs=3) for p in hits), [(p[10], p.z1) for p in hits]
 
 

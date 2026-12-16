@@ -4191,6 +4191,17 @@ function N.RideGateOpen(t)
   return true
 end
 
+-- What a way in asks that the character hasn't got (a row's `needs`: { item = | quest =, name = }), as a step: the item
+-- by the game's own name for it (GetItemInfo, once the client has it), else the data's English one.
+function N.NeedsText(n)
+  if n.item then
+    local ok, name = pcall(GetItemInfo or function() end, n.item)
+    name = ok and type(name) == "string" and not (ns.IsSecret and ns.IsSecret(name)) and name or n.name or tostring(n.item)
+    return Format(L["You need %s in your bags to go in"], name)
+  end
+  return Format(L["You need the quest %s done to go in"], n.name or tostring(n.quest))
+end
+
 local usable = {}
 function N.TransportUsable(t)
   if (t.item or t.quest) and not N.RideGateOpen(t) then return false end
@@ -7500,15 +7511,18 @@ end
 -- Deadmines' portal with a stop inside: "853 yd, 2m 17s" counted the walk inside; "routing to a spot in the dungeon
 -- should only ever lead to the dungeon entrance". The position is hidden in there, so the walk inside is the dungeon's
 -- map's, once in). The portal out of one stays: the way on from it. Returns legs, routes and, for a stop inside one,
--- { level, ride, from } (the portal in, when it's this stretch's): Steps' "Then inside", the panel's "Board the portal".
+-- { level, ride, from, needs } (the portal in, when it's this stretch's): Steps' "Then inside", the panel's "Board the
+-- portal". `needs`: what a way in on the stretch asks that the character hasn't got (a row's `needs`, the instance's
+-- own gate: Onyxia's Lair's Drakefire Amulet, Data/Instances.lua; the steps say it, N.NeedsText).
 function N.OutsideInstances(legs, routes, d, here)
   local function Away(c) return c ~= here and N.IsInstanceLevel(c) end
-  local keep, keepRoutes, ride, from = {}, {}, nil, nil
+  local keep, keepRoutes, ride, from, needs = {}, {}, nil, nil, nil
   for li, leg in ipairs(legs) do
     local drop
     if leg.ride then
       drop = Away(leg.from == 2 and leg.ride[1] or leg.ride[4])
       if drop and not ride then ride, from = leg.ride, leg.from end
+      if drop and not needs and leg.ride.needs and not N.RideGateOpen(leg.ride.needs) then needs = leg.ride.needs end
     else
       drop = Away(leg.cont)
     end
@@ -7518,7 +7532,7 @@ function N.OutsideInstances(legs, routes, d, here)
       ride, from = nil, nil -- (only the portal after the last leg kept: the one into the stop's)
     end
   end
-  local inside = Away(d.cont) and { level = d.cont, ride = ride, from = from } or nil
+  local inside = Away(d.cont) and { level = d.cont, ride = ride, from = from, needs = needs } or nil
   if #keep == #legs then return legs, routes, inside end
   return keep, keepRoutes, inside
 end
@@ -12158,6 +12172,7 @@ function N.StepsWork()
         end
       end
       -- (the way on inside a dungeon or raid: the dungeon's map's, once in; just what's next)
+      if st.inside and st.inside.needs then steps[#steps + 1] = N.NeedsText(st.inside.needs) end
       if st.inside then steps[#steps + 1] = Format(L["Then inside: %s"], StopLabel(i, d, count)) end
     end
   end

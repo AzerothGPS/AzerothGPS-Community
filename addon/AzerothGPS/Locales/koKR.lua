@@ -1900,6 +1900,8 @@ L["Clicking the Target button also puts your route's marker for that stop (the s
 L["Mark the NPC in a party or raid"] = "파티나 공격대에서 NPC 표시"
 L["The same in a group. Everyone in it sees the mark, so it's off by default. In a raid it marks only while you're the leader or an assistant."] = "그룹에서도 같습니다. 그룹원 모두가 표식을 보므로 기본값은 꺼짐입니다. 공격대에서는 공격대장이나 부공격대장일 때만 표시합니다."
 L["Then inside: %s"] = "그다음 내부에서: %s"
+L["You need %s in your bags to go in"] = "들어가려면 가방에 %s 아이템이 있어야 합니다"
+L["You need the quest %s done to go in"] = "들어가려면 %s 퀘스트를 완료해야 합니다"
 L["Map and routes inside coming soon"] = "내부 지도와 경로는 곧 추가됩니다"
 L["%s is turned off in the AddOn List, so routes there use the older routing. To turn it back on, tick the AzerothGPS map data rows under AzerothGPS in the AddOn List, then /reload."] = "애드온 목록에서 %s 항목이 꺼져 있어 그곳의 경로는 이전 경로 탐색을 사용합니다. 다시 켜려면 애드온 목록의 AzerothGPS 아래 \"AzerothGPS map data\" 줄을 체크한 뒤 /reload 하세요."
 L["%1$s couldn't be loaded (%2$s), so routes there use the older routing. Installing AzerothGPS again puts it back."] = "%1$s 항목을 불러오지 못했습니다(%2$s). 그곳의 경로는 이전 경로 탐색을 사용합니다. AzerothGPS를 다시 설치하면 돌아옵니다."
