@@ -8540,6 +8540,13 @@ function N.FlightLeft(from, to, px, py, L, fromNode, toNode)
   return left, path
 end
 
+-- The ride's own leg, from the player along `path` to where it lands: a part of its own (`ride`: no inside/outside
+-- places worked out for it, InsideFade).
+function N.RideLeg(cont, path)
+  local flight = { cont = cont, pts = path, kinds = {}, stop = 1, ride = true }
+  for k = 1, #path / 2 - 1 do flight.kinds[k] = N.KIND_TRANSPORT end
+  return flight
+end
 -- The route while riding (a flight, a zeppelin, a boat): its leg from the player to where it lands L ({ cont, x, y }),
 -- `secs` left, drawn along `path` (on `cont`), as `row`; then on from there to the stop and the stops after it, as
 -- usual (worked out once per ride: `key`). `info`: the route's `flying` ({ to, seconds, verb, when }).
@@ -8589,9 +8596,27 @@ local function RideOn(px, py, cont, walk, offroad, L, key, path, secs, row, info
   end
   -- (no way on from the landing worked out yet: the flight alone meanwhile, never the route as it was before boarding,
   -- its arrow pointing back along it)
+  -- (1.4.13, Kooki3z's video 2026-12-15, a flight to Hammerfall with a 9.3k yd walk on: the route made anew at every
+  -- look threw the map's kept lines away each redraw (the walk's far end never drawn zoomed out) and queued the new
+  -- route's own background jobs each time, hundreds over a flight, the route on landing behind them all. Now the route
+  -- is kept while the way on from where it lands is the same: only its ride leg, the line from the player and its
+  -- seconds, made again)
+  local nStops = N.PlannedStops()
+  local kr = flyingRest.route
+  if kr and kr.version == version and kr.offroad == offroad and kr.cont == cont and flyingRest.routeSt == flyingRest.st
+      and flyingRest.routeLater == flyingRest.later and flyingRest.routeStops == nStops then
+    local flight = N.RideLeg(cont, path)
+    kr.parts[1], kr.pts, kr.kinds = flight, flight.pts, flight.kinds -- (kr.parts: its first stretch's parts too)
+    kr.legs[1] = { ride = row, from = 1 }
+    local restRide = flyingRest.routeRestRide
+    kr.stretches[1].ride = secs + restRide
+    kr.rideSeconds, kr.extraSeconds, kr.totalRide = secs + restRide, secs + restRide, secs + flyingRest.routeRide
+    info.seconds = secs
+    kr.flying = info
+    return kr
+  end
   local rest = flyingRest.st or { parts = {}, legs = {}, walk = 0, ride = 0 }
-  local flight = { cont = cont, pts = path, kinds = {}, stop = 1 }
-  for k = 1, #path / 2 - 1 do flight.kinds[k] = N.KIND_TRANSPORT end
+  local flight = N.RideLeg(cont, path)
   local parts = { flight }
   for _, p in ipairs(rest.parts) do
     p.stop = 1
@@ -8603,7 +8628,7 @@ local function RideOn(px, py, cont, walk, offroad, L, key, path, secs, row, info
     inside = rest.inside }
   local stretches = { first }
   local yards, ride = rest.walk, secs + rest.ride
-  for i = 2, N.PlannedStops() do
+  for i = 2, nStops do
     local st = flyingRest.later[i]
     stretches[i] = st
     if st then
@@ -8622,6 +8647,9 @@ local function RideOn(px, py, cont, walk, offroad, L, key, path, secs, row, info
     flying = info, version = version, offroad = offroad, cont = cont,
   }
   SetSwim(r)
+  flyingRest.route, flyingRest.routeSt, flyingRest.routeLater, flyingRest.routeStops = r, flyingRest.st, flyingRest.later,
+    nStops
+  flyingRest.routeRestRide, flyingRest.routeRide = rest.ride, ride - secs
   return r
 end
 
@@ -9283,7 +9311,7 @@ function Apply(new, old, px, py, cont, offroad, now, trim)
   local held = new and N.HoldWay(old, new, px, py)
   if held then
     new = held
-  elseif old and new and old ~= new and N.KeepOld(old, new, walk, now) and Follow(old, px, py) then
+  elseif old and new and old ~= new and not old.flying and N.KeepOld(old, new, walk, now) and Follow(old, px, py) then
     old.keptSince = old.keptSince or now
     new = old
   elseif old and new and old ~= new and new.pending and not old.pending and not old.flying
@@ -10225,7 +10253,11 @@ function N.Route(px, py, cont)
   N.TripRecheckDue(now, cont, offroad) -- (the whole trip again every few seconds, in the background)
   -- (on one whose departure wasn't seen, Taxi.Riding: the route as it is, not worked out again until off it)
   if ns.Taxi and ns.Taxi.Riding and ns.Taxi.Riding() then return r or kept end
-  if r and r.flying then r, kept = nil, nil end -- just landed: work the route out afresh
+  -- just landed: work the route out afresh. The flight's route gone at once (1.4.13: left as N.route it stayed "lands in
+  -- 0s" till the new one landed, and a provisional new one kept it, N.KeepOld)
+  if r and r.flying then
+    r, kept, N.route, flyingRest = nil, nil, nil, nil
+  end
   -- the continent's road data is still being built in the background (a moment)
   -- (and the level the next stop is on: a city's, down a lift. The later stops' levels are built by the stretches' own
   -- background jobs, after the way to the next stop is drawn: 1.4.0, the first leg first; a trip from Brill with stops

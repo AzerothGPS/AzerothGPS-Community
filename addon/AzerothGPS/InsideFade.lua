@@ -80,7 +80,7 @@ end
 -- Stretch `i` of `part`'s place, or nil while not known; `route` (optional): the first part as followed reads the
 -- whole first part's (route.fullFirst, from route.followIdx).
 function IF.Place(route, part, i)
-  if not (part and part.pts and i) then return nil end
+  if not (part and part.pts and i) or part.ride then return nil end -- (a ride's own leg, Nav's RideLeg: in the air)
   local full = route and route.fullFirst
   local later = route and route.parts and route.parts[1] ~= part or nil
   if full and full ~= part and full.pts and route.parts and route.parts[1] == part and full.cont == part.cont then
