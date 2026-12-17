@@ -4965,7 +4965,7 @@ N.TRACK_LEFT_YD = 16 -- (asked 2026-11-15: in a capital, no road of the floor fo
 -- 2026-11-15, "this is a constant issue")
 N.TRACK_JOINED_YD = 12
 N.TRACK_RAMP_SLOPE = 0.7 -- (yards up a yard walked a ramp stood on may climb past TRACK_STEP in halls under the ground)
-local track -- { level, z, at, look, x, y }
+local track -- { level, z, at, look, x, y, ox, oy }
 local raisedTrack -- (N.TrackRaisedZ's: { level, z, at, edge })
 local trackLook = { at = -math.huge } -- (a building's or a city level's: when last looked for, no floor found)
 -- (asked 2026-10-06, Brill's inn: the same in the buildings with insides, Data/Indoors.lua (ns.Indoors), on the
@@ -5883,6 +5883,10 @@ function N.TrackCityZ(level, px, py)
     -- Span (181) at about 0.6 yd up a yard, on a road not joined to the span's; between two looks the walk was 4.1 yd
     -- up it, past TRACK_STEP, the span's road still near, and the span's 181 was kept the whole way up to the ring
     -- (264): every route worked out again started down on the span)
+    -- (the way walked counted from where a road of the floor followed was last stood on, track.ox/oy, not from the last
+    -- look: walked up from the span onto the coil's foot (3.5 yd over the span's road), the span's road joined to the one
+    -- followed and within TRACK_JOINED_YD kept 181 for the first yards of the climb, and by the look after it the coil
+    -- was more than one look's climb over it. The floor sweep's walks up every ramp, test_floor_sweep_1415)
     if not z and not indoor and not l and N.InHallsUnderGround(level, px, py) then
       local on, held = nil, false
       for _, h in ipairs(hs) do
@@ -5891,7 +5895,7 @@ function N.TrackCityZ(level, px, py)
           if math.abs(h.z - track.z) <= N.TRACK_SAME_Z then held = true end
         end
       end
-      local moved = math.sqrt((px - track.x) ^ 2 + (py - track.y) ^ 2)
+      local moved = math.sqrt((px - (track.ox or track.x)) ^ 2 + (py - (track.oy or track.y)) ^ 2)
       if on and not held
           and math.abs(on.z - track.z) <= N.TRACK_STEP + math.min(N.TRACK_STEP, moved * N.TRACK_RAMP_SLOPE) then
         z, flat, edge = on.z, on.flat, on.edge
@@ -6056,8 +6060,18 @@ function N.TrackCityZ(level, px, py)
   end
   local anchored = same and track.anchored
   if anchored and (px - anchored[1]) ^ 2 + (py - anchored[2]) ^ 2 > N.ANCHOR_YD ^ 2 then anchored = nil end
+  -- (where a road of the floor followed was last stood on: here when one is (hs nearest first), else where it was)
+  local sameFloor = same and track.z and math.abs(track.z - z) <= N.TRACK_SAME_Z
+  local ox, oy = sameFloor and track.ox, sameFloor and track.oy
+  for _, h in ipairs(hs) do
+    if h.d > N.TRACK_ON_YD then break end
+    if math.abs(h.z - z) <= N.TRACK_SAME_Z then
+      ox, oy = px, py
+      break
+    end
+  end
   track = { level = level, z = z, at = now, look = now, x = px, y = py, flat = flat, edge = edge, anchored = anchored,
-    graph = ns.Router.DebugGraph and ns.Router.DebugGraph(level) }
+    graph = ns.Router.DebugGraph and ns.Router.DebugGraph(level), ox = ox or px, oy = oy or py }
   return z
 end
 function N.ResetCityTrack() track, trackLook.at = nil, -math.huge end -- (the tests; a level left and come back to)

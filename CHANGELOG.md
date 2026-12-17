@@ -13,6 +13,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 ### Fixed
 
 - Blackrock Mountain: walking up from Blackrock Depths through Forgewright's Tomb, the route keeps your floor instead of staying on the Molten Span below and turning you back.
+- Blackrock Mountain: stepping from the Molten Span straight onto Forgewright's Tomb's ramp, the route now follows you up it too.
 - Ironforge: walking back up from the way down to the Hall of Thanes, the route follows the winding path instead of a shortcut straight up through the rock.
 - The quest turn-in "?" on the map is sharp at every icon size instead of blurry.
 
