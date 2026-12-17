@@ -2715,10 +2715,9 @@ L["Each step of your %s guide gets a route as soon as you reach it."] = "你的 
 L["Nothing routes on its own. Click %s in the map menu to route your guide's steps, and again to stop."] = "不會自動規劃路線。在地圖選單中點擊%s來按指南步驟規劃路線，再點一次停止。"
 L["Each step of your %s guide gets a route as soon as you reach it. The other guides are turned off."] = "你的 %s 指南的每一步，一到達就會得到路線。其他指南會被關閉。"
 L["Nothing routes on its own. Click a guide's button in the map menu (like RestedXP Route) to route its steps, and again to stop."] = "不會自動規劃路線。在地圖選單中點擊某個指南的按鈕（如 RestedXP路線）來按其步驟規劃路線，再點一次停止。"
-L["- Smoother play: fewer hitches from the map's enemy areas, the first NPC window in a capital and the first vendor search."] = "- 更流暢：地圖上的敵對區域、在主城首次開啟的NPC視窗以及首次商人搜尋造成的卡頓更少了。"
-L["- With more than one game account, the Collector's upload reminder goes by each account's own uploads."] = "- 有多個遊戲帳號時，收集者的上傳提醒依各帳號自己的上傳來判斷。"
-L["- Boat timers to Riverglades, Stormwind Harbor and Zephras Isle are closer to the real times."] = "- 前往Riverglades、暴風城港口和Zephras Isle的船隻計時更接近實際時間。"
-L["- A patrolling elite like Ghostmaw is one area to avoid instead of a string of circles."] = "- 像Ghostmaw這樣巡邏的精英現在是一個需要避開的區域，而不是一串圓圈。"
+L["- Routes show up sooner: a quick route comes first, and the map says when it's looking for a faster one."] = "- 路線出現得更快：先顯示一條快速路線，地圖會提示正在尋找更快的路線。"
+L["- Map Layers: Quest turn-ins (?) shows or hides the turn-in marks, now sharp at every icon size."] = "- 地圖圖層：任務交付 (?) 可顯示或隱藏交任務標記，現在在任何圖示大小下都很清晰。"
+L["- Routes keep your floor in Blackrock Mountain and take the winding path back up in Ironforge, not through the rock."] = "- 在黑石山，路線會保持你所在的樓層；在鐵爐堡，會沿蜿蜒的小路上行，而不是穿過岩石。"
 -- 1.4.12: Options > Performance's presets and knobs
 L["%g a second"] = "每秒%g次"
 L["%g ms"] = "%g毫秒"

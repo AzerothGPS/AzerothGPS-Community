@@ -2,21 +2,24 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.15 (in progress)
+## 1.4.15
+
+### New
+
+- Routes show up sooner: a quick route appears first and the arrow follows it while the map looks for a faster one, which takes over only when it's clearly faster.
+- Map Layers: "Quest turn-ins (?)" shows or hides our "?" marks, with Questie installed or not (off by default with Questie).
 
 ### Added
 
 - Data volunteers found 76 more enemies for the search, 1 dungeon way in and 21 other-faction NPCs where routes now keep off.
 - Search knows 4 more NPCs, 221 more spots of known NPCs and 21 more places found by data volunteers.
-- Map Layers: "Quest turn-ins (?)" shows or hides our "?" marks, with Questie installed or not (off by default with Questie).
-- Routes show up sooner: a quick route appears first and the arrow follows it while the map says it's looking for a faster one, which takes over only when it's clearly faster.
 
 ### Fixed
 
 - Blackrock Mountain: walking up from Blackrock Depths through Forgewright's Tomb, the route keeps your floor instead of staying on the Molten Span below and turning you back.
 - Blackrock Mountain: stepping from the Molten Span straight onto Forgewright's Tomb's ramp, the route now follows you up it too.
 - Ironforge: walking back up from the way down to the Hall of Thanes, the route follows the winding path instead of a shortcut straight up through the rock.
-- The quest turn-in "?" on the map is sharp at every icon size instead of blurry.
+- The quest turn-in "?" on the map is sharp at every icon size instead of blurry (log out and back in after updating to see it).
 
 ## 1.4.14
 

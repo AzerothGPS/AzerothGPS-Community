@@ -2715,10 +2715,9 @@ L["Each step of your %s guide gets a route as soon as you reach it."] = "Chaque 
 L["Nothing routes on its own. Click %s in the map menu to route your guide's steps, and again to stop."] = "Rien n'est guidé tout seul. Cliquez sur %s dans le menu de la carte pour guider les étapes de votre guide, et à nouveau pour arrêter."
 L["Each step of your %s guide gets a route as soon as you reach it. The other guides are turned off."] = "Chaque étape de votre guide %s reçoit un itinéraire dès que vous l'atteignez. Les autres guides sont désactivés."
 L["Nothing routes on its own. Click a guide's button in the map menu (like RestedXP Route) to route its steps, and again to stop."] = "Rien n'est guidé tout seul. Cliquez sur le bouton d'un guide dans le menu de la carte (comme Itinéraire RestedXP) pour guider ses étapes, et à nouveau pour arrêter."
-L["- Smoother play: fewer hitches from the map's enemy areas, the first NPC window in a capital and the first vendor search."] = "- Jeu plus fluide : moins de saccades dues aux zones ennemies de la carte, à la première fenêtre de PNJ dans une capitale et à la première recherche de marchand."
-L["- With more than one game account, the Collector's upload reminder goes by each account's own uploads."] = "- Avec plusieurs comptes de jeu, le rappel d'envoi du Collecteur suit les envois de chaque compte."
-L["- Boat timers to Riverglades, Stormwind Harbor and Zephras Isle are closer to the real times."] = "- Les minuteurs des bateaux vers Riverglades, le port de Hurlevent et Zephras Isle sont plus proches des horaires réels."
-L["- A patrolling elite like Ghostmaw is one area to avoid instead of a string of circles."] = "- Un élite qui patrouille, comme Ghostmaw, est une seule zone à éviter au lieu d'une chaîne de cercles."
+L["- Routes show up sooner: a quick route comes first, and the map says when it's looking for a faster one."] = "- Les itinéraires s'affichent plus tôt : un itinéraire rapide d'abord, et la carte indique quand elle en cherche un plus rapide."
+L["- Map Layers: Quest turn-ins (?) shows or hides the turn-in marks, now sharp at every icon size."] = "- Calques de la carte : Rendus de quête (?) affiche ou masque les marques de rendu, désormais nettes à toute taille d'icône."
+L["- Routes keep your floor in Blackrock Mountain and take the winding path back up in Ironforge, not through the rock."] = "- Les itinéraires gardent votre étage au Mont Rochenoire et remontent à Forgefer par le chemin sinueux, pas à travers la roche."
 -- 1.4.12: Options > Performance's presets and knobs
 L["%g a second"] = "%g par seconde"
 L["%g ms"] = "%g ms"

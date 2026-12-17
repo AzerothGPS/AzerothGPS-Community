@@ -631,13 +631,12 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.14"
+O.WHATS_NEW_VERSION = "1.4.15"
 O.WHATS_NEW = {
-  -- (1.4.14: a fixes release, the smoothness first; no What's New popup again; text only)
-  L["- Smoother play: fewer hitches from the map's enemy areas, the first NPC window in a capital and the first vendor search."],
-  L["- With more than one game account, the Collector's upload reminder goes by each account's own uploads."],
-  L["- Boat timers to Riverglades, Stormwind Harbor and Zephras Isle are closer to the real times."],
-  L["- A patrolling elite like Ghostmaw is one area to avoid instead of a string of circles."],
+  -- (1.4.15: the quick route first; no What's New popup again; text only)
+  L["- Routes show up sooner: a quick route comes first, and the map says when it's looking for a faster one."],
+  L["- Map Layers: Quest turn-ins (?) shows or hides the turn-in marks, now sharp at every icon size."],
+  L["- Routes keep your floor in Blackrock Mountain and take the winding path back up in Ironforge, not through the rock."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
