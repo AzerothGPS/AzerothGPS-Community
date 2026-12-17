@@ -3,7 +3,8 @@
 The AzerothGPS Collector app and the website's upload page both send an optional "credit" with each upload: a name the
 player typed "to thank on the website" (opt-in, editable, cleared on request). This brings the stored uploads down
 (`aws s3 sync --delete` of the private bucket's collect/ folder into its own cache, so an upload the player deleted
-drops out too) and writes the list the site shows: AzerothGPS-Website's content/credits.json, {"names": [...],
+drops out too; since `volunteers prune-bucket` takes imported uploads out of the bucket, run it with `--ledger`, its
+collect_ledger.json: then the sync keeps what the cache has and drops only the players' deletes) and writes the list the site shows: AzerothGPS-Website's content/credits.json, {"names": [...],
 "meta": {...}}. Only the chosen names go there: never an install id, a submission id, a date per name or anything else
 from an upload. The website escapes them for HTML when it builds the page (sitegen/build.py credits_section).
 
@@ -195,16 +196,24 @@ def write(out: Path, names: list[str]) -> None:
 
 
 def run(cache: str | None = None, site: str | None = None, do_sync: bool = True, dry_run: bool = False,
-        log=print) -> int:
+        ledger: str | None = None, log=print) -> int:
+    from . import collect_prune as CP
     from . import volunteer_dashboard as VD
     cache_p = Path(cache) if cache else cache_dir()
     site_p = Path(site) if site else SITE_DIR
     cache_p.mkdir(parents=True, exist_ok=True)
     if do_sync:
-        state = VD.sync(cache_p, log, delete=True)
+        # (since `volunteers prune-bucket`, 2026-12-17: the bucket loses uploads already imported, so with its ledger
+        # the sync keeps what it has and only the players' own deletes, the ledger's, drop out)
+        state = VD.sync(cache_p, log, delete=not ledger)
         if state != "ok":
             log("credits: not written (the uploads couldn't be brought down; --no-sync uses the cache as it is)")
             return 1
+    if ledger:
+        gone = CP.player_deleted_ids(Path(ledger))
+        for p in list(cache_p.rglob("*.json")):
+            if p.stem in gone:
+                p.unlink()
     if not site_p.is_dir():
         log(f"credits: the website checkout isn't at {site_p} (--site DIR)")
         return 2

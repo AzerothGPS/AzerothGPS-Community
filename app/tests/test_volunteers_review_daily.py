@@ -412,3 +412,15 @@ def test_two_librarians_in_one_room_are_two_places(world):
     stations = (world["addon"] / "Data" / "CraftStations.lua").read_text(encoding="utf-8")
     assert "Milton Sheaf (library books)" in stations and "Donyal Tovald" not in stations
     assert re.search(r"l,\d+,-9345\.8,385\.0,122\.0", stations)
+
+
+def test_a_finished_review_marks_what_it_read_for_prune_bucket(world):
+    # (collect_prune.py: only uploads a finished review read may leave the bucket; a dry run marks none)
+    from azerothgps import collect_prune as CP
+    ledger = world["cache"].parent / CP.LEDGER_FILE
+    world["go"](dry_run=True)
+    assert not ledger.exists()
+    world["go"]()
+    got = CP.Ledger(ledger).reviewed
+    assert sorted(got) == [f"collect/2026/12/01/s{n}.json" for n in (1, 2, 3)]
+    assert all(e["at"] == "2026-12-04" and len(e["md5"]) == 32 for e in got.values())

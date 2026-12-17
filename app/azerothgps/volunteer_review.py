@@ -954,6 +954,9 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
 
     if not dry_run:
         state.save()
+        # (each upload this run read, for `volunteers prune-bucket`: only a finished review's go out of the bucket)
+        from .collect_prune import mark_reviewed
+        mark_reviewed(cache, state_dir, today)
 
     res = {"today": today, "dry_run": dry_run, "submissions": len(subs), "records": len(items), "s3": s3,
            "need": need, "finds": finds, "flips": flip_rows, "known": len(known_groups),

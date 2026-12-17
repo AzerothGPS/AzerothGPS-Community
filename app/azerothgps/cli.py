@@ -818,12 +818,21 @@ def cmd_icon_names(args) -> int:
 def cmd_credits(args) -> int:
     # (the website's thank-you list from the volunteers' opt-in credit names: credits.py; a release step)
     from . import credits
-    return credits.run(args.cache, args.site, do_sync=not args.no_sync, dry_run=args.dry_run)
+    return credits.run(args.cache, args.site, do_sync=not args.no_sync, dry_run=args.dry_run, ledger=args.ledger)
 
 
 def cmd_volunteers(args) -> int:
     # (1.4.6, items 187/194: the volunteers' submissions into accepted and pending NPC places; volunteers.py)
     from . import volunteers
+    if args.what == "prune-bucket":
+        # (Kooki3z 2026-12-17: the bucket cleaned of uploads already imported; collect_prune.py. A dry run unless
+        # --delete)
+        if not args.cache:
+            print("prune-bucket needs --cache DIR (the review's)")
+            return 2
+        from . import collect_prune
+        return collect_prune.run(args.cache, args.state, args.archive, delete=args.delete,
+                                 min_age_days=args.min_age_days)
     if args.what in ("dashboard", "review"):
         if not args.cache or (args.what == "dashboard" and not args.out):
             print(f"{args.what} needs --cache DIR" + (" and --out DIR" if args.what == "dashboard" else ""))
@@ -2394,7 +2403,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.set_defaults(fn=cmd_craft_stations)
     sp = sub.add_parser("volunteers", help="the data volunteers' submissions into accepted (MIN_REPORTERS+ reporters) and "
                                           "pending places, and possible floor issues (1.4.6; volunteers.py)")
-    sp.add_argument("what", choices=["import", "reports", "dashboard", "review"])
+    sp.add_argument("what", choices=["import", "reports", "dashboard", "review", "prune-bucket"])
     sp.add_argument("files", nargs="*", help="import, reports: submissions (the website's stored objects or Scout "
                                              "exports)")
     sp.add_argument("--out", help="import: the report (JSON); dashboard: the folder for its JSON files; review: the "
@@ -2408,19 +2417,27 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--me-install", action="append", default=[],
                     help="dashboard, review: another install id of yours (the Collector's own is read on its own)")
     sp.add_argument("--me-tag", action="append", default=[], help="dashboard, review: your addon reporter tag")
-    sp.add_argument("--state", help="review: the folder for review_state.json and the filed reports (default: the "
-                                    "cache's parent)")
+    sp.add_argument("--state", help="review, prune-bucket: the folder for review_state.json, the filed reports and "
+                                    "collect_ledger.json (default: the cache's parent)")
     sp.add_argument("--approve", nargs="+", default=[], metavar="KEY", help="review: ship these held finds")
     sp.add_argument("--reject", nargs="+", default=[], metavar="KEY", help="review: keep these finds out for good")
     sp.add_argument("--dry-run", action="store_true", help="review: write only the summary (no Data/, state, "
                                                            "CHANGELOG or issues)")
     sp.add_argument("--no-file", action="store_true", help="review: list new problem reports, don't file them")
+    sp.add_argument("--archive", metavar="DIR", help="prune-bucket: the backed-up folder for the dated zips of the "
+                                                     "uploads before they leave the bucket (without it nothing goes)")
+    sp.add_argument("--delete", action="store_true", help="prune-bucket: delete (default: a dry run that archives "
+                                                          "and lists)")
+    sp.add_argument("--min-age-days", type=int, default=7, help="prune-bucket: an upload stays this long (default 7: "
+                                                                "a player can still delete it by its id)")
     sp.set_defaults(fn=cmd_volunteers)
     sp = sub.add_parser("credits", help="the website's thank-you list: the volunteers' opt-in credit names, filtered, "
                                        "into AzerothGPS-Website's content/credits.json (a release step)")
     sp.add_argument("--cache", help="the local copy of the bucket's uploads (default %%LOCALAPPDATA%%\\AGPS\\collect-credits)")
     sp.add_argument("--site", help="the AzerothGPS-Website checkout (default: next to this repo)")
     sp.add_argument("--no-sync", action="store_true", help="use the cache as it is (no aws s3 sync)")
+    sp.add_argument("--ledger", help="`volunteers prune-bucket`'s collect_ledger.json (beside review_state.json): the "
+                                     "sync keeps the uploads pruned from the bucket and drops the ones players deleted")
     sp.add_argument("--dry-run", action="store_true", help="print the counts and names, write nothing")
     sp.set_defaults(fn=cmd_credits)
     sp = sub.add_parser("fine-patch", help="fine 2 yd walk-grid patches where the world grid's cells fail (1.4.3; "
