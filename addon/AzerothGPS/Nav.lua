@@ -4964,6 +4964,7 @@ N.TRACK_LEFT_YD = 16 -- (asked 2026-11-15: in a capital, no road of the floor fo
 -- nearer at about the height and the floor followed went up onto it: "Take the stairs down, 10 yd down" at the foot,
 -- 2026-11-15, "this is a constant issue")
 N.TRACK_JOINED_YD = 12
+N.TRACK_RAMP_SLOPE = 0.7 -- (yards up a yard walked a ramp stood on may climb past TRACK_STEP in halls under the ground)
 local track -- { level, z, at, look, x, y }
 local raisedTrack -- (N.TrackRaisedZ's: { level, z, at, edge })
 local trackLook = { at = -math.huge } -- (a building's or a city level's: when last looked for, no floor found)
@@ -5874,6 +5875,26 @@ function N.TrackCityZ(level, px, py)
           z, flat, edge = h.z, h.flat, h.edge
           break
         end
+      end
+    end
+    -- (in halls under the ground: up or down a ramp stood on (TRACK_ON_YD), no road of the floor followed stood on, the
+    -- ramp's height up to a ramp's climb for the way walked since the last look (TRACK_RAMP_SLOPE, at most TRACK_STEP
+    -- past TRACK_STEP). 1.4.15: walked up from the door of Blackrock Depths, Forgewright's Tomb's coil leaves the Molten
+    -- Span (181) at about 0.6 yd up a yard, on a road not joined to the span's; between two looks the walk was 4.1 yd
+    -- up it, past TRACK_STEP, the span's road still near, and the span's 181 was kept the whole way up to the ring
+    -- (264): every route worked out again started down on the span)
+    if not z and not indoor and not l and N.InHallsUnderGround(level, px, py) then
+      local on, held = nil, false
+      for _, h in ipairs(hs) do
+        if h.d <= N.TRACK_ON_YD then
+          if not on or h.d < on.d then on = h end
+          if math.abs(h.z - track.z) <= N.TRACK_SAME_Z then held = true end
+        end
+      end
+      local moved = math.sqrt((px - track.x) ^ 2 + (py - track.y) ^ 2)
+      if on and not held
+          and math.abs(on.z - track.z) <= N.TRACK_STEP + math.min(N.TRACK_STEP, moved * N.TRACK_RAMP_SLOPE) then
+        z, flat, edge = on.z, on.flat, on.edge
       end
     end
     for _, h in ipairs(z and {} or hs) do
