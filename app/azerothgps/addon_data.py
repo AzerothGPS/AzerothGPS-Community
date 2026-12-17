@@ -239,9 +239,26 @@ DOCK_SPOTS = {  # the row's name -> (x, y, z)
     "Auberdine, Darkshore": (6587.5, 769.5, 6.0),
     "Old Dalaran Ruins, Alterac Mountains": (537.0, 421.0, 80.6),
 }
+# WoW Forever's own boat to Riverglades (1.4.14, Kooki3z: "The boat to powderfuse port timer is way off"): not in the
+# dump, so its cycle was its path's length alone at TRANSPORT_SPEED and the stops (225.0 s). Departures other players shared on
+# the live realm, 2026-12-16: from Steamwheedle Port at 1797471474 and 1797473386, 7 cycles apart (1912 s), and one
+# 132 cycles before the second (36043 s): 273.1 s.
 MEASURED_CYCLES = {  # "dock 1 | dock 2" (the row's names) -> seconds
     "Grom'gol Base Camp, Stranglethorn Vale | Brill, Tirisfal Glades": 336.3,
+    "Steamwheedle Port, Tanaris | Eastwind Shore, Riverglades": 273.1,
 }
+# A ship neither in the dump nor timed in game: its cycle from its path (path_cycle). Its length at TRANSPORT_SPEED and
+# the stops alone left out the ship speeding up from each dock and slowing to the next: on the six two-dock timetables
+# the dump has, that sum was 36-49 s short of every one (Riverglades' boat 48 s, the timer half a cycle off within
+# minutes). TRANSPORT_START_STOP is each ride's extra over its length at speed, fitted to those six (17-22 s each, with
+# the stops' DOCK_SECONDS): their cycles come within 8 s, Riverglades' within 4.
+TRANSPORT_START_STOP = 19.6
+
+
+def path_cycle(dist: float, back: float) -> float:
+    """A two-dock ship's cycle (s) from its path: the rides there (`dist` yd) and back (`back` yd), each at
+    TRANSPORT_SPEED plus TRANSPORT_START_STOP, and the stops at both docks (DOCK_SECONDS)."""
+    return (dist + back) / TRANSPORT_SPEED + 2 * TRANSPORT_START_STOP + 2 * DOCK_SECONDS
 # Who may take a ride, where the other faction's guards by its docks can't tell (Nav.TransportUsable: "A", "H" or "both";
 # none: by the guards). WoW Forever's own zeppelins to Zephras Isle were open to both until it was known in game (the
 # user, 2026-10-08, "Not sure"). Camp Gev'rek's is the Horde's: an Alliance player sent on it to reach Stonetalon Peak
@@ -359,13 +376,17 @@ def transports_lua(cd: ClientData) -> str:
             x1, y1, dz1 = DOCK_SPOTS[name1]
         if name2 in DOCK_SPOTS:
             x2, y2, dz2 = DOCK_SPOTS[name2]
-        if pid in periods:  # (the live server's: at the dock DOCK_SECONDS, the cycle the dump's unless timed in game)
-            wait1 = wait2 = DOCK_SECONDS
-            cycle = MEASURED_CYCLES.get(f"{name1} | {name2}", periods[pid])
-        else:
-            cycle = (dist + back) / TRANSPORT_SPEED + wait1 + wait2
+        # (at the dock DOCK_SECONDS, as timed on the live server; the cycle timed in game, else the dump's, else its
+        # path's: path_cycle. `server`: a timetable timed on the server, the first two)
+        measured = MEASURED_CYCLES.get(f"{name1} | {name2}")
+        timed = measured is not None or pid in periods
+        wait1 = wait2 = DOCK_SECONDS
+        cycle = round(measured if measured is not None else periods[pid] if pid in periods else path_cycle(dist, back), 1)
         moving = max(cycle - wait1 - wait2, 1.0)
-        ride1, ride2 = moving * dist / max(dist + back, 1.0), moving * back / max(dist + back, 1.0)
+        # (the rides as written, to 0.1 s, add up to the cycle with the waits: the timer's cycle from two rides seen,
+        # T.Cycle, is theirs and the waits)
+        ride1 = round(moving * dist / max(dist + back, 1.0), 1)
+        ride2 = round(moving - ride1, 1)
         key = tuple(sorted([(a["ContinentID"], round(a["Loc"][0]), round(a["Loc"][1])),
                             (b["ContinentID"], round(b["Loc"][0]), round(b["Loc"][1]))]))
         if key in seen:
@@ -375,11 +396,11 @@ def transports_lua(cd: ClientData) -> str:
         # the planner's time: the ride (the server's timetable when known: the path's length at TRANSPORT_SPEED
         # made Brill to Grom'gol's 16k-yard path 666 s against its 106.5 s ride, and routes took two
         # zeppelins by way of Durotar instead, 2026-10-02) plus an average wait
-        secs = ((ride1 + ride2) / 2 if pid in periods else dist / TRANSPORT_SPEED) + TRANSPORT_WAIT
+        secs = ((ride1 + ride2) / 2 if timed else dist / TRANSPORT_SPEED) + TRANSPORT_WAIT
         rows.append(f'  {{ {c1}, {x1:.1f}, {y1:.1f}, {c2}, {x2:.1f}, {y2:.1f}, {secs:.0f}, "{kind}", '
                     f'{_lua_str(name1)}, {_lua_str(name2)}, '
                     f'cycle = {cycle:.1f}, ride1 = {ride1:.1f}, ride2 = {ride2:.1f}, wait1 = {wait1}, wait2 = {wait2}'
-                    f'{", server = true" if pid in periods else ""}'
+                    f'{", server = true" if timed else ""}'
                     f'{f", z1 = {dz1:.1f}" if dz1 is not None else ""}{f", z2 = {dz2:.1f}" if dz2 is not None else ""}'
                     f'{_faction_field(name1, name2)}{place_ids(1, name1)}{place_ids(2, name2)} }},')
     # The Deeprun Tram: its own map (369), in by an area trigger at each end (Stormwind, Ironforge), with the triggers'
