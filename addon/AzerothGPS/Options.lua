@@ -628,14 +628,13 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.13.1"
+O.WHATS_NEW_VERSION = "1.4.14"
 O.WHATS_NEW = {
-  -- (1.4.13: raid maps first; no What's New popup again; text only)
-  L["- Raid maps: seven classic raids show the game's own map inside, floor by floor."],
-  L["- With Colorized Quest Areas installed, it draws the quest areas in its own colors, and quest areas are filled more clearly."],
-  L["- Inside a dungeon or raid, right-click the map to see the zone outside with its entrance."],
-  L["- Routes take the Transpolyporter, the Gnomish Transporter trinket and the Orb of Command into Blackwing Lair when you have them."],
-  L["- Searching food, drink or water finds every innkeeper and vendor selling them, nearest first."],
+  -- (1.4.14: a fixes release, the smoothness first; no What's New popup again; text only)
+  L["- Smoother play: fewer hitches from the map's enemy areas, the first NPC window in a capital and the first vendor search."],
+  L["- With more than one game account, the Collector's upload reminder goes by each account's own uploads."],
+  L["- Boat timers to Riverglades, Stormwind Harbor and Zephras Isle are closer to the real times."],
+  L["- A patrolling elite like Ghostmaw is one area to avoid instead of a string of circles."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end

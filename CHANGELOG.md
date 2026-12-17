@@ -2,16 +2,20 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.14 (in progress)
+## 1.4.14
+
+### Added
+
+- Data volunteers found one more dungeon way in.
 
 ### Fixed
 
-- On a first install, the map's tips wait until the setup is done or skipped.
 - Smoother map: the enemy and elite areas make far less work for the game's memory cleanup each frame.
-- Fixed a stutter the first time you talk to an NPC in a capital each session.
+- No stutter the first time you talk to an NPC in a capital each session.
 - No hitch the first time the map's search looks through what vendors sell.
-- With the Collector app and more than one game account, each account's upload reminder goes by its own account's uploads.
-- The boat timer from Steamwheedle Port to Riverglades (Powderfuse Port) is no longer way off, and the Stormwind Harbor and Zephras Isle timers are closer too.
+- On a first install, the map's tips wait until the setup is done or skipped.
+- With the Collector app and more than one game account, each account's upload reminder goes by its own uploads.
+- The boat timer from Steamwheedle Port to Riverglades is no longer way off, and the Stormwind Harbor and Zephras Isle timers are closer too.
 - An elite seen in many places along its patrol, like Ghostmaw in Riverglades, is now one area to avoid instead of a string of circles.
 
 ## 1.4.13.1
