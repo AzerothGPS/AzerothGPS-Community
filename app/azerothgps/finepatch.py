@@ -216,6 +216,11 @@ WALLED_HELD = [
     # (item 195: still held, more)
     # (item 195: still held)
     # (batch 9)
+    # (1.4.15, Kooki3z 2026-12-17, "consider the same fix for blackrock mountain" as Booty Bay's: baked again over
+    # -7750, -1350 to -7100, -750 as cluster 1067 (48,907 surfaces, 136 KB, 1,966 drops) and held again: the BRD tests
+    # failed with it (9 of them: routes over the mountain's top at 380-850, no route from the Burning Steppes way in or the
+    # Orb of Command, Blackrock Depths' door to Molten Core 401 -> 1029 yd), and the floor followed up the tomb's coil, the
+    # bug walked, isn't the patch's: Nav.TRACK_RAMP_SLOPE)
     (0, "Blackrock Mountain", -7750.0, -1250.0, -7100.0, -750.0),
     (1, "Wailing Caverns mouth", -900.0, -2320.0, -600.0, -2000.0),
     (1, "Woodpaw Den", -4950.0, 720.0, -4720.0, 960.0),
