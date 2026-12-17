@@ -11,6 +11,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - No hitch the first time the map's search looks through what vendors sell.
 - With the Collector app and more than one game account, each account's upload reminder goes by its own account's uploads.
 - The boat timer from Steamwheedle Port to Riverglades (Powderfuse Port) is no longer way off, and the Stormwind Harbor and Zephras Isle timers are closer too.
+- An elite seen in many places along its patrol, like Ghostmaw in Riverglades, is now one area to avoid instead of a string of circles.
 
 ## 1.4.13.1
 
