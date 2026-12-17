@@ -4,6 +4,11 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.15 (in progress)
 
+### Added
+
+- Data volunteers found 76 more enemies for the search, 1 dungeon way in and 21 other-faction NPCs where routes now keep off.
+- Search knows 4 more NPCs, 221 more spots of known NPCs and 21 more places found by data volunteers.
+
 ### Fixed
 
 - Blackrock Mountain: walking up from Blackrock Depths through Forgewright's Tomb, the route keeps your floor instead of staying on the Molten Span below and turning you back.
