@@ -114,14 +114,14 @@ def test_the_shipped_elites_have_the_gathered_ones():
               if M.GATHERED_WEIGHT.get(m["rank"]) == M.ELITE_MIN and m["lo"] and k not in M.GATHERED_HELD]
     assert elites, "no gathered elites to check"
     areas = _areas()
+    reach = M.GATHERED_SAME_YD + 1
     for m in elites:
-        for lv, x, y, _ in m["spawns"]:
-            if lv not in M.GATHERED_LEVELS:
-                continue
-            # (in an area: its own, or the dump's of its name within GATHERED_SAME_YD)
-            reach = M.GATHERED_SAME_YD + 1
-            assert any((cx - x) ** 2 + (cy - y) ** 2 <= (r + reach) ** 2
-                       for a in areas.get(lv, ()) for cx, cy, r in a[3]), (m["name"], lv, x, y)
+        seen = [(lv, x, y) for lv, x, y, _ in m["spawns"] if lv in M.GATHERED_LEVELS]
+        # (each elite, its sightings chained (1.4.14: one spot each, test_elite_one_spot_1414), in an area: its own
+        # spot's, or the dump's of its name within GATHERED_SAME_YD of one of them)
+        for g in M.same_elite(seen):
+            assert any((cx - x) ** 2 + (cy - y) ** 2 <= (r + reach) ** 2 for lv, x, y in g
+                       for a in areas.get(g[0][0], ()) for cx, cy, r in a[3]), (m["name"], g[0])
 
 
 # ---- the ship rule: only what the review ships becomes an area ------------------------------------------------------

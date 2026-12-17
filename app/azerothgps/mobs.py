@@ -35,8 +35,14 @@ spawn, unless the dump has an elite of that name within GATHERED_SAME_YD there (
 areas where the dump has none (WoW Forever's own spawns) and widen the levels and circles of an area they join. A camp
 stands for the mobs players saw there, not one spawn: an elite's or a world boss's counts ELITE_MIN (an area by
 itself), a rare elite's one (GATHERED_WEIGHT). Its side is the dump's mob of that name's, else both (uploads carry no
-faction). Their plain enemies are camps already (volunteer_homes.write_mobs: one more camp on the line of their name
-where the dump has none within CAMP_YD; gathered_camps counts them).
+faction). One elite, one spot (1.4.14, Kooki3z 2026-12-16: "if sightings are the same elite name then just pick 1
+spot to avoid"; Ghostmaw's 15 sightings south of Rog'mar were 15 circles): a gathered elite's sightings of one name on
+one level chained within GATHERED_ONE_YD of each other are one patrolling elite, kept as the one sighting nearest their
+middle (where it was really seen); farther apart, or on another level, they stay their own. A chain with a sighting
+within GATHERED_SAME_YD of the dump's elite of that name is that elite: nothing more where the dump's spawn is in an
+area already, else its one spot is the dump's spawn (a lone dump spawn is no area; the sightings make it one). Their
+plain enemies are camps already (volunteer_homes.write_mobs: one more camp on the line of their name where the dump has
+none within CAMP_YD; gathered_camps counts them).
 
 `agps mobs` reports; `--write` writes Data/Mobs.lua and Data/Elites.lua. Run it again when the dump changes.
 """
@@ -70,6 +76,7 @@ ELITE_CELL_YD = 10.0  # elites' circles in one cell this size: one circle
 AREA_GAP_YD = 40.0  # circles whose edges are this near each other: one area
 ELITE_MIN = 3  # spawns an area needs
 GATHERED_SAME_YD = ELITE_YD + ELITE_WANDER_YD  # (a gathered elite this near the dump's of its name: that one)
+GATHERED_ONE_YD = 500.0  # (a gathered elite's sightings of one name this near each other, chained: one elite, one spot)
 GATHERED_WEIGHT = {1: ELITE_MIN, 2: 1, 3: ELITE_MIN}  # (a gathered camp's spawns, by rank: see the top)
 GATHERED_LEVELS = (0, 1, ISLE)  # (the levels elite areas are on: the continents' outdoors and Zephras Isle)
 # Gathered elites held out of the areas (by id: overrides/volunteer_homes.json's key), and why. The Theramore Elites'
@@ -405,6 +412,7 @@ def gathered_elites(homes: dict, elites: list, mobs: dict | None = None) -> tupl
     for e in elites:
         if len(e) > 7 and not (len(e) > 8 and e[8]):
             dump[(e[7].lower(), e[0])].append((e[1], e[2]))
+    in_area = _dump_in_areas(elites)
     out: list = []
     report: dict[str, int] = defaultdict(int)
     for key, m in sorted(homes.get("mobs", {}).items(), key=lambda kv: int(kv[0])):
@@ -416,18 +424,73 @@ def gathered_elites(homes: dict, elites: list, mobs: dict | None = None) -> tupl
             continue
         lo, hi, name = int(m.get("lo") or 0), int(m.get("hi") or 0), m["name"]
         side = m.get("side") or (mobs or {}).get(name, {}).get("side") or "B"
+        seen = []
         for lv, x, y, *_ in m.get("spawns", []):
             lv = int(lv)
             if lo <= 0 or hi < lo:
                 report["no level seen"] += 1
             elif lv not in GATHERED_LEVELS:
                 report["not outdoors on the continents or Zephras Isle"] += 1
-            elif any(math.hypot(px - x, py - y) <= GATHERED_SAME_YD for px, py in dump.get((name.lower(), lv), ())):
-                report["the dump's own"] += 1
             else:
-                out.append((lv, float(x), float(y), lo, hi, side, 0.0, name, GATHERED_WEIGHT[rank]))
+                seen.append((lv, float(x), float(y)))
+        for g in same_elite(seen):
+            lv = g[0][0]
+            at = [(px, py) for px, py in dump.get((name.lower(), lv), ())
+                  if any(math.hypot(px - x, py - y) <= GATHERED_SAME_YD for _, x, y in g)]
+            if any((lv, px, py) in in_area for px, py in at):
+                report["the dump's own"] += len(g)  # (its one spot: the dump's area)
+                continue
+            if at:  # (the dump's spawn of it, too few for an area by itself: its one spot, made one by the sightings)
+                mx, my = sum(p[1] for p in g) / len(g), sum(p[2] for p in g) / len(g)
+                x, y = min(at, key=lambda p: math.hypot(p[0] - mx, p[1] - my))
+                report["at the dump's spawn"] += 1
+            else:
+                lv, x, y = one_spot(g)
                 report["added"] += 1
+            out.append((lv, x, y, lo, hi, side, 0.0, name, GATHERED_WEIGHT[rank]))
+            if len(g) > 1:
+                report["the same elite's other sightings"] += len(g) - 1
     return out, dict(report)
+
+
+def _dump_in_areas(elites: list) -> set:
+    """{(level, x, y)} of the dump's elite spawns in `elites` that are in an area of the dump's own (elite_areas'
+    clusters of ELITE_MIN spawns or more)."""
+    groups: dict = defaultdict(list)
+    for e in elites:
+        if not (len(e) > 8 and e[8]):
+            groups[(e[0], e[5])].append((e[1], e[2], ELITE_YD + min(max(e[6], 0.0), ELITE_WANDER_YD)))
+    return {(cont, m[0], m[1]) for (cont, _), pts in groups.items() for ms in _clusters(pts) if len(ms) >= ELITE_MIN
+            for m in ms}
+
+
+def same_elite(seen: list, yd: float = GATHERED_ONE_YD) -> list[list]:
+    """One gathered elite's sightings `seen` [(level, x, y)] as the elites they are: on one level, chained within `yd`
+    of each other (a patrol's sightings strung along its path), in the order of their first sighting."""
+    n = len(seen)
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(n):
+        for j in range(i):
+            if seen[i][0] == seen[j][0] and math.hypot(seen[i][1] - seen[j][1], seen[i][2] - seen[j][2]) <= yd:
+                parent[find(i)] = find(j)
+    groups: dict = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(seen[i])
+    return list(groups.values())
+
+
+def one_spot(g: list) -> tuple:
+    """The one spot of one elite's sightings `g` [(level, x, y)]: the sighting nearest their middle (a place it was
+    seen, never a point between two: in a wall or the river); the first such on a tie."""
+    mx, my = sum(p[1] for p in g) / len(g), sum(p[2] for p in g) / len(g)
+    return min(g, key=lambda p: math.hypot(p[1] - mx, p[2] - my))
 
 
 def gathered_counts(areas: dict) -> tuple[int, int]:
