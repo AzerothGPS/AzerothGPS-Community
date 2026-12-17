@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.15 (in progress)
 
+### Fixed
+
+- Ironforge: walking back up from the way down to the Hall of Thanes, the route follows the winding path instead of a shortcut straight up through the rock.
+
 ## 1.4.14
 
 ### Added

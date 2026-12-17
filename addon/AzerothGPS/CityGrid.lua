@@ -169,6 +169,7 @@ function CG.City(name, breathe)
     end
   end
   c.xmax, c.ymax = c.x0 + c.w * c.cell, c.y0 + c.h * c.cell
+  CG.FixLinkEnds(c)
   c.nBaked = #c.links
   -- (read by another meanwhile, while this one paused: that one kept)
   local had = CG.cities[name]
@@ -352,6 +353,39 @@ local function Link(c, s, d)
   return v % 8
 end
 CG.Link = Link
+
+-- The cell of a road link's end surface (L.b): the cell its last point is in, or one round it (WorldGrid's
+-- LinkEndCell, 1.4.15). A link's last point can lie in the next cell over from its surface's: the search then read the
+-- surface as that cell's and took its neighbors by the wrong cell's links, steps to unrelated floors. Ironforge's way
+-- down to the Hall of Thanes: from a turn of the walk at 471.5 the next step was the turn 20 yd over it, 4 yd across,
+-- and every route back up from the way down went straight up through the rock there. nil: not found.
+function CG.LinkEndCell(c, s, x, y)
+  local i0, j0 = floor((x - c.x0) / c.cell), floor((y - c.y0) / c.cell)
+  for r = 0, 2 do
+    for di = -r, r do
+      for dj = -r, r do
+        if max(abs(di), abs(dj)) == r then
+          local i, j = i0 + di, j0 + dj
+          if i >= 0 and j >= 0 and i < c.w and j < c.h then
+            local ci = i * c.h + j
+            local n = Count(c, ci)
+            if n > 0 then
+              local f = First(c, ci)
+              if s >= f and s < f + n then return ci end
+            end
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+function CG.FixLinkEnds(c)
+  for _, L in ipairs(c.links) do
+    local p = L.pts and L.pts[#L.pts]
+    if p then L.bci = CG.LinkEndCell(c, L.b, p[1], p[2]) end
+  end
+end
 
 -- The surfaces at (x, y) (its cell's; none there: the nearest cell's within NEAR_CELLS that has some), each
 -- { s, ci, z, x, y } (the surface's point), nearest the spot's height first when `z` is given.
