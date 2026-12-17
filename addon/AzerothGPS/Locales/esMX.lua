@@ -2715,10 +2715,9 @@ L["Each step of your %s guide gets a route as soon as you reach it."] = "Cada pa
 L["Nothing routes on its own. Click %s in the map menu to route your guide's steps, and again to stop."] = "Nada se guía por sí solo. Haz clic en %s en el menú del mapa para guiar los pasos de tu guía, y otra vez para parar."
 L["Each step of your %s guide gets a route as soon as you reach it. The other guides are turned off."] = "Cada paso de tu guía de %s tiene una ruta en cuanto llegas a él. Las demás guías se desactivan."
 L["Nothing routes on its own. Click a guide's button in the map menu (like RestedXP Route) to route its steps, and again to stop."] = "Nada se guía por sí solo. Haz clic en el botón de una guía en el menú del mapa (como Ruta de RestedXP) para guiar sus pasos, y otra vez para parar."
-L["- Smoother play: fewer hitches from the map's enemy areas, the first NPC window in a capital and the first vendor search."] = "- Juego más fluido: menos tirones por las áreas enemigas del mapa, la primera ventana de PNJ en una capital y la primera búsqueda de vendedores."
-L["- With more than one game account, the Collector's upload reminder goes by each account's own uploads."] = "- Con más de una cuenta de juego, el aviso de subida del Recolector se basa en las subidas de cada cuenta."
-L["- Boat timers to Riverglades, Stormwind Harbor and Zephras Isle are closer to the real times."] = "- Los temporizadores de barco a Riverglades, el Puerto de Ventormenta y Zephras Isle se acercan más a los horarios reales."
-L["- A patrolling elite like Ghostmaw is one area to avoid instead of a string of circles."] = "- Un élite que patrulla, como Ghostmaw, es una sola área que evitar en lugar de una cadena de círculos."
+L["- Routes show up sooner: a quick route comes first, and the map says when it's looking for a faster one."] = "- Las rutas aparecen antes: primero llega una ruta rápida y el mapa avisa mientras busca una más rápida."
+L["- Map Layers: Quest turn-ins (?) shows or hides the turn-in marks, now sharp at every icon size."] = "- Capas del mapa: Entregas de misiones (?) muestra u oculta las marcas de entrega, ahora nítidas en cualquier tamaño de ícono."
+L["- Routes keep your floor in Blackrock Mountain and take the winding path back up in Ironforge, not through the rock."] = "- Las rutas mantienen tu piso en la Montaña Roca Negra y en Forjaz suben por el camino sinuoso, no a través de la roca."
 -- 1.4.12: Options > Performance's presets and knobs
 L["%g a second"] = "%g por segundo"
 L["%g ms"] = "%g ms"

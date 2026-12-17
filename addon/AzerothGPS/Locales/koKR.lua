@@ -2715,10 +2715,9 @@ L["Each step of your %s guide gets a route as soon as you reach it."] = "%s 가�
 L["Nothing routes on its own. Click %s in the map menu to route your guide's steps, and again to stop."] = "자동으로 경로가 만들어지지 않습니다. 지도 메뉴에서 %s 버튼을 클릭하면 가이드 단계를 따라가고, 다시 클릭하면 멈춥니다."
 L["Each step of your %s guide gets a route as soon as you reach it. The other guides are turned off."] = "%s 가이드의 각 단계에 도달하면 바로 경로가 만들어집니다. 다른 가이드는 꺼집니다."
 L["Nothing routes on its own. Click a guide's button in the map menu (like RestedXP Route) to route its steps, and again to stop."] = "자동으로 경로가 만들어지지 않습니다. 지도 메뉴에서 가이드 버튼(예: RestedXP 경로)을 클릭하면 단계를 따라가고, 다시 클릭하면 멈춥니다."
-L["- Smoother play: fewer hitches from the map's enemy areas, the first NPC window in a capital and the first vendor search."] = "- 더 부드러운 플레이: 지도의 적 지역, 수도에서 처음 여는 NPC 창, 첫 상인 검색으로 인한 끊김이 줄었습니다."
-L["- With more than one game account, the Collector's upload reminder goes by each account's own uploads."] = "- 게임 계정이 여러 개일 때 수집가의 업로드 알림이 각 계정의 업로드를 따릅니다."
-L["- Boat timers to Riverglades, Stormwind Harbor and Zephras Isle are closer to the real times."] = "- Riverglades, 스톰윈드 항구, Zephras Isle로 가는 배 시간이 실제 시간에 더 가까워졌습니다."
-L["- A patrolling elite like Ghostmaw is one area to avoid instead of a string of circles."] = "- Ghostmaw처럼 순찰하는 정예는 원이 줄지어 있는 대신 피해야 할 지역 하나로 표시됩니다."
+L["- Routes show up sooner: a quick route comes first, and the map says when it's looking for a faster one."] = "- 경로가 더 빨리 나타납니다: 먼저 빠른 경로가 표시되고, 더 빠른 경로를 찾는 동안 지도에 알려 줍니다."
+L["- Map Layers: Quest turn-ins (?) shows or hides the turn-in marks, now sharp at every icon size."] = "- 지도 레이어: 퀘스트 완료 (?)로 완료 표시를 켜고 끌 수 있으며, 이제 모든 아이콘 크기에서 선명합니다."
+L["- Routes keep your floor in Blackrock Mountain and take the winding path back up in Ironforge, not through the rock."] = "- 검은바위 산에서는 경로가 층을 유지하고, 아이언포지에서는 바위를 뚫지 않고 구불구불한 길로 올라갑니다."
 -- 1.4.12: Options > Performance's presets and knobs
 L["%g a second"] = "초당 %g회"
 L["%g ms"] = "%g ms"

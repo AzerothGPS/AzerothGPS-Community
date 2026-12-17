@@ -1,5 +1,5 @@
 {
- "next": "1.4.14",
+ "next": "1.4.15",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -1160,5 +1160,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.13.1"
+ "release": "1.4.14"
 }

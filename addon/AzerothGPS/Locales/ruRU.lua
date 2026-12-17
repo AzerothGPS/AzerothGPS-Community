@@ -2715,10 +2715,9 @@ L["Each step of your %s guide gets a route as soon as you reach it."] = "Каж�
 L["Nothing routes on its own. Click %s in the map menu to route your guide's steps, and again to stop."] = "Ничего не прокладывается само. Нажмите %s в меню карты, чтобы вести по шагам гайда, и ещё раз, чтобы остановить."
 L["Each step of your %s guide gets a route as soon as you reach it. The other guides are turned off."] = "Каждый шаг гайда %s получает маршрут, как только вы до него доходите. Остальные гайды отключаются."
 L["Nothing routes on its own. Click a guide's button in the map menu (like RestedXP Route) to route its steps, and again to stop."] = "Ничего не прокладывается само. Нажмите кнопку гайда в меню карты (например, «Маршрут RestedXP»), чтобы вести по его шагам, и ещё раз, чтобы остановить."
-L["- Smoother play: fewer hitches from the map's enemy areas, the first NPC window in a capital and the first vendor search."] = "- Плавнее игра: меньше подтормаживаний от вражеских областей на карте, первого окна НИП в столице и первого поиска торговцев."
-L["- With more than one game account, the Collector's upload reminder goes by each account's own uploads."] = "- При нескольких игровых учетных записях напоминание Сборщика о загрузке учитывает загрузки каждой записи."
-L["- Boat timers to Riverglades, Stormwind Harbor and Zephras Isle are closer to the real times."] = "- Таймеры кораблей в Riverglades, гавань Штормграда и Zephras Isle ближе к настоящему времени."
-L["- A patrolling elite like Ghostmaw is one area to avoid instead of a string of circles."] = "- Патрулирующий элитный противник, как Ghostmaw, теперь одна область для обхода, а не цепочка кругов."
+L["- Routes show up sooner: a quick route comes first, and the map says when it's looking for a faster one."] = "- Маршруты появляются раньше: сначала быстрый маршрут, а карта сообщает, когда ищет более быстрый."
+L["- Map Layers: Quest turn-ins (?) shows or hides the turn-in marks, now sharp at every icon size."] = "- Слои карты: «Сдача заданий (?)» показывает или скрывает метки сдачи, теперь четкие при любом размере значков."
+L["- Routes keep your floor in Blackrock Mountain and take the winding path back up in Ironforge, not through the rock."] = "- Маршруты держат ваш этаж в Черной горе, а в Стальгорне идут вверх по извилистой тропе, а не сквозь скалу."
 -- 1.4.12: Options > Performance's presets and knobs
 L["%g a second"] = "%g в секунду"
 L["%g ms"] = "%g мс"
