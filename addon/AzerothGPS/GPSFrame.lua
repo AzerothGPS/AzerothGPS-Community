@@ -20504,10 +20504,19 @@ function G.VendorIndex()
   local now = GetTime and GetTime() or 0
   local fresh = not (c and c.missing and c.missing > 0 and (c.tries or 0) < G.ITEM_NAMES_TRIES and now - c.at >= G.ITEM_NAMES_AGAIN)
   if c and c.from == items and c.db == db and c.ver == Lay.sellsVersion and fresh then return c end
+  -- (made in the search's background job, 9 ms and 2.3 MB at once the first time: paused there by the frame's slice
+  -- (G.SearchBreathe, every G.SEARCH_BREATHE looks); asked in the frame meanwhile (Quick Find, the Shopping List), made
+  -- there whole as before, and the job's own kept only if nothing newer came while it paused, 1.4.14)
+  local ver, looks, Breathe = Lay.sellsVersion, 0, G.SearchBreathe or function() end
+  local function breathe()
+    looks = looks + 1
+    Breathe(looks)
+  end
   local stock, names, kinds = {}, {}, {}
   local missing = 0
   for npc, list in pairs(sells) do stock[npc] = list end
   for id, it in pairs(items) do
+    breathe()
     local shown = ns.ItemName(id, it.name)
     if shown ~= it.name then
       names[id] = { shown, it.name } -- (found by either, shown in the game's language)
@@ -20518,6 +20527,7 @@ function G.VendorIndex()
     kinds[id] = it.kind
   end
   for id, n in pairs(db or {}) do
+    breathe()
     if type(n) == "table" and type(n.sells) == "table" and next(n.sells) and not n.imported then
       local s = Lay.ShippedFor and Lay.ShippedFor(id, n)
       local list = {}
@@ -20536,6 +20546,7 @@ function G.VendorIndex()
   for key, list in pairs(stock) do
     local a, b, f, d = false, false, false, false
     for _, item in ipairs(list) do
+      breathe()
       sellers[item] = sellers[item] or {}
       local l = sellers[item]
       l[#l + 1] = key
@@ -20554,6 +20565,7 @@ function G.VendorIndex()
   end
   local list = {}
   for id, nm in pairs(names) do
+    breathe()
     if sellers[id] and nm[1] then
       local lowers, seen = {}, {}
       for _, x in ipairs(nm) do
@@ -20567,7 +20579,9 @@ function G.VendorIndex()
     if #a.name ~= #b.name then return #a.name < #b.name end
     return a.id < b.id
   end)
-  c = { from = items, db = db, ver = Lay.sellsVersion, stock = stock, ammo = ammo, food = food, items = list,
+  local had = G.vendorIndex
+  if had and had ~= c and had.from == items and had.db == db and had.ver == ver then return had end -- (made meanwhile)
+  c = { from = items, db = db, ver = ver, stock = stock, ammo = ammo, food = food, items = list,
     sellers = sellers,
     missing = missing, at = now, tries = c and c.from == items and (c.tries or 0) + 1 or 0 }
   G.vendorIndex = c

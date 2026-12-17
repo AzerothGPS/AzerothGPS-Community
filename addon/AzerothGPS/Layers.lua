@@ -3711,8 +3711,13 @@ function Lay.VendorItems()
   local packed = ns.VendorItemsPacked
   if Lay.vendorFrom == packed and Lay.vendorItems then return Lay.vendorItems, Lay.vendorSells end
   local items, sells, order, inItems = {}, {}, {}, true
+  -- (in the search's background job: paused by the frame's slice, as GPSFrame's G.VendorIndex, 1.4.14)
+  local G, looks = ns.GPS, 0
+  local Breathe = G and G.SearchBreathe or function() end
   if type(packed) == "string" then
     for line in packed:gmatch("[^\n]+") do
+      looks = looks + 1
+      Breathe(looks)
       if line == "#" then
         inItems = false
       elseif inItems then
@@ -3738,6 +3743,7 @@ function Lay.VendorItems()
       end
     end
   end
+  if Lay.vendorFrom == packed and Lay.vendorItems then return Lay.vendorItems, Lay.vendorSells end -- (made meanwhile)
   Lay.vendorFrom, Lay.vendorItems, Lay.vendorSells = packed, items, sells
   return items, sells
 end
