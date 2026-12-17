@@ -244,6 +244,7 @@ ns.DEFAULTS = {
     autoPauseRouting = false, -- routing paused when you're not following it (Nav.WatchFollowing; the low-end settings turn it on)
     autoPauseSeconds = 120, -- ... the time to the stop grown by this many seconds over its lowest
     stutterPause = true, -- routing cut back, then paused, when it makes the game stutter (Nav.RouteWork)
+    roughFirst = true, -- 1.4.15: a quick route shown and followed first, a faster one looked for behind it (WorldGrid's WG.RoughFirst)
     -- Options > Performance's preset and knobs (1.4.12, Options.lua's O.KNOBS): "smooth", "balanced" or "fast"; a knob
     -- false follows the preset (Balanced: the code's own value), a number is the player's own (the preset says Custom)
     perfPreset = "balanced",

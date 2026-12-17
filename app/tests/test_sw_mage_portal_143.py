@@ -60,7 +60,8 @@ def _frames(lua, ns, n, until=None, now=None):
 
 
 def _settled(ns):
-    return ns.Nav.route is not None and not ns.Nav.route.pending
+    # (and not a quick route still being bettered: rough first, 1.4.15, Nav.Improving)
+    return ns.Nav.route is not None and not ns.Nav.route.pending and not ns.Nav.Improving()
 
 
 def _trip(lua, ns, x, y):

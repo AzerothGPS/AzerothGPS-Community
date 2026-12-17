@@ -825,6 +825,9 @@ local function UpdateText(px, py, cont)
     local steps = N.Steps()
     line4:SetText(steps[2] and Format(L["Then: %s"], steps[2]) or "")
   end
+  -- (rough first, 1.4.15: "Looking for a faster route..." / "Found a faster route", gray, where no turn is said)
+  local better = (line4:GetText() or "") == "" and N.ImprovingText and N.ImprovingText()
+  if better then line4:SetText("|cff9d9d9d" .. better .. "|r") end
   -- the later stops, each with its distance and time from the stop before it
   return FillRows(LaterStops(r, speed), 1, line4, false, MoreStops)
 end

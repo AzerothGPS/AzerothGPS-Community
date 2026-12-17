@@ -1123,6 +1123,8 @@ function CG.Search(c, starts, goals, tx, ty, x)
   -- (no more than the player's walks cost a yard either (c.trackF): weighed at the streets' or the ground's, the search
   -- cut across past a walk's corner, its cheaper way never looked at; Ironforge's by the bank, a quarter of it off)
   if c.trackF then hw = min(hw, c.trackF) end
+  -- (rough first, 1.4.15: the heuristic weighed, a way found in a fraction of the nodes; CG.Walk's `rough`)
+  if x and x.roughHeur then hw = hw * x.roughHeur end
   for _, st in ipairs(starts) do
     if not g[st.s] or st.cost < g[st.s] then
       g[st.s], cellOf[st.s] = st.cost, st.ci
@@ -1138,7 +1140,7 @@ function CG.Search(c, starts, goals, tx, ty, x)
       closed[s] = true
       k = k + 1
       if Rt.Breathe then Rt.Breathe(k, CG.SLICE) end
-      if k > CG.MAX_NODES then break end
+      if k > (x and x.nodeCap or CG.MAX_NODES) then break end
       local extra = goals[s]
       if extra then
         -- (a goal settled: the best end, its own last stretch counted)
@@ -1676,6 +1678,28 @@ local function Splice(r, pre, post)
 end
 
 -- (`noSwim`: the leg's swimming avoided, a swim removed on the map with world routing on: Nav.AvoidLegSwim; item 183)
+-- Rough first (1.4.15; WorldGrid's WG.RoughSearch, the same for the open world): a capital's walk of ROUGH_MIN_YD or
+-- more searched first with the heuristic weighed HEUR_ROUGH, its way shown and followed at once, the full search queued
+-- `low` after it and swapped in only when clearly shorter (WG.RoughBeaten). Not a building's grid, a dungeon's level,
+-- the tests' all-at-once walks, nor with the option off (`roughFirst`).
+CG.HEUR_ROUGH = 3
+CG.ROUGH_MIN_YD = 150
+CG.ROUGH_NO_DROP_NODES = 6000
+-- Whether the full search's walk replaces the rough one: clearly shorter (WG.RoughBeaten), or the walkway's where the
+-- rough one hops down a level (Kooki3z 2026-11-23: in a city a drop only where there's no walkable way at all).
+function CG.RoughBeaten(rough, full, cont)
+  if not full then return false end
+  if full.noDrops and not rough.noDrops then return true end
+  return ns.WorldGrid.RoughBeaten(rough, full, cont)
+end
+function CG.RoughFirst(c, sx, sy, tx, ty)
+  local WG = ns.WorldGrid
+  if not (WG and WG.ROUGH_FIRST and WG.RoughUnsafe) or c.building or c.level or c.place then return false end
+  local st = ns.settings and ns.settings.gps
+  if st and st.roughFirst == false then return false end
+  -- (a walk to one of the trip's stops only, as the world grid's: WG.RoughFirst)
+  return Dist(sx, sy, tx, ty) >= CG.ROUGH_MIN_YD and WG.ToAStop ~= nil and WG.ToAStop(tx, ty)
+end
 function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
   local WG = ns.WorldGrid
   -- (the drops taken: within the player's safe drop, Nav.SafeDrop; another limit, another walk)
@@ -1692,7 +1716,9 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
   -- (CG.noReuse: a walk searched from its own start floor, Nav.OtherFloorWalk; a reused one may be another floor's)
   local reused = not zs and not CG.noReuse and CG.Reuse(c, sx, sy, sz, tkey)
   if reused then return reused end
-  local function Work()
+  local function Work(mode)
+    -- (`mode`: "rough", the weighed search's way or nil (CG.RoughFirst); "full", a rough walk's full search, not kept)
+    local xr
     -- (from or to a lift's end: by its way off, from where it reaches the grid)
     local ex, gx = CG.LiftExit(c, sx, sy), CG.LiftExit(c, tx, ty)
     local ax, ay, az, bx, by, bz = sx, sy, sz, tx, ty, tz
@@ -1705,6 +1731,8 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
     if starts[1] and next(goals) then
       local x = CG.Costs(c, ax, ay, bx, by, noSwim and { noSwim = true } or nil) or {}
       if maxDrop then x.maxDrop = maxDrop end
+      if mode == "rough" then x.roughHeur = CG.HEUR_ROUGH end
+      xr = x
       -- (Kooki3z 2026-11-23: in a city, no hops from one level of a structure to another, Darnassus's spiral, Thunder
       -- Bluff's mesa paths, Undercity's ramps, a tower's stairs: the walkway walked, a drop only where there's no
       -- walkable way at all; an Expert jumper (option expertJumper) hops, within the safe drop)
@@ -1714,14 +1742,19 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
       if not expert and c.place and ns.BuildingGrid and ns.BuildingGrid.JumpsFreely then
         expert = ns.BuildingGrid.JumpsFreely()
       end
-      local steps
+      local steps, walked
       if not expert then
         x.noDrops = true
+        -- (rough: the walkway's search within ROUGH_NO_DROP_NODES; a city with no walkway there floods all of it first,
+        -- 5 s on the slow client's clock for Orgrimmar's gate to the Valley of Strength)
+        if mode == "rough" then x.nodeCap = CG.ROUGH_NO_DROP_NODES end
         steps = CG.Search(c, starts, goals, bx, by, x)
-        x.noDrops = nil
+        x.noDrops, x.nodeCap = nil, nil
+        walked = steps ~= nil
       end
       if not steps then steps = CG.Search(c, starts, goals, bx, by, x) end
       if steps then route = CG.Pull(c, steps, ax, ay, bx, by) end
+      if route and walked then route.noDrops = true end -- (the walkway's: CG.RoughBeaten)
     end
     if route and (ex or gx) then
       local pre, post = nil, nil
@@ -1736,16 +1769,60 @@ function CG.Walk(c, sx, sy, sz, tx, ty, tz, maxDrop, zs, noSwim)
       end
       route = Splice(route, pre, post)
     end
+    if mode == "full" then return route end
+    if mode == "rough" then
+      -- (never past the guards or into a zone too high, away from the ends: WorldGrid's WG.RoughUnsafe)
+      if not route or (xr and xr.cont and WG and WG.RoughUnsafe(xr, route, sx, sy, tx, ty)) then
+        if route then CG.stats.roughUnsafe = (CG.stats.roughUnsafe or 0) + 1
+        else CG.stats.roughNone = (CG.stats.roughNone or 0) + 1 end
+        return nil
+      end
+      route.rough = true
+      CG.stats.rough = (CG.stats.rough or 0) + 1
+    end
     Remember(key, { c = c, tkey = tkey, route = route })
     return route
   end
   local Rt = R()
+  -- (rough first: its way kept and shown, the full search queued `low` after it, swapped in when clearly shorter)
+  local function RoughThenFull()
+    local got = Work("rough")
+    if not got then return Work() end
+    local qkey = "citygrid-full:" .. key
+    if WG and WG.improving then WG.improving[qkey] = WG.ImproveStamp() end
+    local function Settle()
+      if WG and WG.improving then WG.improving[qkey] = nil end
+      local kept = CG.routes[key]
+      local rough = kept and kept.route
+      if rough and rough.rough then
+        rough.rough = nil
+        return kept, rough
+      end
+    end
+    local queued = Rt.Background(qkey, function() return Work("full") end, function(full)
+      local kept, rough = Settle()
+      if not rough then return end
+      if full and CG.RoughBeaten(rough, full, c.cont) then
+        kept.route = full
+        CG.stats.roughSwapped = (CG.stats.roughSwapped or 0) + 1
+        WG.NoteFaster()
+        local N = ns.Nav
+        if N and N.Invalidate and CG.On() then N.Invalidate(true) end
+      end
+    end, nil, true, Settle)
+    if queued == false and WG and WG.improving then WG.improving[qkey] = nil end
+    return got
+  end
+  local rough = not Rt.SYNC_WALKS and CG.RoughFirst(c, sx, sy, tx, ty)
   local co, main = coroutine.running()
-  if Rt.SYNC_WALKS or (co and not main) then return Work() end
+  if Rt.SYNC_WALKS or (co and not main) then
+    if rough then return RoughThenFull() end
+    return Work()
+  end
   if not CG.jobs[key] then
     CG.jobs[key] = true
     CG.stats.pending = CG.stats.pending + 1
-    Rt.Background("citygrid:" .. key, Work, function()
+    Rt.Background("citygrid:" .. key, rough and RoughThenFull or Work, function()
       CG.jobs[key] = nil
       local N = ns.Nav
       if N and N.Invalidate and CG.On() then N.Invalidate(true) end -- (the route again, with the grid's walk)

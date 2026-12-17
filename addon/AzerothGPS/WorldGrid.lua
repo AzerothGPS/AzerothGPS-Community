@@ -3788,6 +3788,7 @@ local function ToAStop(tx, ty)
   end
   return false
 end
+WG.ToAStop = ToAStop
 function WG.Failed(tkey, sx, sy, tx, ty, cut)
   if Dist(sx, sy, tx, ty) < WG.LONG_LEG_YD then return end
   local list = WG.failed[tkey]
@@ -4093,7 +4094,9 @@ end
 function WG.Refine(c, key, rf, sx, sy, tx, ty)
   local Rt = R()
   if not Rt.Background then return false end
-  return Rt.Background("worldgrid-refine:" .. key, function()
+  local qkey = "worldgrid-refine:" .. key
+  if not Rt.SYNC_WALKS then WG.improving[qkey] = WG.ImproveStamp() end -- (Nav.Improving: "Looking for a faster route...")
+  return Rt.Background(qkey, function()
     local x2, inside = WG.RefineCosts(c, rf.x, rf.steps)
     local s2 = WG.Search(c, rf.starts, rf.goals, tx, ty, inside, x2)
     WG.stats.refineNodes = (WG.stats.refineNodes or 0) + (WG.lastNodes or 0)
@@ -4104,16 +4107,216 @@ function WG.Refine(c, key, rf, sx, sy, tx, ty)
     if r2 then r2.searchCost = cost2 end
     return r2 or false
   end, function(better)
+    WG.improving[qkey] = nil
     local kept = WG.routes[key]
     if not (better and kept and kept.route) then return end
     if (better.searchCost or math.huge) < (rf.cost or math.huge) * (1 - WG.REFINE_GAIN) then
       better.throughGuards = kept.route.throughGuards -- (the same costs' way: through the guards still, if it was)
+      if WG.RoughBeaten(kept.route, better) then WG.NoteFaster() end -- (a real gain: "Found a faster route")
       kept.route = better
       WG.stats.refined = (WG.stats.refined or 0) + 1
       local N = ns.Nav
       if N and N.Invalidate and WG.On() then N.Invalidate(true) end
     end
-  end, nil, true)
+  end, nil, true, function() WG.improving[qkey] = nil end)
+end
+
+-- Rough first (1.4.15, Kooki3z 2026-12-17: "work on ways to show an initial rough path sooner, calculating route is
+-- taking too long, show some kind of indicator that faster routes are still being considered in the background").
+-- A trip's leg (never a ride check's side walk) is searched in the background first with the heuristic weighed
+-- HEUR_ROUGH (WG.RoughSearch): the same grid, the same costs (walls, cliffs, drops, water, the guards' and the zones'
+-- extra), only less careful about the cheapest way, so found in a fraction of the nodes (the Wetlands' hills to the
+-- bay, 249k nodes -> 62k; Razor Hill to Orgrimmar's bank 8k -> 0.9k). That way is the leg's at once: drawn, followed,
+-- the arrow on it, turns and all. Never one that goes past the other faction's guards or into a zone too high for the
+-- player away from its ends (WG.RoughUnsafe), nor a leg whose straight line passes guards (the way round or through
+-- and its question are the full search's to decide), nor one the player said No to the guards on: those are searched
+-- as before, the rough one dropped. Then the leg's full search (WG.Walk's own, as before) runs `low`, after the trip's
+-- other searches, in the same slices (no frame gets more): its way replaces the rough one only when it's at least
+-- ROUGH_GAIN shorter and ROUGH_GAIN_YD (WG.RoughBeaten), and from where the player is by then (the trip worked out
+-- again joins onto it, WG.Walk's JoinOnto: the part walked isn't flipped back to). Meanwhile Nav says "Looking for a
+-- faster route..." (Nav.Improving), and "Found a faster route" a few seconds after a swap (WG.NoteFaster). Option
+-- Performance > "Show a quick route first" (`roughFirst`, on); off: as before. The tests' all-at-once walks
+-- (Router.SYNC_WALKS) search as before.
+WG.ROUGH_FIRST = true
+WG.HEUR_ROUGH = 6 -- (the rough search's heuristic weight: 4 halved the Wetlands' nodes, 6 a quarter, 10 little more)
+WG.ROUGH_MIN_YD = 300 -- (a leg shorter, straight: searched as before, it's quick)
+WG.ROUGH_CAP = 45000 -- (nodes at most: not found by then, the full search at once, in the same job)
+WG.ROUGH_GAIN, WG.ROUGH_GAIN_YD = 0.03, 10 -- (the full search's way taken when this much quicker, both: 10 yd ~1.5 s)
+WG.ROUGH_END_YD = 80 -- (zones too high not looked for this near the leg's ends: the player's own spot)
+WG.ROUGH_GUARD_END_YD = 200 -- (nor the guards this near them: a stop by a guarded camp is reached past them by any way)
+WG.ROUGH_LOOK_YD = 20 -- (looked for every this many yards along the rough way)
+WG.FASTER_NOTE_SECONDS = 5
+WG.improving = {} -- [the Router's job key] = Nav's stops version it was queued for (Nav.Improving)
+function WG.ImproveStamp()
+  local N = ns.Nav
+  return N and N.Version and N.Version() or 0
+end
+-- A better way swapped in: "Found a faster route" for FASTER_NOTE_SECONDS (Nav.FasterText).
+function WG.NoteFaster()
+  WG.fasterAt, WG.fasterV = GetTime and GetTime() or 0, WG.ImproveStamp()
+end
+-- Whether the leg from (sx, sy) to (tx, ty) is searched rough first.
+-- A fall spell known or an expert jumper: the jumps are the way (the spell-jump planner's, Nav.CheckSpellJumps), and the
+-- rough way never jumps (WG.RoughSearch). Walk on Air off Tanaris' rim or Northwatch's hills, test_stand_in.
+function WG.JumpsMatter()
+  local FS = ns.FallSpells
+  if not FS then return false end
+  if FS.Expert and FS.Expert() then return true end
+  for _, row in ipairs(FS.SPELLS or {}) do
+    if row.ids and FS.KnownId and FS.KnownId(row) then return true end
+  end
+  local ready = FS.ReadyRows and FS.ReadyRows() -- (an item's: Light Feathers)
+  return ready ~= nil and ready[1] ~= nil
+end
+function WG.RoughFirst(sx, sy, tx, ty, opts, sideWalk)
+  if not WG.ROUGH_FIRST or sideWalk then return false end
+  local st = ns.settings and ns.settings.gps
+  if st and st.roughFirst == false then return false end
+  -- (the short way back onto a route, a capital's crossing in its own budget, a gate's floor: as before)
+  if opts and (opts.inline or opts.crossCap or opts.strictEnd) then return false end
+  if WG.GuardsRefused() then return false end
+  if WG.JumpsMatter() then return false end
+  -- (a long leg's search is weighed already, HEUR_LONG, its best way refined after it: WG.Refine)
+  local d = Dist(sx, sy, tx, ty)
+  -- (and only a walk to one of the trip's stops: a plan's walks to docks and flight masters as before, their full
+  -- searches would be the background's twice over; Thelsamar to Kharanos past the guards never went quiet)
+  return d >= WG.ROUGH_MIN_YD and d < WG.LONG_LEG_YD and ((opts and opts.roughStop) or ToAStop(tx, ty))
+end
+-- Why the rough way can't be shown (nil: it can): past the other faction's guards ("guards") or in a zone too high
+-- for the player ("zone"), sampled every ROUGH_LOOK_YD, away from the leg's ends; with `drops`, off any ledge ("drop":
+-- a jump the full search may well go round, a slow-fall mage's off the Field of Giants' ridge, test_stand_in).
+function WG.RoughUnsafe(x, route, sx, sy, tx, ty, drops)
+  local Rt = R()
+  local pts = route and route.pts
+  if not pts then return "none" end
+  local drop = drops and Rt.KIND_DROP
+  for _, k in ipairs(drop and route.kinds or {}) do
+    if k == drop then return "drop" end
+  end
+  local far = WG.ROUGH_END_YD
+  for i = 1, #pts - 3, 2 do
+    local ax, ay, bx, by = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+    local n = max(1, math.ceil(Dist(ax, ay, bx, by) / WG.ROUGH_LOOK_YD))
+    for k = 0, n do
+      local f = k / n
+      local px, py = ax + (bx - ax) * f, ay + (by - ay) * f
+      local de = min(Dist(px, py, sx, sy), Dist(px, py, tx, ty))
+      if de > WG.ROUGH_GUARD_END_YD and x.side and Rt.HostileAt and Rt.HostileAt(x.cont, px, py, x.side, x.exempt) then
+        return "guards"
+      end
+      if de > far then
+        if x.red and Rt.ZoneAt then
+          local z = Rt.ZoneAt(x.cont, px, py)
+          if x.red[z] and not (x.redExempt and x.redExempt[z]) then return "zone" end
+        end
+      end
+    end
+  end
+  return nil
+end
+-- Whether `full` (the full search's way) beats `rough` by enough to be swapped in.
+-- A leg's time in walked yards: its length, each yard swum at the swim's weight (WG.SwimWeight, the search's own price:
+-- Ghost Wolf's 2.1, Aquatic Form's 1.02). `cont`: the leg's continent, for its water (Nav.SwimSpans); none, its length.
+function WG.RoughCost(route, cont)
+  if not route then return huge end
+  local len = route.length or 0
+  local N, pts = ns.Nav, route.pts
+  if not (cont and pts and N and N.SwimSpans) then return len end
+  local part = {} -- (the leg's own fields, its grid's water read as Nav reads it: a bridge isn't a swim, N.GridWaterSpans)
+  for k, v in pairs(route) do part[k] = v end
+  part.cont = part.cont or cont
+  local w = WG.SwimWeight(WG.conts and WG.conts[cont])
+  local extra = 0
+  for i = 1, #pts / 2 - 1 do
+    local sp = N.SwimSpans(part, i)
+    if sp then
+      local d = Dist(pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2])
+      for k = 1, #sp - 1, 2 do extra = extra + (sp[k + 1] - sp[k]) * d * (w - 1) end
+    end
+  end
+  return len + extra
+end
+-- Whether the full search's way beats the rough one: quicker by ROUGH_GAIN of it and ROUGH_GAIN_YD (walked yards'
+-- time, WG.RoughCost) both.
+function WG.RoughBeaten(rough, full, cont)
+  if not full then return false end
+  local a, b = WG.RoughCost(rough, cont), WG.RoughCost(full, cont)
+  return a - b >= max(WG.ROUGH_GAIN_YD, WG.ROUGH_GAIN * a)
+end
+-- The rough search of a leg (see above): a route marked `rough`, or nil (searched as before).
+function WG.RoughSearch(c, sx, sy, sz, tx, ty, tz, opts)
+  local starts = StartEnds(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy))
+  local goals = {}
+  for _, e in ipairs(Ends(c, tx, ty, tz)) do goals[e.id] = e.cost end
+  WG.UnderGoals(c, tx, ty, tz, goals)
+  WG.NearGoals(c, tx, ty, tz, goals)
+  if not (starts[1] and next(goals)) then return nil end
+  local x = WG.Costs(c, sx, sy, tx, ty, opts)
+  -- (first at the trip's own prices; a way that went past the guards (WG.RoughUnsafe), once more with their reach priced
+  -- as after a No, REFUSED_FACTOR a yard: careless of the cheapest way, it may cut through their extra where the full
+  -- search goes round. The Wetlands' hills to the bay: 24k nodes at the trip's prices, the full search 249k)
+  -- (and no jump off a ledge at all: whether one's worth it, a fall spell's or the Safe drop's, is the full search's
+  -- to weigh; careless of the cheapest way, the rough one jumped 26 yd ledges the full one walked round, the Wetlands'
+  -- hills, and a slow-fall mage's off the Field of Giants' ridge, test_stand_in)
+  local function NoBigDrops(xx)
+    xx.maxDrop, xx.slopeDrop = 0, 0
+  end
+  NoBigDrops(x)
+  -- (the straight line itself past the guards away from the ends: the way round them is the full search's long work,
+  -- a quick one seldom found; Thelsamar to Kharanos as Horde, the rough searches only added to the background's)
+  local line = { pts = { sx, sy, tx, ty } }
+  if WG.RoughUnsafe(x, line, sx, sy, tx, ty) == "guards" then
+    WG.stats.roughSkipped = (WG.stats.roughSkipped or 0) + 1
+    return nil
+  end
+  local route, cost
+  for try = 1, 2 do
+    x.heur, x.nodeCap = WG.HEUR_ROUGH, WG.ROUGH_CAP
+    local steps = WG.Search(c, starts, goals, tx, ty, nil, x)
+    cost = WG.lastCost
+    x.nodeCap = nil
+    route = steps and WG.Pull(c, steps, sx, sy, tx, ty, x)
+    if not route then
+      WG.stats.roughNone = (WG.stats.roughNone or 0) + 1
+      return nil
+    end
+    local why = WG.RoughUnsafe(x, route, sx, sy, tx, ty, true)
+    if not why then break end
+    WG.stats.roughUnsafe = (WG.stats.roughUnsafe or 0) + 1
+    WG.lastRoughUnsafe = why
+    if try == 2 or why ~= "guards" then return nil end
+    -- (the costs again with the guards' reach dearer: a fresh memo of each surface's extra, WG.Extra's x.f)
+    x = WG.Costs(c, sx, sy, tx, ty, opts)
+    NoBigDrops(x)
+    x.block = true
+  end
+  route = WG.SnapRoute(c, route, x, tx, ty)
+  if not route then return nil end
+  route.rough, route.searchCost = true, cost
+  WG.stats.rough = (WG.stats.rough or 0) + 1
+  return route
+end
+-- The full search's answer for a leg shown rough (`res`: { route, refine } from WG.Walk's Work): swapped in when it
+-- beats the rough way (WG.RoughBeaten), its own refine queued then; else the rough way kept, settled.
+function WG.RoughDone(c, key, res, sx, sy, tx, ty)
+  local kept = WG.routes[key]
+  local rough = kept and kept.route
+  if not (rough and rough.rough) then return end
+  rough.rough = nil
+  local full = res and res.route
+  if full and WG.RoughBeaten(rough, full, c and c.cont) then
+    kept.route = full
+    WG.stats.roughSwapped = (WG.stats.roughSwapped or 0) + 1
+    WG.NoteFaster()
+    if res.refine then WG.Refine(c, key, res.refine, sx, sy, tx, ty) end
+    local N = ns.Nav
+    if N and N.Invalidate and WG.On() then N.Invalidate(true) end
+  else
+    WG.stats.roughKept = (WG.stats.roughKept or 0) + 1
+    -- (kept, settled: the trip worked out again as when any search is done, the capitals' other crossings tried now)
+    local N = ns.Nav
+    if N and N.Invalidate and WG.On() then N.Invalidate(true) end
+  end
 end
 
 -- The grid's walk from (sx, sy[, sz]) to (tx, ty[, tz]) on `cont`: a route, false (no way: the Router's own), nil (not
@@ -4158,7 +4361,7 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
   -- (the ride check's walk, Nav's CompareRide (`opts.side`), not to one of the trip's stops: SIDE_WALK_CAP. To a stop
   -- too once the walk all the way is known, `opts.sideStop`: a plan's last walk from a far dock)
   local sideWalk = opts and opts.side and (opts.sideStop or not ToAStop(tx, ty)) or nil
-  local function Work()
+  local function Work(full)
     local route = false
     local starts, goals = StartEnds(c, sx, sy, sz, opts and opts.swimming, opts and opts.indoors, WG.StartZs(opts, sx, sy)), {}
     local strict = opts and opts.strictEnd and tz
@@ -4448,11 +4651,32 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
         if route then route = WG.SnapRoute(c, route, x, tx, ty) end
       end
     end
+    if full then return { route = route, refine = refine } end -- (a rough leg's full search: WG.RoughDone weighs it)
     WG.targets[tkey] = WG.targets[tkey] or {}
     WG.targets[tkey][key] = { sx, sy }
     Remember(key, { route = route }, tkey)
     if refine then WG.Refine(c, key, refine, sx, sy, tx, ty) end
     return route
+  end
+  -- (rough first, WG.RoughSearch: its way the leg's at once, the full search queued `low` after it)
+  local function RoughThenFull()
+    local got = WG.RoughSearch(c, sx, sy, sz, tx, ty, tz, opts)
+    if not got then return Work() end
+    WG.targets[tkey] = WG.targets[tkey] or {}
+    WG.targets[tkey][key] = { sx, sy }
+    Remember(key, { route = got }, tkey)
+    local qkey = "worldgrid-full:" .. key
+    WG.improving[qkey] = WG.ImproveStamp()
+    local queued = Rt.Background(qkey, function() return Work(true) end, function(res)
+      WG.improving[qkey] = nil
+      WG.RoughDone(c, key, res, sx, sy, tx, ty)
+    end, nil, true, function()
+      WG.improving[qkey] = nil
+      local kept = WG.routes[key]
+      if kept and kept.route then kept.route.rough = nil end -- (dropped: the rough way stays, settled)
+    end)
+    if queued == false then WG.improving[qkey] = nil end
+    return got
   end
   if Rt.SYNC_WALKS then return Work() end
   -- (the short way back onto a route's walk, Nav's Rejoin (`opts.inline`): searched in its own job, pausing with that
@@ -4506,7 +4730,8 @@ function WG.Walk(c, sx, sy, sz, tx, ty, tz, opts)
     qkey = "worldgrid:" .. jkey }
   WG.jobCount = WG.jobCount + 1
   WG.stats.pending = WG.stats.pending + 1
-  Rt.Background("worldgrid:" .. jkey, Work, function(route)
+  local rough = not rush and WG.RoughFirst(sx, sy, tx, ty, opts, sideWalk)
+  Rt.Background("worldgrid:" .. jkey, rough and RoughThenFull or Work, function(route)
     WG.jobs[jkey] = nil
     WG.jobCount = max(0, WG.jobCount - 1)
     -- (the trip worked out again once, with this leg's walk ready; with none too (given up, or the Router's own walk
@@ -5479,6 +5704,12 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
   local function Splice(px, py, pz, retry)
     local inside, outside
     local wo = opts
+    -- (the walk up to a capital's crossing on the way to a stop inside: the stop's walk, rough first too, WG.RoughFirst)
+    if b and not retry and not opts.roughStop and ToAStop(tx, ty) then
+      wo = {}
+      for kk, v in pairs(opts) do wo[kk] = v end
+      wo.roughStop = true
+    end
     if retry then -- (another crossing: its walk outside within CROSS_WALK_NODES; one that isn't there flooded the land)
       wo = {}
       for kk, v in pairs(opts) do wo[kk] = v end
@@ -5521,7 +5752,10 @@ function WG.Leg(cont, sx, sy, tx, ty, opts)
   -- edge where the straight line meets it tried too, and the shorter of the two kept. 1.4.6, Kooki3z 2026-12-03: across
   -- the canyon from Orgrimmar's west gate, a stop at it went south past Rocktusk Farm, in by the main gate and through
   -- the city out of the west gate)
-  if WG.CrossDetour(own, sx, sy, tx, ty) then
+  -- (not while the walk outside is a rough one, WG.RoughSearch: longer than the full search's, it made every other
+  -- crossing and gate look worth a try, each walk capped and failing, again at each recompute till the full one was in;
+  -- Orgrimmar to the Crossroads, 28k nodes to 259k. Tried once it's settled: WG.RoughDone works the trip out again)
+  if WG.CrossDetour(own, sx, sy, tx, ty) and not (outside and outside.rough) then
     local ix, iy = a and sx or tx, a and sy or ty
     local ox, oy, oz = a and tx or sx, a and ty or sy, a and opts.tz or opts.z
     local px, py = WG.LineIntoCity(cont, name, ox, oy, ix, iy)

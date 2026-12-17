@@ -431,6 +431,7 @@ O.NEW_TAGS = {
   questAreaFillOpacity = "1.4.13", -- (Map icons: Quest area fill opacity; Kooki3z)
   -- 1.4.15
   layerQuestTurnins = "1.4.15", -- (Map icons: Quest turn-ins (?), under Quests; Kooki3z)
+  roughFirst = "1.4.15", -- (Performance, Working out routes: Show a quick route first; WorldGrid's WG.RoughFirst)
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
@@ -4607,6 +4608,10 @@ local function BuildWindow()
   Key("stutterPause")
   check(L["Pause routing when it makes the game stutter"], L["When working out the route keeps slowing frames down, only the way to your next stop is worked out until things are smooth again; if that isn't enough, routing is paused and the chat says so. Resume Routing in the map menu, or /agps pause. Not while the game is in the background."],
     function() return GPS().stutterPause ~= false end, function(v) GPS().stutterPause = v and true or false end)
+  -- (1.4.15, Kooki3z: "show an initial rough path sooner": WorldGrid's WG.RoughFirst, on by default)
+  Key("roughFirst")
+  check(L["Show a quick route first"], L["A route that's quick to work out is shown and followed at once, while a faster one is looked for in the background; it takes over only when it's clearly faster. The quick route keeps to the same rules: never past the other faction's guards or through zones too high for you. Off: the route waits until the full search is done."],
+    function() return GPS().roughFirst ~= false end, function(v) GPS().roughFirst = v and true or false end)
   Key("gentleBackground")
   check(L["Gentle background work"], L["Walks around obstacles and the road data (after a /reload) are worked out in smaller slices of each frame: fewer stutters on a slow PC. The first route after a /reload, and walks off the roads, take a little longer to appear."],
     function() return GPS().gentleBackground end, function(v) GPS().gentleBackground = v end)
