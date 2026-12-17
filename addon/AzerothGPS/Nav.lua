@@ -1517,20 +1517,37 @@ N.HOSTILE_TOWN_AS = { ["Algaz Station"] = "Dun Algaz" }
 N.ENEMY_TILE_YD = 400
 local enemyTiles = {} -- [cont .. side] = { list = ns.Hostile's, [tile key] = { i, ... } }
 local EnemyTiles
+-- (each circle's { x, y, r, i, area } made once per list and handed out again, read only: the map asks for the zones in
+-- view every redraw, and a new row per circle each time was most of an idle frame's garbage, 1.4.14)
+N.enemyRows = setmetatable({}, { __mode = "k" }) -- [ns.Hostile's list] = { [i] = row, seen = { [i] = ask } }
+N.NO_TILE = {} -- (a tile with no circles: none made per ask)
+N.enemyAsk = 0 -- (each ask's own number: a circle already taken in this ask, its row's list's `seen`, no new set each time)
 function N.EnemyZonesIn(cont, x0, y0, x1, y1)
   local side = N.EnemySide and N.EnemySide()
   local list = side and ns.Hostile and ns.Hostile[cont] and ns.Hostile[cont][side]
   if not list then return {} end
   local tiles = EnemyTiles(cont, side, list)
-  local T, out, seen = N.ENEMY_TILE_YD, {}, {}
+  local rows = N.enemyRows[list]
+  if not rows then
+    rows = { seen = {} }
+    N.enemyRows[list] = rows
+  end
+  local seen, ask = rows.seen, N.enemyAsk + 1
+  N.enemyAsk = ask
+  local T, out = N.ENEMY_TILE_YD, {}
   for kx = math.floor(math.min(x0, x1) / T), math.floor(math.max(x0, x1) / T) do
     for ky = math.floor(math.min(y0, y1) / T), math.floor(math.max(y0, y1) / T) do
-      for _, i in ipairs(tiles[kx * 65536 + ky] or {}) do
+      for _, i in ipairs(tiles[kx * 65536 + ky] or N.NO_TILE) do
         local x, y, r = list[i], list[i + 1], list[i + 2]
-        if not seen[i] and x + r >= math.min(x0, x1) and x - r <= math.max(x0, x1) and y + r >= math.min(y0, y1)
+        if seen[i] ~= ask and x + r >= math.min(x0, x1) and x - r <= math.max(x0, x1) and y + r >= math.min(y0, y1)
             and y - r <= math.max(y0, y1) then
-          seen[i] = true
-          out[#out + 1] = { x, y, r, i, list.area and list.area[i] or nil } -- (5: an elite area's, item 91)
+          seen[i] = ask
+          local row = rows[i]
+          if not (row and row[1] == x and row[2] == y and row[3] == r) then
+            row = { x, y, r, i, list.area and list.area[i] or nil } -- (5: an elite area's, item 91)
+            rows[i] = row
+          end
+          out[#out + 1] = row
         end
       end
     end
