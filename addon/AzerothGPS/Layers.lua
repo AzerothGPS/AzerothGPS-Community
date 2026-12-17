@@ -3434,10 +3434,15 @@ function Lay.OnNpcWindow(event, options)
   local z = ns.Nav.FollowedZ and ns.Nav.FollowedZ(level) -- (the floor followed: in a building, a city)
   -- (down in a city's level or in a capital, the NPC's own height where it's shipped: the player's floor, followed from
   -- there, and the one learned; the floor followed can be a walkway over them, Undercity 2026-11-14)
-  local sz = ((ns.CityLevels and ns.CityLevels[level]) or (ns.Nav.InCapital and ns.Nav.InCapital(level, px, py)))
-    and Lay.ShippedSpawnZ(id, name, level, px, py)
+  local inCity = (ns.CityLevels and ns.CityLevels[level]) or (ns.Nav.InCapital and ns.Nav.InCapital(level, px, py))
+  -- (the shipped NPCs not read yet: read in a background job, the height put on a moment later, Lay.NpcZLater. Read
+  -- in the window's frame, the 15k lines were 24 ms and 4.4 MB in the game harness: Kooki3z's StutterAlert,
+  -- 2026-12-16, the first auctioneer opened in Orgrimmar, a 147 ms frame with 36 ms of it ours)
+  local later = inCity and not Lay.ShippedNpcsReady() and Lay.NpcZLater(id, name, level, px, py)
+  local sz = inCity and not later and Lay.ShippedSpawnZ(id, name, level, px, py)
   if sz and ns.Nav.AnchorFloor and ns.Nav.AnchorFloor(level, px, py, sz) then z = sz end
   local new = Lay.NoteNpc(id, name, Lay.NpcTitle("npc") or (kind ~= "NPC" and kind or nil), level, px, py, place, z)
+  if later then later.new = new end
   Lay.NoteNpcQuests(id, Lay.WindowQuests(event))
   -- (its faction, for the search: L.NpcFaction. "Neutral": the goblins' towns, and anyone the game gives none)
   local f = UnitFactionGroup and UnitFactionGroup("npc")
@@ -3450,6 +3455,39 @@ function Lay.OnNpcWindow(event, options)
     Lay.NoteMerchantItems(id)
   end
   return new
+end
+-- The shipped height of NPC `id` (`name`), its window opened with the player at (x, y) on `level`, put on when the
+-- shipped NPCs are read in the background (Lay.ShippedNpcsLater): the floor followed anchored to it while the player
+-- is still by it (NPC_FLOOR_YD), and kept as the record's height there (as L.OnNpcWindow does when they're read).
+-- False when they can't be read later (the tests' way: read now).
+Lay.npcZPending = {}
+function Lay.NpcZLater(id, name, level, x, y)
+  local q = Lay.npcZPending
+  local p = { id = id, name = name, level = level, x = x, y = y }
+  q[#q + 1] = p
+  if Lay.ShippedNpcsLater(Lay.FinishNpcZ) then return p end
+  q[#q] = nil
+  return false
+end
+function Lay.FinishNpcZ()
+  if not Lay.ShippedNpcsReady() then return end
+  local q = Lay.npcZPending
+  Lay.npcZPending = {}
+  for _, p in ipairs(q) do
+    local sz = Lay.ShippedSpawnZ(p.id, p.name, p.level, p.x, p.y)
+    if sz then
+      local px, py = Geo.PlayerWorld()
+      local anchored = px and (px - p.x) ^ 2 + (py - p.y) ^ 2 <= Lay.NPC_FLOOR_YD ^ 2 and ns.Nav.AnchorFloor
+        and ns.Nav.AnchorFloor(p.level, p.x, p.y, sz)
+      local rec = NpcDB() and NpcDB()[p.id]
+      local spot = rec and Lay.NpcSpotNear(rec, p.level, p.x, p.y)
+      -- (as the window's frame would have: a new record's height, else a spot's not known yet)
+      if anchored and spot and spot.z ~= sz and (p.new or spot.z == nil) then
+        spot.z = sz
+        ns.MarkUnsaved("npc:" .. p.id .. ":z", "add")
+      end
+    end
+  end
 end
 -- A vendor's window open (asked 2026-11-14: "repair" and "vendor" in the search, nearest first): NPC `id` is a vendor
 -- (`vendor`), and whether it repairs (`repair`: CanMerchantRepair, the merchant window's own; left unknown, nil, when
