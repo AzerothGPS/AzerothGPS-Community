@@ -487,6 +487,17 @@ def cmd_padicons(args) -> int:
     return 0
 
 
+def cmd_questmarks(args) -> int:
+    from . import questmarks
+
+    files = questmarks.write()
+    print(f"wrote {len(files)} quest turn-in marks in {questmarks.MARKS_DIR} (new files: log out and back in)")
+    if args.preview:
+        for p in questmarks.preview(Path(args.preview)):
+            print(f"preview {p}")
+    return 0
+
+
 def cmd_toolicons(args) -> int:
     from . import toolicons
 
@@ -2271,6 +2282,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("padicons", help="the controller's button icons and Options > Controller's diagram (Media/Pad/)")
     sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")
     sp.set_defaults(fn=cmd_padicons)
+
+    sp = sub.add_parser("questmarks", help="the map's quest turn-in mark, our own \"?\" drawn at each size (Media/QuestMarks/)")
+    sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")
+    sp.set_defaults(fn=cmd_questmarks)
 
     sp = sub.add_parser("toolicons", help="the road and wall tools' legend icons (mouse buttons, Shift, Ctrl), the map's stairs glyph and Search Places' pin (Media/Tools/)")
     sp.add_argument("--preview", metavar="DIR", help="also pictures of them to look at, in DIR")

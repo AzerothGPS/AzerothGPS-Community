@@ -91,7 +91,10 @@ G.MENU_FLYOUTS = {
     page = "Layers", section = L["What the map shows"] },
   layer_questAreas = { title = L["Quest areas on the map"], keys = { "layerQuestAreas", "layerQuestAreasMinimap",
     "questAreaShiftClick", "questAreaFillOpacity" }, page = "Layers", section = L["What the map shows"] },
-  layersQuestsGather = { title = L["Quests and gathering"], keys = { "layerQuests", "layerQuestAreas", "layerHerbs",
+  -- (1.4.15: Quest turn-ins (?), Layers' Lay.TurnInsSet)
+  layer_questTurnins = { title = L["Quest turn-ins (?)"], keys = { "layerQuestTurnins" },
+    page = "Layers", section = L["What the map shows"] },
+  layersQuestsGather = { title = L["Quests and gathering"], keys = { "layerQuests", "layerQuestAreas", "layerQuestTurnins", "layerHerbs",
     "layerOre", "herbIconOpacity", "oreIconOpacity" }, page = "Layers", section = L["What the map shows"] },
   gather = { title = L["Herbs, Ore and Farming"], keys = { "layerHerbs", "herbIconOpacity", "layerOre", "oreIconOpacity",
     "farmNodeCooldown", "farmRespawnMin", "farmLoopNodesOnly" }, -- (1.4.9: Skip nodes reached recently, Nav's

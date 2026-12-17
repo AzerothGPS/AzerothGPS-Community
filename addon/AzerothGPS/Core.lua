@@ -151,6 +151,9 @@ ns.DEFAULTS = {
     layerQuests = true, -- your quests' objectives and turn-ins
     layerQuestAreas = true, -- ... and their objective areas, outlined (on the map)
     layerQuestAreasMinimap = true, -- ... and on the GPS map as the minimap (asked 2026-11-15: "2 choices")
+    -- ... and their turn-ins' "?" (1.4.15, Map Layers' Quest turn-ins (?)): "auto" till the player flips it, on without
+    -- Questie and off with it (Layers' Lay.TurnInsSet, Lay.TurnInsShown); then true or false, kept
+    layerQuestTurnins = "auto",
     questAreaShiftClick = true, -- Shift-click a quest's objective icon: its area hidden or shown (item 202)
     questAreaFillOpacity = 20, -- (1.4.13) the inside of each quest area we draw, percent opaque (outlines apart)
     layerHerbs = true, -- herbs you've gathered, hovered on the minimap, right-clicked or imported

@@ -30,7 +30,7 @@ expertJumper extraWindow fadeMoving fastestOrder firstStopMarker flightMapRing f
 guideStepsAhead heightProfile herbIconOpacity hz iconSize iconStack iconYdCaves iconYdCity iconYdHerbs iconYdInstances
 iconYdMailboxes iconYdOre iconYdPins iconYdPoi iconYdQuests iconYdTaxi importKeepOrder interiorHoldSec interiorZoomYd interiors
 jumpBlessingOfProtection jumpDivineProtection jumpDivineShield jumpIceBlock keyBlockedInCombat layerCaves layerCity
-layerCityIcons layerDocks layerHerbs layerInstances layerMailboxes layerNpcs layerOre layerQuestAreas layerQuestAreasMinimap
+layerCityIcons layerDocks layerHerbs layerInstances layerMailboxes layerNpcs layerOre layerQuestAreas layerQuestAreasMinimap layerQuestTurnins
 layerQuests layerRoute layerStops lockSize locked minimapIcons minimapRoute minimapShape movingAlpha navCloseClears
 navPanelAlign navPanelAlpha navPanelDetached navPanelHideButtons navPanelLocked navPanelWidth navPanelWrap
 noMapInsides nodeAvailable nodeFilter oreIconOpacity otherAddonPins padControl padLegend pinning poiLabels poiPoi
@@ -875,7 +875,7 @@ OWN_FLYOUTS = {
     "layers_travel": ("layersTravel", ["poiTaxi", "layerDocks", "layerInstances", "layerCaves", "useFlights"]),
     "layers_places": ("layersPlaces", ["poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerMailboxes",
                                        "showCustomPins", "showParty"]),
-    "layers_questsGather": ("layersQuestsGather", ["layerQuests", "layerQuestAreas", "layerHerbs", "layerOre",
+    "layers_questsGather": ("layersQuestsGather", ["layerQuests", "layerQuestAreas", "layerQuestTurnins", "layerHerbs", "layerOre",
                                                    "herbIconOpacity", "oreIconOpacity"]),
     # (each layer's button: only its own settings, Kooki3z 2026-12-06: "clicked the top one for party members, got
     # options for pins ... only show relevant settings for that option")
@@ -902,6 +902,7 @@ OWN_FLYOUTS = {
     "layer_quests": ("layer_quests", ["layerQuests", "iconYdQuests"]),
     "layer_questAreas": ("layer_questAreas", ["layerQuestAreas", "layerQuestAreasMinimap", "questAreaShiftClick",
                                               "questAreaFillOpacity"]),
+    "layer_questTurnins": ("layer_questTurnins", ["layerQuestTurnins"]),
     "layer_herbs": ("herbs", ["layerHerbs", "herbIconOpacity", "iconYdHerbs", "farmNodeCooldown", "farmRespawnMin",
                               "farmLoopNodesOnly"]),
     "layer_ore": ("ore", ["layerOre", "oreIconOpacity", "iconYdOre", "farmNodeCooldown", "farmRespawnMin",

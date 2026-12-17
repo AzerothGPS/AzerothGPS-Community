@@ -57,8 +57,8 @@ S.KEYS = { "replaceMinimap", "replaceMinimapSize", "replaceMinimapSizePicked", "
   -- (1.4.11: the map's layers Minimal turns off, and the two it keeps on: S.MINIMAL_OFF)
   "layerRoute", "layerStops", "heightProfile", "floorPicker", "showAvoided", "poiTaxi", "layerDocks", "layerInstances",
   "showDungeonPaths", "layerCaves", "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerNpcs", "layerMailboxes",
-  "showCustomPins", "otherAddonPins", "showParty", "layerQuests", "layerQuestAreas", "layerHerbs", "layerOre",
-  "showCrosshair" }
+  "showCustomPins", "otherAddonPins", "showParty", "layerQuests", "layerQuestAreas", "layerQuestTurnins", "layerHerbs",
+  "layerOre", "showCrosshair" }
 -- (and the character's: the leveling guides' follow switches, CharDB)
 S.CHAR_KEYS = { "rxpFollow", "zygorFollow", "polestarFollow", "questifyFollow", "aprFollow", "openxpFollow", "flowupFollow", "guidelimeFollow",
   "dugiFollow", "guidePick" }
@@ -175,7 +175,7 @@ end
 S.MINIMAL_ON = { "layerRoute", "layerStops" }
 S.MINIMAL_OFF = { "heightProfile", "floorPicker", "showAvoided", "poiTaxi", "layerDocks", "layerInstances",
   "showDungeonPaths", "layerCaves", "poiLabels", "poiPoi", "layerCityIcons", "layerCity", "layerNpcs", "layerMailboxes",
-  "showCustomPins", "otherAddonPins", "layerQuests", "layerQuestAreas", "layerHerbs", "layerOre" }
+  "showCustomPins", "otherAddonPins", "layerQuests", "layerQuestAreas", "layerQuestTurnins", "layerHerbs", "layerOre" }
 -- (left as they are by Minimal, Kooki3z the same day: "keep Party members ON in Minimal")
 S.MINIMAL_LEAVE = { party = "showParty" }
 -- (and Options > Map's "Show the crosshair and Confirm Route button" off, Kooki3z the same day)

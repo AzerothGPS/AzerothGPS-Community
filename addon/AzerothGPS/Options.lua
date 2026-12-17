@@ -429,6 +429,8 @@ O.NEW_TAGS = {
   perfLoopAhead = "1.4.12", perfStillSeconds = "1.4.12", perfLoadLater = "1.4.12",
   -- 1.4.13
   questAreaFillOpacity = "1.4.13", -- (Map icons: Quest area fill opacity; Kooki3z)
+  -- 1.4.15
+  layerQuestTurnins = "1.4.15", -- (Map icons: Quest turn-ins (?), under Quests; Kooki3z)
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
@@ -3028,6 +3030,13 @@ local function BuildWindow()
   Key("layerQuestAreas")
   check(L["Quest areas on the map"], L["Outlines of your quests' objective areas, like on the minimap. Hover one to see the quest's objectives."],
     function() return GPS().layerQuestAreas end, function(v) GPS().layerQuestAreas = v end,
+    function() return GPS().layerQuests and true or false end, INDENT)
+  -- (1.4.15, Kooki3z: our "?" shown with Questie installed or not; "auto" reads as on without Questie, Layers'
+  -- Lay.TurnInsSet; a click makes it the player's own)
+  Key("layerQuestTurnins")
+  check(L["Quest turn-ins (?)"], L["The \"?\" over the NPC a finished quest goes back to, on the map and the minimap. Off by default with Questie installed (it shows its own); turned on, ours show with Questie too."],
+    function() return ns.Layers and ns.Layers.TurnInsSet and ns.Layers.TurnInsSet(GPS()) or false end,
+    function(v) GPS().layerQuestTurnins = v and true or false end,
     function() return GPS().layerQuests and true or false end, INDENT)
   Key("layerQuestAreasMinimap")
   check(L["Quest areas on the minimap"], L["Our outlines of your quests' objective areas on the GPS map as your minimap. Off: the game's own quest areas there instead."],

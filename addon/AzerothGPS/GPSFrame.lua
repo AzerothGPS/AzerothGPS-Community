@@ -7358,6 +7358,11 @@ G.MAP_LAYERS = {
     tip = L["Your quests' objectives and turn-ins on the map."] },
   { id = "questAreas", key = "layerQuestAreas", truthy = true, label = L["Quest areas on the map"], needs = "quests",
     tip = L["The quests' areas outlined on the map, like on the minimap."], tint = { 0.45, 0.6, 1 } },
+  -- (1.4.15, Kooki3z: "a toggle in map layers to show this icon regardless if questie is installed or not (off by
+  -- default when questie is installed)": `auto`, read while the setting is still "auto", Layers' Lay.TurnInsSet)
+  { id = "questTurnins", key = "layerQuestTurnins", label = L["Quest turn-ins (?)"], needs = "quests",
+    auto = function(st) return ns.Layers and ns.Layers.TurnInsSet and ns.Layers.TurnInsSet(st) or false end,
+    tip = L["The \"?\" over the NPC a finished quest goes back to, on the map and the minimap. Off by default with Questie installed (it shows its own); turned on, ours show with Questie too."] },
   { id = "herbs", key = "layerHerbs", label = L["Herbs"] },
   { id = "ore", key = "layerOre", label = L["Ore"] },
 }
@@ -7369,7 +7374,7 @@ G.LAYER_GROUPS = {
   { id = "places", label = L["Places"], icon = "Interface\\Icons\\INV_Misc_Map_01",
     layers = { "labels", "poi", "cityIcons", "city", "npcs", "mailboxes", "pins", "otherPins", "party" } },
   { id = "questsGather", label = L["Quests and gathering"], icon = "Interface\\Icons\\Trade_Herbalism",
-    layers = { "quests", "questAreas", "herbs", "ore" } },
+    layers = { "quests", "questAreas", "questTurnins", "herbs", "ore" } },
 }
 -- Each layer's quick button's icon (Map Layers' flyouts): the quick button's own where the layer has one (caves,
 -- dungeons, city locations, herbs, ore, quests, dungeon routes), else the map's own art for it or a game icon drawn at
@@ -7385,6 +7390,7 @@ G.LAYER_QUICK_ICONS = {
   npcs = "Interface\\Icons\\INV_Misc_Head_Human_01", mailboxes = "Interface\\Minimap\\Tracking\\Mailbox", pins = "Interface\\Icons\\INV_Jewelry_Talisman_03",
   otherPins = "Interface\\Icons\\Trade_Engineering", party = "atlas:classicon-priest",
   quests = "atlas:SideInProgressQuestIcon", questAreas = "atlas:SideInProgressQuestIcon",
+  questTurnins = "Interface\\GossipFrame\\ActiveQuestIcon",
   herbs = "Interface\\Icons\\INV_Misc_Herb_07", ore = "Interface\\Icons\\INV_Ore_Copper_01",
 }
 G.layerById = {}
@@ -7414,6 +7420,7 @@ function G.LayerSet(id, st)
   local e = G.layerById[id]
   st = st or (ns.settings and ns.settings.gps)
   if not (e and st) then return true end
+  if e.auto then return e.auto(st) and true or false end -- (its own reading: a default worked out, Quest turn-ins)
   if e.truthy then return st[e.key] and true or false end
   return st[e.key] ~= false
 end
@@ -7871,7 +7878,7 @@ local function DrawPois(pois, zoom)
       b.spreadX, b.spreadY = p[2], p[3] -- (its true spot: IconSpread moves it from there when icons overlap)
       -- (a pin's, a city place's or a node's item's game icon: G.ICON_PX, on whole pixels)
       local exact = (p[1] == 12 and G.IsGameIcon(ns.Pins.IconTexture(p.icon)))
-        or (p[1] == 4 and (p.city or p.exact) and G.IsGameIcon(p.icon))
+        or (p[1] == 4 and (p.city or p.exact) and (G.IsGameIcon(p.icon) or G.OWN_ICON_ART[p.icon] ~= nil))
       b.spreadSnap = (exact or snap) and true or nil
       if exact then
         local u = G.PxUnits(poiLayer, G.ICON_PX)
@@ -7882,6 +7889,8 @@ local function DrawPois(pois, zoom)
       else
         b:SetPoint("CENTER", poiLayer, "CENTER", p[2], p[3])
       end
+      -- (a quest turn-in's "?": our own art at its exact size, G.OWN_ICON_ART; 1.4.15)
+      b.icon.agpsOwnArt = exact and p[1] == 4 and G.OWN_ICON_ART[p.icon] or nil
       G.RoundIcon(b, b.icon, G.PoiGameIcon(p))
       if p.under and b.icon.ring then b.icon.ring:Hide() end -- (its icon hidden under a ride's pin: its ring too)
       -- (a stop's or the destination's icon: as it is, with the stop's badge; DropUnderStops' `stopOf`)
@@ -8406,6 +8415,28 @@ function G.ScaledIconFile(src, px, round)
   base = base:gsub("[^%w_]", "_")
   return I.path .. base .. "_" .. best .. (r and "r" or "") .. (jpg and ".jpg" or ""), r
 end
+-- Our own art for a texture the map draws as a mark (1.4.15, Kooki3z: the quest turn-in "?" "looks blurry, render it to
+-- scale"; the game's ActiveQuestIcon is 16 px art, blown up by the client's LINEAR filter at Medium Icon size and up):
+-- [the mark's icon] = { path, sizes }, Media/QuestMarks/TurnIn_<px>.tga (`agps questmarks`, questmarks.py: each in the
+-- top-left of the smallest power-of-two canvas that holds it, shown 1:1 by SetTexCoord). Used by a mark's texture whose
+-- `agpsOwnArt` is set (the map's turn-in marks, their minimap icons); a button showing the same game file keeps its own.
+G.OWN_ICON_ART = {
+  ["Interface\\GossipFrame\\ActiveQuestIcon"] = { path = "Interface\\AddOns\\AzerothGPS\\Media\\QuestMarks\\TurnIn_",
+    sizes = { 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48, 64 } },
+}
+-- `own`'s (a G.OWN_ICON_ART entry) file nearest `px` screen pixels, the texture coordinate its drawing ends at (its
+-- share of the power-of-two canvas) and its size in pixels.
+function G.OwnArtFile(own, px)
+  local best, bd = nil, math.huge
+  for _, n in ipairs(own.sizes) do
+    local d = math.abs(n - px)
+    if d < bd then best, bd = n, d end
+  end
+  if not best then return nil end
+  local side = 1
+  while side < best do side = side * 2 end
+  return own.path .. best .. ".tga", best / side, best
+end
 G.scaledMissing = {}
 function G.ScaledIcon(owner, t, round)
   local w = t.agpsSrc ~= nil and t.GetWidth and t:GetWidth() or 0
@@ -8415,8 +8446,11 @@ end
 -- the same for `px` screen pixels across (nil: the game's own)
 function G.ScaledIconAt(t, px, round)
   local src = t.agpsSrc
-  local file, r
-  if src ~= nil and px and px > 0 then file, r = G.ScaledIconFile(src, px, round) end
+  local file, r, tc
+  if src ~= nil and px and px > 0 then
+    local own = t.agpsOwnArt -- (our own art for it: G.OWN_ICON_ART)
+    if own then file, tc = G.OwnArtFile(own, px) else file, r = G.ScaledIconFile(src, px, round) end
+  end
   if file and G.scaledMissing[file] then file = nil end
   if not file then
     if t.scaledFile then ns.SetIcon(t, src) end -- (back to the game's own: bigger than the largest drawn)
@@ -8424,7 +8458,7 @@ function G.ScaledIconAt(t, px, round)
     return false
   end
   if t.scaledFile ~= file then
-    t:SetTexCoord(0, 1, 0, 1)
+    t:SetTexCoord(0, tc or 1, 0, tc or 1) -- (our own art: only its drawing, in its canvas's top-left)
     t.roundK = nil -- (G.RoundIcon's crop: set again)
     t:SetTexture(file)
     if not G.TextureLoaded(t) then
@@ -9307,7 +9341,7 @@ function G.UpdateMinimapIcons(force)
   local shows = table.concat({ tostring(cont), tostring(ns.Layers and ns.Layers.version), tostring(G.drawVersion),
     tostring(st.layerQuests), tostring(st.layerCity), tostring(st.layerHerbs), tostring(st.layerOre),
     tostring(st.herbIconOpacity), tostring(st.oreIconOpacity), tostring(st.showCustomPins), tostring(st.poiPoi), tostring(st.layerDocks), tostring(st.layerInstances), tostring(st.layerCaves),
-    tostring(st.layerMailboxes),
+    tostring(st.layerMailboxes), tostring(st.layerQuestTurnins),
     tostring(N and N.PlayerLevel and N.PlayerLevel(cont)), tostring(Geo.PlayerMap()) }, ":")
   local g = mm.gather
   local changed = force
@@ -9354,6 +9388,7 @@ function G.UpdateMinimapIcons(force)
         mm.icons[n] = t
       end
       ns.SetIcon(t, e[3], e[4])
+      t.agpsOwnArt = G.OWN_ICON_ART[e[3]] -- (a quest turn-in's "?": our own art, the size nearest; 1.4.15)
       t:SetVertexColor(e[6], e[7], e[8])
       t:SetAlpha(e[9])
       t:SetSize(e[5], e[5])
