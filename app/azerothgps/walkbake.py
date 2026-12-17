@@ -268,6 +268,23 @@ def _norm(f: Path) -> bytes:
     return f.read_bytes().replace(b"\r\n", b"\n") if f.is_file() else b""
 
 
+# What of Data/Transports.lua a walk can depend on: its places, not its timetables. A boat's or zeppelin's cycle, rides
+# and waits (and the planner's seconds, the row's 7th field), and the generated header's client build and date, reach
+# no walk (the bake walks between the docks, on foot), so they're left out of its digest: a timetable timed again
+# (1.4.14: Riverglades' boat) isn't all of the walks baked again.
+_TIMETABLE = re.compile(r", (?:cycle|ride1|ride2|wait1|wait2) = [\d.]+|, server = true")
+_ROW_SECONDS = re.compile(r"^(\s*\{(?: [^,]+,){6} )\d+(, \")", re.M)
+
+
+def _walk_input(name: str, f: Path) -> bytes:
+    """A routing data file's bytes as its digest takes them (_norm; Transports.lua's timetables left out)."""
+    b = _norm(f)
+    if name != "Transports.lua":
+        return b
+    text = "\n".join(line for line in b.decode("utf-8").split("\n") if not line.startswith("--"))
+    return _ROW_SECONDS.sub(r"\g<1>0\g<2>", _TIMETABLE.sub("", text)).encode("utf-8")
+
+
 def _dig(*parts) -> str:
     h = hashlib.sha1()
     for p in parts:
@@ -500,7 +517,7 @@ def input_parts() -> dict:
         f = ADDON_DIR / "Data" / name
         if f.is_file():
             h.update(name.encode())
-            h.update(_norm(f))
+            h.update(_walk_input(name, f))
     parts["other"] = h.hexdigest()[:12]
     for name, src in regions().items():
         parts[name] = hashlib.sha256(json.dumps(src, sort_keys=True).encode()).hexdigest()[:12]
