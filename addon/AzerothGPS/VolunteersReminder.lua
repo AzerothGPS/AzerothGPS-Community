@@ -17,7 +17,9 @@
 -- addon can't tell an upload happened, "new data after an upload" would be every login's new sightings, and the
 -- reminder would come back every time. `/agps upload` opens it any time.
 -- (1.4.10, item 267: the Collector app says when it last uploaded, CollectorSeen.lua read by V.AppSeen: no reminder
--- within APP_FRESH_DAYS of one, and the records it uploaded aren't counted.)
+-- within APP_FRESH_DAYS of one, and the records it uploaded aren't counted. 1.4.14: the app's upload of this
+-- account's store, read from CollectorSeen.lua's per-store `stores` when it has one, so another account's
+-- upload never hides or brings back this one's reminder.)
 -- Below it, Neither's login line (NR): one chat line inviting a player who isn't volunteering to opt in.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })

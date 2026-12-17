@@ -9,6 +9,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - On a first install, the map's tips wait until the setup is done or skipped.
 - Smoother map: the enemy and elite areas make far less work for the game's memory cleanup each frame.
 - No hitch the first time the map's search looks through what vendors sell.
+- With the Collector app and more than one game account, each account's upload reminder goes by its own account's uploads.
 
 ## 1.4.13.1
 
