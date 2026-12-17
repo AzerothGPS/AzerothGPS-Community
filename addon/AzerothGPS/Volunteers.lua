@@ -475,6 +475,10 @@ local sweep = { tbl = 0, key = nil, nextAt = 0 }
 -- `through` not past `lastUpload`. Its `store` must be this store's `sid` (V.EnsureSid): another account's upload says
 -- nothing about this one. `through` is believed only then; `lastUpload` also when this store had no sid when the app
 -- read it (an addon before 1.4.10: the reminder only).
+-- (1.4.14, Kooki3z 2026-12-16: a new game account's file switched Collector 0.1.9 to that account only, and its
+-- CollectorSeen.lua named the new account's store. From 0.1.10 the app uploads every account and writes
+-- `stores[sid] = { lastUpload, through }` for each, the top-level fields being the account saved last: this store's
+-- own entry is read first, else the top level as before.)
 V.APP_SKEW = 3600
 local function Stamp(v)
   v = tonumber(v)
@@ -486,6 +490,16 @@ function V.AppSeen(now)
   local app, t = rawget(_G, "AzerothGPS_CollectorApp"), rawget(_G, "AzerothGPS_Collected")
   if type(app) ~= "table" then return nil end
   local sid = type(t) == "table" and type(t.sid) == "string" and t.sid or nil
+  local stores = type(app.stores) == "table" and app.stores or nil
+  local own = sid and stores and stores[sid]
+  if type(own) == "table" then
+    -- (Collector 0.1.10: every account's upload, by its store's sid; the top level is only the account saved last)
+    local last = Stamp(own.lastUpload)
+    if not last or last > now + V.APP_SKEW then return nil end
+    local through = Stamp(own.through)
+    if through and through > last then through = nil end
+    return { lastUpload = last, through = through }
+  end
   local store = type(app.store) == "string" and app.store or nil
   local same = store ~= nil and sid ~= nil and store == sid
   if store and sid and not same then return nil end

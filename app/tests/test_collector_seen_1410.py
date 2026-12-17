@@ -240,3 +240,74 @@ def test_install_keeps_the_apps_collector_seen(tmp_path, monkeypatch):
     assert (other / "AzerothGPS" / "CollectorSeen.lua").read_bytes() == stub  # (not the app's: the stub)
     assert (fresh / "AzerothGPS" / "CollectorSeen.lua").read_bytes() == stub  # (none there: the stub)
     assert (real / "AzerothGPS" / "Volunteers.lua").is_file()  # (the rest copied as ever)
+
+
+# (Kooki3z 2026-12-16: a new game account's saved file, first alphabetically, made Collector 0.1.9 read and upload
+# only that account; its CollectorSeen.lua then named the new account's store, so this account's reminder came back.
+# The app now uploads every account and keeps each store's upload in `stores`, by sid; the top-level fields are the
+# account saved last, for addons before this one.)
+def _stores(lua, mine=None, other=(0.5, 0.5)):
+    """CollectorSeen.lua as the app writes it for two accounts: the top level the other one's (saved last)."""
+    rows = [f'["someone-else"] = {{ lastUpload = {NOW - int(other[0] * DAY)}, through = {NOW - int(other[1] * DAY)} }}']
+    if mine:
+        rows.append(f'["{SID}"] = {{ lastUpload = {NOW - int(mine[0] * DAY)}, through = {NOW - int(mine[1] * DAY)} }}')
+    lua.execute(f"""AzerothGPS_CollectorApp = {{ lastUpload = {NOW - int(other[0] * DAY)},
+      through = {NOW - int(other[1] * DAY)}, store = "someone-else", stores = {{ {', '.join(rows)} }} }}""")
+
+
+def test_this_stores_own_upload_is_read_from_stores(game):
+    lua, ns = game
+    R, V = ns.CollectorReminder, ns.Volunteers
+    _stores(lua, mine=(1, 2))
+    _store(lua, {"up": (10, 3, 4), "after": (3, 1.5, 2), "new": (0.2, 0.2, 1)})
+    seen = V.AppSeen(NOW)
+    assert seen is not None and seen.lastUpload == NOW - DAY and seen.through == NOW - 2 * DAY
+    assert not R.Due(R.atLoad, NOW)
+    _sweep(V)
+    assert _keys(lua) == ["after", "new"]
+
+
+def test_another_stores_entry_says_nothing_about_this_one(game):
+    lua, ns = game
+    R, V = ns.CollectorReminder, ns.Volunteers
+    _stores(lua, mine=None)
+    _store(lua, {"up": (10, 3, 4)})
+    assert V.AppSeen(NOW) is None
+    assert R.Due(R.atLoad, NOW)
+    _sweep(V)
+    assert _keys(lua) == ["up"]
+
+
+def test_a_stale_own_entry_wins_over_a_fresh_top_level_of_another(game):
+    lua, ns = game
+    R = ns.CollectorReminder
+    _stores(lua, mine=(4, 12), other=(0.1, 0.1))
+    _store(lua, {"old": (10, 10, 1)})
+    assert R.Due(R.atLoad, NOW)
+
+
+@pytest.mark.parametrize("raw", [
+    f'{{ store = "{SID}", lastUpload = {NOW - DAY}, stores = "garbage" }}',
+    f'{{ store = "{SID}", lastUpload = {NOW - DAY}, stores = {{ ["{SID}"] = "garbage" }} }}',
+])
+def test_a_bad_stores_map_falls_back_to_the_top_level(game, raw):
+    lua, ns = game
+    _app(lua, raw=raw)
+    _store(lua, {"old": (10, 10, 1)})
+    seen = ns.Volunteers.AppSeen(NOW)
+    assert seen is not None and seen.lastUpload == NOW - DAY
+
+
+def test_garbage_in_this_stores_entry_is_ignored(game):
+    lua, ns = game
+    _app(lua, raw=f'{{ stores = {{ ["{SID}"] = {{ lastUpload = "soon", through = -5 }} }} }}')
+    _store(lua, {"old": (10, 10, 1)})
+    assert ns.Volunteers.AppSeen(NOW) is None
+
+
+def test_install_keeps_an_app_file_with_stores(tmp_path):
+    f = tmp_path / "CollectorSeen.lua"
+    f.write_text("-- Written by the AzerothGPS Collector app\nAzerothGPS_CollectorApp = { lastUpload = 1765000000, "
+                 'through = 1764990000, store = "x", stores = { ["x"] = { lastUpload = 1765000000 } } }\n',
+                 encoding="utf-8")
+    assert cli.app_wrote_collector_seen(f)
