@@ -26,9 +26,11 @@ ZOOM = 2400
 FAR = "{ { x = 2254, y = 900, cont = 0, name = 'Far' } }"  # (a stop south of Brill: a route with a line)
 LAYERS = ["route", "stops", "heightProfile", "floorPicker", "avoided", "taxi", "docks", "instances", "dungeonPaths",
           "caves", "labels", "poi", "cityIcons", "city", "npcs", "mailboxes", "pins", "otherPins", "party", "quests",
-          "questAreas", "herbs", "ore"]
+          "questAreas", "questTurnins", "herbs", "ore"]
 # The layers off by default (Mailboxes, item 273: off till Kooki3z says otherwise)
 DEFAULT_OFF = {"mailboxes"}
+# The layers whose default is worked out (Quest turn-ins (?), 1.4.15: on without Questie, off with it; Layers' Lay.TurnInsSet)
+AUTO_DEFAULT = {"questTurnins"}
 # The layers that are an option's setting: the Options window's own control for it (Options > Map icons, Map, Routing).
 OPTION_BACKED = set(LAYERS) - {"dungeonPaths"}
 # ... and those that are a map menu quick button's (G.QUICK's `key`): its icon the layer's button's too
@@ -336,6 +338,9 @@ def test_its_groups_and_their_toggles_are_quick_buttons_out_of_it(gps):
     assert sorted(grouped) == sorted(LAYERS) == sorted(str(e.id) for e in G.MAP_LAYERS.values())
     # each layer a setting of the player's, saved with the others (in the defaults, on; DEFAULT_OFF's off)
     for e in G.MAP_LAYERS.values():
+        if str(e.id) in AUTO_DEFAULT:  # (worked out: "auto" reads as on here, no Questie in the harness)
+            assert ns.DEFAULTS.gps[e.key] == "auto" and G.LayerSet(e.id) is True, e.key
+            continue
         assert ns.DEFAULTS.gps[e.key] is (str(e.id) not in DEFAULT_OFF), e.key
     # the group shut: its flyouts with it
     G.CloseOpenGroup()

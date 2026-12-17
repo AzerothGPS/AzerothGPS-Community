@@ -122,7 +122,8 @@ NEW = ["questAreaFillOpacity",  # (1.4.13, Kooki3z: Quest area fill opacity, Map
        "arrowTattoo",  # (1.4.9, Kooki3z: a faction tattoo on the 3D arrow, Arrow tattoo)
        "firstStopMarker",  # (1.4.9, Kooki3z: First stop's raid icon, Options > Map next to Route color)
        "routeColorAllStops",  # (1.4.9, Kooki3z: For all stops, under Route color)
-       "perfAuto"] + KNOBS  # (1.4.12: Performance's Ease off when the frame rate drops, and its knobs, Options' O.KNOBS)
+       "perfAuto",  # (1.4.12: Performance's Ease off when the frame rate drops)
+       "layerQuestTurnins"] + KNOBS  # (1.4.15, Kooki3z: Quest turn-ins (?), with Questie or not; the knobs: Options' O.KNOBS)  # (1.4.12: Performance's Ease off when the frame rate drops, and its knobs, Options' O.KNOBS)
 # Where each setting's control is: the page a player would look on.
 HOME = {
     "General": "volunteerRole collectorReminder shown showCoords distanceUnits language quietChat searchCommonNpcs searchEnemies useQuestieData",
@@ -139,7 +140,7 @@ HOME = {
     "Window": "locked size width lockSize freeSize navPanelWidth navPanelAlign navPanelDetached navPanelHideButtons "
               "navPanelAlpha navPanelWrap navPanelLocked windowFrame windowTint "
               "windowClose windowButtons charm charmSwing arrivalEffect",
-    "Layers": "iconSize roundIcons iconStack layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap questAreaShiftClick questAreaFillOpacity poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
+    "Layers": "iconSize roundIcons iconStack layerRoute layerStops layerDocks layerNpcs layerQuests layerQuestAreas layerQuestAreasMinimap layerQuestTurnins questAreaShiftClick questAreaFillOpacity poiTaxi taxiIconSize poiPoi layerCityIcons cityIconSize poiLabels layerCity layerInstances layerCaves layerHerbs herbIconOpacity "
               "layerOre oreIconOpacity farmNodeCooldown farmRespawnMin farmLoopNodesOnly farmWholeLoop showCustomPins otherAddonPins showParty iconYdQuests iconYdTaxi iconYdPoi iconYdCity iconYdInstances "
               "iconYdCaves iconYdHerbs iconYdOre iconYdPins layerMailboxes iconYdMailboxes",
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
@@ -283,7 +284,7 @@ DEPENDENTS = [
     ("charmSwing", "windowFrame", False), ("charmSwing", "charm", "none"),
     ("cityKeepOrder", "fastestOrder", False), ("importKeepOrder", "fastestOrder", False), ("layerQuestAreas", "layerQuests", False),
     ("layerQuestAreasMinimap", "layerQuests", False), ("questAreaShiftClick", "layerQuests", False),
-    ("questAreaFillOpacity", "layerQuests", False),
+    ("questAreaFillOpacity", "layerQuests", False), ("layerQuestTurnins", "layerQuests", False),
     ("seamExploredOnly", "style", "minimap"), ("seamTerrainYd", "style", "minimap"),
     ("seamContinentAt", "style", "zone"), ("seamWorldAt", "style", "nospoiler"),
     ("seamTerrainBlend", "style", "minimap"), ("seamContinentBlend", "style", "zone"), ("seamWorldBlend", "style", "minimap"),

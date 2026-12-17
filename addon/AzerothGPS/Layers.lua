@@ -2351,6 +2351,25 @@ function Lay.QuestieTurnIns(where)
   return G and G.MinimapMode and G.MinimapMode() and true or false
 end
 
+-- Map Layers' Quest turn-ins (?) (1.4.15, Kooki3z: "a toggle in map layers to show this icon regardless if questie is
+-- installed or not (off by default when questie is installed)"): setting `layerQuestTurnins`. "auto", its default till
+-- the player flips it: on without Questie, off with it (ours left out where Questie shows its own, Lay.QuestieTurnIns,
+-- as before). Flipped, it's the player's: true, ours on every map with Questie or not; false, on none. Kept as set.
+Lay.TURNINS_AUTO = "auto"
+-- Whether the layer reads as on (its toggle, its Options box): the player's choice, else on unless Questie is loaded.
+function Lay.TurnInsSet(st)
+  local v = st and st.layerQuestTurnins
+  if v == true or v == false then return v end
+  return not Lay.QuestieLoaded()
+end
+-- Whether our turn-ins are drawn on map `where` (Lay.QuestieTurnIns' `where`): the player's choice, else auto's rule.
+-- (asked once a gather, not once a mark)
+function Lay.TurnInsShown(where, st)
+  local v = st and st.layerQuestTurnins
+  if v == true or v == false then return v end
+  return not Lay.QuestieTurnIns(where)
+end
+
 -- Marks near (cx, cy) on continent `cont`, within `reach` yards: { { x, y, icon, name, note,
 -- size, r, g, b }, ... } in `cont` coordinates. mapIDs: uiMaps to ask for quests.
 -- `level`: the player's level when the view is theirs (a city's own places, down in it,
@@ -2557,7 +2576,7 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   end
   if st.layerQuests and shown.quests ~= false then
     local seen = {}
-    local questie = Lay.QuestieTurnIns(where) -- (asked once a gather, not once a mark)
+    local turnins = Lay.TurnInsShown(where, st) -- (asked once a gather, not once a mark)
     for _, id in ipairs(mapIDs) do
       if id and not seen[id] then
         seen[id] = true
@@ -2567,8 +2586,10 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
           if x and Lay.QuestShown(m[6]) then -- (an addon's filter, API 28)
             if kind == "objective" and st.layerQuests then
               put(x, y, Lay.ICON.objective, m[5] or L["Quest objective"], L["Quest objective"], 16, nil, nil, nil, m[6])
-            elseif kind == "turnin" and st.layerQuests and not questie then
-              put(x, y, Lay.ICON.turnin, m[5] or L["Quest"], L["Ready to turn in"], 16, nil, nil, nil, m[6])
+            elseif kind == "turnin" and st.layerQuests and turnins then
+              -- (`exact`: on whole pixels, our own "?" art drawn 1:1 at that size, GPSFrame's G.TurnInArt; 1.4.15)
+              put(x, y, Lay.ICON.turnin, m[5] or L["Quest"], L["Ready to turn in"], 16, nil, nil, nil, m[6], nil, nil,
+                nil, nil, true)
             end
           end
         end
