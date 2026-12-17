@@ -43,7 +43,8 @@ def _live_optional(ns):
     return [k for k in OPTIONAL_KNOBS if ns.Options.KNOB_BY_KEY[k] is not None]
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["questAreaFillOpacity",  # (1.4.13, Kooki3z: Quest area fill opacity, Map icons)
+NEW = ["roughFirst",  # (1.4.15, Kooki3z: Show a quick route first, Performance)
+       "questAreaFillOpacity",  # (1.4.13, Kooki3z: Quest area fill opacity, Map icons)
        "avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
        "layerMailboxes", "iconYdMailboxes",  # (1.4.11, item 273: Map icons' Mailboxes and its slider)
        "mapTips",  # (1.4.10, item 252: Show tips when the map menu opens, MapTips.lua)
@@ -150,7 +151,7 @@ HOME = {
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
-    "Performance": "perfAuto hz perfGlideHz perfMinimapHz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause "
+    "Performance": "perfAuto hz perfGlideHz perfMinimapHz rerouteSeconds stopsAhead autoPauseRouting autoPauseSeconds stutterPause roughFirst "
                    "gentleBackground perfStillSeconds perfLoopAhead perfBackgroundMs perfRouteMs perfLoadMs perfLinkMs perfWaterMs perfOutlineMs arrowHz",
     "Tools": "showRoads showWalls pinning",
     "Help": "copyRoads copyWalls copyRoutes copyPins",

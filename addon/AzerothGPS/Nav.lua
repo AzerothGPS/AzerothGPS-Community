@@ -13764,6 +13764,42 @@ function N.CheckingText()
   return checking[2]
 end
 
+-- Rough first (1.4.15, WorldGrid's WG.RoughSearch): the route shown is usable now, and a faster one is still being looked
+-- for in the background (a rough leg's full search, a long leg's refine: WG.improving, queued for these stops). Said on
+-- the directions panel and the arrow's window, calm and gray, "Looking for a faster route..." (N.ImprovingText);
+-- once a better way was swapped in, "Found a faster route" for WorldGrid's FASTER_NOTE_SECONDS (N.FasterText). Not
+-- while the route is a stand-in ("Working out the route...") nor while it's checked ("Checking for a shorter way...",
+-- N.Checking): one note at a time.
+function N.Improving()
+  local WG, Rt = ns.WorldGrid, ns.Router
+  local list = WG and WG.improving
+  if not (list and N.route and N.dest) or N.paused then return false end
+  for k, v in pairs(list) do
+    if Rt and Rt.Queued and not Rt.Queued(k) then
+      list[k] = nil -- (gone from the queue without a word: not waited on)
+    elseif v == version then
+      return true
+    end
+  end
+  return false
+end
+N.IMPROVING_TEXT = L["Looking for a faster route..."]
+N.FASTER_TEXT = L["Found a faster route"]
+function N.FasterText()
+  local WG = ns.WorldGrid
+  if not (WG and WG.fasterAt and WG.fasterV == version and N.route) then return nil end
+  local age = GetTime() - WG.fasterAt
+  if age < 0 or age >= (WG.FASTER_NOTE_SECONDS or 5) then return nil end
+  return N.FASTER_TEXT
+end
+-- The note for now (nil: none), plain text; shown gray by the panel and the arrow.
+function N.ImprovingText()
+  if N.StandIn and N.StandIn() then return nil end
+  if N.Checking() then return nil end
+  if N.Improving() then return N.IMPROVING_TEXT end
+  return N.FasterText()
+end
+
 -- Text for the nav panel, or nil when there is no destination.
 -- Routing paused (asked 2026-11-16: "the ability for routing to be paused ... to save on compute when the player doesnt
 -- plan to follow the route but they dont want to remove it just yet"): nothing worked out or drawn, the stops kept, the
@@ -14184,6 +14220,8 @@ function N.Status(px, py, cont)
   local into = N.IntoBuildingText(px, py, cont) -- (a stop up a floor with no road there: the way on, in words)
   if into then head = head .. "\n" .. into end
   if N.Checking() then head = head .. "\n|cff9d9d9d" .. N.CheckingText() .. "|r" end -- (the route shown faded meanwhile)
+  local better = N.ImprovingText() -- (rough first: a faster route still looked for, or just found; N.Improving)
+  if better then head = head .. "\n|cff9d9d9d" .. better .. "|r" end
   if legsLeft then
     head = "|cffffd100" .. Format(L["Working out the route... %d of %d nodes"], legsAll - legsLeft, legsAll) .. "|r\n" .. head
   end

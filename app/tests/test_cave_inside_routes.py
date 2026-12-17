@@ -63,7 +63,8 @@ def settle(lua, ns, start, stop, z, cont=1, ticks=MAX_TICKS, now=None):
                 done, fixed = res if isinstance(res, tuple) else (res, None)
                 if done:
                     N.SearchDone(fixed)
-            if (r and not r.pending) or (r is None and N.noWayGrid and not N.warming):
+            # (and not a quick route still being bettered: rough first, 1.4.15, Nav.Improving)
+            if (r and not r.pending and not N.Improving() and N.route is not None) or (r is None and N.noWayGrid and not N.warming):
                 settled = tick
                 break
     finally:

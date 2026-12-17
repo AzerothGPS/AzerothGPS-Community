@@ -187,7 +187,7 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
     _hover(spend)
     assert not _tab(O, "Routing")
     assert _tab(O, "Performance")  # (1.4.12: Ease off when the frame rate drops and the knobs, Options' O.KNOBS)
-    for key in ["perfAuto"] + [str(k.key) for k in O.KNOBS.values()]:
+    for key in ["perfAuto", "roughFirst"] + [str(k.key) for k in O.KNOBS.values()]:  # (1.4.15: Show a quick route first)
         _hover(_control(items[key]))
     assert not _tab(O, "Performance")
     assert not any(_shown(it) for it in items.values())

@@ -61,6 +61,7 @@ def test_a_route_left_waiting_on_nothing_is_worked_out_again():
     lua, ns = _game()
     N, WG = ns.Nav, ns.WorldGrid
     assert _trip(lua, ns, BEFORE[0], 1200) is not None
+    _frames(lua, ns, 40)  # (the trip's own redos after its last search done, Nav's `later`: over before his state is set)
     # (his state: the route pending, nothing queued for it, as a search dropped from under it leaves it)
     N.route.pending = True
     orphans = WG.stats.orphans or 0
