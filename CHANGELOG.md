@@ -6,6 +6,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Fixed
 
+- Questie's map icons show on the GPS map again with Questie 12.21.
 - The first route after a login or /reload no longer says "No way there found" for a few seconds while it loads; it says it's working out the route and starts on its own.
 
 ## 1.4.15

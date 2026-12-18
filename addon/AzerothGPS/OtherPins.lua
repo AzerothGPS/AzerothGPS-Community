@@ -78,12 +78,27 @@ function OP.Bump() OP.version = OP.version + 1 end
 -- them). Run at every addon loaded and at login: a library comes or upgrades only as an addon's files load.
 -- (Questie 12.9.0, 2026-11-13, keeps its copy as a module of its own instead, QuestieLoader._modules.HBDPins: not in
 -- LibStub, and its icons went missing from the GPS map; reported 2026-11-14. Read from there too, never created.)
+-- A library's world map icons (icon frame -> its { x, y, instanceID }) and its owners' (ref -> { icon frame = true }),
+-- or nil. (Questie 12.21.0, 2026-12-17, keeps both to itself, its world map icons read through
+-- pins.EnumerateRegisteredWorldMapIcons, `pairs` of that table: no owners, its own icons all; Kooki3z, "questie icons
+-- have stopped showing on GPS map")
+local function Tables(lib)
+  if type(lib) ~= "table" then return nil end
+  local pins, reg = rawget(lib, "worldmapPins"), rawget(lib, "worldmapPinRegistry")
+  if type(pins) == "table" and type(reg) == "table" then return pins, reg end
+  local en = rawget(lib, "EnumerateRegisteredWorldMapIcons")
+  if type(en) ~= "function" then return nil end
+  local ok, _, t = pcall(en)
+  if ok and type(t) == "table" then return t, nil end
+  return nil
+end
+OP.Tables = Tables
 local function Take(lib, name, questie)
-  if type(lib) ~= "table" or type(rawget(lib, "worldmapPins")) ~= "table"
-    or type(rawget(lib, "worldmapPinRegistry")) ~= "table" then return end
+  local pins = Tables(lib)
+  if not pins then return end
   local rec = OP.byLib[lib]
   if not rec then
-    rec = { lib = lib, name = name, questie = questie, hooked = {} }
+    rec = { lib = lib, name = name, questie = questie, hooked = {}, pins = pins }
     OP.byLib[lib] = rec
     OP.libs[#OP.libs + 1] = rec
     OP.Bump()
@@ -134,7 +149,10 @@ end
 local function Index(now)
   local cells, libOf, refOf, n = {}, {}, {}, 0
   for _, rec in ipairs(OP.libs) do
-    local pins, reg = rawget(rec.lib, "worldmapPins"), rawget(rec.lib, "worldmapPinRegistry")
+    local pins, reg = Tables(rec.lib)
+    rec.pins = pins -- (read at the gather: InLibrary, Gather)
+    -- (no owners kept apart, Questie 12.21's: all its own, under its name)
+    if pins and not reg then reg = { [rec.questie and "Questie" or rec.name] = pins } end
     if type(pins) == "table" and type(reg) == "table" then
       for ref, set in pairs(reg) do
         if type(set) == "table" and not OP.OwnRef(ref) then
@@ -293,7 +311,7 @@ end
 -- The icon frame is in a HereBeDragons library found by OP.Discover (copied from there already).
 local function InLibrary(icon)
   for _, rec in ipairs(OP.libs) do
-    local pins = rawget(rec.lib, "worldmapPins")
+    local pins = rec.pins
     if type(pins) == "table" and pins[icon] ~= nil then return true end
   end
   return false
@@ -1045,7 +1063,7 @@ local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
       for _, icon in ipairs(c[k]) do
         if OP.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
         local rec = ix.libOf[icon]
-        local pins = rec and rawget(rec.lib, "worldmapPins")
+        local pins = rec and rec.pins
         local d = pins and pins[icon]
         if d and d.instanceID == base and Wanted(icon, d, rec) then
           Try(icon, d.y, d.x, d.y, d.x, base)
@@ -1063,7 +1081,7 @@ local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
             for _, icon in ipairs(list) do
               if OP.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
               local rec = ix.libOf[icon]
-              local pins = rec and rawget(rec.lib, "worldmapPins")
+              local pins = rec and rec.pins
               local d = pins and pins[icon]
               if d and d.instanceID == inst and (d.worldMapShowFlag or 0) >= OP.SHOW_WORLD and Wanted(icon, d, rec) then
                 local wx, wy = Geo.ToContinent(inst, d.y, d.x, viewCont)
