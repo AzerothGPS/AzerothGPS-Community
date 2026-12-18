@@ -10717,13 +10717,18 @@ function N.Route(px, py, cont)
     if not N.lookQueued then N.LookLater() end
     -- (the roads built meanwhile, as a route asked for would: the continent's warm-up, Router.WarmUp)
     local Rt = ns.Router
+    local busy = false
     if px and cont and Rt and Rt.WarmUp then -- (as RouteNow's: the stop's continent and this one's underground cities)
-      Rt.WarmUp(cont, px, py)
-      if d0.cont and d0.cont ~= cont then Rt.WarmUp(d0.cont, d0.x, d0.y) end
+      busy = Rt.WarmUp(cont, px, py) or busy
+      if d0.cont and d0.cont ~= cont then busy = Rt.WarmUp(d0.cont, d0.x, d0.y) or busy end
       for lvl, l in pairs(ns.CityLevels or {}) do
-        if not l.instance and lvl ~= cont and Geo.Base(lvl) == Geo.Base(cont) then Rt.WarmUp(lvl, px, py) end
+        if not l.instance and lvl ~= cont and Geo.Base(lvl) == Geo.Base(cont) then busy = Rt.WarmUp(lvl, px, py) or busy end
       end
     end
+    -- (said as being worked out meanwhile, "Loading roads 42%" while they build, else "Working out the route...": not
+    -- "No way there found" for the few seconds the first stop after a login or /reload took to look up, its tile and
+    -- region decoded cold. Kooki3z, 1.4.15: "should be saying its calculating, loading road data, something")
+    N.warming, N.warmingGraph = true, busy and true or nil
     return nil
   end
   if coroutine.running() or not debugprofilestop then
