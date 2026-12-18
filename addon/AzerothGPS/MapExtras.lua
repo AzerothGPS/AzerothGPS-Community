@@ -353,7 +353,10 @@ end
 -- (the map sent back to the minimap square, G.MinimapMode: too small for it, as the square's own map)
 -- (nor the center map, G.center: its own settings say no, `heightProfile` false, but S() is the player's)
 function MX.StripWanted(G, r)
-  if G.square or G.center or S().heightProfile == false or (G.MinimapMode and G.MinimapMode()) then return nil end
+  -- (1.4.16: by the map's own window's layers, G.LS)
+  if G.square or G.center or (G.LS and G.LS() or S()).heightProfile == false or (G.MinimapMode and G.MinimapMode()) then
+    return nil
+  end
   if MX.ClosedForRoute() then return nil end -- (its X clicked, item 122)
   local part, at = MX.ProfilePart(r)
   -- (not world routing's straight line while it works the walk out, a direction only: its heights are the ground under
@@ -598,7 +601,8 @@ end
 -- look at the world grid's heights decoded a tile in the frame as the player walked, a 180 ms frame on a slow client)
 function MX.LookFloors(st, level, x, y, zoom, now)
   local G = st.G
-  if G.square or G.center or S().floorPicker == false or not (level and x) or (zoom and zoom > MX.FLOOR_MAX_ZOOM)
+  if G.square or G.center or (G.LS and G.LS() or S()).floorPicker == false or not (level and x)
+      or (zoom and zoom > MX.FLOOR_MAX_ZOOM)
       or (G.MinimapMode and G.MinimapMode()) then
     st.spot, st.pick = nil, nil
     return nil
@@ -756,7 +760,7 @@ function MX.ClosedForRoute()
 end
 -- Every map drawn again now (the strip shown or hidden at once).
 local function RedrawAll()
-  for _, g in ipairs({ ns.GPS or false, ns.mapClone or false }) do
+  for _, g in ipairs({ ns.GPS or false, ns.mapClone or false, ns.extraMap or false }) do
     if g and g.Redraw then g.Redraw() end
   end
 end
@@ -767,7 +771,7 @@ function MX.CloseClick(G, shift)
   if st and st.strip then st.strip:Hide() end
   if GameTooltip_Hide then GameTooltip_Hide() end
   if shift then
-    local s = ns.settings and ns.settings.gps
+    local s = ns.settings and ns.settings.gps and (G and G.LS and G.LS() or ns.settings.gps) -- (that window's, 1.4.16)
     if s then s.heightProfile = false end
     MX.closed = nil
     if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end

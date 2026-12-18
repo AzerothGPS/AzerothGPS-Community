@@ -10,6 +10,25 @@ local window
 local controls = {} -- refresh functions, run when the window opens or settings change
 
 local function GPS() return ns.settings.gps end
+-- Each map window's own layers (1.4.16, Core.lua's ns.LayerView): Options > Map icons' layer switches change the
+-- window picked at their top (`O.layerWindow`: "map", the GPS map's, every time the options open; "extra", "minimap").
+-- A map menu's right-click flyout reads and sets them for the window it was opened from (O.WithLayerWindow).
+-- The layers on other pages (Map's height profile and floor picker, Routing's enemy areas): the GPS map's, or the
+-- flyout's window.
+O.layerWindow = "map"
+local function LGPS() return ns.LayerView(GPS(), O.layerWindowNow or O.layerWindow) end
+local function FGPS() return ns.LayerView(GPS(), O.layerWindowNow or "map") end
+O.LGPS = LGPS
+-- `fn(...)` run with the layer switches reading and setting window `win`'s layers: its result (one value)
+function O.WithLayerWindow(win, fn, ...)
+  if O.layerSig == nil and ns.LayerSetsSig then O.layerSig = ns.LayerSetsSig(GPS()) end
+  local was = O.layerWindowNow
+  O.layerWindowNow = win
+  local ok, v = pcall(fn, ...)
+  O.layerWindowNow = was
+  if not ok then error(v, 0) end
+  return v
+end
 -- A Quest Route toggle set here (QuestWays.lua): the others of its group off, the button's menu shown again.
 local function QuestToggle(id, on)
   local G = ns.GPS
@@ -24,13 +43,29 @@ local function Apply()
   if ns.Arrow then ns.Arrow.Apply() end
   if ns.Looks then ns.Looks.Apply() end
   if O.button then O.UpdateButton() end
-  for _, refresh in ipairs(controls) do refresh() end
+  -- (the extra window's or the minimap's own layers changed here, 1.4.16: every map drawn again, its quick buttons too)
+  local sig = ns.LayerSetsSig and ns.LayerSetsSig(GPS())
+  if sig and O.layerSig and sig ~= O.layerSig and ns.GPS.LayersChanged then
+    O.layerSig = sig
+    ns.GPS.LayersChanged()
+  end
+  O.layerSig = sig
+  O.RefreshControls()
   if O.EnforceFolds then O.EnforceFolds() end
 end
 O.Apply = Apply
+-- The window's controls refreshed, its layer switches by the window picked in it (not a map menu flyout's, run meanwhile)
+function O.RefreshControls()
+  local was = O.layerWindowNow
+  O.layerWindowNow = nil
+  local ok, err = pcall(function() for _, refresh in ipairs(controls) do refresh() end end)
+  O.layerWindowNow = was
+  if not ok then error(err, 0) end
+end
 -- refresh the window's controls (a setting changed elsewhere, e.g. a quick button)
 function O.Refresh()
-  for _, refresh in ipairs(controls) do refresh() end
+  if ns.LayerSetsSig and ns.settings then O.layerSig = ns.LayerSetsSig(GPS()) end
+  O.RefreshControls()
   if O.EnforceFolds then O.EnforceFolds() end
 end
 
@@ -2739,17 +2774,17 @@ local function BuildWindow()
   -- (item 114, the grid ideas: MapExtras.lua's height profile strip and floor picker)
   Key("heightProfile")
   check(L["Show the route's height profile"], L["A strip along the bottom of the map shows the way to your next stop from the side: green where it climbs, orange where it drops, the jumps marked, and a dot for you. It shows only when the way goes up or down. Not on the minimap square."],
-    function() return GPS().heightProfile ~= false end, function(v)
-      GPS().heightProfile = v and true or false
-      for _, g in ipairs({ ns.GPS or false, ns.mapClone or false }) do
+    function() return FGPS().heightProfile ~= false end, function(v)
+      FGPS().heightProfile = v and true or false
+      for _, g in ipairs({ ns.GPS or false, ns.mapClone or false, ns.extraMap or false }) do
         if g and g.Redraw then g.Redraw() end
       end
     end)
   Key("floorPicker")
   check(L["Floor picker where floors stack"], L["Where floors lie over each other (Undercity, the capitals, inns, towers, caves under hills), \"+\" and \"-\" buttons on the map pick the floor you look at, starting on yours. The route on the floor picked shows full, and a stop you double-click there goes on that floor."],
-    function() return GPS().floorPicker ~= false end, function(v)
-      GPS().floorPicker = v and true or false
-      for _, g in ipairs({ ns.GPS or false, ns.mapClone or false }) do
+    function() return FGPS().floorPicker ~= false end, function(v)
+      FGPS().floorPicker = v and true or false
+      for _, g in ipairs({ ns.GPS or false, ns.mapClone or false, ns.extraMap or false }) do
         if g and g.Redraw then g.Redraw() end
       end
     end)
@@ -3014,34 +3049,44 @@ local function BuildWindow()
   check(L["Icon stack"], L["Icons close together become one icon with a number; zoom in to split them."],
     function() return GPS().iconStack and true or false end, function(v) GPS().iconStack = v and true or false end)
   header(L["What the map shows"])
+  -- (1.4.16: each map window's own layers; the switches below change the one picked, O.layerWindow)
+  Dropdown(L["Map layers of"], {
+    { value = "map", text = L["GPS map"] },
+    { value = "extra", text = L["Extra map window"] },
+    { value = "minimap", text = L["Minimap"] },
+  }, function() return O.layerWindow end, function(v) O.layerWindow = v or "map" end)
+  note(L["Each map window keeps its own layers: the GPS map (its window and in the world map), the extra map window and the minimap. These change the one picked; its map menu's Map Layers changes its own."])
   note(L["Map style and layers: the round button at the map's bottom-left."])
   note(L["Double-click one to add it as a stop."])
   -- (1.4.2: the map's layers one by one, also the Map Layers button's menu, GPSFrame's G.MAP_LAYERS; these four had no
   -- switch before)
   Key("layerRoute")
   check(L["Route line"], L["The route's line on the map. Off: you're still routed and the directions go on as ever; the line just isn't drawn."],
-    function() return GPS().layerRoute ~= false end, function(v) GPS().layerRoute = v end)
+    function() return LGPS().layerRoute ~= false end, function(v) LGPS().layerRoute = v end)
   Key("layerStops")
   check(L["Stops and destination"], L["The markers of your stops and destination on the map."],
-    function() return GPS().layerStops ~= false end, function(v) GPS().layerStops = v end)
+    function() return LGPS().layerStops ~= false end, function(v) LGPS().layerStops = v end)
   Key("layerQuests")
   check(L["Quests"], L["Your quests' objectives and turn-ins."],
-    function() return GPS().layerQuests end, function(v) GPS().layerQuests = v end)
+    function() return LGPS().layerQuests end, function(v) LGPS().layerQuests = v end)
   Key("layerQuestAreas")
   check(L["Quest areas on the map"], L["Outlines of your quests' objective areas, like on the minimap. Hover one to see the quest's objectives."],
-    function() return GPS().layerQuestAreas end, function(v) GPS().layerQuestAreas = v end,
-    function() return GPS().layerQuests and true or false end, INDENT)
+    function() return LGPS().layerQuestAreas end, function(v) LGPS().layerQuestAreas = v end,
+    function() return LGPS().layerQuests and true or false end, INDENT)
   -- (1.4.15, Kooki3z: our "?" shown with Questie installed or not; "auto" reads as on without Questie, Layers'
   -- Lay.TurnInsSet; a click makes it the player's own)
   Key("layerQuestTurnins")
   check(L["Quest turn-ins (?)"], L["The \"?\" over the NPC a finished quest goes back to, on the map and the minimap. Off by default with Questie installed (it shows its own); turned on, ours show with Questie too."],
-    function() return ns.Layers and ns.Layers.TurnInsSet and ns.Layers.TurnInsSet(GPS()) or false end,
-    function(v) GPS().layerQuestTurnins = v and true or false end,
-    function() return GPS().layerQuests and true or false end, INDENT)
+    function() return ns.Layers and ns.Layers.TurnInsSet and ns.Layers.TurnInsSet(LGPS()) or false end,
+    function(v) LGPS().layerQuestTurnins = v and true or false end,
+    function() return LGPS().layerQuests and true or false end, INDENT)
   Key("layerQuestAreasMinimap")
   check(L["Quest areas on the minimap"], L["Our outlines of your quests' objective areas on the GPS map as your minimap. Off: the game's own quest areas there instead."],
-    function() return GPS().layerQuestAreasMinimap ~= false end, function(v) GPS().layerQuestAreasMinimap = v end,
-    function() return GPS().layerQuests and true or false end, INDENT)
+    -- (1.4.16: the minimap's own Quest areas layer, whichever window is picked above; the old key kept the same)
+    function() return ns.LayerView(GPS(), "minimap").layerQuestAreas and true or false end, function(v)
+      GPS().layerQuestAreasMinimap = v and true or false -- (the minimap's Quest areas: Core.lua's ns.LAYER_ALIAS)
+    end,
+    function() return LGPS().layerQuests and true or false end, INDENT) -- (gray under the Quests box above it)
   -- (item 202, Kooki3z 2026-12-01: one quest's area off or on by Shift-clicking its objective icon)
   Key("questAreaShiftClick")
   check(L["Shift-click a quest icon to hide its area"], L["Shift-click a quest's objective icon on the map to hide that quest's area, and again to show it. Other quests' areas stay as they are. While hidden, that area no longer counts: routes go on as if you weren't in it."],
@@ -3049,7 +3094,7 @@ local function BuildWindow()
       GPS().questAreaShiftClick = v
       if ns.Layers then ns.Layers.version = ns.Layers.version + 1 end
     end,
-    function() return GPS().layerQuests and true or false end, INDENT)
+    function() return LGPS().layerQuests and true or false end, INDENT)
   -- (1.4.13, Kooki3z: "add option to change the opacity settings in AzerothGPS for the quest areas too": the areas'
   -- insides we draw, percent opaque; GPSFrame's G.QuestAreaFillAlpha. Drawn again at the areas' next look, no frame work)
   local QF = ns.GPS.QUEST_FILL_RANGE
@@ -3057,72 +3102,72 @@ local function BuildWindow()
   slider(L["Quest area fill opacity"], QF[1], QF[2], QF[3], "%d%%",
     function() return ns.GPS.QuestAreaFillPct() end, function(v) GPS().questAreaFillOpacity = v end,
     -- (grayed while Colorized Quest Areas is on: it draws the areas, its own Fill opacity is theirs; Layers.CQA)
-    function() return GPS().layerQuests and not (ns.Layers and ns.Layers.CQA and ns.Layers.CQA()) and true or false end,
+    function() return LGPS().layerQuests and not (ns.Layers and ns.Layers.CQA and ns.Layers.CQA()) and true or false end,
     L["How solid the inside of each quest area is on the map, the minimap square and the game's world map. The outlines stay as they are. With Colorized Quest Areas on, it draws the quest areas and controls their opacity: this is grayed out then, use its own Fill opacity."])
   Key("poiTaxi")
   check(L["Flight masters"], L["Green: known. Gray: not learned. Yellow: open a flight map once so the addon can tell."],
-    function() return GPS().poiTaxi end, function(v) GPS().poiTaxi = v end)
+    function() return LGPS().poiTaxi end, function(v) LGPS().poiTaxi = v end)
   -- (1.4.8, Kooki3z: "adjust their size, as well as the size of the flight master icons": percent of their usual size,
   -- on top of Icon size; GPSFrame's G.IconPct, G.PoiSizePct)
   local PCT = ns.GPS.ICON_PCT_RANGE
   Key("taxiIconSize")
   slider(L["Flight master icon size"], PCT[1], PCT[2], PCT[3], "%d%%",
     function() return ns.GPS.IconPct("taxiIconSize") end, function(v) GPS().taxiIconSize = v end,
-    function() return GPS().poiTaxi and true or false end,
+    function() return LGPS().poiTaxi and true or false end,
     L["The flight masters' icons' size on the map, in the GPS window and in the game's world map, against their usual size."])
   Key("poiPoi")
   check(L["Points of interest"], L["Places marked on the world map."],
-    function() return GPS().poiPoi end, function(v) GPS().poiPoi = v end)
+    function() return LGPS().poiPoi end, function(v) LGPS().poiPoi = v end)
   -- (1.4.8, Kooki3z: "toggle the tower icons that mark cities on the map and adjust their size"; GPSFrame's POI kind 5,
   -- Map Layers' City icons too)
   Key("layerCityIcons")
   check(L["Show city icons"], L["The tower icons that mark the capitals on the map. Click one to show the city."],
-    function() return GPS().layerCityIcons ~= false end, function(v) GPS().layerCityIcons = v end)
+    function() return LGPS().layerCityIcons ~= false end, function(v) LGPS().layerCityIcons = v end)
   Key("cityIconSize")
   slider(L["City icon size"], PCT[1], PCT[2], PCT[3], "%d%%",
     function() return ns.GPS.IconPct("cityIconSize") end, function(v) GPS().cityIconSize = v end,
-    function() return GPS().layerCityIcons ~= false end,
+    function() return LGPS().layerCityIcons ~= false end,
     L["The city icons' size on the map, in the GPS window and in the game's world map, against their usual size."])
   Key("layerDocks")
   check(L["Boats, zeppelins and the tram"], L["Their docks on the map, with the next departure. Double-click one for a stop there."],
-    function() return GPS().layerDocks ~= false end, function(v) GPS().layerDocks = v end)
+    function() return LGPS().layerDocks ~= false end, function(v) LGPS().layerDocks = v end)
   Key("poiLabels")
   check(L["Place names"], L["Town and area names, when zoomed in."],
-    function() return GPS().poiLabels end, function(v) GPS().poiLabels = v end)
+    function() return LGPS().poiLabels end, function(v) LGPS().poiLabels = v end)
   -- (1.2.0: only on the Quick buttons page's "On" column before)
   Key("layerCity")
   check(L["City locations"], L["Places guards pointed out to you (trainers, bank, ...), for all your characters."],
-    function() return GPS().layerCity ~= false end, function(v) GPS().layerCity = v end)
+    function() return LGPS().layerCity ~= false end, function(v) LGPS().layerCity = v end)
   Key("layerNpcs")
   check(L["NPCs in buildings"], L["Trainers, vendors and other NPCs drawn in a building's inside map when you zoom in on it."],
-    function() return GPS().layerNpcs ~= false end, function(v) GPS().layerNpcs = v end)
+    function() return LGPS().layerNpcs ~= false end, function(v) LGPS().layerNpcs = v end)
   -- (1.4.11, item 273, Kooki3z 2026-12-10: "add mailbox locations"; Layers' Lay.Mailboxes, off by default)
   Key("layerMailboxes")
   check(L["Mailboxes"], L["Mailboxes on the map and the minimap. Double-click one for a stop there, or search for a mailbox to go to the nearest."],
-    function() return GPS().layerMailboxes == true end, function(v) GPS().layerMailboxes = v and true or false end)
+    function() return LGPS().layerMailboxes == true end, function(v) LGPS().layerMailboxes = v and true or false end)
   Key("layerInstances")
   check(L["Dungeons and raids"], L["Their entrances, on every map style. Click one for its map, with its bosses in the usual order; right-click goes back out."],
-    function() return GPS().layerInstances ~= false end, function(v) GPS().layerInstances = v end)
+    function() return LGPS().layerInstances ~= false end, function(v) LGPS().layerInstances = v end)
   Key("layerCaves")
   check(L["Cave entrances"], L["The ways into caves and mines (not on a continent's map). Double-click one for a stop there."],
-    function() return GPS().layerCaves ~= false end, function(v) GPS().layerCaves = v end)
+    function() return LGPS().layerCaves ~= false end, function(v) LGPS().layerCaves = v end)
   Key("layerHerbs")
   check(L["Herbs"], L["Herbs you've gathered, hovered on the game minimap, right-clicked (without Herbalism) or imported. Saved for all your characters. A farming area (map menu) uses the kinds shown."],
-    function() return GPS().layerHerbs ~= false end, function(v) GPS().layerHerbs = v end)
+    function() return LGPS().layerHerbs ~= false end, function(v) LGPS().layerHerbs = v end)
   -- (1.4.8, Kooki3z 2026-12-05: the herb and ore icons fainter, percent opaque; GPSFrame's G.NodeAlpha)
   local NA = ns.GPS.NODE_ALPHA_RANGE
   Key("herbIconOpacity")
   slider(L["Herb icon opacity"], NA[1], NA[2], NA[3], "%d%%",
     function() return ns.GPS.NodeAlphaPct("herbIconOpacity") end, function(v) GPS().herbIconOpacity = v end,
-    function() return GPS().layerHerbs ~= false end,
+    function() return LGPS().layerHerbs ~= false end,
     L["How solid the herb icons are on the map, in the GPS window and in the game's world map. Lower it to see the map through them."])
   Key("layerOre")
   check(L["Ore"], L["Mining nodes you've gathered, hovered on the game minimap, right-clicked (without Mining) or imported. Saved for all your characters. A farming area (map menu) uses the kinds shown."],
-    function() return GPS().layerOre ~= false end, function(v) GPS().layerOre = v end)
+    function() return LGPS().layerOre ~= false end, function(v) LGPS().layerOre = v end)
   Key("oreIconOpacity")
   slider(L["Ore icon opacity"], NA[1], NA[2], NA[3], "%d%%",
     function() return ns.GPS.NodeAlphaPct("oreIconOpacity") end, function(v) GPS().oreIconOpacity = v end,
-    function() return GPS().layerOre ~= false end,
+    function() return LGPS().layerOre ~= false end,
     L["How solid the ore icons are on the map, in the GPS window and in the game's world map. Lower it to see the map through them."])
   -- (1.4.9, Kooki3z 2026-12-06: a farming loop passes by the nodes reached in the last 10 minutes; Nav's
   -- N.FarmSkipCooling. Turned on mid-loop: on from the next node ready at once)
@@ -3182,14 +3227,14 @@ local function BuildWindow()
   end
   Key("showCustomPins")
   check(L["Pins"], L["Your pins (Shift + left-click on the map: Options > Tools) and the ones shared with everyone. Double-click one for a stop there; right-click to remove it."],
-    function() return GPS().showCustomPins ~= false end, function(v) GPS().showCustomPins = v end)
+    function() return LGPS().showCustomPins ~= false end, function(v) LGPS().showCustomPins = v end)
   -- (asked 2026-11-09: OtherPins.lua)
   Key("otherAddonPins")
   check(L["Show other addons' map icons"], L["Icons other addons put on the game's world map (quest helpers, guides, waypoints) show on this map too, at the same places. Point at one for its own tooltip; double-click for a stop there."],
-    function() return GPS().otherAddonPins ~= false end, function(v) GPS().otherAddonPins = v end)
+    function() return LGPS().otherAddonPins ~= false end, function(v) LGPS().otherAddonPins = v end)
   Key("showParty")
   check(L["Party members"], L["Your party's or raid's members, as round icons of their class in their class's color (their name when you point at one), where the game gives their position. They don't need AzerothGPS themselves."],
-    function() return GPS().showParty ~= false end, function(v) GPS().showParty = v end)
+    function() return LGPS().showParty ~= false end, function(v) LGPS().showParty = v end)
   -- (asked 2026-11-14: "sliders for Map icons for how far out their icons are rendered like ore/herbs, city locations,
   -- custom pins, cave entrances, etc": GPSFrame's G.IconShown; yards at the reference size, the top notch always)
   do
@@ -3202,18 +3247,18 @@ local function BuildWindow()
       Key(G.ICON_YD_KEYS[kind])
       slider(label, R[1], R[2], R[3], Yd, function() return G.IconYd(kind) end, set, on, tip)
     end
-    iconSlider("quests", L["Quests"], function(v) GPS().iconYdQuests = v end, function() return GPS().layerQuests and true or false end)
-    iconSlider("taxi", L["Flight masters"], function(v) GPS().iconYdTaxi = v end, function() return GPS().poiTaxi and true or false end)
-    iconSlider("poi", L["Points of interest"], function(v) GPS().iconYdPoi = v end, function() return GPS().poiPoi and true or false end)
-    iconSlider("city", L["City locations"], function(v) GPS().iconYdCity = v end, function() return GPS().layerCity ~= false end)
+    iconSlider("quests", L["Quests"], function(v) GPS().iconYdQuests = v end, function() return LGPS().layerQuests and true or false end)
+    iconSlider("taxi", L["Flight masters"], function(v) GPS().iconYdTaxi = v end, function() return LGPS().poiTaxi and true or false end)
+    iconSlider("poi", L["Points of interest"], function(v) GPS().iconYdPoi = v end, function() return LGPS().poiPoi and true or false end)
+    iconSlider("city", L["City locations"], function(v) GPS().iconYdCity = v end, function() return LGPS().layerCity ~= false end)
     iconSlider("instances", L["Dungeons and raids"], function(v) GPS().iconYdInstances = v end,
-      function() return GPS().layerInstances ~= false end)
-    iconSlider("caves", L["Cave entrances"], function(v) GPS().iconYdCaves = v end, function() return GPS().layerCaves ~= false end)
+      function() return LGPS().layerInstances ~= false end)
+    iconSlider("caves", L["Cave entrances"], function(v) GPS().iconYdCaves = v end, function() return LGPS().layerCaves ~= false end)
     iconSlider("mailboxes", L["Mailboxes"], function(v) GPS().iconYdMailboxes = v end,
-      function() return GPS().layerMailboxes == true end)
-    iconSlider("herbs", L["Herbs"], function(v) GPS().iconYdHerbs = v end, function() return GPS().layerHerbs ~= false end)
-    iconSlider("ore", L["Ore"], function(v) GPS().iconYdOre = v end, function() return GPS().layerOre ~= false end)
-    iconSlider("pins", L["Pins"], function(v) GPS().iconYdPins = v end, function() return GPS().showCustomPins ~= false end)
+      function() return LGPS().layerMailboxes == true end)
+    iconSlider("herbs", L["Herbs"], function(v) GPS().iconYdHerbs = v end, function() return LGPS().layerHerbs ~= false end)
+    iconSlider("ore", L["Ore"], function(v) GPS().iconYdOre = v end, function() return LGPS().layerOre ~= false end)
+    iconSlider("pins", L["Pins"], function(v) GPS().iconYdPins = v end, function() return LGPS().showCustomPins ~= false end)
     local reset = Button(page, L["Reset to defaults"], 140, function()
       for _, k in pairs(G.ICON_YD_KEYS) do GPS()[k] = ns.DEFAULTS.gps[k] end
     end)
@@ -3670,7 +3715,7 @@ local function BuildWindow()
   -- areas avoided too, gold)
   Key("showAvoided")
   check(L["Show enemy areas"], L["Red areas on the map where the other faction's guards stand, gold where elite enemies routes avoid are."],
-    function() return GPS().showAvoided ~= false end, function(v) GPS().showAvoided = v end, nil, INDENT)
+    function() return FGPS().showAvoided ~= false end, function(v) FGPS().showAvoided = v end, nil, INDENT)
   -- (item 119, 1.4.2: the buildings' own grids, being tested in a few towns; BuildingGrid.lua)
   Key("buildingGrid")
   check(L["Building routing (test)"], L["Routes walk inside buildings on their own floors and stairs, in and out through their doors. Being tested in a few towns first: Brill, Goldshire, Kharanos, Sentinel Hill, Booty Bay, Lakeshire, Darkshire, Theramore, the Crossroads and Astranaar."],
@@ -5403,6 +5448,8 @@ local function BuildWindow()
 
   f:SetScript("OnShow", function()
     ns.LiftPopup(f) -- (over the map opened out of the minimap square; this script replaced RegisterPopup's hook)
+    O.layerWindow = "map" -- (Map icons' switches: the GPS map's layers each time the options open, 1.4.16)
+    O.layerSig = ns.LayerSetsSig and ns.LayerSetsSig(GPS()) or nil
     FitList(listEnd) -- (the list's height is known once the window is laid out)
     if search.on then -- (opened again: everything, the box empty)
       if search.box.SetText then search.box:SetText("") end

@@ -144,7 +144,13 @@ def test_every_map_menu_button_has_a_flyout(g):
         assert str(lines[-1].kind) == "link", sid
         if fid not in ("customSearch", "quickFind"):
             assert 1 <= len(lines) - 1 <= 9, (sid, len(lines))
-        assert str(f.title._text) == str(G.MENU_FLYOUTS[fid].title)
+        # (Map Layers' own and its buttons' say whose layers they are, 1.4.16: each map window its own)
+        title = str(G.MENU_FLYOUTS[fid].title)
+        if sid in ("mapLayers", "layersShowAll", "layersHideAll"):
+            title = "Map layers: GPS map"
+        elif sid.startswith("layer"):
+            title += " (GPS map)"
+        assert str(f.title._text) == title, sid
         _right_click(b)  # (again: shut)
         assert not G.MenuFlyoutOpen(), sid
     # a group's members share its flyout: Herbs and Ore in Herbs, Ore and Farming; Map Layers' buttons their own kind's
@@ -1106,7 +1112,7 @@ def test_the_party_members_button_is_the_top_of_places_and_opens_only_party_memb
     sub = [str(x) for x in _vals(G.QuickById("layers_places").subMembers)]
     assert sub[-1] == "layer_party" and str(G.QuickById("layer_party").icon) == "atlas:classicon-priest"
     _right_click(G.QuickById("layer_party").button)
-    assert str(G.menuFlyout.title._text) == "Party members"
+    assert str(G.menuFlyout.title._text) == "Party members (GPS map)"
     assert [str(r.spec.key) for r in _lines(ns)[:-1]] == ["showParty"]
     G.CloseMenuFlyout()
 

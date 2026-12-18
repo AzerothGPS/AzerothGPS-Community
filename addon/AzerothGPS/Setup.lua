@@ -180,31 +180,51 @@ S.MINIMAL_OFF = { "heightProfile", "floorPicker", "showAvoided", "poiTaxi", "lay
 S.MINIMAL_LEAVE = { party = "showParty" }
 -- (and Options > Map's "Show the crosshair and Confirm Route button" off, Kooki3z the same day)
 S.MINIMAL_ALSO_OFF = { "showCrosshair" }
--- Minimal's layers: on (only the route and the stops) or, `false`, as they were when the setup opened (S.before).
+-- Each map window's own layers (1.4.16, Core.lua's ns.LayerView): the setup sets them in every window, and keeps
+-- each window's own as they were when it opened (S.before's, the sets whole) to put back.
+S.LAYER_SETS = { "layersExtra", "layersMinimap" }
+S.LAYER_ALSO = { "layerQuestAreasMinimap" } -- (the minimap's Quest areas, its own key: Core.lua's ns.LAYER_ALIAS)
+local function CopyLayers(t)
+  local out = {}
+  for k, v in pairs(type(t) == "table" and t or {}) do out[k] = v end
+  return out
+end
+-- Minimal's layers: on (only the route and the stops) or, `false`, as they were when the setup opened (S.before), in
+-- every map window.
 function S.SetMinimalLayers(on)
   local st = GPS()
+  local Set = ns.SetLayerEverywhere or function(t, k, v) t[k] = v end
   if on then
-    for _, k in ipairs(S.MINIMAL_ON) do st[k] = true end
-    for _, k in ipairs(S.MINIMAL_OFF) do st[k] = false end
+    for _, k in ipairs(S.MINIMAL_ON) do Set(st, k, true) end
+    for _, k in ipairs(S.MINIMAL_OFF) do Set(st, k, false) end
     for _, k in ipairs(S.MINIMAL_ALSO_OFF) do st[k] = false end
   elseif S.before then
     for _, list in ipairs({ S.MINIMAL_ON, S.MINIMAL_OFF, S.MINIMAL_ALSO_OFF }) do
       for _, k in ipairs(list) do if S.before[k] then st[k] = S.before[k].v end end
     end
+    for _, key in ipairs(S.LAYER_SETS) do
+      if S.before[key] then st[key] = CopyLayers(S.before[key].v) end
+    end
+    for _, k in ipairs(S.LAYER_ALSO) do
+      if S.before[k] then st[k] = S.before[k].v end
+    end
   end
   local G = ns.GPS
   if G and G.LayersChanged then pcall(G.LayersChanged) end
 end
--- Whether the layers are Minimal's: the route and the stops drawn, nothing else (as the map reads them: G.LayerSet), and
--- no crosshair.
+-- Whether the layers are Minimal's: the route and the stops drawn, nothing else (as the map reads them: G.LayerSet), in
+-- every map window, and no crosshair.
 function S.MinimalLayers()
   local st = GPS()
   for _, k in ipairs(S.MINIMAL_ALSO_OFF) do if st[k] ~= false then return false end end
   local G = ns.GPS
   if not (G and G.MAP_LAYERS and G.LayerSet) then return true end
-  for _, e in ipairs(G.MAP_LAYERS) do
-    local want = e.id == "route" or e.id == "stops"
-    if not S.MINIMAL_LEAVE[e.id] and G.LayerSet(e.id) ~= want then return false end
+  for _, win in ipairs({ "map", "extra", "minimap" }) do
+    local ls = ns.LayerView and ns.LayerView(st, win) or st
+    for _, e in ipairs(G.MAP_LAYERS) do
+      local want = e.id == "route" or e.id == "stops"
+      if not S.MINIMAL_LEAVE[e.id] and G.LayerSet(e.id, ls) ~= want then return false end
+    end
   end
   return true
 end
@@ -962,6 +982,12 @@ function S.Open()
   local st = GPS()
   S.before = {}
   for _, k in ipairs(S.KEYS) do S.before[k] = { v = st[k] } end
+  for _, key in ipairs(S.LAYER_SETS) do -- (each map window's own layers, whole: 1.4.16)
+    if type(st[key]) == "table" then S.before[key] = { v = CopyLayers(st[key]) } end
+  end
+  for _, k in ipairs(S.LAYER_ALSO) do
+    if not S.before[k] then S.before[k] = { v = st[k] } end
+  end
   local c = CDB()
   S.beforeChar = {}
   for _, k in ipairs(S.CHAR_KEYS) do S.beforeChar[k] = { v = c and c[k] } end
@@ -1001,7 +1027,7 @@ function S.Close(keep)
     local W = ns.WhatsNew
     for k, was in pairs(S.before) do
       local changed = st[k] ~= was.v
-      st[k] = was.v
+      st[k] = type(was.v) == "table" and CopyLayers(was.v) or was.v -- (a window's layers: a copy, 1.4.16)
       if changed and W and W.Applied then W.Applied(k) end -- (the grids on or off again, rerouted: WhatsNew.lua)
     end
     local G = ns.GPS
@@ -1045,6 +1071,14 @@ function S.RestoreSaved(db)
   local st = db.settings and db.settings.gps
   if type(st) ~= "table" then return false end
   for _, k in ipairs(S.KEYS) do
+    local was = before[k]
+    if type(was) == "table" then st[k] = was.v end
+  end
+  for _, key in ipairs(S.LAYER_SETS) do
+    local was = before[key]
+    if type(was) == "table" and type(was.v) == "table" then st[key] = CopyLayers(was.v) end
+  end
+  for _, k in ipairs(S.LAYER_ALSO) do
     local was = before[k]
     if type(was) == "table" then st[k] = was.v end
   end

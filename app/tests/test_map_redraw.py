@@ -5729,7 +5729,7 @@ def test_the_maps_icons_on_the_games_minimap(game):
     lua, ns = game
     G, L = ns.GPS, ns.Layers
     mm = G.minimapRoute
-    st = ns.settings.gps
+    st = ns.LayerView(ns.settings.gps, "minimap")  # (the minimap's own layers, 1.4.16; the rest the settings')
     db = ns.db
     saved_pins, saved_nodes = db.pins, db.nodes
     saved = (st.showCustomPins, st.layerHerbs, st.showParty)
@@ -5825,7 +5825,7 @@ def test_our_icons_on_the_games_minimap_are_named_on_hover(game):
     lua, ns = game
     G, L, N = ns.GPS, ns.Layers, ns.Nav
     mm = G.minimapRoute
-    st = ns.settings.gps
+    st = ns.LayerView(ns.settings.gps, "minimap")  # (the minimap's own layers, 1.4.16; the rest the settings')
     db = ns.db
     saved_pins, saved_nodes, saved_city, saved_revealed = db.pins, db.nodes, db.cityPois, db.cityRevealed
     kinds = ("showCustomPins", "layerHerbs", "showParty", "layerCity", "poiPoi", "layerDocks", "layerInstances", "layerCaves",
@@ -9028,6 +9028,7 @@ def test_party_members_show_on_the_minimap_square(minimap):
     # the all-clear mask, and opened out into the window, ours
     lua, ns = minimap
     G, st = ns.GPS, ns.settings.gps
+    ms = ns.LayerView(st, "minimap")  # (the square's own layers, 1.4.16)
     old_members = G.party.io.members
     lua.execute("""
       AGPS_PARTY = { party1 = { 2250, 305 } }
@@ -9049,7 +9050,7 @@ def test_party_members_show_on_the_minimap_square(minimap):
         return sorted(w.name for w in lua.eval("AGPS_WIDGETS").values() if w.dot and w._shown)
 
     try:
-        st.showParty = True
+        st.showParty = ms.showParty = True
         st.replaceMinimap = True
         G.ApplySettings()
         assert G.MinimapMode() and G.MinimapHideMode() == "ground"
@@ -9068,9 +9069,9 @@ def test_party_members_show_on_the_minimap_square(minimap):
             assert G.MinimapTipAt() == "Fakey"
         finally:
             lua.execute("AGPS_B.IsMouseOver = nil")
-        st.showParty = False
+        st.showParty = ms.showParty = False
         assert dots() == []
-        st.showParty = True
+        st.showParty = ms.showParty = True
         # the game's group under the all-clear mask (its blips may be clipped there): ours
         G.party.io.members = old_members
         st.replaceMinimapHide = "mask"
@@ -9085,7 +9086,7 @@ def test_party_members_show_on_the_minimap_square(minimap):
         G.SetMinimapExpanded(False)
     finally:
         G.party.io.members = old_members
-        st.showParty = True
+        st.showParty = ms.showParty = True
         lua.execute("AGPS_PARTY = {} UnitPosition = AGPS_POS_REAL")
 
 

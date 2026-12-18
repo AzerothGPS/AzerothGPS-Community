@@ -455,7 +455,9 @@ def test_hiding_the_route_line_keeps_the_route_and_the_directions(gps):
     assert _drawn(lua, ns, "route") == lines
 
 
-def test_layers_apply_to_every_map_at_once(gps):
+def test_each_map_window_keeps_its_own_layers(gps):
+    # (1.4.16, Kooki3z: "can we have just the map layers be managed separately for each window?": a layer hidden from
+    # the first window's Map Layers stays shown in the extra window, and the other way round; both drawn again)
     lua, ns = gps
     G, st = ns.GPS, ns.settings.gps
     st.extraWindow = True
@@ -464,12 +466,17 @@ def test_layers_apply_to_every_map_at_once(gps):
     try:
         version = e.drawVersion
         _click_layer(lua, G, "caves")  # (the first window's)
-        assert not e.LayerOn("caves") and e.drawVersion > version  # (the extra window drawn again too)
+        assert st.layerCaves is False and not G.LayerOn("caves")
+        assert e.LayerOn("caves") and e.drawVersion > version  # (the extra window's own: still shown, drawn again)
         et = next(q for q in e.QUICK.values() if q.id == "layer_caves")
-        assert et.iconTex._desat is True  # (its own button says so too)
-        _click(et.button)  # (and back from the extra window's)
-        assert st.layerCaves is True and G.LayerOn("caves") and _lit(_quick(G, "layer_caves"))
+        assert et.iconTex._desat is not True  # (its own button lit)
+        _click(et.button)  # (hidden from the extra window's own)
+        assert not e.LayerOn("caves") and st.layersExtra.layerCaves is False
+        assert st.layerCaves is False and not G.LayerOn("caves")  # (the first window's as it was)
+        G.SetLayer("caves", True)
+        assert G.LayerOn("caves") and not e.LayerOn("caves") and et.iconTex._desat is True
     finally:
+        st.layersExtra.layerCaves = True
         st.extraWindow = False
         G.ApplySettings()
 

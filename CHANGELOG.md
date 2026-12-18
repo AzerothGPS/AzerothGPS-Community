@@ -4,8 +4,13 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.16 (in progress)
 
+### Added
+
+- Each map window (the GPS map, the extra map window and the minimap) keeps its own map layers.
+
 ### Fixed
 
+- Other addons' map icons, like Questie's, now show on the extra map window too.
 - Riverglades: standing on the ground above the cave by the Twilight camp no longer shows the cave's map as if you were inside it.
 
 ## 1.4.15.1

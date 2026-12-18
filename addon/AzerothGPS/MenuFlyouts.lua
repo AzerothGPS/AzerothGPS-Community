@@ -427,8 +427,19 @@ local function LinkLine(f)
 end
 local MAKE = { check = CheckLine, slider = SliderLine, choice = ChoiceLine, link = LinkLine }
 
+-- `fn(...)` run with the Options controls' layer switches reading and setting the layers of the window the flyout was
+-- opened from (1.4.16, each map window its own: Options' O.WithLayerWindow; `f.win`, G.LayerWindow as it opened)
+local function InWindow(f, fn, ...)
+  local O = Opt()
+  if f and f.win and O and O.WithLayerWindow then return O.WithLayerWindow(f.win, fn, ...) end
+  return fn(...)
+end
+G.FlyoutInWindow = InWindow
 -- A line's own action: a check box set to `v` (nil: flipped), a slider to `v`, a choice stepped, the link taken.
 function G.FlyoutActivate(r, v)
+  return InWindow(G.menuFlyout, G.FlyoutActivateHere, r, v)
+end
+function G.FlyoutActivateHere(r, v)
   local f = G.menuFlyout
   if not (r and r.spec) then return false end
   local s = r.spec
@@ -451,6 +462,9 @@ function G.FlyoutActivate(r, v)
 end
 -- A choice's next (`d` 1) or previous (-1) option, round at the ends; a slider's step.
 function G.FlyoutStep(r, d)
+  return InWindow(G.menuFlyout, G.FlyoutStepHere, r, d)
+end
+function G.FlyoutStepHere(r, d)
   local f = G.menuFlyout
   local s = r and r.spec
   if not s or r.agpsOn == false then return false end
@@ -544,9 +558,11 @@ local function Build()
   f.selTex:Hide()
   f.pool, f.lines = {}, {}
   f.Refresh = function(self)
-    for _, r in ipairs(self.lines) do
-      if r.spec then pcall(r.Refresh, r) end
-    end
+    InWindow(self, function()
+      for _, r in ipairs(self.lines) do
+        if r.spec then pcall(r.Refresh, r) end
+      end
+    end)
   end
   if f.RegisterEvent then
     f:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -655,6 +671,17 @@ function G.CloseMenuFlyout()
   return true
 end
 
+-- A flyout's title: Map Layers' own and its buttons' say whose layers they are (1.4.16, each map window its own:
+-- "Map layers: GPS map", "Route (world map)")
+function G.LayerFlyoutId(id)
+  return type(id) == "string" and (id == "mapLayers" or id:find("^layers") ~= nil or id:find("^layer_") ~= nil)
+end
+function G.FlyoutTitle(id, def)
+  local title = def and def.title or ""
+  if not (G.LayerFlyoutId(id) and G.LayerWindowName) then return title end
+  if id == "mapLayers" or id == "layersShowAll" or id == "layersHideAll" then return G.LayersTitle() end
+  return Format(L["%s (%s)"], title, G.LayerWindowName())
+end
 -- Open button `id`'s flyout beside `owner` (its button when not given). Nil in combat or with none.
 function G.OpenMenuFlyout(id, owner)
   local fid = G.FlyoutFor(id)
@@ -685,7 +712,8 @@ function G.OpenMenuFlyout(id, owner)
   if f:GetParent() ~= parent then f:SetParent(parent) end
   f:SetFrameStrata("FULLSCREEN_DIALOG")
   f.owner, f.fid, f.id = owner, fid, id
-  f.title:SetText(def.title or "")
+  f.win = G.LayerWindow and G.LayerWindow() or nil -- (whose layers its switches change, 1.4.16)
+  f.title:SetText(G.FlyoutTitle(id, def))
   -- the lines: its settings, then the link
   for _, r in ipairs(f.lines) do r:Hide() end
   f.lines = {}

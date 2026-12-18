@@ -32,6 +32,9 @@
 -- (`OP.Size`), placed again only with the map's own icons (G.Update's gather, `OP.Stamp` in its signature), nearest
 -- the view's middle first, at most `MAX_DRAWN`. Hovering one runs the original's OnEnter (its tooltip), a click its
 -- OnClick (a right-click it lets through goes to the map), a double-click makes a stop there.
+-- Each map that takes the mouse has copies of its own (1.4.16; a player on Discord: Questie's icons on the GPS map but
+-- not on the extra map window on a second monitor): the GPS map's (`OP.copies`, as ever) and the extra map window's
+-- (`OP.PoolOf`), each drawn by that map's own layers (Other addons' icons, each window's own: Core.lua's ns.LayerView).
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end }) -- (the game's language: Locales.lua)
 local Geo = ns.Geo
@@ -58,15 +61,30 @@ OP.byLib = {}
 OP.index = nil
 OP.zygor, OP.zygorSig = {}, 0
 OP.copies, OP.used = {}, 0
+-- (each map's copies: `copies`, `used`, `g` its map. The GPS map's are OP.copies, OP.used kept as its count)
+OP.mainPool = { copies = OP.copies, used = 0 }
+OP.pools = setmetatable({}, { __mode = "k" })
+function OP.PoolOf(g)
+  if not (g and g.clone) then return OP.mainPool end
+  local p = OP.pools[g]
+  if not p then
+    p = { copies = {}, used = 0, g = g }
+    OP.pools[g] = p
+  end
+  return p
+end
+local P = OP.mainPool -- (the pool being drawn: OP.Draw's)
 OP.mainOf = setmetatable({}, { __mode = "k" }) -- icon frame -> its main texture (or false: none)
 OP.drawn = 0 -- (the last gather's: copies drawn, pins looked at; the tests read them)
 OP.scanned = 0
 
 local function S() return ns.settings and ns.settings.gps end
-function OP.On()
-  local st = S()
+-- On for map `g` (the GPS map's by default) by settings `st` (its window's layers; the GPS map's by default).
+function OP.On(st, g)
+  st = st or S()
+  g = g or ns.GPS
   -- (in the game's world map the addons' own icons are there, over the map: no copies, asked 2026-11-10)
-  if ns.GPS and ns.GPS.WorldMapHosted and ns.GPS.WorldMapHosted() then return false end
+  if g and g.WorldMapHosted and g.WorldMapHosted() then return false end
   return st ~= nil and st.otherAddonPins ~= false
 end
 
@@ -774,8 +792,9 @@ function OP.QuestieTooltip(b)
   if not okM or type(M) ~= "table" or type(M.ShowOnTooltip) ~= "function" then return false end
   local list, listed = { o }, { [o] = true }
   local near = OP.QUESTIE_NEAR_PX * OP.Grow() -- (the copies grow with Icon size: so does "at its spot")
-  for i = 1, OP.used do
-    local c = OP.copies[i]
+  local pool = b.pool or OP.mainPool -- (the copies on its own map)
+  for i = 1, pool.used do
+    local c = pool.copies[i]
     local co = c and c.orig
     if co and not listed[co] and ix.libOf[co] == rec and c.dx and b.dx
       and math.abs(c.dx - b.dx) <= near and math.abs(c.dy - b.dy) <= near then
@@ -868,7 +887,9 @@ end
 function OP.OnClick(b, button)
   local o = b.orig
   if button == "RightButton" and OP.PassesRight(o) then
-    local mf = rawget(_G, "AzerothGPSFrame")
+    -- (to the map it's on: the extra window's own frame, the GPS map's AzerothGPSFrame)
+    local g = b.pool and b.pool.g
+    local mf = g and g.Canvas and g.Canvas() and g.Canvas():GetParent() or rawget(_G, "AzerothGPSFrame")
     local down = mf and Script(mf, "OnMouseDown")
     if down then pcall(down, mf, "RightButton") end
     return
@@ -888,18 +909,19 @@ function OP.OnClick(b, button)
 end
 
 function OP.OnDoubleClick(b)
-  local G = ns.GPS
+  local G = b.pool and b.pool.g or ns.GPS
   if not (G and G.AddStopAt) or (G.Held and G.Held()) then return end
   G.AddStopAt(b.wx, b.wy, b.stopName or b.title, b.cont)
 end
 
 local function Copy(i, layer)
-  local b = OP.copies[i]
+  local b = P.copies[i]
   if b then return b end
   b = CreateFrame("Button", nil, layer)
   b.agpsOtherPin = true
   b.agpsNoLook = true
-  local G = ns.GPS
+  b.pool = P
+  local G = P.g or ns.GPS
   if G and G.clickThrough then b.agpsMouse, b.agpsWheel = true, false; b:EnableMouse(false) end
   b.tex = b:CreateTexture(nil, "ARTWORK")
   b.tex:SetAllPoints()
@@ -910,7 +932,7 @@ local function Copy(i, layer)
   b:SetScript("OnLeave", OP.OnLeave)
   b:SetScript("OnClick", OP.OnClick)
   b:SetScript("OnDoubleClick", OP.OnDoubleClick)
-  OP.copies[i] = b
+  P.copies[i] = b
   return b
 end
 
@@ -921,8 +943,8 @@ local function Place(layer, icon, dx, dy, zoom, wx, wy, cont, title, dup)
   local key = string.format("%d:%d:%s", math.floor(wx), math.floor(wy), tostring(look.atlas or look.tex or look.text))
   if dup[key] then return false end -- (the same icon twice at one spot: RestedXP's for a zone and its subzone)
   dup[key] = true
-  OP.used = OP.used + 1
-  local b = Copy(OP.used, layer)
+  P.used = P.used + 1
+  local b = Copy(P.used, layer)
   b.orig, b.wx, b.wy, b.cont, b.title = icon, wx, wy, cont, title
   b.stopName = nil -- (the original's tooltip's first line, read when hovered)
   local t = b.tex
@@ -1009,7 +1031,7 @@ local cand, seen, mmMemo = {}, {}, {}
 local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
   local ix = OP.index
   local base = Geo.Base(viewCont)
-  local G = ns.GPS
+  local G = P.g or ns.GPS
   local square = G and G.MinimapMode and G.MinimapMode() or false
   local hideQuestie = false -- (Questie's own "hide icons on continents", for its icons zoomed out)
   if far then
@@ -1061,7 +1083,7 @@ local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
     end)
     for _, k in ipairs(cand) do
       for _, icon in ipairs(c[k]) do
-        if OP.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
+        if P.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
         local rec = ix.libOf[icon]
         local pins = rec and rec.pins
         local d = pins and pins[icon]
@@ -1069,7 +1091,7 @@ local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
           Try(icon, d.y, d.x, d.y, d.x, base)
         end
       end
-      if OP.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
+      if P.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
     end
   end
   -- zoomed out: the other continents' icons shown on the world map too
@@ -1079,7 +1101,7 @@ local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
         for k, list in pairs(ci) do
           if k ~= "n" then
             for _, icon in ipairs(list) do
-              if OP.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
+              if P.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
               local rec = ix.libOf[icon]
               local pins = rec and rec.pins
               local d = pins and pins[icon]
@@ -1095,7 +1117,7 @@ local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
   end
   -- other addons' pins on the game's world map canvas (the map it last showed; zoomed out, a continent's map's only)
   for _, p in ipairs(OP.canvas) do
-    if OP.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
+    if P.used >= OP.MAX_DRAWN or scanned >= OP.SCAN_MAX then break end
     if not (far and not p.wide) then
       local wx, wy
       if Geo.Base(p[2]) == base then
@@ -1109,7 +1131,7 @@ local function Gather(layer, cx, cy, viewCont, rot, s, half, zoom, far)
   -- Zygor's waypoints (a few; in the square, Zygor's own minimap ones show on the game's minimap over it)
   if not square then
     for _, z in ipairs(OP.zygor) do
-      if OP.used >= OP.MAX_DRAWN then break end
+      if P.used >= OP.MAX_DRAWN then break end
       if not (far and z.zoneOnly) and z[2] then
         local wx, wy
         if Geo.Base(z[2]) == base then
@@ -1126,20 +1148,25 @@ end
 
 -- The copies for the view (G.Update's icon gather, on the icon layer): `mode` "near" (a zone's worth: every icon),
 -- "far" (a continent's or the world's: those the libraries show on a continent's or the world map) or "none".
-function OP.Draw(layer, cx, cy, viewCont, rot, s, half, zoom, mode)
-  OP.used = 0
-  local G = ns.GPS
-  if layer and mode ~= "none" and OP.On() and not (G and G.Held and G.Held()) and viewCont and s and s > 0 then
+-- `g`: the map drawn (the GPS map's by default; the extra map window's copies are its own, OP.PoolOf), `st` its
+-- window's layers (Other addons' icons).
+function OP.Draw(layer, cx, cy, viewCont, rot, s, half, zoom, mode, g, st)
+  local G = g or ns.GPS
+  P = OP.PoolOf(g)
+  if P ~= OP.mainPool then P.g = G end
+  P.used = 0
+  if layer and mode ~= "none" and OP.On(st, G) and not (G and G.Held and G.Held()) and viewCont and s and s > 0 then
     if not OP.index then OP.Reindex(GetTime()) end
     local ok, err = pcall(Gather, layer, cx, cy, viewCont, rot, s, half, zoom, mode == "far")
     if not ok and G and G.LogError then G.LogError("other addons' map icons", err) end
   end
-  OP.drawn = OP.used
-  for i = OP.used + 1, #OP.copies do
-    local b = OP.copies[i]
+  for i = P.used + 1, #P.copies do
+    local b = P.copies[i]
     b:Hide()
     b.orig = nil
   end
+  if P == OP.mainPool then OP.used, OP.drawn = P.used, P.used end -- (the GPS map's: the tests read them)
+  P = OP.mainPool
 end
 
 local ev = CreateFrame("Frame")
