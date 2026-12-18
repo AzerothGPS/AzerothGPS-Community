@@ -1,5 +1,5 @@
 {
- "next": "1.4.15",
+ "next": "1.4.16",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -564,6 +564,10 @@
    "control": true,
    "default": true
   },
+  "layerQuestTurnins": {
+   "control": true,
+   "default": "auto"
+  },
   "layerQuests": {
    "control": true,
    "default": true
@@ -885,6 +889,10 @@
    "control": true,
    "default": false
   },
+  "roughFirst": {
+   "control": true,
+   "default": true
+  },
   "roundIcons": {
    "control": true,
    "default": true
@@ -1160,5 +1168,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.14"
+ "release": "1.4.15"
 }
