@@ -10,6 +10,8 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ### Added
 
+- Data volunteers found 62 more enemies for the search, 2 dungeon ways in and 6 other-faction NPCs where routes now keep off.
+- Search knows 102 more spots of known NPCs and 12 more places found by data volunteers.
 - Each map window (the GPS map, the extra map window and the minimap) keeps its own map layers.
 
 ### Fixed
