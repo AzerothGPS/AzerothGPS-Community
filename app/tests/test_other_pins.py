@@ -594,6 +594,59 @@ def test_questies_icons_show_from_its_own_module_copy_of_the_library(g):
           OP.index = nil""")
 
 
+def test_questie_12_21s_icons_show_with_its_tables_kept_to_itself(g):
+    # (Kooki3z 2026-12-17, "questie icons have stopped showing on GPS map": Questie 12.21.0 keeps its HereBeDragons-Pins
+    # module's worldmapPins and worldmapPinRegistry as locals, read through pins.EnumerateRegisteredWorldMapIcons, which
+    # gives pairs(worldmapPins): no such fields on the module, and its library wasn't taken)
+    lua, ns = g
+    lua.execute("""
+      local worldmapPins, worldmapPinRegistry = {}, {}
+      local lib = { minimapPins = {}, minimapPinRegistry = {} }
+      function lib:AddWorldMapIconWorld(ref, icon, instanceID, x, y, showFlag)
+        worldmapPinRegistry[ref] = worldmapPinRegistry[ref] or {}
+        worldmapPinRegistry[ref][icon] = true
+        worldmapPins[icon] = { instanceID = instanceID, x = x, y = y, worldMapShowFlag = showFlag or 0 }
+      end
+      function lib:RemoveWorldMapIcon(ref, icon)
+        if worldmapPinRegistry[ref] then worldmapPinRegistry[ref][icon] = nil end
+        worldmapPins[icon] = nil
+      end
+      function lib:RemoveAllWorldMapIcons(ref)
+        for icon in pairs(worldmapPinRegistry[ref] or {}) do worldmapPins[icon] = nil end
+        worldmapPinRegistry[ref] = {}
+      end
+      function lib.EnumerateRegisteredWorldMapIcons() return pairs(worldmapPins) end
+      QuestieLoader = { _modules = { HBDPins = lib } }
+      AGPS_QMOD = lib
+      local mockHook = hooksecurefunc
+      hooksecurefunc = function(t, name, fn)
+        local o = t[name]
+        t[name] = function(...) local a, b, c = o(...) fn(...) return a, b, c end
+      end
+      AGPS_NS.OtherPins.Discover()
+      hooksecurefunc = mockHook
+    """)
+    try:
+        n = lua.eval("""(function() local n = 0
+          for _, r in ipairs(AGPS_NS.OtherPins.libs) do if r.lib == AGPS_QMOD and r.questie then n = n + 1 end end
+          return n end)()""")
+        assert n == 1
+        lib = lua.globals().AGPS_QMOD
+        icon = lua.eval("AGPS_ICON(136003)")
+        lib.AddWorldMapIconWorld(lib, "Questie", icon, 0, 293 - 30, 2254 + 30, 1)
+        _redraw(lua, ns)
+        c = _copy_of(lua, icon)
+        assert c and c.tex._tex == 136003
+        lib.RemoveWorldMapIcon(lib, "Questie", icon)  # (gone from Questie's: gone from ours)
+        _redraw(lua, ns)
+        assert _copy_of(lua, icon) is None
+    finally:
+        lua.execute("""QuestieLoader = nil
+          local OP = AGPS_NS.OtherPins
+          for i = #OP.libs, 1, -1 do if OP.libs[i].lib == AGPS_QMOD then OP.byLib[AGPS_QMOD] = nil table.remove(OP.libs, i) end end
+          OP.index = nil""")
+
+
 # A stand-in for the game's world map canvas (Blizzard_MapCanvas' MapCanvasMixin, the fields and functions OtherPins
 # reads): `pinPools` (template -> pool, `EnumerateActive`), `GetMapID`, and `AcquirePin`/`RemovePin` making and dropping
 # pins whose `GetPosition` is their 0-1 spot on that map; each pin's OnEnter is its OnMouseEnter and its OnMouseUp the
