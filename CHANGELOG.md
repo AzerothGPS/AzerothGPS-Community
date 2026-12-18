@@ -17,6 +17,7 @@ Each version's section is its release notes (GitHub and CurseForge).
 - Walking routes keep out of the aggro range of enemy camps near your level, with Roads or shortcuts set toward Cut across too, bending round them when that's only a little longer.
 - Other addons' map icons, like Questie's, now show on the extra map window too.
 - Riverglades: standing on the ground above the cave by the Twilight camp no longer shows the cave's map as if you were inside it.
+- With a fall spell (Slow Fall, Levitate) or expert jumping on, the quick route shows up first too, instead of half a minute of "Working out the route...".
 
 ## 1.4.15.1
 

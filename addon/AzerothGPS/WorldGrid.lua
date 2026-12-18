@@ -4145,6 +4145,17 @@ WG.ROUGH_GAIN, WG.ROUGH_GAIN_YD = 0.03, 10 -- (the full search's way taken when 
 WG.ROUGH_END_YD = 80 -- (zones too high not looked for this near the leg's ends: the player's own spot)
 WG.ROUGH_GUARD_END_YD = 200 -- (nor the guards this near them: a stop by a guarded camp is reached past them by any way)
 WG.ROUGH_LOOK_YD = 20 -- (looked for every this many yards along the rough way)
+-- (a fall spell known or an expert jumper: the rough way, which never jumps, shown only when it's this near the straight
+-- line, no jump able to cut much off it; a longer one (round a rim) dropped, the full search's jump as before. 1.4.16,
+-- Kooki3z's mage in Riverglades to The Monster Surfaces, 946 yd: no quick route at all, 25 s before any)
+WG.ROUGH_JUMPER_DETOUR = 1.25
+-- (and its search given up early, at this many nodes a cell of the line (ROUGH_JUMPER_MIN_NODES at least): a nearly
+-- straight way is found in few (Riverglades' 946 yd, 138), a way round a rim in many (Tanaris to Un'Goro, 39k), whose
+-- search only held up the full one)
+WG.ROUGH_JUMPER_NODES, WG.ROUGH_JUMPER_MIN_NODES = 6, 300
+-- (nor a jumper's leg shorter than this: its full search is quick, and a hilltop's "Jump down here" waited on the rough
+-- one; Northwatch's hills to Bluefen, test_stand_in)
+WG.ROUGH_JUMPER_MIN_YD = 600
 WG.FASTER_NOTE_SECONDS = 5
 WG.improving = {} -- [the Router's job key] = Nav's stops version it was queued for (Nav.Improving)
 function WG.ImproveStamp()
@@ -4156,8 +4167,9 @@ function WG.NoteFaster()
   WG.fasterAt, WG.fasterV = GetTime and GetTime() or 0, WG.ImproveStamp()
 end
 -- Whether the leg from (sx, sy) to (tx, ty) is searched rough first.
--- A fall spell known or an expert jumper: the jumps are the way (the spell-jump planner's, Nav.CheckSpellJumps), and the
--- rough way never jumps (WG.RoughSearch). Walk on Air off Tanaris' rim or Northwatch's hills, test_stand_in.
+-- A fall spell known or an expert jumper: the jumps may be the way (the spell-jump planner's, Nav.CheckSpellJumps), and
+-- the rough way never jumps (WG.RoughSearch): shown only when nearly straight (ROUGH_JUMPER_DETOUR). Walk on Air off
+-- Tanaris' rim or Northwatch's hills, test_stand_in.
 function WG.JumpsMatter()
   local FS = ns.FallSpells
   if not FS then return false end
@@ -4175,7 +4187,7 @@ function WG.RoughFirst(sx, sy, tx, ty, opts, sideWalk)
   -- (the short way back onto a route, a capital's crossing in its own budget, a gate's floor: as before)
   if opts and (opts.inline or opts.crossCap or opts.strictEnd) then return false end
   if WG.GuardsRefused() then return false end
-  if WG.JumpsMatter() then return false end
+  if Dist(sx, sy, tx, ty) < WG.ROUGH_JUMPER_MIN_YD and WG.JumpsMatter() then return false end
   -- (a long leg's search is weighed already, HEUR_LONG, its best way refined after it: WG.Refine)
   local d = Dist(sx, sy, tx, ty)
   -- (and only a walk to one of the trip's stops: a plan's walks to docks and flight masters as before, their full
@@ -4270,8 +4282,13 @@ function WG.RoughSearch(c, sx, sy, sz, tx, ty, tz, opts)
     return nil
   end
   local route, cost
+  local jumper = WG.JumpsMatter()
+  local cap = WG.ROUGH_CAP
+  if jumper then
+    cap = min(cap, max(WG.ROUGH_JUMPER_MIN_NODES, floor(WG.ROUGH_JUMPER_NODES * Dist(sx, sy, tx, ty) / c.cell)))
+  end
   for try = 1, 2 do
-    x.heur, x.nodeCap = WG.HEUR_ROUGH, WG.ROUGH_CAP
+    x.heur, x.nodeCap = WG.HEUR_ROUGH, cap
     local steps = WG.Search(c, starts, goals, tx, ty, nil, x)
     cost = WG.lastCost
     x.nodeCap = nil
@@ -4281,6 +4298,10 @@ function WG.RoughSearch(c, sx, sy, sz, tx, ty, tz, opts)
       return nil
     end
     local why = WG.RoughUnsafe(x, route, sx, sy, tx, ty, true)
+    -- (a jumper's way round: the full search's jump may well be the way, never shown the loop first; test_stand_in)
+    if not why and jumper and route.length and route.length > WG.ROUGH_JUMPER_DETOUR * Dist(sx, sy, tx, ty) then
+      why = "jumper"
+    end
     if not why then break end
     WG.stats.roughUnsafe = (WG.stats.roughUnsafe or 0) + 1
     WG.lastRoughUnsafe = why
