@@ -194,6 +194,9 @@ def test_a_road_to_the_flight_master_leaves_the_walk_south_east_to_the_south_roa
     lua, ns = gameharness.start()
     assert ns.RoadTracksIn[1795057104]  # (shipped)
     lua.execute("AGPS_LEVEL = 20; UnitFactionGroup = function() return 'Horde' end")
+    # (no mob camps: 1.4.16 weighs the ones about a level 20's, and the walk onto the south road keeps out of the
+    # aggro reach of those by its first point, onto it 68 yd further along; this is the road entries alone)
+    ns.MobsPacked = ""
     ns.Router.Reset()
     r = ns.Router.Route(0, -0.1, -859.9, 516.7, -1450.0, lua.table())
     pts, kinds = route_pts(r)

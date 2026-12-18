@@ -3318,7 +3318,7 @@ function BuildGraph(cont, replace)
   local zoneId, zoneYd, zonesOver = {}, {}, {}
   local hasZones = ns.Zones and ns.Zones[cont] ~= nil
   local side = HostileSide()
-  local camps = R.CampGraphSetup() -- (the mob camps weighed: the ones far above the player's level)
+  local camps = R.CampGraphSetup() -- (the mob camps weighed: as at Road tolerance 0)
   local pv = R.preview and R.preview.level == cont and R.preview or nil -- (a walk previewed on this level)
   local previewed = {} -- [edge] = true: along it
   for ei, e in ipairs(edges) do
@@ -4110,10 +4110,20 @@ function R.HostileLightYards(cont, x1, y1, x2, y2, side, ends)
   if ends and (NearLightEnd(x1, y1) or NearLightEnd(x2, y2)) then return 0 end
   return R.HostileYards(cont, x1, y1, x2, y2, light)
 end
-local function HostileExtra(cont, x1, y1, x2, y2, exempt)
+-- (`noCamps`: the mob camps left out, a walk's pieces adding theirs up to CampCap themselves; else capped here)
+local function HostileExtra(cont, x1, y1, x2, y2, exempt, noCamps)
   return R.HostileYards(cont, x1, y1, x2, y2, nil, exempt) * (R.HOSTILE_FACTOR - 1)
     + R.HostileLightYards(cont, x1, y1, x2, y2, nil, true) * (R.HOSTILE_LIGHT_FACTOR - 1)
-    + R.CampExtra(cont, x1, y1, x2, y2, true)
+    + (noCamps and 0 or R.CampCap(R.CampExtra(cont, x1, y1, x2, y2, true), math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)))
+end
+-- A walk's camps' extra along its path's pieces, R.CampCap's.
+local function CampsAlong(cont, path)
+  local e, d = 0, 0
+  for i = 1, #path - 2, 2 do
+    e = e + R.CampExtra(cont, path[i], path[i + 1], path[i + 2], path[i + 3], true)
+    d = d + math.sqrt((path[i + 2] - path[i]) ^ 2 + (path[i + 3] - path[i + 1]) ^ 2)
+  end
+  return R.CampCap(e, d)
 end
 
 -- Mob camps (1.4.10, the ideas page's #6, Kooki3z 2026-12-07): the ordinary (not elite) enemy camps of Data/Mobs.lua
@@ -4122,21 +4132,67 @@ end
 -- round one; not asked about, not drawn):
 -- - a camp CAMP_HIGH_OVER or more levels over the player's (its lowest level; red to them) costs CAMP_HIGH_FACTOR a yard
 --   within CAMP_HIGH_REACH_YD (the option "Avoid zones too high", `avoidHighZones`, turns it off with the zones);
--- - one about the player's level (its top level at least theirs less CAMP_SAME_UNDER) costs a little more a yard
---   within CAMP_REACH_YD, CAMP_SAME_EXTRA at Road tolerance 0, scaled by the player's shortcut preference (Kooki3z:
---   "that avoidance weight shrinks as the player's shortcut preferences grow"): twice that at -10 ("Stick to roads"),
---   none at +10 ("Cut across");
--- - lower ones, a camp in a zone too high (the zone's own price is paid there; the trip's own start and stop zones too:
---   a player who goes into one goes among its camps, and nearly every camp there is far above them), and within
---   LIGHT_END_YD of a walk's ends (a quest's camp is often the stop) cost nothing more; nor on a ghost's corpse run.
+-- - one about the player's level (its top level at least theirs less CAMP_SAME_UNDER, its lowest under CAMP_HIGH_OVER
+--   over theirs) costs CAMP_SAME_EXTRA more a yard within its mobs' aggro reach (R.CampReach); one lower but not gray
+--   to them (R.CampGray) CAMP_LOW_EXTRA; both scaled by the player's shortcut preference (R.CampLean: twice that at -10,
+--   "Stick to roads"; still most of it at +3, less and less toward +10, "Cut across", where it's none). 1.4.16, Kooki3z
+--   2026-12-17: "routing on +3 still goes right into their aggro range": 1.4.10's 0.25 a yard within 30 yd, shrinking
+--   straight to none at +10, was 0.18 at +3, a bend round never paid for;
+-- - lower ones (gray), a camp in a zone too high (the zone's own price is paid there; the trip's own start and stop
+--   zones too: a player who goes into one goes among its camps, and nearly every camp there is far above them), and
+--   within LIGHT_END_YD of a walk's ends (a quest's camp is often the stop) cost nothing more; nor on a ghost's corpse
+--   run.
+-- Never far round: a yard within a camp's reach costs at most 1 + CAMP_SAME_EXTRA * 2 (at -10), so the way round is
+-- taken only when it's shorter than that many times the yards it keeps out of (a camp's crossing is at most twice its
+-- reach: a bend of tens of yards, never a long detour; a valley full of camps is walked through as before).
 -- Choosing costs only: the yards and times shown are the route's own (Nav's walkYards; R.CampExtra never reaches them).
 -- The camps are read from ns.MobsPacked once, the first time a search asks (R.CampIndex), never at login.
 R.CAMP_HIGH_OVER = 5
 R.CAMP_HIGH_FACTOR = 3
-R.CAMP_HIGH_REACH_YD = 40
-R.CAMP_SAME_UNDER = 3
-R.CAMP_SAME_EXTRA = 0.25
-R.CAMP_REACH_YD = 30
+R.CAMP_HIGH_REACH_YD = 40 -- (at least: a camp further over the player's level as far as its mobs' own reach)
+R.CAMP_SAME_UNDER = 2
+R.CAMP_SAME_EXTRA = 1
+R.CAMP_LOW_EXTRA = 0.25
+-- The game's aggro reach: AGGRO_YD for a mob the player's level, a yard more for each level it's over theirs (less for
+-- each under), within AGGRO_MIN_YD..AGGRO_MAX_YD; CAMP_WANDER_YD more for the camp's mobs walking about their spot.
+R.CAMP_AGGRO_YD = 20
+R.CAMP_AGGRO_MIN_YD = 5
+R.CAMP_AGGRO_MAX_YD = 45
+R.CAMP_WANDER_YD = 5
+R.CAMP_REACH_YD = R.CAMP_AGGRO_MAX_YD + R.CAMP_WANDER_YD -- (the most any camp reaches: the buckets looked in)
+-- Never far round: a walk between two road points, or to or from the trip's ends, pays at most CAMP_LEG_CAP_SHARE of
+-- its yards for the camps along it (CAMP_LEG_CAP_YD at least; HostileExtra, CampsAlong), so one is never left for
+-- another a long way round to shed a few of its camps' yards (route-quality, 1.4.16: Darkshore's coast to the Veiled
+-- Sea kept to the road 300 yd further for 33 yd of the sharks' reach). A flat 60 yd a walk was too little: a long walk
+-- through a valley of camps cost no more than a short one past one, and Ziata'jai Ruins to North Gate Pass went
+-- through 831 yd of them for 128; 30 yd at least, Wildbend River to the Cleft took a walk 110 yd longer for none fewer.
+-- The world grid's own search bends round each camp by its cells' costs, uncapped.
+R.CAMP_LEG_CAP_YD = 45
+R.CAMP_LEG_CAP_SHARE = 0.2
+-- The camps' extra `e` a walk `d` yards long pays.
+function R.CampCap(e, d)
+  return math.min(e, math.max(R.CAMP_LEG_CAP_YD, R.CAMP_LEG_CAP_SHARE * d))
+end
+-- The aggro reach (yards, the wander in) of a camp whose top level is `hi` for a player of level `lvl`.
+function R.CampReach(hi, lvl)
+  local r = math.max(R.CAMP_AGGRO_MIN_YD, math.min(R.CAMP_AGGRO_MAX_YD, R.CAMP_AGGRO_YD + hi - lvl))
+  return r + R.CAMP_WANDER_YD
+end
+-- The highest level gray to a player of level `lvl` (no experience, they don't fight back first: the game's own rule),
+-- 0 for none.
+function R.CampGray(lvl)
+  if lvl <= 5 then return 0 end
+  if lvl < 40 then return lvl - math.floor(lvl / 10) - 5 end
+  if lvl < 60 then return lvl - math.floor(lvl / 5) - 1 end
+  return lvl - 9
+end
+-- The camps' weight at Road tolerance `t` (-10..10) for 1 at 0: 1 + -t / 10 to the left (2 at -10), 1 - (t / 10)^2
+-- to the right (0.91 at +3, 0.75 at +5, 0.36 at +8, none at +10).
+function R.CampLean(t)
+  if t <= 0 then return 1 - t / R.ROAD_TOLERANCE_MAX end
+  local u = t / R.ROAD_TOLERANCE_MAX
+  return math.max(0, 1 - u * u)
+end
 R.CAMP_STEP = 8 -- (yards between the points looked at along a leg)
 R.CAMP_BUCKET = 200 -- (camp bucket size, yards: under 256, a camp's place in its bucket a byte each way)
 local CB = R.CAMP_BUCKET
@@ -4225,7 +4281,8 @@ function R.CampIndex()
   R.campCount = added
   return out
 end
--- The camps' weighing for the player now: { key, lvl, f (1 Alliance, 2 Horde), high (bool), same (extra a yard) }, or
+-- The camps' weighing for the player now: { key, lvl, f (1 Alliance, 2 Horde), high (bool), same and low (extra a yard
+-- about their level, and lower but not gray), gray (R.CampGray's) }, or
 -- nil (no faction or level known, a ghost, no data, nothing weighed). Kept per background job (as HostileSide).
 local campOf = setmetatable({}, { __mode = "k" })
 local campPacked, campGen = nil, 0 -- (the data's string seen last, and how many it has been: in the key, the tests' own)
@@ -4255,10 +4312,11 @@ function R.CampSetup()
       local high = avoid ~= false
       local t = tol or (ns.DEFAULTS and ns.DEFAULTS.gps and ns.DEFAULTS.gps.roadTolerance) or 0
       t = math.max(R.ROAD_TOLERANCE_MIN, math.min(R.ROAD_TOLERANCE_MAX, t))
-      local same = R.CAMP_SAME_EXTRA * (R.ROAD_TOLERANCE_MAX - t) / R.ROAD_TOLERANCE_MAX
+      local lean = R.CampLean(t)
+      local same, low = R.CAMP_SAME_EXTRA * lean, R.CAMP_LOW_EXTRA * lean
       if high or same > 0 then
-        out = { lvl = lvl, f = f == "A" and 1 or 2, high = high, same = same }
-        out.key = string.format("%s%d%s%.2f:%d", f, lvl, high and "h" or "", same, campGen)
+        out = { lvl = lvl, f = f == "A" and 1 or 2, high = high, same = same, low = low, gray = R.CampGray(lvl) }
+        out.key = string.format("%s%d%s%.3f:%d", f, lvl, high and "h" or "", same, campGen)
       end
     end
   end
@@ -4274,25 +4332,27 @@ function R.CampKey()
   local s = R.CampSetup()
   return s and s.key or nil
 end
--- The camps the road network weighs (BuildGraph): the ones far above the player's level only, a setup like
--- R.CampSetup's with no lean from the ones about it (that's the Road tolerance's: a road network built again, about
--- 12 MB and seconds of work, each time the slider moved, issue #1193's CI); nil when none are weighed. The lean is
--- still paid off the roads (HostileExtra) and in the world grid.
+-- The camps the road network weighs (BuildGraph): a setup like R.CampSetup's with the ones about the player's level
+-- and lower weighed as at Road tolerance 0, whatever the slider (a road network built again, about 12 MB and seconds of
+-- work, each time the slider moved, issue #1193's CI); nil when none are weighed. The Road tolerance's lean is paid off
+-- the roads (HostileExtra) and in the world grid. (1.4.16: the ones about the player's level too, not the far ones
+-- only: a road past a camp free and a way over the land past it paid for, the route took a road 280 yd longer to keep
+-- off 60 yd of camps, route-quality's Baradin Bay to Old Dalaran)
 local campGraphOf = setmetatable({}, { __mode = "k" })
 function R.CampGraphSetup()
   local s = R.CampSetup()
-  if not (s and s.high) then return nil end
+  if not s then return nil end
   local g = campGraphOf[s]
   if not g then
-    g = { lvl = s.lvl, f = s.f, high = true, same = 0, key = string.format("%d%dh:%d", s.f, s.lvl, campGen) }
+    g = { lvl = s.lvl, f = s.f, high = s.high, same = R.CAMP_SAME_EXTRA, low = R.CAMP_LOW_EXTRA, gray = s.gray,
+      key = string.format("%d%d%s%.3f:%d", s.f, s.lvl, s.high and "h" or "", R.CAMP_SAME_EXTRA, campGen) }
     campGraphOf[s] = g
   end
   return g
 end
--- The camps weighed for setup `s` standing in bucket (bx, by), read from the index once (kept for CAMP_KEEP buckets, a
--- number a camp: (x + 32768) * 65536 + (y + 32768), negative for one about the player's level, positive for one far
--- above it; the rest are left out): the searches ask at every cell and every few yards of a leg, and most buckets hold
--- none they weigh.
+-- The camps weighed for setup `s` standing in bucket (bx, by), read from the index once (kept for CAMP_KEEP buckets,
+-- three numbers a camp: its place, (x + 32768) * 65536 + (y + 32768), its reach squared and its extra a yard; the rest
+-- are left out): the searches ask at every cell and every few yards of a leg, and most buckets hold none they weigh.
 R.CAMP_KEEP = 512
 local NO_CAMPS = {}
 local weighed = { n = 0 }
@@ -4306,20 +4366,23 @@ local function Weighed(cont, bx, by, s)
   w = NO_CAMPS
   if b then
     local byte = string.byte
-    local lvl, f, over, under = s.lvl, s.f, R.CAMP_HIGH_OVER, s.lvl - R.CAMP_SAME_UNDER
-    local high, same = s.high, s.same > 0
+    local lvl, f, over, under, gray = s.lvl, s.f, R.CAMP_HIGH_OVER, s.lvl - R.CAMP_SAME_UNDER, s.gray or 0
+    local highW, sameW, lowW = s.high and R.CAMP_HIGH_FACTOR - 1 or 0, s.same, s.low or 0
     for i = 1, #b, 5 do
       local cx, cy, lo, hi, sd = byte(b, i, i + 4)
-      if sd == 3 or sd == f then
-        local code = 0
+      if (sd == 3 or sd == f) and hi > gray then
+        local e, r = 0, R.CampReach(hi, lvl)
         if lo - lvl >= over then
-          if high then code = 1 end
-        elseif hi >= under and same then
-          code = -1
+          e, r = highW, math.max(r, R.CAMP_HIGH_REACH_YD)
+        elseif hi >= under then
+          e = sameW
+        else
+          e = lowW
         end
-        if code ~= 0 then
+        if e > 0 then
           if w == NO_CAMPS then w = {} end
-          w[#w + 1] = code * ((bx * CB + cx + 32768) * 65536 + (by * CB + cy + 32768))
+          local n = #w
+          w[n + 1], w[n + 2], w[n + 3] = (bx * CB + cx + 32768) * 65536 + (by * CB + cy + 32768), r * r, e
         end
       end
     end
@@ -4333,27 +4396,22 @@ end
 function R.CampExtraAt(cont, x, y, s, red)
   s = s or R.CampSetup()
   if not s then return 0 end
-  local highW, sameW = s.high and R.CAMP_HIGH_FACTOR - 1 or 0, s.same
-  local hr, sr = R.CAMP_HIGH_REACH_YD, R.CAMP_REACH_YD
-  local hi2, same2 = hr * hr, sr * sr
-  local reach = math.max(hr, sr)
+  local reach = R.CAMP_REACH_YD
   local floor, best = math.floor, 0
-  local top = math.max(highW, sameW)
+  local top = math.max(s.high and R.CAMP_HIGH_FACTOR - 1 or 0, s.same)
   for bx = floor((x - reach) / CB), floor((x + reach) / CB) do
     for by = floor((y - reach) / CB), floor((y + reach) / CB) do
       local w = Weighed(cont, bx, by, s)
-      for i = 1, #w do
-        local v = w[i]
-        local hiCamp = v > 0
-        if v < 0 then v = -v end
-        local cx = floor(v / 65536)
-        local d2 = (cx - 32768 - x) ^ 2 + (v - cx * 65536 - 32768 - y) ^ 2
-        if hiCamp then
-          if d2 <= hi2 and highW > best then best = highW end
-        elseif d2 <= same2 and sameW > best then
-          best = sameW
+      for i = 1, #w, 3 do
+        local e = w[i + 2]
+        if e > best then
+          local v = w[i]
+          local cx = floor(v / 65536)
+          if (cx - 32768 - x) ^ 2 + (v - cx * 65536 - 32768 - y) ^ 2 <= w[i + 1] then
+            best = e
+            if best >= top then break end
+          end
         end
-        if best >= top then break end
       end
       if best >= top then break end
     end
@@ -8602,8 +8660,9 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
     local h = 0 -- (past the other faction's guards, and through zones too high for the player)
     if path then
       for i = 1, #path - 2, 2 do
-        h = h + HostileExtra(cont, path[i], path[i + 1], path[i + 2], path[i + 3], exempt) + DangerLine(path[i], path[i + 1], path[i + 2], path[i + 3])
+        h = h + HostileExtra(cont, path[i], path[i + 1], path[i + 2], path[i + 3], exempt, true) + DangerLine(path[i], path[i + 1], path[i + 2], path[i + 3])
       end
+      h = h + CampsAlong(cont, path)
     else
       h = HostileExtra(cont, x1, y1, x2, y2, exempt) + DangerLine(x1, y1, x2, y2)
     end
@@ -9117,8 +9176,9 @@ function RouteOne(cont, sx, sy, tx, ty, opts)
       if c then -- (past the other faction's guards, through zones too high for the player: more)
         if path then
           for i = 1, #path - 2, 2 do
-            c = c + HostileExtra(cont, path[i], path[i + 1], path[i + 2], path[i + 3], exempt) + DangerLine(path[i], path[i + 1], path[i + 2], path[i + 3])
+            c = c + HostileExtra(cont, path[i], path[i + 1], path[i + 2], path[i + 3], exempt, true) + DangerLine(path[i], path[i + 1], path[i + 2], path[i + 3])
           end
+          c = c + CampsAlong(cont, path)
         else
           c = c + HostileExtra(cont, sx, sy, tx, ty, exempt) + DangerLine(sx, sy, tx, ty)
         end
