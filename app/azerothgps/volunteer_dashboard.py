@@ -518,6 +518,8 @@ def _kind_of(t: str, r: dict) -> str:
         return "portal"
     if t == "f":
         return "flip"
+    if t == "e":
+        return "cave"
     raise ValueError(f"unknown typed record {t!r}")
 
 
@@ -580,18 +582,21 @@ def dedupe(items: list[dict]) -> tuple[list[dict], list[dict]]:
     return kept, copies
 
 
-def _items(subs: list[dict], is_me, copies: list | None = None) -> list[dict]:
+def _items(subs: list[dict], is_me, copies: list | None = None, caves: bool = False) -> list[dict]:
     """Every record as one item: {kind, key, cont, x, y, z, rec, sub, reporters, me, received}, copies of one record
-    made one (dedupe; the copies into `copies` when it's given)."""
+    made one (dedupe; the copies into `copies` when it's given). `caves`: the caves' ways in only (the "e" records,
+    1.4.16: volunteer_caves.py), else every place but them."""
     out = []
     for s in subs:
-        for r in s["npcs"]:
+        for r in s["npcs"] if not caves else ():
             # (no map in a plain record: its instance's level, level_key)
             out.append({"kind": "npc", "t": "npc", "key": ("npc", r["id"], r["cont"], r["cont"]), "cont": r["cont"],
                         "x": r["x"], "y": r["y"], "z": r["z"], "r": r, "sub": s})
         for t, rs in s["typed"].items():
-            if t in ("i", "v"):
-                continue  # (an NPC's info and a vendor's stock (1.4.8) are no places: volunteers.npc_info)
+            if (t == "e") != caves or (t in VO.NOT_PLACES and t != "e"):
+                # (an NPC's info and a vendor's stock (1.4.8) are no places: volunteers.npc_info; a guide's NPC (1.4.11)
+                # is the review's list; a cave's way in (1.4.16) its own finds, volunteer_caves.py)
+                continue
             for r in rs:
                 if t == "o" and VO.placed(r):
                     continue  # (a camp's object: never a place, as `volunteers import`)
@@ -612,6 +617,8 @@ def _items(subs: list[dict], is_me, copies: list | None = None) -> list[dict]:
                 elif t == "f":
                     key, xyz, cont = ("flip", r["cont"], r.get("map"), r.get("sub") or ""), \
                         (r.get("x"), r.get("y"), r.get("z")), r["cont"]
+                elif t == "e":
+                    key, xyz, cont = ("cave", r["cont"]), (r.get("x"), r.get("y"), r.get("z")), r["cont"]
                 if t != "f":  # (and the level its map is on, level_key; a flip's key has its map already)
                     key += (level_key(cont, r.get("m1") if t == "l" else r.get("map")),)
                 out.append({"kind": k, "t": t, "key": key, "cont": cont, "x": xyz[0], "y": xyz[1], "z": xyz[2],

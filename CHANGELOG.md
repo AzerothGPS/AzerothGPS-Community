@@ -4,6 +4,10 @@ Each version's section is its release notes (GitHub and CurseForge).
 
 ## 1.4.16 (in progress)
 
+### New
+
+- Data volunteers now spot cave entrances the map doesn't know yet, and new ones are added in later updates.
+
 ### Added
 
 - Each map window (the GPS map, the extra map window and the minimap) keeps its own map layers.

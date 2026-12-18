@@ -305,6 +305,15 @@ local function Buildings(g)
   return set
 end
 P.Buildings = Buildings
+-- Whether (x, y) on continent `cont` is one of its buildings' cells (Data/Buildings.lua).
+function P.BuildingAt(cont, x, y)
+  local g = ns.Terrain and ns.Terrain[cont]
+  if not (g and g.cell and g.tx0 and x and y) then return false end
+  local k = TILE / g.cell
+  local col = math.floor(((32 - y / TILE) - g.tx0) * k) + 1
+  local row = math.floor(((32 - x / TILE) - g.ty0) * k) + 1
+  return Buildings(g)[row * 65536 + col] == true
+end
 
 -- Cell value at (row, col) of grid g (2 outside the grid, on a wall, and in a building; a wall
 -- eraser opens a building's cells too, as the terrain's).

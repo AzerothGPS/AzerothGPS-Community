@@ -27,6 +27,10 @@ spot that looks wrong is held) and ships them here:
   client's data lacks (Data/Pois.lua's flight masters, its TaxiNodes) gets a flight master there, the map's icon and the
   search's "flight master" (Data/VolunteerPlaces.lua into ns.Pois). Its flights come from the client's TaxiPath when
   the game adds them (Data/Flights.lua): a node no flight joins is shown, never flown to.
+- **Caves' ways in** (1.4.16, Kooki3z 2026-12-17: "we need to track for new cave entrances"; the "e" records,
+  volunteer_caves.py): a spot where players went indoors or out with no way in known near, two of them (or Kooki3z)
+  agreeing within a few yards: one more of its cave's ways in (Data/Caves.lua's row, its fifth field, at load), or a way
+  in of its own where no cave is known (approved only: ns.CaveWaysFound), in Data/VolunteerPlaces.lua.
 - **Stations off the two continents** (Zephras Isle's cooking fires, forges, anvils): volunteer_review's own path into
   Data/CraftStations.lua, now on every shipped level (level_of).
 
@@ -52,6 +56,7 @@ CUSTOM_ID = VD.CUSTOM_ID
 LEVEL_BASE = 20000  # (instances.LEVEL_BASE: a dungeon's level is this plus its map id)
 SHIPPED_LEVELS = (0, 1, 2991, 10001)  # (npcspots.LEVELS: where shipped places can be)
 ENTRANCE_SAME_YD = 40.0  # (instances.merge_entrances: a way in this near a known one is that one)
+CAVE_SAME_YD = 10.0  # (a cave's way in this near one of its known ones is that one: volunteer_caves.SAME_YD)
 FLIGHT_SAME_YD = 40.0
 PORTAL_MIN_YD = 30.0  # (a portal's two ends nearer than this: a lift's, or the record's ends one spot)
 LAND_SPREAD_YD = 40.0  # (where a portal put its reporters: all within this of each other, else held)
@@ -74,10 +79,10 @@ RANKS = {"elite": 1, "rareelite": 2, "worldboss": 3, "rare": 4}
 # The review's categories for these (volunteer_review.CATS' order)
 CATS = (("ship_mob", "enemies shipped"), ("ship_portal", "portals shipped"),
         ("ship_entrance", "dungeon ways in shipped"), ("ship_flight", "flight masters shipped"),
-        ("ship_enemy_spot", "enemy ground spots shipped"))
+        ("ship_enemy_spot", "enemy ground spots shipped"), ("ship_cave", "cave ways in shipped"))
 SHIP = frozenset(c for c, _ in CATS)
 COUNT_KEY = {"ship_mob": "mobs", "ship_portal": "portals", "ship_entrance": "entrances", "ship_flight": "flights",
-             "ship_enemy_spot": "enemy_spots"}
+             "ship_enemy_spot": "enemy_spots", "ship_cave": "caves"}
 # A regular game NPC hostile to its reporter, where it was seen (item 237, Kooki3z 2026-12-08: Talen at the Zoram
 # Strand, 81 yd from the dump's spawn): "enemy_spots" { id: [[cont, x, y], ...] }, read by hostile.py (Data/Hostile.lua:
 # enemy ground at the spot, for an NPC the dump makes one side's PvP NPC; `agps gen-addon-data`). A spot within
@@ -96,6 +101,7 @@ def load(path: Path | None = None) -> dict:
     doc.setdefault("flights", {})
     doc.setdefault("enemy_spots", {})
     doc.setdefault("dungeons", {})  # (1.4.13: dungeons our data didn't have, { map: { "name": ... } })
+    doc.setdefault("caves", [])  # (1.4.16: caves' ways in, [cont, x, y, its cave's key or "", name], volunteer_caves)
     return doc
 
 
@@ -113,8 +119,10 @@ def save(doc: dict, path: Path | None = None) -> None:
     flights = dict(sorted(doc["flights"].items(), key=lambda kv: int(kv[0])))
     enemy = {k: sorted(v) for k, v in sorted(doc.get("enemy_spots", {}).items(), key=lambda kv: int(kv[0]))}
     dungeons = dict(sorted(doc.get("dungeons", {}).items(), key=lambda kv: int(kv[0])))
+    caves = sorted(doc.get("caves", []), key=lambda c: (c[0], c[1], c[2]))
     parts = [("mobs", mobs), ("portals", portals), ("entrances", entrances), ("flights", flights),
-             ("enemy_spots", enemy)] + ([("dungeons", dungeons)] if dungeons else [])  # (no empty one: old files)
+             ("enemy_spots", enemy)] + ([("dungeons", dungeons)] if dungeons else []) \
+        + ([("caves", caves)] if caves else [])  # (no empty one: old files)
     lines = ["{"]
     for i, (name, body) in enumerate(parts):
         last = i == len(parts) - 1
@@ -414,6 +422,12 @@ def add_to_doc(doc: dict, d: dict) -> bool:
             return False
         have.append([p["cont"], p["x"], p["y"]])
         return True
+    if d["cat"] == "ship_cave":
+        have = doc.setdefault("caves", [])
+        if any(c[0] == p["cont"] and math.hypot(c[1] - p["x"], c[2] - p["y"]) <= CAVE_SAME_YD for c in have):
+            return False
+        have.append([p["cont"], p["x"], p["y"], p.get("cave") or "", p.get("name") or ""])
+        return True
     if d["cat"] == "ship_flight":
         if str(p["node"]) in doc["flights"]:
             return False
@@ -437,6 +451,9 @@ def describe(d: dict) -> str:
     if d["cat"] == "ship_entrance":
         new = (", a raid new to the data" if p.get("raid") else ", a dungeon new to the data") if p.get("new") else ""
         return f"way into {p['name']} (map {p['map']}{new})"
+    if d["cat"] == "ship_cave":
+        return f"way into {p.get('name') or 'a cave'} ({p.get('cave') or 'no cave known there'}, {p['x']:.0f}, " \
+               f"{p['y']:.0f})"
     if d["cat"] == "ship_enemy_spot":
         return f"enemy ground at {p['name']} ({p['id']}, {p['x']:.0f}, {p['y']:.0f})"
     return f"flight master node {p['node']} ({p['name']})"
@@ -503,15 +520,15 @@ def _lua_str(s: str) -> str:
 
 
 def places_lua(doc: dict) -> str:
-    """Data/VolunteerPlaces.lua: the portals, dungeons' ways in, dungeons our data didn't have (1.4.13) and flight
-    masters, added at load to the data the addon already reads (ns.Transports, ns.CityLevels and ns.Instances,
-    ns.Pois)."""
+    """Data/VolunteerPlaces.lua: the portals, dungeons' ways in, dungeons our data didn't have (1.4.13), flight
+    masters and caves' ways in (1.4.16), added at load to the data the addon already reads (ns.Transports,
+    ns.CityLevels and ns.Instances, ns.Pois, ns.Caves; ns.CaveWaysFound where no cave is known)."""
     L = ["-- GENERATED by `agps volunteers review` (app/azerothgps/volunteer_homes.py) from overrides/volunteer_homes.json.",
          "-- Do not edit by hand. The data volunteers' finds with no other shipped home (1.4.8): portals (one-way",
          "-- teleporters the planner takes from their first end only), dungeons' ways in, flight masters the client's",
          "-- data lacks; dungeons the client's data lacks, their map only (1.4.13). Added at load to ns.Transports,",
          "-- ns.CityLevels and ns.Instances (a dungeon of its own, unless the data has it), ns.Instances[level].entrances",
-         "-- and ns.Pois.",
+         "-- and ns.Pois; caves' ways in (1.4.16) to their cave's in ns.Caves (its fifth field), else ns.CaveWaysFound.",
          "local _, ns = ...",
          "ns.VolunteerPortals = {"]
     for r in sorted(doc.get("portals", []), key=lambda r: (r["c1"], r["x1"], r["y1"], r["name"])):
@@ -538,6 +555,14 @@ def places_lua(doc: dict) -> str:
                                        f'{_lua_str(f.get("side") or "")}{f",{lvl}" if lvl else ""}}}')
     for cont in sorted(by):
         L.append(f"  [{cont}] = {{ " + ", ".join(by[cont]) + " },")
+    L.append("}")
+    L.append("ns.VolunteerCaveEntrances = {")
+    cby: dict[int, list[str]] = {}
+    for c in sorted(doc.get("caves", []), key=lambda c: (c[0], c[1], c[2])):
+        cby.setdefault(int(c[0]), []).append(f'{{ {c[1]:.1f}, {c[2]:.1f}, {_lua_str(c[3] if len(c) > 3 else "")}, '
+                                             f'{_lua_str(c[4] if len(c) > 4 else "")} }}')
+    for cont in sorted(cby):
+        L.append(f"  [{cont}] = {{ " + ", ".join(cby[cont]) + " },")
     L.append("}")
     L += [
         "-- (into the data the addon reads: a portal a ride row; a way in one more of its dungeon's, unless one within",
@@ -569,6 +594,31 @@ def places_lua(doc: dict) -> str:
         "        if h[1] == e[1] and (h[2] - e[2]) ^ 2 + (h[3] - e[3]) ^ 2 <= ENTRANCE_YD ^ 2 then near = true end",
         "      end",
         "      if not near then inst.entrances[#inst.entrances + 1] = e end",
+        "    end",
+        "  end",
+        "end",
+        "-- (a cave's way in: one more of its cave's in Data/Caves.lua, unless one within CAVE_YD is there; no cave known:",
+        "-- ns.CaveWaysFound[cont], { x, y, name })",
+        f"local CAVE_YD = {CAVE_SAME_YD:.0f}",
+        "ns.CaveWaysFound = ns.CaveWaysFound or {}",
+        "for cont, list in pairs(ns.VolunteerCaveEntrances) do",
+        "  local rows = {}",
+        "  for _, c in ipairs(ns.Caves and ns.Caves[cont] or {}) do rows[c[2]] = c end",
+        "  for _, e in ipairs(list) do",
+        "    local row = e[3] ~= \"\" and rows[e[3]]",
+        "    if row and type(row[5]) == \"table\" then",
+        "      local w, near = row[5], false",
+        "      for k = 1, #w - 1, 2 do",
+        "        if (w[k] - e[1]) ^ 2 + (w[k + 1] - e[2]) ^ 2 <= CAVE_YD ^ 2 then near = true end",
+        "      end",
+        "      if not near then",
+        "        w[#w + 1] = e[1]",
+        "        w[#w + 1] = e[2]",
+        "      end",
+        "    else",
+        "      local found = ns.CaveWaysFound[cont] or {}",
+        "      ns.CaveWaysFound[cont] = found",
+        "      found[#found + 1] = { e[1], e[2], e[4] }",
         "    end",
         "  end",
         "end",
@@ -608,7 +658,8 @@ _PARTS = (("mobs", r"(\d+) more enem(?:y|ies) for the search", "more enemy for t
           ("entrances", r"(\d+) dungeon ways? in", "dungeon way in", "dungeon ways in"),
           ("flights", r"(\d+) flight masters?\b", "flight master", "flight masters"),
           ("enemy_spots", r"(\d+) other-faction NPCs? where routes now keep off",
-           "other-faction NPC where routes now keep off", "other-faction NPCs where routes now keep off"))
+           "other-faction NPC where routes now keep off", "other-faction NPCs where routes now keep off"),
+          ("caves", r"(\d+) cave ways? in", "cave way in", "cave ways in"))
 
 
 def bullet_text(counts: dict) -> str | None:

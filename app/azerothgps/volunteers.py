@@ -133,7 +133,16 @@ TYPES = {
     # the NPC data to be filled in; never shipped as it is (the spot ships from its sighting, "n")
     "g": ("guidenpcs", ["kind:k", "id:n?", "cont:i", "x:c", "y:c", "map:n?", "nx:c?", "ny:c?", "nz:c?", "prec:p?",
                         "first:n", "last:n", "n:n", "name:s", "guide:k?", "sub:s?"]),
+    # a cave's way in (1.4.16, Kooki3z 2026-12-17: "we need to track for new cave entrances"): where the player went
+    # indoors ("in") or out ("out") with no way in known near, the height AzerothGPS believed, the map, the way they went
+    # (degrees, 0 north, counter-clockwise), "cave" over a known cave's cells (ck: the number of its key, "cave<ck>") or
+    # "open", the subzone. The review ships a spot two players (or Kooki3z) agree on: volunteer_caves.py
+    "e": ("caveways", ["kind:k", "cont:i", "x:c", "y:c", "z:c?", "map:n?", "dir:n?", "at:k?", "ck:n?", "first:n",
+                       "last:n", "n:n", "sub:s?"]),
 }
+# (the types that are no places of the NPC kind: an NPC's info and stock, a guide's NPC, a cave's way in; typed_places
+# and the dashboard's finds leave them out, the review reads them on their own)
+NOT_PLACES = frozenset({"i", "v", "g", "e"})
 # A type's field count before 1.4.8 (an older addon's record of that length still reads, the newer fields empty):
 # "n" gained fg (the NPC's faction) and pf (the reporter's), the audit's C2.
 LEGACY = {"n": 17}
@@ -233,7 +242,7 @@ def read_typed(path: Path) -> tuple[str, dict[str, list[dict]]]:
 # exactly one tag: then that tag is its reporter's (a volunteer's own record gets their tag as it's handed on, while
 # their own app may have uploaded it untagged before), so one player isn't counted twice, by install and by tag.
 _SIG_FIELDS = {"n": ("id",), "o": ("kind",), "u": ("kind", "id"), "l": ("kind", "c1", "c2"), "f": (), "i": ("id",),
-               "v": ("id",), "g": ("name",)}
+               "v": ("id",), "g": ("name",), "e": ("kind",)}
 
 
 def _sig(t: str, r: dict) -> tuple:
@@ -323,8 +332,8 @@ def typed_places(subs: list[tuple[str, dict[str, list[dict]]]],
     every = [(t, r, reporters_of(t, r, who, alias)) for who, recs in subs for t, rs in recs.items() for r in rs]
     reps = {id(r): rep for (_, r, _), rep in zip(every, same_reporters(every))}
     for t, (name, _) in TYPES.items():
-        if t in ("n", "i", "v"):
-            continue  # (the NPC sightings: places(); an NPC's info and stock are no places: npc_info())
+        if t == "n" or t in NOT_PLACES:
+            continue  # (the NPC sightings: places(); an NPC's info and stock are no places: npc_info(); NOT_PLACES)
         by: dict[tuple, list[tuple[dict, set]]] = {}
         for who, recs in subs:
             for r in recs.get(t, []):

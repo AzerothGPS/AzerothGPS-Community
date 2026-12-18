@@ -3,7 +3,7 @@
 -- teleporters the planner takes from their first end only), dungeons' ways in, flight masters the client's
 -- data lacks; dungeons the client's data lacks, their map only (1.4.13). Added at load to ns.Transports,
 -- ns.CityLevels and ns.Instances (a dungeon of its own, unless the data has it), ns.Instances[level].entrances
--- and ns.Pois.
+-- and ns.Pois; caves' ways in (1.4.16) to their cave's in ns.Caves (its fifth field), else ns.CaveWaysFound.
 local _, ns = ...
 ns.VolunteerPortals = {
   { 2991, 2983.0, 54.2, 2991, 2131.4, 839.7, 10, "teleporter", "Zephras Isle", "Zephras Isle", "teleporter", oneway = true, volunteer = "Portal to Valanaar" },
@@ -22,6 +22,8 @@ ns.VolunteerDungeons = {
   [23039] = { map = 3039, name = "Krol'dok Stronghold" },
 }
 ns.VolunteerFlightMasters = {
+}
+ns.VolunteerCaveEntrances = {
 }
 -- (into the data the addon reads: a portal a ride row; a way in one more of its dungeon's, unless one within
 -- ENTRANCE_YD is there (the next `agps instances --write` may ship it too); a flight master one more of its
@@ -52,6 +54,31 @@ for level, list in pairs(ns.VolunteerEntrances) do
         if h[1] == e[1] and (h[2] - e[2]) ^ 2 + (h[3] - e[3]) ^ 2 <= ENTRANCE_YD ^ 2 then near = true end
       end
       if not near then inst.entrances[#inst.entrances + 1] = e end
+    end
+  end
+end
+-- (a cave's way in: one more of its cave's in Data/Caves.lua, unless one within CAVE_YD is there; no cave known:
+-- ns.CaveWaysFound[cont], { x, y, name })
+local CAVE_YD = 10
+ns.CaveWaysFound = ns.CaveWaysFound or {}
+for cont, list in pairs(ns.VolunteerCaveEntrances) do
+  local rows = {}
+  for _, c in ipairs(ns.Caves and ns.Caves[cont] or {}) do rows[c[2]] = c end
+  for _, e in ipairs(list) do
+    local row = e[3] ~= "" and rows[e[3]]
+    if row and type(row[5]) == "table" then
+      local w, near = row[5], false
+      for k = 1, #w - 1, 2 do
+        if (w[k] - e[1]) ^ 2 + (w[k + 1] - e[2]) ^ 2 <= CAVE_YD ^ 2 then near = true end
+      end
+      if not near then
+        w[#w + 1] = e[1]
+        w[#w + 1] = e[2]
+      end
+    else
+      local found = ns.CaveWaysFound[cont] or {}
+      ns.CaveWaysFound[cont] = found
+      found[#found + 1] = { e[1], e[2], e[4] }
     end
   end
 end

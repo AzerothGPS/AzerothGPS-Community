@@ -213,7 +213,7 @@ end
 -- record of that length still reads (an older addon's), and a Collector that didn't say it reads the new ones
 -- (V.FORMAT in its announcement) is handed the old form of "n" and no "i" or "v".
 V.HEADER, V.HEADER2 = "AGPSC1\n", "AGPSC2\n"
-V.FORMAT = 3 -- (3: reads the guide NPCs' "g", 1.4.11)
+V.FORMAT = 4 -- (3: reads the guide NPCs' "g", 1.4.11; 4: the caves' ways in, "e", 1.4.16)
 V.LIST_MAX = 160
 V.TYPES = {
   -- an NPC's sighting (Volunteers.lua's V.Sight, 1.4.6's spots, Kooki3z 2026-12-02): as the plain records above with
@@ -252,8 +252,15 @@ V.TYPES = {
   -- sighting, "n")
   g = { tbl = "guidenpcs", since = 3, fields = { "kind:k", "id:n?", "cont:i", "x:c", "y:c", "map:n?", "nx:c?", "ny:c?",
     "nz:c?", "prec:p?", "first:n", "last:n", "n:n", "name:s", "guide:k?", "sub:s?" } },
+  -- a cave's way in (1.4.16, Kooki3z 2026-12-17: "we need to track for new cave entrances"; VolunteersPlaces.lua's
+  -- V.CaveWaySample): where the player went indoors ("in") or out ("out") with no way in known near, on the open maps;
+  -- the height AzerothGPS believed, the map, the way they went (degrees, 0 north, counter-clockwise), "cave" over a
+  -- known cave's cells (ck the number of its key, "cave<ck>") or "open", the subzone. Shipped by the daily review once
+  -- two players (or Kooki3z) agree on a spot (volunteer_caves.py)
+  e = { tbl = "caveways", since = 4, fields = { "kind:k", "cont:i", "x:c", "y:c", "z:c?", "map:n?", "dir:n?", "at:k?",
+    "ck:n?", "first:n", "last:n", "n:n", "sub:s?" } },
 }
-V.TYPE_ORDER = { "o", "u", "l", "f", "i", "v", "g" }
+V.TYPE_ORDER = { "o", "u", "l", "f", "i", "v", "g", "e" }
 for _, t in pairs(V.TYPES) do
   t.spec = {}
   for i, f in ipairs(t.fields) do
@@ -367,6 +374,10 @@ function V.KeyOf(t, r)
   if t == "i" or t == "v" then return tostring(r.id) end -- (one per NPC)
   if t == "g" then -- (one per name and the guide point's cell)
     return string.format("%s:%s:%s:%s", Clean(r.name):lower(), tostring(r.cont), Cell(r.x, C), Cell(r.y, C))
+  end
+  if t == "e" then -- (one per kind and V.CAVE_CELL_YD cell)
+    local E = V.CAVE_CELL_YD or 10
+    return string.format("%s:%s:%s:%s", tostring(r.kind), tostring(r.cont), Cell(r.x, E), Cell(r.y, E))
   end
   if t == "o" then
     return string.format("%s:%s:%s:%s", r.kind, tostring(r.cont), r.x and Cell(r.x, C) or Clean(r.name), Cell(r.y, C))
