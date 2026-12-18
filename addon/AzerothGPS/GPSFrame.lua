@@ -18872,9 +18872,12 @@ G.CITY_INDOOR_SHARE = 0.97 -- ... when about all of its rooms (by area) are indo
 
 -- A capital that's one huge building (a city inside a mountain): { place, wmo, room } of
 -- its main hall, for its interior map; nil for a city in the open.
+-- (a city's own map only, one level under its zone (`zoneParent`), as G.InteriorCities: a zone whose middle is in a big
+-- cave's model was taken for one, Riverglades' (its cave 114557, 305 yd), and the cave's map came up over the ground
+-- anywhere above it, the player outdoors; Kooki3z 2026-12-17, "on top of cave but showing on minimap like im in it")
 function G.CityInterior(id)
   local m = ns.Maps and ns.Maps[id]
-  if not (m and m.bounds and m.name) then return nil end
+  if not (m and m.bounds and m.name and m.zoneParent) then return nil end
   local b = m.bounds
   local cx, cy = (b[1] + b[3]) / 2, (b[2] + b[4]) / 2
   local place, wmo, room = G.FindInterior(cx, cy, nil, m.continent, m.name, true)
