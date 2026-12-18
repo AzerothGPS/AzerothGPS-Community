@@ -26,7 +26,8 @@ V.CELL_YD = 20 -- (one record per NPC per cell this size)
 V.THROTTLE = 5 -- (seconds between looks at the same NPC)
 V.MAX_RECORDS = 5000
 -- (the typed records' tables, each capped on its own: VolunteersComm.lua's V.TYPES)
-V.CAPS = { objects = 2000, notable = 3000, links = 500, flips = 300, npcinfo = 3000, vendors = 1000, guidenpcs = 300 }
+V.CAPS = { objects = 2000, notable = 3000, links = 500, flips = 300, npcinfo = 3000, vendors = 1000, guidenpcs = 300,
+  caveways = 300 }
 -- (yards the NPC was within at most: CheckInteractDistance's 3 and 4, else a nameplate's reach)
 -- (yards: `window` a window open with the NPC, the game's own ~5 yd to talk; the rest the client's range checks, the
 -- tightest first: V.Precision. VolunteersRange.lua's rings, walked past, do better still)
@@ -466,7 +467,7 @@ V.KEEP_DAYS = 14
 V.SWEEP_EVERY = 300 -- (seconds between passes)
 V.SWEEP_TICK = 0.5 -- (seconds between slices of a pass)
 V.SWEEP_SLICE = 40 -- (records looked at a tick, at most)
-V.SWEPT = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors", "guidenpcs" }
+V.SWEPT = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors", "guidenpcs", "caveways" }
 local sweep = { tbl = 0, key = nil, nextAt = 0 }
 
 -- The Collector app's last upload (1.4.10, item 267, Kooki3z 2026-12-09: the reminder nagged app users, as the addon
@@ -614,7 +615,7 @@ function V.SweepStart()
 end
 
 -- The counts for Options: { seen (records of every kind), sent (handed on or submitted) }.
-V.COUNTED = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors", "guidenpcs" }
+V.COUNTED = { "records", "objects", "notable", "links", "flips", "npcinfo", "vendors", "guidenpcs", "caveways" }
 function V.Counts()
   local t = rawget(_G, "AzerothGPS_Collected")
   local seen, sent = 0, 0

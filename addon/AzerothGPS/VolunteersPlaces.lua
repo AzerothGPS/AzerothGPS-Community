@@ -430,6 +430,121 @@ function V.OnCast(spellID)
   if V.TeleportCast(spellID) then V.selfCastAt = GetTime() end
 end
 
+-- Caves' ways in (`caveways`, type "e"; 1.4.16, Kooki3z 2026-12-17, after Riverglades' Twilight camp over a cave
+-- (48.0, 49.2) drew the cave under him: "we need to track for new cave entrances"). The game says when the player goes
+-- indoors or out (IsIndoors, Nav.Indoors; the minimap's zoom swaps then, MINIMAP_UPDATE_ZOOM, and ZONE_CHANGED*): at
+-- that moment they're at an opening. Noted (V.CaveWaySample) on the open maps only, never in an instance, a capital
+-- (P.CapitalGridAt) or a building (Data/Buildings.lua's cells, P.BuildingAt, CAVE_EDGE_YD round), and only where no
+-- way in is known within CAVE_KNOWN_YD (Data/Caves.lua's, the volunteers' shipped ones too: V.CaveWayKnown): `kind`
+-- "in" or "out", the spot, the map, the subzone, `dir` the way they went (degrees, 0 north, counter-clockwise as
+-- GetPlayerFacing: from the last second's spot, else their facing), `at` "cave" over a known cave's cells (its grid
+-- within CAVE_EDGE_YD, `ck` the number of its key, "cave<ck>") or "open" (no cave known there: one the data lacks).
+-- One per kind and CAVE_CELL_YD cell, counted. `agps volunteers review` ships a spot two players (or Kooki3z) agree on
+-- as one more way in (volunteer_caves.py). Events and the second's look already made; nothing per frame.
+V.CAVE_KNOWN_YD = 25 -- (a known way in this near: nothing noted)
+V.CAVE_EDGE_YD = 6 -- (a cave's cells or a building's this near the spot count)
+V.CAVE_CELL_YD = 10 -- (one record per kind and cell this size)
+V.CAVE_REPEAT_S = 10 -- (a flicker at the same opening: once in this long)
+V.caveWas, V.caveXY, V.caveLast = nil, nil, nil
+-- Whether a way into a cave is known within `yd` of (x, y) on continent `cont`.
+function V.CaveWayKnown(cont, x, y, yd)
+  local r2 = yd * yd
+  for _, c in ipairs(ns.Caves and ns.Caves[cont] or {}) do
+    local w = c[5]
+    for k = 1, type(w) == "table" and #w - 1 or 0, 2 do
+      local dx, dy = w[k] - x, w[k + 1] - y
+      if dx * dx + dy * dy <= r2 then return true end
+    end
+  end
+  for _, e in ipairs(ns.CaveWaysFound and ns.CaveWaysFound[cont] or {}) do
+    local dx, dy = e[1] - x, e[2] - y
+    if dx * dx + dy * dy <= r2 then return true end
+  end
+  return false
+end
+local caveKeys = {} -- [cont] = { [its grid] = the number of its key }
+local function CaveNumber(cont, grid)
+  local map = caveKeys[cont]
+  if not map then
+    map = {}
+    for _, c in ipairs(ns.Caves and ns.Caves[cont] or {}) do
+      local g = ns.Terrain and ns.Terrain[c[2]]
+      local n = type(c[2]) == "string" and tonumber(c[2]:match("^cave(%d+)$"))
+      if g and n then map[g] = n end
+    end
+    caveKeys[cont] = map
+  end
+  return map[grid]
+end
+-- What (x, y) on continent `cont` is: "capital", "building", "cave" (and its key's number) or "open".
+function V.CaveHere(cont, x, y)
+  local P = ns.Passability
+  if not P then return "open" end
+  if P.CapitalGridAt and P.CapitalGridAt(cont, x, y) then return "capital" end
+  local e = V.CAVE_EDGE_YD
+  local spots = { 0, 0, e, 0, -e, 0, 0, e, 0, -e }
+  if P.BuildingAt then
+    for i = 1, #spots, 2 do
+      if P.BuildingAt(cont, x + spots[i], y + spots[i + 1]) then return "building" end
+    end
+  end
+  for i = 1, P.OverlayRaw and #spots or 0, 2 do
+    local v, grid = P.OverlayRaw(cont, x + spots[i], y + spots[i + 1])
+    if v ~= nil and grid and grid.cave and not grid.capital then
+      local n = CaveNumber(cont, grid)
+      if n then return "cave", n end
+    end
+  end
+  return "open"
+end
+-- The way the player went into (x, y): from the last second's spot when they moved, else where they face; degrees.
+local function Heading(x, y, prev)
+  local a
+  if prev and prev.x and (x - prev.x) ^ 2 + (y - prev.y) ^ 2 >= 1 then
+    a = math.atan2(y - prev.y, x - prev.x) -- (x north, y west: counter-clockwise from north, as GetPlayerFacing)
+  else
+    a = Safe(GetPlayerFacing)
+  end
+  if type(a) ~= "number" then return nil end
+  return math.floor(math.deg(a) + 0.5) % 360
+end
+-- A look at indoors or out (an event's, or the second's): a way in noted when the player just went in or out. The
+-- record, or nil.
+function V.CaveWaySample(now)
+  if not V.On() then
+    V.caveWas, V.caveXY = nil, nil
+    return nil
+  end
+  now = now or GetTime()
+  local io = ns.Nav and ns.Nav.Indoors and Safe(ns.Nav.Indoors)
+  local x, y, cont = ns.Geo.RealPlayerWorld()
+  local inInst = Safe(IsInInstance)
+  local prev, was = V.caveXY, V.caveWas
+  if io == nil or not x or inInst or not V.OPEN_MAPS[cont] or Away() then
+    V.caveWas, V.caveXY = nil, nil
+    return nil
+  end
+  V.caveWas = io
+  V.caveXY = { x = x, y = y, cont = cont, at = now }
+  if was == nil or was == io or (prev and prev.cont ~= cont) then return nil end
+  local kind = io and "in" or "out"
+  local last = V.caveLast
+  if last and last.cont == cont and now - last.at < V.CAVE_REPEAT_S
+    and (x - last.x) ^ 2 + (y - last.y) ^ 2 <= V.CAVE_CELL_YD ^ 2 then
+    return nil -- (standing in the opening: the game says in, out, in)
+  end
+  V.caveLast = { x = x, y = y, cont = cont, at = now }
+  if V.CaveWayKnown(cont, x, y, V.CAVE_KNOWN_YD) then return nil end
+  local at, ck = V.CaveHere(cont, x, y)
+  if at == "capital" or at == "building" then return nil end
+  local stamp = Now()
+  local _, sub, map = V.ZoneNow()
+  local z = V.HeightHere and V.HeightHere(cont, x, y, io) or nil
+  return V.MergeTyped({ t = "e", kind = kind, cont = cont, x = x, y = y, z = z, map = map,
+    dir = Heading(x, y, prev and prev.at and now - prev.at <= 2 and prev or nil), at = at, ck = ck,
+    first = stamp, last = stamp, n = 1, sub = sub })
+end
+
 -- The events and the second's look (with VolunteersFlips.lua's): while a volunteer only ----------------------------
 local frame, ticker, hooked
 local refresh = V.Refresh
@@ -441,11 +556,13 @@ function V.Refresh()
   if not V.On() then
     if ticker then ticker:Cancel() ticker = nil end
     V.lastSpot, V.lastPortal = nil, nil
+    V.caveWas, V.caveXY = nil, nil
     if V.ResetFlips then V.ResetFlips() end
     return
   end
   for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "ENCOUNTER_END", "BOSS_KILL",
-    "INSTANCE_ENCOUNTER_ENGAGE_UNIT", "CONFIRM_XP_LOSS", "CONFIRM_BINDER", "CONFIRM_SUMMON", "TAXIMAP_OPENED" }) do
+    "INSTANCE_ENCOUNTER_ENGAGE_UNIT", "CONFIRM_XP_LOSS", "CONFIRM_BINDER", "CONFIRM_SUMMON", "TAXIMAP_OPENED",
+    "MINIMAP_UPDATE_ZOOM", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED" }) do
     pcall(frame.RegisterEvent, frame, ev)
   end
   if frame.RegisterUnitEvent then pcall(frame.RegisterUnitEvent, frame, "UNIT_SPELLCAST_SUCCEEDED", "player") end
@@ -473,6 +590,8 @@ function V.Refresh()
       pcall(V.NoteTalking, "flight", ok and node or nil)
     elseif ev == "UNIT_SPELLCAST_SUCCEEDED" then
       pcall(V.OnCast, c)
+    elseif ev == "MINIMAP_UPDATE_ZOOM" or ev == "ZONE_CHANGED_INDOORS" or ev == "ZONE_CHANGED" then
+      pcall(V.CaveWaySample) -- (indoors or out just now: a cave's way in, V.CaveWaySample)
     end
   end)
   if ns.TimeScript then ns.TimeScript(frame, "OnEvent", "events (volunteers' places)") end
@@ -484,6 +603,7 @@ function V.Refresh()
     ticker = C_Timer.NewTicker(1, function()
       local now = GetTime()
       pcall(V.LinkSample, now)
+      pcall(V.CaveWaySample, now)
       if V.FlipSample then pcall(V.FlipSample, now) end
     end)
   end

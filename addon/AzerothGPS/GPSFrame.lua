@@ -19075,6 +19075,10 @@ function G.BuildCaveEntrances(cont, pause)
       local name, w = c[1] ~= "" and c[1] or L["Cave"], c[5]
       for k = 1, #w - 1, 2 do list[#list + 1] = { x = w[k], y = w[k + 1], name = name, key = c[2] } end
     end
+    -- (the data volunteers' ways in where no cave is known, 1.4.16: Data/VolunteerPlaces.lua's; no map to open)
+    for _, e in ipairs(ns.CaveWaysFound and ns.CaveWaysFound[cont] or {}) do
+      list[#list + 1] = { x = e[1], y = e[2], name = (e[3] and e[3] ~= "") and e[3] or L["Cave"] }
+    end
     list = SameNameMerge(list, pause)
     caveEntrances[cont] = list
     return list

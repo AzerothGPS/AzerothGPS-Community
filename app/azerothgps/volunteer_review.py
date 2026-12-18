@@ -44,6 +44,7 @@ from pathlib import Path
 
 from . import craftstations as CS
 from . import npcspots
+from . import volunteer_caves as VC
 from . import volunteer_dashboard as VD
 from . import volunteer_homes as VH
 from . import volunteers as VO
@@ -808,6 +809,9 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     # (beside the volunteers' file: overrides/volunteer_homes.json, VH.HOMES_FILE, for the real one)
     homes_file = Path(homes_file) if homes_file else volunteer_file.parent / VH.HOMES_FILE.name
     hdoc = VH.load(homes_file)
+    # (the caves' ways in, 1.4.16: volunteer_caves)
+    shipped.caves = VC.shipped_caves(data)
+    shipped.cave_ways = VC.known_ways(shipped.caves, hdoc)
     doc_before = json.dumps(doc, sort_keys=True)
     finds = []
     seen_keys = set()
@@ -820,8 +824,17 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             return VH.decide_flight(row, g, trust, maps, shipped, ok, name_problem, place_problem)
         return decide
 
+    def cave(row, g):  # (a cave's way in, volunteer_caves)
+        def decide(_row, _g, _shipped, _maps, ok):
+            me = any(i["me"] for i in g)
+            outside = set().union(*(i["reporters"] for i in g if not i["me"])) if not all(i["me"] for i in g) else set()
+            trust = None if me or len(outside) >= HOLD_BELOW else "only one outside reporter"
+            return VC.decide(row, g, trust, maps, shipped, ok, place_problem)
+        return decide
+
     todo = [(row, g, _decide) for row, g in pairs]
     todo += [(row, g, flight(row, g)) for row, g in VH.flight_finds(items, data, shipped, need)]
+    todo += [(row, g, cave(row, g)) for row, g in VC.cave_finds(VD._items(subs, is_me, caves=True), shipped, need)]
     for row, g, decide in todo:
         d0 = decide(row, g, shipped, maps, False)
         key, before = state.key_for(state.finds, d0["ident"], d0["cont"], row["x"], row["y"], VO.CLUSTER_YD)
@@ -869,7 +882,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
 
     # ship
     shipped_now = {"npcs": 0, "spots": 0, "places": 0}
-    homes_now = {"mobs": 0, "portals": 0, "entrances": 0, "flights": 0, "enemy_spots": 0}  # (volunteer_homes)
+    homes_now = {"mobs": 0, "portals": 0, "entrances": 0, "flights": 0, "enemy_spots": 0,
+                 "caves": 0}  # (volunteer_homes; the caves' ways in, volunteer_caves)
     for d in finds:
         if d["cat"] in ("ship_npc", "ship_station") and add_to_doc(doc, d):
             d["new_in_data"] = True
