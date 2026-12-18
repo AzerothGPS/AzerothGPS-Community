@@ -360,6 +360,96 @@ ns.DEFAULTS = {
   combatProbe = false,
 }
 
+-- Each map window's own Map Layers (1.4.16, Kooki3z: "can we have just the map layers be managed separately for each
+-- window?"). The GPS map (its window, and in the game's world map) keeps the settings it always had, these keys in
+-- `gps` itself; the extra map window's are in `gps.layersExtra`, the minimap's (the square, and the map's icons on the
+-- game's minimap) in `gps.layersMinimap`, each made from the player's own values the first time it's read (InitDB:
+-- at the first load), so every window looks as it did. Nothing renamed or removed: the old keys are the GPS map's still.
+-- The minimap's Quest areas is its own layerQuestAreas, made from Quest areas on the minimap (`layerQuestAreasMinimap`,
+-- 1.4.15's own switch for it, set along with it). The center map shows the GPS map's (it has no menu of its own).
+ns.WINDOW_LAYER_KEYS = { "layerRoute", "layerStops", "heightProfile", "floorPicker", "showAvoided", "poiTaxi",
+  "layerDocks", "layerInstances", "showDungeonPaths", "layerCaves", "poiLabels", "poiPoi", "layerCityIcons", "layerCity",
+  "layerNpcs", "layerMailboxes", "showCustomPins", "otherAddonPins", "showParty", "layerQuests", "layerQuestAreas",
+  "layerQuestTurnins", "layerHerbs", "layerOre" }
+ns.WINDOW_LAYER_KEY = {}
+for _, k in ipairs(ns.WINDOW_LAYER_KEYS) do ns.WINDOW_LAYER_KEY[k] = true end
+ns.LAYER_WINDOW_SETS = { extra = "layersExtra", minimap = "layersMinimap" }
+-- A window's layer kept in a setting of its own, not its set: the minimap's Quest areas is 1.4.15's Quest areas on the
+-- minimap (`layerQuestAreasMinimap`), read and set as ever
+ns.LAYER_ALIAS = { minimap = { layerQuestAreas = "layerQuestAreasMinimap" } }
+-- Window `win`'s ("extra", "minimap") saved layers in the gps settings `gps`, made from its own values the first time;
+-- nil for the GPS map's ("map", nil: `gps` itself).
+function ns.WindowLayerSet(gps, win)
+  local key = ns.LAYER_WINDOW_SETS[win]
+  if not key or type(gps) ~= "table" then return nil end
+  local alias = ns.LAYER_ALIAS[win]
+  local t = rawget(gps, key)
+  if type(t) ~= "table" then
+    t = {}
+    for _, k in ipairs(ns.WINDOW_LAYER_KEYS) do
+      if not (alias and alias[k]) then t[k] = gps[k] end
+    end
+    rawset(gps, key, t)
+  elseif alias then
+    for k in pairs(alias) do
+      if rawget(t, k) ~= nil then rawset(t, k, nil) end -- (an early test build's copy: the setting's own instead)
+    end
+  end
+  return t
+end
+-- Every window's layers made, in `gps` (InitDB, a profile taken into use)
+function ns.SeedLayerSets(gps)
+  for win in pairs(ns.LAYER_WINDOW_SETS) do ns.WindowLayerSet(gps, win) end
+end
+-- The settings as window `win` reads them: `gps` for the GPS map's; else its own set, the rest of the settings read
+-- and written through to `gps` (its metatable: a key it hasn't, `gps`'s). Kept with the set: no table made per call.
+function ns.LayerView(gps, win)
+  local t = ns.WindowLayerSet(gps, win)
+  if not t then return gps end
+  local mt = getmetatable(t)
+  if not mt or mt.gps ~= gps then
+    local own, alias = ns.WINDOW_LAYER_KEY, ns.LAYER_ALIAS[win]
+    if alias then
+      setmetatable(t, { gps = gps, __index = function(_, k)
+        local a = alias[k]
+        if a then return gps[a] ~= false end
+        return gps[k]
+      end, __newindex = function(s, k, v)
+        local a = alias[k]
+        if a then gps[a] = v and true or false
+        elseif own[k] then rawset(s, k, v) else gps[k] = v end
+      end })
+    else
+      setmetatable(t, { gps = gps, __index = gps, __newindex = function(s, k, v)
+        if own[k] then rawset(s, k, v) else gps[k] = v end
+      end })
+    end
+  end
+  return t
+end
+-- The extra window's and the minimap's layers as one string (Options: one of them changed by its switches, every map
+-- drawn again)
+function ns.LayerSetsSig(gps)
+  local out = {}
+  for _, win in ipairs({ "extra", "minimap" }) do
+    local t = ns.WindowLayerSet(gps, win)
+    for _, k in ipairs(ns.WINDOW_LAYER_KEYS) do out[#out + 1] = tostring(t and rawget(t, k)) end
+    for _, a in pairs(ns.LAYER_ALIAS[win] or {}) do out[#out + 1] = tostring(gps[a]) end
+  end
+  return table.concat(out, ",")
+end
+-- Layer key `k` set to `v` in every window's layers (the setup's Minimal and Recommended, Run setup again)
+function ns.SetLayerEverywhere(gps, k, v)
+  if type(gps) ~= "table" then return end
+  gps[k] = v
+  for win in pairs(ns.LAYER_WINDOW_SETS) do
+    local t = ns.WindowLayerSet(gps, win)
+    local a = ns.LAYER_ALIAS[win] and ns.LAYER_ALIAS[win][k]
+    if a then gps[a] = v
+    elseif t and ns.WINDOW_LAYER_KEY[k] then rawset(t, k, v) end
+  end
+end
+
 -- Quiet chat (asked 2026-11-12: "suppress all AzerothGPS chat information (unless they run /azerothgps commands of
 -- course)", Options > General, `quietChat`): nothing is printed but while a /agps command runs (ns.inSlash, Config.lua).
 function ns.ChatQuiet()
@@ -1680,6 +1770,7 @@ local function InitDB()
     if type(t) == "table" then ns.RouteColorFix(t.gps) end
   end
   Merge(db.settings, ns.DEFAULTS)
+  ns.SeedLayerSets(db.settings.gps) -- (1.4.16: each map window's own layers, made from the player's own the first time)
   db.chars = db.chars or {}
   -- (stand-ins saved before the character's name was known, by older versions: whose can't be told, so not anyone's;
   -- kept for good in `unclaimed`, keep data forever)
@@ -1748,6 +1839,7 @@ function ns.UseProfile(name)
   if t then ns.SplitDirLock(t.gps) end
   if t then ns.RouteColorFix(t.gps) end
   if t then Merge(t, ns.DEFAULTS) end -- (options added since it was last used)
+  if t then ns.SeedLayerSets(t.gps) end
   ns.settings = t or db.settings
   ns.CharDB().profile = t and name or nil
   if ns.Options and ns.Options.ApplyKnobs then ns.Options.ApplyKnobs() end -- (the profile's performance knobs)
@@ -1775,6 +1867,7 @@ function ns.CopyProfile(from)
   ns.SplitDirLock(cur.gps)
   ns.RouteColorFix(cur.gps)
   Merge(cur, ns.DEFAULTS)
+  ns.SeedLayerSets(cur.gps)
   if ns.Options and ns.Options.ApplyKnobs then ns.Options.ApplyKnobs() end
   return true
 end

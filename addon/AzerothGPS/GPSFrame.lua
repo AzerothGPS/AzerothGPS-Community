@@ -6107,7 +6107,7 @@ function G.LayAvoided(cx, cy, cont, rot, s, half)
   local zones = {}
   if pre then
     zones = pre.zones
-  elseif st and st.showAvoided ~= false and N and N.EnemyZonesIn and s and s > 0 then
+  elseif st and G.LS().showAvoided ~= false and N and N.EnemyZonesIn and s and s > 0 then -- (this window's layers)
     zones = G.AvoidedZonesFor(ax, ay, cont, s, limA)
   end
   if A and G.AvoidedSameZones(A.zones, zones) then -- (the same, laid as they are: only the anchor moves)
@@ -6227,7 +6227,7 @@ function G.PrelayAvoided(cx, cy, cont, rot, s, half, margin)
     local qx, qy = Geo.Rotate(dx * s, dy * s, rot)
     if math.max(math.abs(qx), math.abs(qy)) <= margin * G.AVOIDED_PRELAY_SHARE then return end
   end
-  local show = not (st and st.showAvoided == false)
+  local show = not (st and G.LS().showAvoided == false)
   local limA = (half or 0) * 1.5 + margin
   local job = { ax = cx, ay = cy, s = s, rot = rot, half = half, cont = cont, show = show }
   local queued = R.Background("avoided-prelay", function()
@@ -6267,7 +6267,7 @@ function G.TakePrelayAvoided(cx, cy, cont, rot, s, half, margin)
   local p = G.avPre
   local st = ns.settings and ns.settings.gps
   if not (p and p.at and p.red and p.s == s and p.rot == rot and p.half == half and p.cont == cont
-      and p.show == not (st and st.showAvoided == false) and GetTime() - p.at <= G.AVOIDED_PRELAY_KEEP) then
+      and p.show == not (st and G.LS().showAvoided == false) and GetTime() - p.at <= G.AVOIDED_PRELAY_KEEP) then
     return nil
   end
   local dx, dy = Geo.ScreenOffset(cx, cy, p.ax, p.ay)
@@ -7415,10 +7415,42 @@ function G.LayerGroupState(id)
 end
 G.LAYERS_ICON = "Interface\\Icons\\INV_Misc_Eye_01" -- (the Map Layers button's; drawn at each size, Data/IconSizes.lua)
 G.ALL_OPTIONS_ICON = "Interface\\Icons\\INV_Misc_Gear_01" -- (the All Options button's, as Quest Route options' icon)
--- Whether layer `id` is set to show (its own setting alone; `needs` aside). Unknown ids: shown.
+-- Each map window's own layers (1.4.16, Kooki3z: "can we have just the map layers be managed separately for each
+-- window?"; Core.lua's ns.LayerView): the window the settings are read for here, "map" (the GPS map: its window, the
+-- game's world map), "extra" (the extra map window) or "minimap" (the square: this map while it's the minimap, or
+-- the second map on it). The center map shows the GPS map's.
+function G.LayerWindow()
+  if G.extra then return "extra" end
+  if G.square then return "minimap" end
+  if G.center then return "map" end
+  local m = G.mmState
+  if m and m.on == true and not m.expanded and G.MinimapMode() then return "minimap" end
+  return "map"
+end
+-- The settings as this map's window reads its layers (everything else the player's as ever). A second map's own
+-- settings already are (GPSFrame's MakeMapClone); the first map's are the player's, the minimap's layers while it's
+-- the square. (Most players' map is never the square: two table reads, no call.)
+function G.LS()
+  if G.clone then return S() end
+  local m = G.mmState
+  if m and m.on == true and not m.expanded and G.MinimapMode() then return ns.LayerView(S(), "minimap") end
+  return S()
+end
+-- The window's name, sentence case, for the Map Layers menu's title ("Map layers: extra window")
+G.LAYER_WINDOW_NAMES = { map = L["GPS map"], extra = L["extra window"], minimap = L["minimap"] }
+function G.LayerWindowName(win)
+  win = win or G.LayerWindow()
+  if win == "map" and G.WorldMapHosted and G.WorldMapHosted() then return L["world map"] end
+  return G.LAYER_WINDOW_NAMES[win] or G.LAYER_WINDOW_NAMES.map
+end
+function G.LayersTitle()
+  return Format(L["Map layers: %s"], G.LayerWindowName())
+end
+-- Whether layer `id` is set to show (its own setting alone; `needs` aside), in this map's window's layers (`st`: those
+-- settings, G.LS). Unknown ids: shown.
 function G.LayerSet(id, st)
   local e = G.layerById[id]
-  st = st or (ns.settings and ns.settings.gps)
+  st = st or G.LS()
   if not (e and st) then return true end
   if e.auto then return e.auto(st) and true or false end -- (its own reading: a default worked out, Quest turn-ins)
   if e.truthy then return st[e.key] and true or false end
@@ -7431,15 +7463,16 @@ function G.LayerOn(id, st)
   if e and e.needs then return G.LayerOn(e.needs, st) end
   return true
 end
--- Layer `id` shown or hidden (`on`), or each of `ids` (a list: Show All, Hide All). The maps drawn again at once, every
--- one: the window, the extra map window, the square's (G.LayersChanged).
+-- Layer `id` shown or hidden (`on`), or each of `ids` (a list: Show All, Hide All), in this map's window's layers
+-- (1.4.16: the other windows keep theirs). The maps drawn again at once, every one: the window, the extra map window,
+-- the square's (G.LayersChanged).
 function G.SetLayer(id, on)
-  local st = ns.settings and ns.settings.gps
+  local st = ns.settings and ns.settings.gps and G.LS()
   if not st then return false end
   local ids = type(id) == "table" and id or { id }
   for _, i in ipairs(ids) do
     local e = G.layerById[i]
-    if e then st[e.key] = on and true or false end
+    if e then st[e.key] = on and true or false end -- (the minimap's Quest areas: Quest areas on the minimap's own key)
   end
   G.LayersChanged()
   return true
@@ -8221,7 +8254,9 @@ local function DrawStopPins(toScreen, viewCont)
   -- every stop's marker (the route is worked out and drawn only to the ones ahead, PlannedStops:
   -- the option; a marker costs next to nothing)
   -- (Map Layers: the stops' markers with Stops and destination, the detours' and rides' with the Route line)
-  local stops = G.LayerOn("stops") and ns.Nav.stops or {}
+  local ls = G.LS() -- (this map's window's own layers, 1.4.16)
+  local stopsOn = G.LayerOn("stops", ls)
+  local stops = stopsOn and ns.Nav.stops or {}
   for i = 1, G.PinnedStops(#stops) do
     local d = stops[i]
     -- (a farming loop's node reached, cooling down: no marker till it's due, Nav's N.SyncLoopCooling)
@@ -8229,10 +8264,10 @@ local function DrawStopPins(toScreen, viewCont)
       pin(d, d.name or (#stops > 1 and Format(L["Stop %d"], i) or L["Destination"]), nil, i)
     end
   end
-  for i, d in ipairs(G.LayerOn("stops") and pending or {}) do
+  for i, d in ipairs(stopsOn and pending or {}) do
     pin(d, Format(L["New stop %d (not confirmed yet)"], i), i)
   end
-  local routeShown = G.LayerOn("route")
+  local routeShown = G.LayerOn("route", ls)
   -- the detour to a flight master not learned yet (Nav.LearnOnRoute): its pin, removable
   local learn = routeShown and ns.Nav.route and not ns.Nav.QuestPaused() and ns.Nav.LearnOnRoute(ns.Nav.route)
   for _, h in ipairs(learn or {}) do
@@ -8254,12 +8289,13 @@ end
 -- copies are placed again (OtherPins' Place).
 function G.CoverStopsWithOtherPins()
   local OP = ns.OtherPins
-  if not (OP and OP.copies) or not G.LayerOn("stops") then return end
+  local pool = OP and OP.PoolOf and OP.PoolOf(G) -- (this map's own copies: the extra window has its own, 1.4.16)
+  if not pool or not G.LayerOn("stops") then return end
   for _, list in ipairs({ ns.Nav.stops, pending }) do
     for _, d in ipairs(list) do
       if not G.stopCover[d] and d.tex == nil and not ns.Nav.StopCooling(d) then
-        for i = 1, OP.used or 0 do
-          local c = OP.copies[i]
+        for i = 1, pool.used or 0 do
+          local c = pool.copies[i]
           if c and c:IsShown() and c.tex and c.wx and G.StopAtSpot(d, c.cont, c.wx, c.wy) then
             G.StopBadge(c, c.tex, true)
             G.stopCover[d] = c
@@ -8830,7 +8866,7 @@ function G.PoiGameIcon(p)
 end
 function G.DrawParty(cx, cy, rot, s, viewCont)
   local n = 0
-  if S().showParty ~= false and not G.Held() and canvas then
+  if G.LS().showParty ~= false and not G.Held() and canvas then
     local half = canvas:GetWidth() / 2
     local ok, list = pcall(G.party.io.members)
     -- (as the minimap square, asked 2026-11-17: "party member icons don't show on our square minimap": none were drawn
@@ -9241,8 +9277,13 @@ end
 -- What the map would show near (px, py) on `cont` within `reach` yards, by its show settings: { { x, y, icon,
 -- fallback, size, r, g, b, a, name = (its hover name, G.MinimapTipText), city = (a city place) }, ... } in `cont`
 -- coordinates (party members apart: G.MinimapParty).
+-- The minimap's own layers (1.4.16, Core.lua's ns.LayerView): the map's icons on the game's minimap show by those.
+function G.MinimapLayers()
+  if G.clone then return S() end
+  return ns.LayerView(S(), "minimap")
+end
 function G.MinimapIconList(px, py, cont, reach)
-  local st = S()
+  local st = G.MinimapLayers()
   local out = {}
   local function near(x, y) return x and math.abs(x - px) <= reach and math.abs(y - py) <= reach end
   local function add(x, y, icon, fallback, size, r, g, b, a, name, city)
@@ -9256,7 +9297,7 @@ function G.MinimapIconList(px, py, cont, reach)
   if L and L.Marks then
     local level = N.PlayerLevel and N.PlayerLevel(cont) or nil
     -- (the game's minimap: Questie's own "?" there, ours left out with it loaded, Layers.QuestieTurnIns)
-    for _, m in ipairs(L.Marks(cont, px, py, reach, { Geo.PlayerMap() }, level, nil, nil, "minimap")) do
+    for _, m in ipairs(L.Marks(cont, px, py, reach, { Geo.PlayerMap() }, level, nil, nil, "minimap", st)) do
       add(m[1], m[2], m[3], L.ICON and L.ICON.objectiveFallback, (m[6] or 14) * G.MINIMAP_ICON_SIZE / 16, m[7], m[8], m[9],
         m[16] and G.NodeAlpha(m[16]) * L.CaveNodeAlpha(m[17]) or nil, m[4], m[14]) -- (a herb's or ore's: its
         -- opacity, G.NodeAlpha; half that on the other side of a cave's mouth from the player, Layers' Lay.CaveNodeAlpha)
@@ -9302,7 +9343,7 @@ end
 -- Party and raid members on `cont` (option showParty), as the map's: { { x, y, class, name }, ... }.
 function G.MinimapParty(cont)
   local out = {}
-  if S().showParty == false then return out end
+  if G.MinimapLayers().showParty == false then return out end
   local ok, list = pcall(G.party.io.members)
   for _, m in ipairs(ok and list or {}) do
     local x, y = Geo.ToContinent(m.cont, m.x, m.y, cont)
@@ -9338,10 +9379,11 @@ function G.UpdateMinimapIcons(force)
   local step = yards / width * 0.5 -- (half a minimap pixel, in yards)
   local now = GetTime()
   -- gathered again: what they show changed, the player left the box's middle half, or the full refresh is due
+  local ls = G.MinimapLayers() -- (the minimap's own layers, 1.4.16)
   local shows = table.concat({ tostring(cont), tostring(ns.Layers and ns.Layers.version), tostring(G.drawVersion),
-    tostring(st.layerQuests), tostring(st.layerCity), tostring(st.layerHerbs), tostring(st.layerOre),
-    tostring(st.herbIconOpacity), tostring(st.oreIconOpacity), tostring(st.showCustomPins), tostring(st.poiPoi), tostring(st.layerDocks), tostring(st.layerInstances), tostring(st.layerCaves),
-    tostring(st.layerMailboxes), tostring(st.layerQuestTurnins),
+    tostring(ls.layerQuests), tostring(ls.layerCity), tostring(ls.layerHerbs), tostring(ls.layerOre),
+    tostring(st.herbIconOpacity), tostring(st.oreIconOpacity), tostring(ls.showCustomPins), tostring(ls.poiPoi), tostring(ls.layerDocks), tostring(ls.layerInstances), tostring(ls.layerCaves),
+    tostring(ls.layerMailboxes), tostring(ls.layerQuestTurnins),
     tostring(N and N.PlayerLevel and N.PlayerLevel(cont)), tostring(Geo.PlayerMap()) }, ":")
   local g = mm.gather
   local changed = force
@@ -9927,8 +9969,8 @@ end
 -- ours off, the game's (asked 2026-11-15: "if player disables Quest Areas then show original quest areas and not
 -- ours"), as in the world map (G.WorldMapArtPins).
 function G.MinimapBlobAlpha()
-  local st = S()
-  return (st.layerQuests and st.layerQuestAreasMinimap ~= false) and 0 or G.MINIMAP_BLOB_DEFAULT
+  local st = G.MinimapLayers() -- (the minimap's own Quest areas, 1.4.16: made from Quest areas on the minimap)
+  return (st.layerQuests and st.layerQuestAreas) and 0 or G.MINIMAP_BLOB_DEFAULT
 end
 -- Shift-click a quest's objective icon: that quest's area hidden or shown on the map (item 202, Kooki3z 2026-12-01;
 -- Options > Map > Quests, `questAreaShiftClick`, on by default). Only while our areas are drawn here, and only an
@@ -9955,14 +9997,13 @@ function G.QuestAreaClickLine(b)
 end
 -- Our quest areas drawn: on the map by Quest areas on the map (`layerQuestAreas`), on the square by Quest areas on the
 -- minimap (`layerQuestAreasMinimap`; asked 2026-11-15, "expand the option to 2 choices, one for the map and one for
--- the minimap").
+-- the minimap"). 1.4.16: each window's own Quest areas layer (G.LS); the minimap's made from Quest areas on the minimap.
 function G.QuestAreasOn()
-  local st = S()
+  local st = G.LS()
   if not st.layerQuests then return false end
   -- (never on the center map: its outlines and shading drawn as big tinted shapes over the whole of it; Kooki3z
   -- 2026-12-01 in Tanaris by the Tahonda Ruins, "ignore quest areas for the center map". Its quest icons stay)
   if G.center then return false end
-  if G.MinimapMode() then return st.layerQuestAreasMinimap ~= false end
   return st.layerQuestAreas and true or false
 end
 -- Ours drawn here (DrawAreas): not while Colorized Quest Areas is on (Layers.CQA). Kooki3z on 1.4.13's main 9cf241fb:
@@ -15914,7 +15955,8 @@ function G.UpdateNow()
   local route = not hidden and not view.outside and ns.Nav.Route(px, py, cont) or nil
   -- (the whole farming loop past its live legs, on its own layer: DrawLoopLegs)
   G.HarvestLoopLegs(route)
-  G.DrawLoopLegs(not hidden and not view.outside and not inst and G.LayerOn("route") and not G.Held() and G.LoopLegsOn(), viewCont, cx, cy,
+  local routeLayer = G.LayerOn("route", G.LS()) -- (this map's window's own layers, 1.4.16)
+  G.DrawLoopLegs(not hidden and not view.outside and not inst and routeLayer and not G.Held() and G.LoopLegsOn(), viewCont, cx, cy,
     zoom, rot, s, half)
   G.swimSegN = 0 -- (the swims drawn: none till the route's are, G.SwimAtCursor)
   G.jumpSegN = 0 -- (and the jumps, G.JumpAtCursor)
@@ -15922,7 +15964,7 @@ function G.UpdateNow()
   -- (held by another addon: the route goes on, not drawn; the square with its route off, G.SquareHidesRoute: same; and
   -- the Route line layer hidden, Map Layers: the route worked out and the directions as ever, the line not drawn)
   local routeFrom = segN + 1 -- (the route's own lines from here: G.KeepRouteLines)
-  if route and not G.Held() and not G.SquareHidesRoute() and G.LayerOn("route")
+  if route and not G.Held() and not G.SquareHidesRoute() and routeLayer
       and not G.AddKeptRoute(route, viewCont, cx, cy, s, rot) then
     -- Every part of the route, converted into this view's continent coordinates.
     local reach = half * 1.5
@@ -16305,6 +16347,8 @@ function G.UpdateNow()
       version = G.drawVersion }
   end
   if not iconsKept then
+  -- (this map's window's own layers, 1.4.16: G.LS; the rest of the settings the player's, read through)
+  local st = G.LS()
   local worldView = browse and ns.Maps[browse] and ns.Maps[browse].type <= 1
   -- (each kind's icons out to its own zoom, Options > Map icons: G.IconKinds, asked 2026-11-14)
   local zv = G.ZoneView(cx, cy, viewCont, s) -- (1.4.7: the place markers only on a zone's view)
@@ -16323,7 +16367,7 @@ function G.UpdateNow()
     end
     -- (in the game's world map: Questie's own "?" are on that window over ours, Layers.QuestieTurnIns)
     local where = not G.clone and G.wmState.on and "worldmap" or nil
-    local marks = ns.Layers.Marks(viewCont, cx, cy, zoom * 1.45, layerMaps, level, questsOnly, view.icons, where)
+    local marks = ns.Layers.Marks(viewCont, cx, cy, zoom * 1.45, layerMaps, level, questsOnly, view.icons, where, st, G)
     local w = ns.Layers.drawWatch
     if w and not G.clone then
       local found, inView, sdx, sdy = false, false, false, false
@@ -16399,7 +16443,7 @@ function G.UpdateNow()
   local function DropUnderStops(pois)
     local under, stops = {}, {}
     -- (only the markers drawn: with Map Layers' stops or route hidden, the icons under them show, no badge)
-    local stopsShown, routeShown = G.LayerOn("stops"), G.LayerOn("route")
+    local stopsShown, routeShown = G.LayerOn("stops", st), G.LayerOn("route", st)
     for li, list in ipairs(stopsShown and { ns.Nav.stops, pending } or {}) do
       for i = 1, li == 1 and G.PinnedStops(#list) or #list do -- (a zone's farming loop: the pinned ones, G.PinnedStops)
         local d = list[i]
@@ -16629,12 +16673,14 @@ function G.UpdateNow()
   else
     DrawPois({}, zoom)
   end
-  -- other addons' world map icons (OtherPins.lua, option otherAddonPins): not in a dungeon's map or on the world map
-  if ns.OtherPins and not G.clone then -- (its copies have one place: the first map's)
+  -- other addons' world map icons (OtherPins.lua, option otherAddonPins): not in a dungeon's map or on the world map.
+  -- (1.4.16: in the extra map window too, copies of its own, by its own layers; a player's Questie icons on a second
+  -- monitor's window. Never the square's second map nor the center map: they only show, no mouse)
+  if ns.OtherPins and (not G.clone or G.extra) then
     local ot = ns.PerfStart()
     local far = view.seamFar or (browse and ns.Maps[browse] and ns.Maps[browse].type == 2)
     ns.OtherPins.Draw(poiLayer, cx, cy, viewCont, rot, s, half, zoom,
-      ((inst and not browse) or worldView) and "none" or (far and "far" or "near"))
+      ((inst and not browse) or worldView) and "none" or (far and "far" or "near"), G, st)
     ns.PerfEnd("redraw: other addons' icons", ot)
   end
   G.CoverStopsWithOtherPins()
@@ -16959,8 +17005,8 @@ function G.ShowsPathColorPicker(inst, browse, st)
   return inst ~= nil and not browse and G.DungeonPathsOn(st) and not G.Held()
 end
 -- A dungeon's dotted way through shown: Dungeons on, and Show Routes (`showDungeonPaths`, the map menu's toggle)
-function G.DungeonPathsOn(st)
-  st = st or S()
+function G.DungeonPathsOn()
+  local st = G.LS() -- (this map's window's own layers, 1.4.16)
   return st.layerInstances ~= false and st.showDungeonPaths ~= false
 end
 function G.PickPathColor(key)
@@ -26072,7 +26118,7 @@ function G.Init()
       tip = L["Herb and ore nodes on the map, finding particular ones, and drawing a farming area."] },
     { id = "mapLayers", label = L["Map Layers"], icon = G.LAYERS_ICON,
       members = { "layers_route", "layers_travel", "layers_places", "layers_questsGather", "layersShowAll", "layersHideAll" },
-      tip = L["Show or hide each thing the map draws, one by one: the route, its stops, travel, places, quests and gathering. On every map, saved with your options."] },
+      tip = L["Show or hide each thing the map draws, one by one: the route, its stops, travel, places, quests and gathering. Each map window keeps its own: these change this one's."] },
   }
   G.GROUP_IDLE = 8 -- seconds an opened group stays open with the mouse away
   G.DRAWER_SECONDS = 0.22 -- the menu column slides open and shut like a drawer
@@ -26354,7 +26400,8 @@ function G.Init()
     end)
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:SetText(slot.label, 1, 1, 1)
+      -- (Map Layers: whose layers, 1.4.16, each map window its own: "Map layers: extra window")
+      GameTooltip:SetText(grp.id == "mapLayers" and G.LayersTitle() or slot.label, 1, 1, 1)
       GameTooltip:AddLine(slot.tip, nil, nil, nil, true)
       local names = {}
       for _, m in ipairs(slot.members) do
@@ -28437,6 +28484,10 @@ function addon.MakeMapClone(kind)
   end
   local own = {}
   local function Real() return real.settings and real.settings.gps end
+  -- (1.4.16: the map layers its window's own, Core.lua's ns.LayerView: the extra window's, the square's the minimap's;
+  -- the center map's the GPS map's)
+  local layerWin = window and "extra" or (not center and "minimap") or nil
+  local LAYER_KEY = real.WINDOW_LAYER_KEY or {}
   local gps = setmetatable({}, {
     __index = function(_, k)
       if center and CENTER_FROM[k] then return CENTER_FROM[k](Real() or {}) end
@@ -28447,11 +28498,30 @@ function addon.MakeMapClone(kind)
         return v
       end
       local st = Real()
+      if layerWin and st and LAYER_KEY[k] then
+        local alias = real.LAYER_ALIAS[layerWin]
+        if alias and alias[k] then return st[alias[k]] ~= false end -- (its own key: Core.lua's ns.LAYER_ALIAS)
+        local set = real.WindowLayerSet(st, layerWin)
+        v = set and rawget(set, k)
+        if v ~= nil then return v end
+      end
       if window and st and EXTRA_OWN[k] then return ExtraOwn(st, k) end
       return st and st[k]
     end,
     __newindex = function(_, k, v)
       local st = Real()
+      if layerWin and st and LAYER_KEY[k] and over[k] == nil then -- (its own window's layers)
+        local alias = real.LAYER_ALIAS[layerWin]
+        if alias and alias[k] then
+          st[alias[k]] = v and true or false
+          return
+        end
+        local set = real.WindowLayerSet(st, layerWin)
+        if set then
+          rawset(set, k, v)
+          return
+        end
+      end
       if window and st and over[k] == nil then -- (the extra window: the player's settings, but its own place's keys)
         st[EXTRA_OWN[k] or k] = v
         return

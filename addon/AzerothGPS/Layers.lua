@@ -2343,11 +2343,12 @@ end
 -- ours) and "minimap" (our icons on the game's minimap, where Questie puts its own): Questie loaded is enough. Else
 -- (the GPS map's window, the minimap square, the extra window, the center map): only where Questie's icons show on it
 -- too, copied there (OtherPins) or on the game's minimap under the square. Quest areas, routes and stops never change.
-function Lay.QuestieTurnIns(where)
+-- (`st`, `g`: the map's own window's layers and the map, 1.4.16; the GPS map's by default)
+function Lay.QuestieTurnIns(where, st, g)
   if not Lay.QuestieLoaded() then return false end
   if where == "worldmap" or where == "minimap" then return true end
-  local OP, G = ns.OtherPins, ns.GPS
-  if OP and OP.On and OP.On() then return true end
+  local OP, G = ns.OtherPins, g or ns.GPS
+  if OP and OP.On and OP.On(st, G) then return true end
   return G and G.MinimapMode and G.MinimapMode() and true or false
 end
 
@@ -2364,10 +2365,10 @@ function Lay.TurnInsSet(st)
 end
 -- Whether our turn-ins are drawn on map `where` (Lay.QuestieTurnIns' `where`): the player's choice, else auto's rule.
 -- (asked once a gather, not once a mark)
-function Lay.TurnInsShown(where, st)
+function Lay.TurnInsShown(where, st, g)
   local v = st and st.layerQuestTurnins
   if v == true or v == false then return v end
-  return not Lay.QuestieTurnIns(where)
+  return not Lay.QuestieTurnIns(where, st, g)
 end
 
 -- Marks near (cx, cy) on continent `cont`, within `reach` yards: { { x, y, icon, name, note,
@@ -2449,7 +2450,9 @@ Lay.SHOWN_SCAN_MAX = 1500
 -- 5-8 ms of the world map's first frame and the Shopping List's; 1.4.12. 0: in one go)
 Lay.SHOWN_BUILD_STEP = 64
 do
-  local shownMemo = setmetatable({}, { __mode = "k" }) -- [list] = { out, and what it was made for }
+  -- [list] = { [kinds] = { out, and what it was made for } }: one for each pick of Herbs and Ore (1.4.16: each map window
+  -- has its own layers, and a window with Ore hidden didn't make the other's list again at each redraw)
+  local shownMemo = setmetatable({}, { __mode = "k" })
   function Lay.ShownNodes(list, st, kinds, filter)
     if type(list) ~= "table" then return {} end
     local n = #list
@@ -2457,12 +2460,18 @@ do
     local ranks = avail and Lay.SkillRanks() or nil
     local rh, ro = ranks and ranks.herb or 0, ranks and ranks.ore or 0
     local herb, ore = kinds.herb and true or false, kinds.ore and true or false
-    local m = shownMemo[list]
+    local byKinds = shownMemo[list]
+    if not byKinds then
+      byKinds = {}
+      shownMemo[list] = byKinds
+    end
+    local kk = (herb and 2 or 0) + (ore and 1 or 0)
+    local m = byKinds[kk]
     if not (m and m.n == n and m.last == list[n] and m.herb == herb and m.ore == ore and m.filter == filter
         and m.v == Lay.version and m.avail == avail and m.rh == rh and m.ro == ro) then
       m = { out = {}, at = 0, n = n, last = list[n], herb = herb, ore = ore, filter = filter, v = Lay.version,
         avail = avail, rh = rh, ro = ro }
-      shownMemo[list] = m
+      byKinds[kk] = m
     end
     if m.whole then return m.out end
     local function build(pause)
@@ -2558,8 +2567,9 @@ do
     return Build(cont, level, faction)
   end
 end
-function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
-  local st = ns.settings.gps
+-- `st` (optional): the settings the map reads its layers by (its own window's, 1.4.16: GPSFrame's G.LS), `g` the map.
+function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where, st, g)
+  st = st or ns.settings.gps
   shown = shown or {}
   local out = {}
   local function near(x, y) return math.abs(x - cx) <= reach and math.abs(y - cy) <= reach end
@@ -2576,7 +2586,7 @@ function Lay.Marks(cont, cx, cy, reach, mapIDs, level, questsOnly, shown, where)
   end
   if st.layerQuests and shown.quests ~= false then
     local seen = {}
-    local turnins = Lay.TurnInsShown(where, st) -- (asked once a gather, not once a mark)
+    local turnins = Lay.TurnInsShown(where, st, g) -- (asked once a gather, not once a mark)
     for _, id in ipairs(mapIDs) do
       if id and not seen[id] then
         seen[id] = true

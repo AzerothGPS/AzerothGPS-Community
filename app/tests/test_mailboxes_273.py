@@ -112,10 +112,14 @@ def test_the_layer_is_off_by_default_and_draws_marks_on_the_map_and_minimap(game
         assert str(got[0][3]) == str(Lay.MAILBOX_ICON) and "Double-click" in str(got[0][5])
         # (the icon distance slider's: past it, none)
         assert marks(lua.table_from({"mailboxes": False})) == []
-        # (the minimap's icons: the same marks)
+        # (the minimap's icons: the same marks, by the minimap's own layers since 1.4.16)
+        mml = ns.LayerView(st, "minimap")
+        assert not [i for i in G.MinimapIconList(BOOTY_BAY[0], BOOTY_BAY[1], 0, 300).values() if str(i.name) == "Mailbox"]
+        mml.layerMailboxes = True
         mm = [i for i in G.MinimapIconList(BOOTY_BAY[0], BOOTY_BAY[1], 0, 300).values() if str(i.name) == "Mailbox"]
         assert len(mm) == len(got)
         G.SetLayer("mailboxes", False)
+        mml.layerMailboxes = False
         assert marks() == [] and not [i for i in G.MinimapIconList(BOOTY_BAY[0], BOOTY_BAY[1], 0, 300).values()
                                       if str(i.name) == "Mailbox"]
     finally:
