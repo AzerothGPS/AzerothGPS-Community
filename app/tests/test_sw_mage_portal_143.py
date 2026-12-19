@@ -60,8 +60,15 @@ def _frames(lua, ns, n, until=None, now=None):
 
 
 def _settled(ns):
-    # (and not a quick route still being bettered: rough first, 1.4.15, Nav.Improving)
-    return ns.Nav.route is not None and not ns.Nav.route.pending and not ns.Nav.Improving()
+    # (and not a quick route still being bettered: rough first, 1.4.15, Nav.Improving; nor the trip being worked out
+    # again after a faster way was swapped in: Nav shows the old route meanwhile, not pending, while its "route:" job
+    # waits in the queue. On a slow or busy CI runner the test read the rough route there: Darnassus' bay swum with
+    # Ghost Wolf, on #1529)
+    N, R = ns.Nav, ns.Router
+    r = N.route
+    if r is None or r.pending or N.Improving():
+        return False
+    return not any(R.Queued(f"route:{r.version}:{o}") for o in ("false", "true"))
 
 
 def _trip(lua, ns, x, y):

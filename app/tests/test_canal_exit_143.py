@@ -160,5 +160,15 @@ def test_from_darnassus_lake_the_route_swims_out_and_walks_on():
     assert len(legs) == 1 and legs[0].walk, said  # (no walk to Rut'theran Village and the teleporter back up)
     assert (legs[0].x2, legs[0].y2) == pytest.approx(TRADESMEN)
     assert r.length < 700
-    assert ns.Nav.SwimSpans(r.parts[1], 1)
+    # (the swims of a route just worked out are read in a job of their own, "swimspans:": waited on, as the route's
+    # own replan now is by SW._settled, #1529's flaky Darnassus bay)
+    N = ns.Nav
+    assert _frames(lua, ns, 300, lambda: N.route is not None and N.SwimSpans(N.route.parts[1], 1)) is not None
     assert _from_cell(ns, 1, *LAKE) == [[], []]
+
+
+@pytest.mark.xfail(strict=True, reason="AzerothGPS#1543: rough first ends this trip on 584 yd, 454 with it off")
+def test_from_darnassus_lake_the_settled_route_is_as_short_as_without_rough_first():
+    lua, ns = _game(10, "Dolanaar")
+    r = _trip(lua, ns, *LAKE, stop=(*TRADESMEN, "Tradesmen Terrace"), cont=1, ui_map=1457)
+    assert r.length < 470  # (454 yd, 14 swum, with rough first off: settings.gps.roughFirst = false)
