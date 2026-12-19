@@ -2,6 +2,8 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
+## 1.4.17 (in progress)
+
 ## 1.4.16
 
 This one brings a new file, so restart the game fully after updating instead of just doing a /reload.
