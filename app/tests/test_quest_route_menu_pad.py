@@ -140,7 +140,7 @@ def test_x_pops_out_the_icons_and_the_d_pad_moves_over_them_from_the_first(padme
     assert G.QuestWaysOpen() and len(ns.Nav.stops) == 0
     same = lua.eval("rawequal")
     icons = _icons(ns)
-    assert len(icons) == 7 and same(P.focus, icons[0]) and _sel(ns) == "fastest"
+    assert len(icons) == 8 and same(P.focus, icons[0]) and _sel(ns) == "fastest"
     assert P.ring._shown and same(P.ring.GetParent(P.ring), icons[0])  # (the map menu's gold ring round it)
     # the map menu's own list is the icons now, as with Quick Find out (Pad.Move(0) comes back to the first)
     mb = P.MenuButtons()
@@ -149,7 +149,8 @@ def test_x_pops_out_the_icons_and_the_d_pad_moves_over_them_from_the_first(padme
     # the hints now: A's over the icon in focus, B's over the button it goes back to
     _tick_hints(lua, P, 0.1)
     assert set(_hints_on(lua, ns, icons[0])) == {"select"} and set(_hints_on(lua, ns, qr)) == {"back"}
-    # up and right the next, down and left the one before, round at the ends (7: six toggles and the options)
+    # up and right the next, down and left the one before, round at the ends (8: seven toggles and the options; 1.4.17
+    # Include quests to pick up after Objectives)
     _press(lua, "PADDUP")
     _press(lua, "PADDRIGHT")
     _press(lua, "PADDUP")
@@ -172,7 +173,7 @@ def test_a_toggles_the_icon_in_focus_and_they_stay_out(padmenu):
     same = lua.eval("rawequal")
     qr = _focus_qr(lua, ns)
     _press(lua, "PAD3")
-    for _ in range(4):
+    for _ in range(5):  # (past Include quests to pick up, 1.4.17)
         _press(lua, "PADDUP")
     assert _sel(ns) == "tracked"
     tracked = P.focus
@@ -180,8 +181,8 @@ def test_a_toggles_the_icon_in_focus_and_they_stay_out(padmenu):
     assert G.QuestWaysOpen() and st.questTrackedOnly is True and tracked.ring._shown and not tracked.iconTex._desat
     assert same(P.focus, tracked) and P.MenuOpen()
     # another of its group: the first one off, shown at once
-    _press(lua, "PADDDOWN")
-    _press(lua, "PADDDOWN")
+    for _ in range(3):
+        _press(lua, "PADDDOWN")
     assert _sel(ns) == "turninsMenu"
     _press(lua, "PAD1")  # (its menu's toggles out, the focus on the first: Turn-ins only)
     assert _sel(ns) == "turnins" and st.questTurninsOnly is False

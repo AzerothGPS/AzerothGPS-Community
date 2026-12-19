@@ -51,7 +51,8 @@ worldGrid zoom""".split() + ["farmNodeCooldown", "farmRespawnMin", "farmLoopNode
     "perfPreset", "perfAuto", "perfBackgroundMs", "perfRouteMs", "perfLoadMs", "perfLinkMs", "perfWaterMs", "perfOutlineMs",
     "perfGlideHz", "perfMinimapHz", "perfLoopAhead", "perfStillSeconds", "perfLoadLater"] + [  # (1.4.12: Options > Performance's presets and knobs, added)
     "questAreaFillOpacity"] + [  # (1.4.13: Quest area fill opacity, added)
-    "questAddNew", "questAddTurnins"]  # (1.4.16: Add new quests / Add turn-ins to the current quest route, added)
+    "questAddNew", "questAddTurnins",  # (1.4.16: Add new quests / Add turn-ins to the current quest route, added)
+    "questIncludePickups"]  # (1.4.17: Include quests to pick up, added)
 
 
 @pytest.fixture(scope="module")

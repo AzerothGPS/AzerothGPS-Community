@@ -38,7 +38,8 @@ from test_quest_route_choices import BRILL, _names, _order, game, quests  # noqa
 WAYS = ["fastest", "low", "turnins", "objectives", "tracked", "zone"]
 # (the row's icons, 1.4.16: Turn-ins only and Objectives only in their menus, Turn-ins and Objectives, in their places;
 # About to turn gray first removed, item 197)
-ICON_WAYS = ["fastest", "low", "turninsMenu", "objectivesMenu", "tracked", "zone"]
+# (1.4.17: Include quests to pick up after Objectives, grayed here without Questie: test_quest_route_pickups_1417.py)
+ICON_WAYS = ["fastest", "low", "turninsMenu", "objectivesMenu", "pickups", "tracked", "zone"]
 # (each menu's toggles, in their order out of it; the two new ones last)
 MENUS = {"turninsMenu": ["turnins", "addTurnins"], "objectivesMenu": ["objectives", "addNew"]}
 MENU_OF = {w: m for m, ws in MENUS.items() for w in ws}
@@ -55,6 +56,7 @@ ICONS = {
     "objectivesMenu": "Interface\\Icons\\INV_Sword_04",
     "addTurnins": "Interface\\Icons\\INV_Letter_15",
     "addNew": "Interface\\Icons\\INV_Misc_Note_02",
+    "pickups": "Interface\\Icons\\INV_Scroll_03",
 }
 TIPS = {
     "fastest": "Visits your quests in the quickest order.",
@@ -67,7 +69,10 @@ TIPS = {
     "turninsMenu": "Click for the Quest Route's turn-in options.",
     "objectivesMenu": "Click for the Quest Route's objective options.",
     "addTurnins": "Finished quests' turn-ins go into the Quest Route you're on.",
-    "addNew": "Quests you pick up go into the Quest Route you're on.",
+    # (1.4.17: only quests just picked up, pointing to Include quests to pick up)
+    "addNew": "Only quests you've just picked up go into the Quest Route you're on. For quests you haven't picked up yet,"
+              " turn on Include quests to pick up.",
+    "pickups": "Also goes to the quest givers of quests you can pick up now, as Questie shows them.",
 }
 
 
@@ -385,7 +390,7 @@ def test_about_to_turn_gray_is_gone(menu):
     lua, ns = menu
     G, st = ns.GPS, ns.settings.gps
     _right_click(ns)
-    assert len(_icons(ns)) == 7
+    assert len(_icons(ns)) == 8
     assert G.QuestWayByWord("gray") is None and G.QuestWayByWord("grey") is None
     lua.eval("function(m) SlashCmdList.AZEROTHGPS(m) end")("questroute gray")
     assert st.questLevelOrder != "gray"
@@ -610,7 +615,7 @@ def test_with_the_controller_ui_the_icons_are_our_own(menu):
         G.questWays = None  # (made afresh under the controller UI)
         _left_click(ns)
         _right_click(ns)
-        assert G.QuestWaysOpen() and lua.eval("AGPS_GAME_MENUS") == 0 and len(_icons(ns)) == 7
+        assert G.QuestWaysOpen() and lua.eval("AGPS_GAME_MENUS") == 0 and len(_icons(ns)) == 8
         _pick(ns, "tracked")
         assert _names(ns) == ["Spiders", "Wolves"] and lua.eval("AGPS_GAME_MENUS") == 0
         assert "tracked" in _checked(ns)
@@ -704,7 +709,7 @@ def test_it_works_in_world_map_mode(menu):
         assert G.WorldMapHosted()
         _left_click(ns)
         _right_click(ns)
-        assert G.QuestWaysOpen() and len(_icons(ns)) == 7
+        assert G.QuestWaysOpen() and len(_icons(ns)) == 8
         assert all(same(i.GetParent(i), _qr(ns).GetParent(_qr(ns))) for i in _icons(ns))
         _pick(ns, "tracked")
         assert _names(ns) == ["Spiders", "Wolves"] and "tracked" in _checked(ns)
@@ -816,7 +821,7 @@ def test_it_works_on_the_map_grown_out_of_the_minimap_square(menu):
         assert G.mmState.expanded
         _left_click(ns)
         _right_click(ns)
-        assert G.QuestWaysOpen() and len(_icons(ns)) == 7
+        assert G.QuestWaysOpen() and len(_icons(ns)) == 8
         _pick(ns, "turnins")
         assert _names(ns) == ["Turn in: Letter"] and "turnins" in _checked(ns)
     finally:

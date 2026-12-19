@@ -54,6 +54,8 @@ INPUT_FILES = ("Roads.lua", "Caves.lua", "CityGrid.lua", "Capitals.lua", "WorldG
 # (not Data/VolunteerPlaces.lua, the daily volunteer review's: it only adds places, portals, ways in and flight
 # masters. A baked walk is between two places and routed on the data above, so a new one changes none of them: its own
 # walks aren't baked yet, and the planner takes its straight line there until the next refresh bakes them)
+# (nor Data/VolunteerGuards.lua, 1.4.16, the review's guarded places: the routes bend round a new one at once, the
+# planner's weights for the walks near it take it at the next refresh; a stale bake each day would fail its PR)
 
 BAKE_LUA = r"""
 local ns = AGPS_NS

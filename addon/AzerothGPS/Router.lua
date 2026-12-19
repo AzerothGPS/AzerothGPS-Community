@@ -2805,7 +2805,7 @@ local function KeyInputs(kf, now, lvl)
   local N = ns.Nav
   local rec = kf.rec
   return kf.at == now and kf.st == st and kf.lvl == lvl and kf.db == AzerothGPSDB and rec ~= nil
-    and rec.faction == kf.faction and kf.ghost == R.GhostRun() and kf.packed == ns.MobsPacked
+    and rec.faction == kf.faction and kf.ghost == R.GhostRun() and kf.packed == ns.MobAreasPacked
     and kf.hostile == ns.Hostile and kf.elites == ns.EliteAreas and kf.tol == R.RoadTolerance()
     and (st == nil or (kf.avoidHostile == st.avoidHostile and kf.avoidElites == st.avoidElites
       and kf.eliteOffset == st.eliteOffset and kf.avoidHigh == st.avoidHighZones))
@@ -2827,7 +2827,7 @@ local function GraphKey()
   local rec = ns.CharDB and ns.CharDB() or nil
   -- (filled in place, no new table: a search whose clock moves on, the tests', asks again and again)
   kf.at, kf.st, kf.lvl, kf.db, kf.rec, kf.faction = now, st, lvl, AzerothGPSDB, rec, rec and rec.faction
-  kf.ghost, kf.packed, kf.hostile, kf.elites, kf.tol = R.GhostRun(), ns.MobsPacked, ns.Hostile, ns.EliteAreas,
+  kf.ghost, kf.packed, kf.hostile, kf.elites, kf.tol = R.GhostRun(), ns.MobAreasPacked, ns.Hostile, ns.EliteAreas,
     R.RoadTolerance()
   kf.avoidHostile, kf.avoidElites = st and st.avoidHostile, st and st.avoidElites
   kf.eliteOffset, kf.avoidHigh, kf.N, kf.key = st and st.eliteOffset, st and st.avoidHighZones, ns.Nav, key
@@ -4126,10 +4126,11 @@ local function CampsAlong(cont, path)
   return R.CampCap(e, d)
 end
 
--- Mob camps (1.4.10, the ideas page's #6, Kooki3z 2026-12-07): the ordinary (not elite) enemy camps of Data/Mobs.lua
--- (its lines' camps, each with its own levels; ranks 1 to 3, the elites, are the elite areas' already) weigh on the
--- walking searches as the light ones do (R.HOSTILE_LIGHT: a route bends round them when that's cheap, never goes far
--- round one; not asked about, not drawn):
+-- Mob camps (1.4.10, the ideas page's #6, Kooki3z 2026-12-07): the ordinary (not elite) enemies of Data/Mobs.lua
+-- (ranks 1 to 3, the elites, are the elite areas' already), as Data/MobAreas.lua's spots (1.4.17, mobareas.py: worked
+-- out when the data is built: each spawn's aggro circle, the circles overlapping or near each other one area, each
+-- spot's density how many spawns' circles overlap its own) weigh on the walking searches as the light ones do
+-- (R.HOSTILE_LIGHT: a route bends round them when that's cheap, never goes far round one; not asked about, not drawn):
 -- - a camp CAMP_HIGH_OVER or more levels over the player's (its lowest level; red to them) costs CAMP_HIGH_FACTOR a yard
 --   within CAMP_HIGH_REACH_YD (the option "Avoid zones too high", `avoidHighZones`, turns it off with the zones);
 -- - one about the player's level (its top level at least theirs less CAMP_SAME_UNDER, its lowest under CAMP_HIGH_OVER
@@ -4138,21 +4139,36 @@ end
 --   "Stick to roads"; still most of it at +3, less and less toward +10, "Cut across", where it's none). 1.4.16, Kooki3z
 --   2026-12-17: "routing on +3 still goes right into their aggro range": 1.4.10's 0.25 a yard within 30 yd, shrinking
 --   straight to none at +10, was 0.18 at +3, a bend round never paid for;
+-- - those two by the spot's density (R.CampDense, 1.4.17, Kooki3z 2026-12-18: "Maybe a concentration of enemies have a
+--   higher weight?"): a pack's yard costs more than one past a few scattered mobs, so a route threads between scattered
+--   ones and goes round packs; and a lone enemy (no other's circle overlapping or near its own: density 0) none at all
+--   ("a single enemy spot probably shouldn't have any weight at all"). The ones far above the player keep theirs alone
+--   too (one mob that far over is deadly);
 -- - lower ones (gray), a camp in a zone too high (the zone's own price is paid there; the trip's own start and stop
 --   zones too: a player who goes into one goes among its camps, and nearly every camp there is far above them), and
 --   within LIGHT_END_YD of a walk's ends (a quest's camp is often the stop) cost nothing more; nor on a ghost's corpse
 --   run.
--- Never far round: a yard within a camp's reach costs at most 1 + CAMP_SAME_EXTRA * 2 (at -10), so the way round is
+-- Never far round: a yard within a camp's reach costs at most 1 + CAMP_SAME_EXTRA * CAMP_DENSE_MAX * 2 (at -10; a walk's
+-- camps' extra capped too, CampCap), so the way round is
 -- taken only when it's shorter than that many times the yards it keeps out of (a camp's crossing is at most twice its
 -- reach: a bend of tens of yards, never a long detour; a valley full of camps is walked through as before).
 -- Choosing costs only: the yards and times shown are the route's own (Nav's walkYards; R.CampExtra never reaches them).
--- The camps are read from ns.MobsPacked once, the first time a search asks (R.CampIndex), never at login.
+-- The spots are read from ns.MobAreasPacked once, the first time a search asks (R.CampIndex), never at login.
 R.CAMP_HIGH_OVER = 5
 R.CAMP_HIGH_FACTOR = 3
 R.CAMP_HIGH_REACH_YD = 40 -- (at least: a camp further over the player's level as far as its mobs' own reach)
 R.CAMP_SAME_UNDER = 2
 R.CAMP_SAME_EXTRA = 1
 R.CAMP_LOW_EXTRA = 0.25
+-- A spot's weight by its density `v` (Data/MobAreas.lua's: the spawns whose aggro circles overlap its own, 0 a lone
+-- one): none for a lone one, 1 for one with others near, CAMP_DENSE_STEP more for each more spawn overlapping, at most
+-- CAMP_DENSE_MAX (three mobs' worth): the yards a pack costs, never far round it (CampCap's caps on the walks).
+R.CAMP_DENSE_STEP = 0.5
+R.CAMP_DENSE_MAX = 2
+function R.CampDense(v)
+  if v <= 0 then return 0 end
+  return math.min(1 + R.CAMP_DENSE_STEP * (v - 1), R.CAMP_DENSE_MAX)
+end
 -- The game's aggro reach: AGGRO_YD for a mob the player's level, a yard more for each level it's over theirs (less for
 -- each under), within AGGRO_MIN_YD..AGGRO_MAX_YD; CAMP_WANDER_YD more for the camp's mobs walking about their spot.
 R.CAMP_AGGRO_YD = 20
@@ -4196,22 +4212,23 @@ end
 R.CAMP_STEP = 8 -- (yards between the points looked at along a leg)
 R.CAMP_BUCKET = 200 -- (camp bucket size, yards: under 256, a camp's place in its bucket a byte each way)
 local CB = R.CAMP_BUCKET
--- [cont] = { [bucket] = "..." }: each camp in the bucket it stands in, five bytes: its x and y in the bucket (whole
--- yards), its lowest and top levels, its side (1: the Alliance's enemy, 2: the Horde's, 3: both's). About 0.5 MB for
--- the world's camps: a table of numbers each, in each bucket a camp reached, came to 11.5 MB (Lua memory the game's).
+-- [cont] = { [bucket] = "..." }: each spot in the bucket it stands in, six bytes: its x and y in the bucket (whole
+-- yards), its lowest and top levels, its side (1: the Alliance's enemy, 2: the Horde's, 3: both's), its density
+-- (R.CampDense). About 0.2 MB for the world's spots: a table of numbers each, in each bucket a spot reached, came to
+-- 11.5 MB (Lua memory the game's). Data/MobAreas.lua (mobareas.py): an area a line, `level|spawns|groups`, each group
+-- `lo,hi,side:` and its spots `x y density` (each after the first the change from the one before; side 4: both's, with
+-- the Alliance's density and the Horde's, `x y a h`).
 local campIndex, campIndexFrom
-local CAMP_SIDE = { A = 1, H = 2, B = 3 }
 function R.CampIndex()
-  local packed = ns.MobsPacked
+  local packed = ns.MobAreasPacked
   if campIndexFrom == packed and campIndex then return campIndex end
   local out, added = {}, 0
   if type(packed) == "string" then
-    local find, sub, match, gmatch, tonumber, floor, char = string.find, string.sub, string.match, string.gmatch, tonumber,
-      math.floor, string.char
-    local pieces = {} -- (while reading: [cont][bucket] = { five bytes, ... })
+    local find, sub, match, gmatch, tonumber, floor, char, min, max = string.find, string.sub, string.match,
+      string.gmatch, tonumber, math.floor, string.char, math.min, math.max
+    local pieces = {} -- (while reading: [cont][bucket] = { six bytes, ... })
     local pos, line = 1, 0
-    local function Add(lv, x, y, lo, hi, sd)
-      x, y = floor(x + 0.5), floor(y + 0.5)
+    local function Add(lv, x, y, lo, hi, sd, v)
       local bx, by = floor(x / CB), floor(y / CB)
       local p = pieces[lv]
       if not p then
@@ -4224,7 +4241,7 @@ function R.CampIndex()
         b = {}
         p[k] = b
       end
-      local s = char(x - bx * CB, y - by * CB, math.max(0, math.min(lo, 255)), math.max(0, math.min(hi, 255)), sd)
+      local s = char(x - bx * CB, y - by * CB, max(0, min(lo, 255)), max(0, min(hi, 255)), sd, max(0, min(v, 255)))
       for i = 1, #b do
         if b[i] == s then return end -- (the same spot again)
       end
@@ -4236,30 +4253,28 @@ function R.CampIndex()
       line = line + 1
       BreatheIfOver(line, 20)
       local nl = find(packed, "\n", pos, true)
-      local lo0, hi0, side, rank, at = match(packed, "^%d+|[^|\n]+|(%d+)|(%d+)|(%a)|(%d)|()", pos)
-      rank = tonumber(rank)
-      local sd = side and CAMP_SIDE[side]
-      if sd and rank ~= 1 and rank ~= 2 and rank ~= 3 then
-        local text = sub(packed, at, (nl or 0) - 1)
-        for group in gmatch(text, "[^;]+") do
-          local whole, lo, hi = group, tonumber(lo0), tonumber(hi0)
-          local glo, ghi, rest = match(whole, "^(%d+),(%d+):(.*)$")
-          if glo then whole, lo, hi = rest, tonumber(glo), tonumber(ghi) end
-          local k, lv, x, y = 0, nil, nil, nil
-          for txt in gmatch(whole, "%-?%d+") do
+      local lv, at = match(packed, "^(%d+)|%d+|()", pos)
+      lv = tonumber(lv)
+      if lv then
+        for loTxt, hiTxt, sdTxt, nums in gmatch(sub(packed, at, (nl or 0) - 1), "(%d+),(%d+),(%d):([^;]*)") do
+          local lo, hi, sd = tonumber(loTxt), tonumber(hiTxt), tonumber(sdTxt) -- (locals: a loop's own never assigned)
+          local step = sd == 4 and 4 or 3
+          local j, x, y, va = 0, 0, 0, 0
+          for txt in gmatch(nums, "%-?%d+") do
             local v = tonumber(txt)
-            k = k + 1
-            if k == 1 then
-              lv = v
-            elseif k == 2 then
-              x = v
-            elseif k == 3 then
-              y = v
-            elseif k > 4 then
-              local j = (k - 5) % 3
-              if j == 0 then x = x + v elseif j == 1 then y = y + v end
+            if j == 0 then
+              x = x + v
+            elseif j == 1 then
+              y = y + v
+            elseif sd ~= 4 then
+              Add(lv, x, y, lo, hi, sd, v)
+            elseif j == 2 then
+              va = v
+            else
+              Add(lv, x, y, lo, hi, 1, va)
+              Add(lv, x, y, lo, hi, 2, v)
             end
-            if k >= 4 and (k - 4) % 3 == 0 then Add(lv, x, y, lo, hi, sd) end
+            j = (j + 1) % step
           end
         end
       end
@@ -4300,13 +4315,13 @@ function R.CampSetup()
   local avoid = st and st.avoidHighZones
   local now, ghost = GetTime and GetTime() or 0, R.GhostRun() and true or false
   local cf = campFrame
-  if not co and cf.at == now and cf.packed == ns.MobsPacked and cf.lvl == lvl and cf.tol == tol and cf.avoid == avoid
+  if not co and cf.at == now and cf.packed == ns.MobAreasPacked and cf.lvl == lvl and cf.tol == tol and cf.avoid == avoid
       and cf.ghost == ghost then
     return cf.out
   end
   local out
-  if ns.MobsPacked ~= campPacked then campPacked, campGen = ns.MobsPacked, campGen + 1 end
-  if type(ns.MobsPacked) == "string" and not ghost then
+  if ns.MobAreasPacked ~= campPacked then campPacked, campGen = ns.MobAreasPacked, campGen + 1 end
+  if type(ns.MobAreasPacked) == "string" and not ghost then
     local f = ns.Nav and ns.Nav.Faction and ns.Nav.Faction() or nil
     if f and okL and type(lvl) == "number" and not (ns.IsSecret and ns.IsSecret(lvl)) and lvl > 0 then
       local high = avoid ~= false
@@ -4323,7 +4338,7 @@ function R.CampSetup()
   if co then
     campOf[co] = { out or false }
   else
-    campFrame = { at = now, packed = ns.MobsPacked, lvl = lvl, tol = tol, avoid = avoid, ghost = ghost, out = out }
+    campFrame = { at = now, packed = ns.MobAreasPacked, lvl = lvl, tol = tol, avoid = avoid, ghost = ghost, out = out }
   end
   return out
 end
@@ -4351,8 +4366,8 @@ function R.CampGraphSetup()
   return g
 end
 -- The camps weighed for setup `s` standing in bucket (bx, by), read from the index once (kept for CAMP_KEEP buckets,
--- three numbers a camp: its place, (x + 32768) * 65536 + (y + 32768), its reach squared and its extra a yard; the rest
--- are left out): the searches ask at every cell and every few yards of a leg, and most buckets hold none they weigh.
+-- three numbers a spot: its place, (x + 32768) * 65536 + (y + 32768), its reach squared and its extra a yard, its
+-- density's in; the rest are left out): the searches ask at every cell and every few yards of a leg, and most buckets hold none they weigh.
 R.CAMP_KEEP = 512
 local NO_CAMPS = {}
 local weighed = { n = 0 }
@@ -4368,16 +4383,16 @@ local function Weighed(cont, bx, by, s)
     local byte = string.byte
     local lvl, f, over, under, gray = s.lvl, s.f, R.CAMP_HIGH_OVER, s.lvl - R.CAMP_SAME_UNDER, s.gray or 0
     local highW, sameW, lowW = s.high and R.CAMP_HIGH_FACTOR - 1 or 0, s.same, s.low or 0
-    for i = 1, #b, 5 do
-      local cx, cy, lo, hi, sd = byte(b, i, i + 4)
+    for i = 1, #b, 6 do
+      local cx, cy, lo, hi, sd, v = byte(b, i, i + 5)
       if (sd == 3 or sd == f) and hi > gray then
         local e, r = 0, R.CampReach(hi, lvl)
         if lo - lvl >= over then
-          e, r = highW, math.max(r, R.CAMP_HIGH_REACH_YD)
+          e, r = highW, math.max(r, R.CAMP_HIGH_REACH_YD) -- (a lone one too: one mob that far over is deadly)
         elseif hi >= under then
-          e = sameW
+          e = sameW * R.CampDense(v)
         else
-          e = lowW
+          e = lowW * R.CampDense(v)
         end
         if e > 0 then
           if w == NO_CAMPS then w = {} end
@@ -4391,14 +4406,14 @@ local function Weighed(cont, bx, by, s)
   weighed[k], weighed.n = w, weighed.n + 1
   return w
 end
--- The extra a yard costs at (x, y) on `cont` for the camps there (the most of any camp reaching it), with setup `s`
+-- The extra a yard costs at (x, y) on `cont` for the spots there (the most of any spot reaching it), with setup `s`
 -- (R.CampSetup's; nil: worked out). Zones too high are left out when `red` (R.RedZones') is given.
 function R.CampExtraAt(cont, x, y, s, red)
   s = s or R.CampSetup()
   if not s then return 0 end
   local reach = R.CAMP_REACH_YD
   local floor, best = math.floor, 0
-  local top = math.max(s.high and R.CAMP_HIGH_FACTOR - 1 or 0, s.same)
+  local top = math.max(s.high and R.CAMP_HIGH_FACTOR - 1 or 0, s.same * R.CAMP_DENSE_MAX)
   for bx = floor((x - reach) / CB), floor((x + reach) / CB) do
     for by = floor((y - reach) / CB), floor((y + reach) / CB) do
       local w = Weighed(cont, bx, by, s)

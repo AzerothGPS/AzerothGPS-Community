@@ -1555,20 +1555,25 @@ def _arrow_texts(lua, ns):
     return [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text and w._shown]
 
 
+def _arrow_aim_off(lua, ns, tx, ty, updates=6):
+    """How far (radians) the arrow's way, after a few of its updates, is from straight at (tx, ty) from where the player
+    is (facing 0 in the mock); None while it has no way."""
+    A = ns.Arrow
+    for _ in range(updates):
+        A.frame._scripts.OnUpdate(A.frame, 1)
+    shown = A.easeState.shown
+    if shown is None:
+        return None
+    px, py = lua.eval("AGPS_POS[1]"), lua.eval("AGPS_POS[2]")
+    want = math.atan2(ty - py, tx - px)
+    return abs((shown - want + math.pi) % (2 * math.pi) - math.pi)
+
+
 def test_a_stand_in_is_faded_and_says_working_out_the_route_with_no_turns():
+    # (1.4.17, Kooki3z: "really need to minimize dropping arrow direction ... while it recalculates": the arrow points at
+    # the stop meanwhile, never up and idle; the trip's first look still faded, a recalculation's not, Nav.StandInFaded)
     lua, ns = _stand_in_game()
     N, G = ns.Nav, ns.GPS
-    lua.execute("""
-      AGPS_ROT = {}
-      for _, w in ipairs(AGPS_WIDGETS) do
-        if w._kind == "Texture" then w.SetRotation = function(s, a) AGPS_ROT[s] = a end end
-      end""")
-    gray = """(function()
-      for _, w in ipairs(AGPS_WIDGETS) do
-        if w._kind == "Texture" and w._vc == "0.60,0.60,0.60" and AGPS_ROT[w] == 0 then return true end
-      end
-      return false
-    end)()"""
     x, y = WETLANDS[1], WETLANDS[2]
     try:
         N.SetStops(lua.eval(WETLANDS_STOP), False, "red")
@@ -1584,7 +1589,8 @@ def test_a_stand_in_is_faded_and_says_working_out_the_route_with_no_turns():
             texts = _arrow_texts(lua, ns)
             assert any("Working out the route..." in t for t in texts), texts
             assert not any(t.startswith("Then:") for t in texts), texts
-            assert lua.eval(gray), "the arrow isn't up and gray"
+            off = _arrow_aim_off(lua, ns, -3800, -2700)
+            assert off is not None and off < 0.2, off  # (straight at the stop: no sketch in this test)
         finally:
             _pending_routes(lua, False)
         # (landed: the route and its turns)

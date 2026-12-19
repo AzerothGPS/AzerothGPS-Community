@@ -70,7 +70,7 @@ def _trip(side, level, cont, start, stop, rough=True, cap_s=90):
         z = f", z = {stop[-1]}" if len(stop) == 3 and stop[2] not in (0, 1) else ""
         lua.execute(f"AGPS_STOP = {{ {{ x = {stop[0]}, y = {stop[1]}, cont = {sc}, name = 'stop'{z} }} }}")
         N.SetStops(lua.eval("AGPS_STOP"), False, "red")
-        first, notes, slice_ms = None, {}, []
+        first, notes, slice_ms, faded = None, {}, [], []
         for i in range(FPS * cap_s):
             key = str(job())
             ms = frame(1 / FPS)
@@ -81,9 +81,11 @@ def _trip(side, level, cont, start, stop, rough=True, cap_s=90):
                 first = i
             if first is not None:
                 notes[i] = N.ImprovingText() and str(N.ImprovingText())
+                if ns.GPS.RouteFaded():
+                    faded.append(i)
                 if i - first > FPS * 30 and not N.Improving():
                     break
-        return dict(first=first, notes=notes, slice_ms=slice_ms, route=N.route, lua=lua, ns=ns)
+        return dict(first=first, notes=notes, slice_ms=slice_ms, route=N.route, lua=lua, ns=ns, faded=faded)
     finally:
         undo()
 
@@ -104,6 +106,14 @@ def test_a_route_into_a_capital_building_is_followed_within_20_s(bank):
 
 def test_a_trip_across_the_sea_into_a_capital_is_followed_within_26_s(zeppelin):
     assert zeppelin["first"] is not None and zeppelin["first"] <= FPS * 26, zeppelin["first"]  # (main: 43 s)
+
+
+def test_the_rough_route_is_drawn_at_full_strength_while_the_faster_one_is_looked_for(bank):
+    # (1.4.17, Kooki3z: "no longer showing the route line and going to a faded line while it recalculates": the rough
+    # route followed at once is never drawn faded, the full search running or not; "Looking for a faster route..." or
+    # "Checking for a shorter way..." in the directions is the only mark)
+    assert bank["first"] is not None
+    assert bank["faded"] == [], bank["faded"][:10]
 
 
 def test_with_the_option_off_the_route_waits_for_the_full_search_as_before(bank):

@@ -84,7 +84,7 @@ def test_every_old_toggle_is_still_there_once_turn_ins_and_objectives_in_their_m
     G = ns.GPS
     _right_click(ns)
     row = [str(b.id) for b in _row(ns)]
-    assert row == ["fastest", "low", "turninsMenu", "objectivesMenu", "tracked", "zone", "options"]
+    assert row == ["fastest", "low", "turninsMenu", "objectivesMenu", "pickups", "tracked", "zone", "options"]
     found = {w: "row" for w in row}
     for menu_id in ("turninsMenu", "objectivesMenu"):
         (m,) = [b for b in _row(ns) if b.id == menu_id]
@@ -93,7 +93,8 @@ def test_every_old_toggle_is_still_there_once_turn_ins_and_objectives_in_their_m
         for b in _sub(ns):
             assert str(b.id) not in found, b.id  # (moved, never doubled)
             found[str(b.id)] = menu_id
-    assert found == {"fastest": "row", "low": "row", "turninsMenu": "row", "objectivesMenu": "row", "tracked": "row",
+    assert found == {"fastest": "row", "low": "row", "turninsMenu": "row", "objectivesMenu": "row", "pickups": "row",
+                     "tracked": "row",
                      "zone": "row", "options": "row", "turnins": "turninsMenu", "addTurnins": "turninsMenu",
                      "objectives": "objectivesMenu", "addNew": "objectivesMenu"}
     # every toggle of G.QUEST_WAYS reachable from the menu
@@ -423,10 +424,12 @@ def test_the_controller_goes_into_a_menu_and_back(padmenu):
         _press(lua, "PAD2")
         assert G.QuestWaysOpen() and _sub(ns) == [] and same(P.focus, menu_icon)
         _press(lua, "PADDUP")
+        assert _sel(ns) == "pickups"  # (1.4.17: Include quests to pick up, after Objectives)
+        _press(lua, "PADDUP")
         assert _sel(ns) == "tracked"
         # into Turn-ins, then moving off its icon along the row puts them in
-        _press(lua, "PADDDOWN")
-        _press(lua, "PADDDOWN")
+        for _ in range(3):
+            _press(lua, "PADDDOWN")
         assert _sel(ns) == "turninsMenu"
         _press(lua, "PAD1")
         assert _sel(ns) == "turnins"

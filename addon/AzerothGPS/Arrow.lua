@@ -612,7 +612,8 @@ local function UpdateText(px, py, cont)
   dist:Hide()
   local offer = A.SvOfferNow()
   if offer then return SvOfferText(offer) end
-  local r, d = N.route, N.dest
+  -- (worked out again: the route shown till now, held, its turns and the arrow along it till the new one lands; Nav.Held)
+  local r, d = N.Shown(N.route, px, py, cont), N.dest
   -- (on a flight, the route cleared or paused: the flight's own, the arrow up and blue, until landing; Nav.FlightInfo)
   local flight = (not d or N.paused) and N.FlightInfo and N.FlightInfo(px, py, cont)
   if flight then
@@ -639,19 +640,21 @@ local function UpdateText(px, py, cont)
     return true
   end
   if r and N.RedAsking and N.RedAsking() then r = nil end -- (asked "keep this route?": not followed yet)
-  if r and d and not r.flying and N.StandIn and N.StandIn() then
+  if d and ((r and not r.flying and N.StandInShown and N.StandInShown()) or (not r and N.warming)) then
     -- world routing's stand-in while its searches land (Nav.StandIn; Kooki3z 2026-11-23: a straight line through a
     -- ridge followed for a minute): "Working out the route...", no turns, the arrow gray and up as when paused, the
     -- stop as the crow flies. A workable way first (1.4.10, the ideas page's #11; SPF parity, our own code): with the
     -- stand-in's first walk a rough path along the ways walkable now (the faded sketch since 1.4.3, Router.GridWaiting's
     -- `sketch`; never its straight line, `unknown`), the arrow follows that sketch meanwhile, still "Working out the
-    -- route...", no turns; the route that lands refines it
-    local rough = A.RoughPath(r)
-    path, maneuvers = rough, {}
-    if not rough then A.Turn(0, 0) end
+    -- route...", no turns; the route that lands refines it.
+    -- (1.4.17, Kooki3z: "really need to minimize dropping arrow direction ... while it recalculates": never up and idle.
+    -- With no sketch, or no route yet while it's worked out (N.warming), the arrow points straight at the stop, as the
+    -- last resort; the sketch as a path the arrow can follow, Turns.Path: its raw points never turned it)
+    path, maneuvers = (r and A.RoughPath(r) and ns.Turns.Path(r)) or A.StraightPath(px, py, cont, d), {}
+    if not path then A.Turn(0, 0) end
     arrow:SetVertexColor(0.6, 0.6, 0.6)
     lastSet.rot, lastSet.color = nil, nil
-    line1:SetText("|cff9d9d9d" .. N.WorkingText() .. "|r")
+    line1:SetText("|cff9d9d9d" .. (not r and N.LoadingText and N.LoadingText() or N.WorkingText()) .. "|r")
     line2:SetText("")
     local dd = d.cont == cont and math.sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) or nil
     line3:SetText(dd and string.format("%s  |cffffffff%s|r", StopLabel(d, #N.stops), N.FormatDistance(dd))
@@ -858,6 +861,15 @@ A.JUMP_ORANGE_YD, A.JUMP_ICON_YD = 12, 15
 A.COLOR_HOLD = math.rad(10)
 -- The stand-in route `r`'s rough way to follow while the route's worked out (its first part a sketch along the ways
 -- walkable now, not its straight line), its points, or nil.
+-- The way straight from (px, py) to stop `d` as a path the arrow follows (Turns.Path), or nil with the stop on another
+-- map or right here: the arrow's last resort while a route's worked out (1.4.17).
+function A.StraightPath(px, py, cont, d)
+  if not (d and d.x and d.y and px and py and cont) then return nil end
+  local N = ns.Nav
+  if d.cont ~= cont and not (N.PlayerLevel and N.PlayerLevel(cont) == d.cont) then return nil end
+  if (d.x - px) ^ 2 + (d.y - py) ^ 2 < 1 then return nil end
+  return ns.Turns.Path({ parts = { { pts = { px, py, d.x, d.y }, kinds = { 1 }, cont = d.cont, stop = 1 } } })
+end
 function A.RoughPath(r)
   local p = r and r.parts and r.parts[1]
   if not (p and p.sketch and not p.unknown and p.pts and #p.pts >= 4) then return nil end

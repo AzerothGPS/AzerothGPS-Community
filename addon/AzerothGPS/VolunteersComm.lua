@@ -228,7 +228,8 @@ V.TYPES = {
   o = { tbl = "objects", fields = { "kind:k", "oid:n?", "cont:i", "x:c?", "y:c?", "z:c?", "prec:p", "map:n?",
     "first:n", "last:n", "n:n", "name:s", "sub:s?" } },
   -- an NPC worth its own line: a rare, a boss (seen, or its kill), an elite out in the world, a flight master (ex: its
-  -- taxi node), a spirit healer, an innkeeper, a guard, a librarian (kind "library"), a barber
+  -- taxi node), a spirit healer, an innkeeper, a guard (ex since 1.4.16: V.GUARD_EX, its PvP flag and faction; the
+  -- same field and kinds, so every reader takes it as before), a librarian (kind "library"), a barber
   u = { tbl = "notable", fields = { "kind:k", "id:n", "cont:i", "x:c?", "y:c?", "z:c?", "prec:p", "map:n?",
     "level:l?", "cls:k?", "ex:n?", "first:n", "last:n", "n:n", "name:s", "sub:s?" } },
   -- a link: a portal or an instance's door taken, from where to where

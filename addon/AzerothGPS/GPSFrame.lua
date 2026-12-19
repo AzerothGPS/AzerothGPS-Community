@@ -3085,7 +3085,7 @@ end
 function G.RouteIdleSig()
   local N = ns.Nav
   return table.concat({ tostring(N.route), tostring(N.dest), tostring(N.Version()),
-    tostring(G.RouteFaded()), tostring(N.RedAsking and N.RedAsking() or false),
+    tostring(G.RouteFaded()), tostring(N.holding), tostring(N.RedAsking and N.RedAsking() or false),
     tostring(N.QuestPaused and N.QuestPaused() or false), tostring(G.drawVersion) }, "|")
 end
 -- Fading while moving (options): the map's tiles, points of interest, road and quest-area
@@ -3102,11 +3102,15 @@ local TAXI_ICON = {
 }
 local LABEL_MAX_ZOOM = 1200 -- place names only when zoomed in this far
 local ROUTE_COLOR = 3
-G.CHECKING_ALPHA = 0.45 -- (a new route still being checked for a shorter way: drawn this faint, Nav.Checking)
--- (drawn faint: being checked, Nav.Checking, or world routing's stand-in while its searches land, Nav.StandIn)
+G.CHECKING_ALPHA = 0.45 -- (world routing's stand-in on a trip's first look: drawn this faint, Nav.StandInFaded)
+-- (drawn faint: only world routing's stand-in while a new trip's first searches land, Nav.StandInFaded. 1.4.17,
+-- Kooki3z: "when recalculating a route, really need to minimize dropping arrow direction and no longer showing the route
+-- line and going to a faded line while it recalculates this happens often": a route being checked for a shorter way
+-- (Nav.Checking), rough first's (Nav.Improving) and a recalculation's stand-in are drawn at full strength, the route
+-- shown till then held meanwhile (Nav.Held); the directions say so in a small gray line)
 function G.RouteFaded()
   local N = ns.Nav
-  return (N.Checking and N.Checking()) or (N.StandIn and N.StandIn()) or false
+  return N.StandInFaded and N.StandInFaded() or false
 end
 -- The stand-in's look while world routing works a leg out (1.4.3, Kooki3z: "can we give a faded path immediately until
 -- confirmed to give players a general direction to start?"): its quick sketch over the map tiles' ways (Router's
@@ -15153,7 +15157,8 @@ function G.UpdateNavPanel(px, py, cont, hidden, route, dest)
     status = ns.Nav.Status(px, py, cont)
   end
   -- (world routing's stand-in while its searches land, Nav.StandIn: no steps or turns from it)
-  local standIn = not hidden and ns.Nav.StandIn and ns.Nav.StandIn()
+  local standIn = not hidden and ns.Nav.StandInShown and ns.Nav.StandInShown() -- (none while a route's held, Nav.Held)
+  if not hidden and ns.Nav.holding then route = ns.Nav.ShownRoute() end -- (its walk's turns: the route held's)
   local steps = status and not hidden and not standIn and ns.Nav.StepsText(st.stepsAll and 99 or 3) or ""
   -- a walk with no other legs: its turns, numbered, as the list of a trip's legs (G.WalkTurnsText)
   G.walkTurns = nil
@@ -15953,6 +15958,8 @@ function G.UpdateNow()
   ns.Nav.Tick()
   local dest = ns.Nav.dest
   local route = not hidden and not view.outside and ns.Nav.Route(px, py, cont) or nil
+  -- (worked out again: the route shown till now, held at full strength till the new one lands, Nav.Held)
+  if route ~= nil or ns.Nav.warming then route = ns.Nav.Shown(route, px, py, cont) end
   -- (the whole farming loop past its live legs, on its own layer: DrawLoopLegs)
   G.HarvestLoopLegs(route)
   local routeLayer = G.LayerOn("route", G.LS()) -- (this map's window's own layers, 1.4.16)
@@ -23272,6 +23279,21 @@ function G.QuestRoute()
   local stops, c = ns.Layers.QuestStops(onlyZone, onlyTracked)
   local found = #stops
   stops = G.QuestWayStops and G.QuestWayStops(stops, only) or stops
+  -- (1.4.17, "Include quests to pick up": the givers of the quests the character can pick up now, Questie's, ordered in
+  -- with the rest. Questie's quests still being looked through the first time (a slice a frame): the route made
+  -- without them, they're put in when the look is done, G.OnPickupsLooked; with nothing else, the route waits for them)
+  c.pickup = 0
+  if G.PickupsOn and G.PickupsOn() and ns.Layers.PickupStops then
+    local picks = ns.Layers.PickupStops(onlyZone)
+    if picks then
+      for _, d in ipairs(picks) do stops[#stops + 1] = d end
+      c.pickup = #picks
+    else
+      G.pickupWaiting = true
+      ns.Print(L["Quest Route: looking up the quests you can pick up; they're added in a moment."])
+      if #stops == 0 then return end
+    end
+  end
   if #stops == 0 and found > 0 then
     ns.Print(only == "turnin" and L["Quest Route: none of your quests are finished yet (nothing to turn in)."]
       or L["Quest Route: only turn-ins are left (no objectives to do)."])
@@ -23282,6 +23304,7 @@ function G.QuestRoute()
       and Format(L["Quest Route: none of your quests are in this zone (%d elsewhere; Options > Routing: only this zone)."], c.elsewhere)
       or onlyTracked and (c.untracked or 0) > 0
       and Format(L["Quest Route: none of your tracked quests have a location (%d not tracked; Options > Routing: only tracked quests)."], c.untracked)
+      or (G.PickupsOn and G.PickupsOn()) and L["Quest Route: no quest locations in your quest log and no quests to pick up nearby."]
       or L["Quest Route: no quest locations found in your quest log."])
     return
   end
@@ -23619,7 +23642,7 @@ end
 function G.GroupQuestsOf(stops)
   local out, seen = {}, {}
   for _, d in ipairs(stops) do
-    local id = d.quest
+    local id = not d.pickup and d.quest -- (a quest to pick up: asked about once it's in the log, if ever)
     if id and not seen[id] and ns.Nav.QuestLeftOut(id) then
       seen[id] = true
       local g = ns.Layers.QuestGroup and ns.Layers.QuestGroup(id)
@@ -23898,12 +23921,18 @@ function G.SetQuestRouteNow(kept, left, c)
   -- (the quests finished now are in it, or have no turn-in to show: only those finished from here on pulse the icon)
   if ns.Nav.CheckQuestsDone and ns.Layers.LogQuests then ns.Nav.CheckQuestsDone(ns.Layers.LogQuests(), true) end
   G.RouteChanged()
-  local todo, turnin = 0, 0
+  local todo, turnin, pickup = 0, 0, 0
   for _, d in ipairs(kept) do
-    if d.turnin then turnin = turnin + 1 else todo = todo + 1 end
+    if d.turnin then turnin = turnin + 1 elseif d.pickup then pickup = pickup + 1 else todo = todo + 1 end
   end
-  local msg = #ns.Nav.stops == 1 and Format(L["Quest Route: 1 stop (%d to do, %d to turn in)."], todo, turnin)
-    or Format(L["Quest Route: %d stops (%d to do, %d to turn in)."], #ns.Nav.stops, todo, turnin)
+  local msg
+  if pickup > 0 then -- (1.4.17: quests to pick up too)
+    msg = #ns.Nav.stops == 1 and Format(L["Quest Route: 1 stop (%d to do, %d to turn in, %d to pick up)."], todo, turnin, pickup)
+      or Format(L["Quest Route: %d stops (%d to do, %d to turn in, %d to pick up)."], #ns.Nav.stops, todo, turnin, pickup)
+  else
+    msg = #ns.Nav.stops == 1 and Format(L["Quest Route: 1 stop (%d to do, %d to turn in)."], todo, turnin)
+      or Format(L["Quest Route: %d stops (%d to do, %d to turn in)."], #ns.Nav.stops, todo, turnin)
+  end
   if #left > 0 then msg = msg .. " " .. Format(L["Left out: %s."], table.concat(left, L[", "])) end
   if (c.elsewhere or 0) > 0 then msg = msg .. " " .. Format(L["%d in other zones left out."], c.elsewhere) end
   if #c.missing > 0 then msg = msg .. " " .. Format(L["No location for: %s."], table.concat(c.missing, L[", "])) end

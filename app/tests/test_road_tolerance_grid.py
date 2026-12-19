@@ -18,7 +18,7 @@ TAURAJO_EAST, BLUEFEN = (-2268.0, -2058.0), (-2800.0, -2780.0)
 def no_spells_60(game):  # noqa: F811
     lua, ns = game
     st, WG = ns.settings.gps, ns.WorldGrid
-    saved = (st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance, ns.MobsPacked, st.avoidElites)
+    saved = (st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance, ns.MobAreasPacked, st.avoidElites)
     st.worldGrid, st.safeDropYd, st.useClassSpells = True, 60, False
     # (no elite areas either: 1.4.13's gathered Outraged Pillagers (level 23, (-3648, -2403)) stand on the Southern Gold
     # Road by Shady Rest, 0's way round, and at level 14 their area sent 0's way off the road (2,498 yd for 2,805). The
@@ -26,12 +26,12 @@ def no_spells_60(game):  # noqa: F811
     st.avoidElites = False
     # (no mob camps: at the harness's level 14 the Gold Road's camps past Camp Taurajo are red, and 1.4.10's camp weight
     # (Router.CampExtra, test_mob_camps.py) sends 0's way off the road round them; this is the road preference alone)
-    ns.MobsPacked = ""
+    ns.MobAreasPacked = ""
     WG.Set(True)
     lua.execute("AGPS_RT_SPELL = IsPlayerSpell; IsPlayerSpell = function() return false end")
     ns.FallSpells.Refresh()
     yield
-    st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance, ns.MobsPacked, st.avoidElites = saved
+    st.worldGrid, st.safeDropYd, st.useClassSpells, st.roadTolerance, ns.MobAreasPacked, st.avoidElites = saved
     WG.Set(bool(saved[0]))
     lua.execute("IsPlayerSpell = AGPS_RT_SPELL")
     ns.FallSpells.Refresh()

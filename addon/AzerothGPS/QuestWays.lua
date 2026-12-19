@@ -16,6 +16,9 @@
 --   What's routed: Turn-ins only (`questTurninsOnly`), Objectives only (`questObjectivesOnly`), Tracked quests only
 --     (`questTrackedOnly`): one turned on turns the other two off. The Options page's check boxes keep the same rule
 --     (G.SetQuestToggle).
+--     Include quests to pick up (`questIncludePickups`, 1.4.17) is one of them too: the other three each keep the
+--     route to quests in your log (some of them), the quests to pick up are ones not in it yet, so it makes no sense
+--     with any of them on. Without Questie it's grayed and can't be turned on (`needs`, G.QuestWayWhyNot).
 --   This zone only (`questZoneOnly`): its own, with anything.
 -- A toggle clicked on a quest route makes it again at once with the new options; on any other route (or none) it's
 -- only saved. The icons stay out for more; they go in on a click anywhere else, the button again, B or Escape (Escape
@@ -68,9 +71,18 @@ G.QUEST_WAYS = {
   { id = "objectives", word = "objectives", label = L["Objectives only"], key = "questObjectivesOnly", group = "what",
     icon = "Interface\\GossipFrame\\AvailableQuestIcon", sub = "objectivesMenu",
     tip = L["Only goes to quest objectives, not turn-ins."] },
+  -- (its tip, 1.4.17: only quests just picked up; the quests not picked up yet are Include quests to pick up's)
   { id = "addNew", word = "addnew", label = L["Add new quests to the current quest route"], key = "questAddNew",
     icon = "Interface\\Icons\\INV_Misc_Note_02", sub = "objectivesMenu", keep = true,
-    tip = L["Quests you pick up go into the Quest Route you're on."] },
+    tip = L["Only quests you've just picked up go into the Quest Route you're on. For quests you haven't picked up yet, turn on Include quests to pick up."] },
+  -- (1.4.17, Kooki3z 2026-12-18: "add another button that can be enabled to for quest route to include quests to pick
+  -- up and require questie or questieDB which ever has the quest pickup info to be installed and say it in the tooltip
+  -- if the user doesn't have it installed". Questie's: QuestieData.lua's QZ.Available, Layers.PickupStops. In What's
+  -- routed: with Turn-ins only, Objectives only or Tracked quests only on it would make no sense. `needs`: grayed and
+  -- never on without Questie, its tooltip saying why)
+  { id = "pickups", word = "pickups", label = L["Include quests to pick up"], key = "questIncludePickups", group = "what",
+    needs = "questie", icon = "Interface\\Icons\\INV_Scroll_03",
+    tip = L["Also goes to the quest givers of quests you can pick up now, as Questie shows them."] },
   { id = "tracked", word = "tracked", label = L["Tracked quests only"], key = "questTrackedOnly", group = "what",
     icon = "Interface\\Icons\\INV_Misc_Eye_01",
     tip = L["Only goes to the quests you're tracking."] },
@@ -95,10 +107,27 @@ function G.QuestWayEntry(id)
   end
   return nil
 end
--- Whether toggle `id` is on (the saved options).
+-- What a toggle that `needs` Questie says while it can't be turned on (QuestieData's QZ.PickupsWhyNot): not
+-- installed (or not the Questie we know), still starting, or our option to read it off. The tooltip's normal yellow.
+G.QUEST_WAY_NEEDS = {
+  missing = L["Needs Questie installed: it knows which quests you can pick up."],
+  starting = L["Questie is still starting up; try again in a moment."],
+  off = L["Needs \"Use Questie's NPC data when installed\" on (Options > General)."],
+}
+-- Why toggle `id` can't be turned on now: its line, or nil when it can (or needs nothing).
+function G.QuestWayWhyNot(id)
+  local e = G.QuestWayEntry(id)
+  if not (e and e.needs == "questie") then return nil end
+  local QZ = ns.QuestieData
+  local why = "missing"
+  if QZ and QZ.PickupsWhyNot then why = QZ.PickupsWhyNot() end
+  return why and (G.QUEST_WAY_NEEDS[why] or G.QUEST_WAY_NEEDS.missing) or nil
+end
+-- Whether toggle `id` is on (the saved options; one that can't be now, off, its setting kept as it is).
 function G.QuestToggleOn(id)
   local e = G.QuestWayEntry(id)
   if not e then return false end
+  if e.needs and G.QuestWayWhyNot(id) then return false end
   local st = Settings()
   if e.id == "fastest" then
     return st.questLevelOrder ~= "low"
@@ -112,9 +141,10 @@ function G.SetQuestToggle(id, on)
   local e = G.QuestWayEntry(id)
   if not e then return false end
   local st = Settings()
+  on = on and true or false
+  if on and e.needs and G.QuestWayWhyNot(id) then return false end -- (can't be: grayed, G.QuestWayWhyNot)
   local before = {}
   for _, o in ipairs(G.QUEST_WAYS) do before[o.id] = G.QuestToggleOn(o.id) end
-  on = on and true or false
   if e.id == "fastest" then
     if on then st.questLevelOrder = "off" end
   elseif e.value then
@@ -131,6 +161,8 @@ function G.SetQuestToggle(id, on)
       end
     end
   end
+  -- (quests to pick up wanted: Questie's looked through ahead, a slice a frame, QuestieData's QZ.Available)
+  if e.needs == "questie" and on and ns.QuestieData and ns.QuestieData.Available then ns.QuestieData.Available() end
   for _, o in ipairs(G.QUEST_WAYS) do
     if before[o.id] ~= G.QuestToggleOn(o.id) then return true end
   end
@@ -165,6 +197,13 @@ end
 -- the slash command's). Returns whether a toggle changed.
 function G.QuestToggle(id, on, always)
   if on == nil then on = not G.QuestToggleOn(id) end
+  -- (grayed: never on; said why, as its tooltip does)
+  local why = on and G.QuestWayWhyNot(id)
+  if why then
+    G.RefreshQuestWays()
+    if ns.Print then ns.Print(why) end
+    return false
+  end
   local changed = G.SetQuestToggle(id, on)
   if changed and ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
   G.RefreshQuestWays()
@@ -226,6 +265,78 @@ function G.QuestAddTick()
   table.sort(ids)
   local added = 0
   for _, id in ipairs(ids) do added = added + (G.AddQuestToRoute(id, queue[id]) or 0) end
+  return added
+end
+
+-- Quests to pick up (1.4.17) ---------------------------------------------------------------------------------------
+
+-- Whether the Quest Route takes quests to pick up: Include quests to pick up on, and Questie there to say which.
+function G.PickupsOn() return G.QuestToggleOn("pickups") end
+-- Questie's quests looked through again (QuestieData's QZ.Available, a slice a frame: the first look, or after a quest
+-- picked up or turned in, or a level gained): on a Quest Route the player made, the new ones to pick up put in where
+-- they fit, the rest of the route kept, a moment later and not in combat (as a quest picked up is, G.QueueQuestAdd);
+-- a Quest Route asked for while the first look was under way, nothing routed meanwhile: made now.
+function G.OnPickupsLooked()
+  if not G.PickupsOn() then
+    G.pickupWaiting = nil
+    return
+  end
+  local N = ns.Nav
+  if N.OnWholeQuestRoute() then
+    G.pickupWaiting = nil
+    G.QueuePickupAdd()
+  elseif G.pickupWaiting then
+    G.pickupWaiting = nil
+    if #N.stops == 0 then G.QuestRoute() end
+  end
+end
+function G.QueuePickupAdd()
+  if G.pickupAddPending then return end
+  G.pickupAddPending = true
+  local after = C_Timer and C_Timer.After
+  if after then after(G.QUEST_ADD_DELAY, G.PickupAddTick) else G.PickupAddTick() end
+end
+function G.PickupAddTick()
+  G.pickupAddPending = nil
+  local N = ns.Nav
+  if not (G.PickupsOn() and N.OnWholeQuestRoute()) then return 0 end
+  local asking = G.askBox and G.askBox.IsShown and G.askBox:IsShown()
+  if (InCombatLockdown and InCombatLockdown()) or asking or N.DungeonLocked() then
+    local after = C_Timer and C_Timer.After
+    if after then
+      G.pickupAddPending = true
+      after(G.QUEST_ADD_DELAY, G.PickupAddTick)
+    end
+    return 0
+  end
+  return G.AddPickupsToRoute()
+end
+-- The quests to pick up the Quest Route on hasn't yet (Layers.PickupStops, by its options) put in, each where it adds
+-- the least way (G.QuestInsertAt). Said in chat. How many went in.
+function G.AddPickupsToRoute()
+  local Lay, N = ns.Layers, ns.Nav
+  if not (N.OnWholeQuestRoute() and Lay and Lay.PickupStops) then return 0 end
+  local found = Lay.PickupStops(Settings().questZoneOnly)
+  if not found then return 0 end -- (still being looked up: told again when done)
+  local had = {}
+  for _, d in ipairs(N.stops) do
+    if d.pickup and d.quest then had[d.quest] = true end
+  end
+  local px, py, cont = ns.Geo.PlayerWorld()
+  local from = px and { x = px, y = py, cont = cont } or nil
+  local added, first = 0, nil
+  for _, d in ipairs(found) do
+    if not had[d.quest] and not N.QuestDropped(d) then
+      d.questLog = true -- (the Quest Route's own: N.OnWholeQuestRoute)
+      if not N.InsertQuestStop(d, G.QuestInsertAt(d, from)) then break end
+      added, first = added + 1, first or d
+    end
+  end
+  if added == 1 then
+    ns.Print(Format(L["Quest Route: %s added to the route (1 stop)."], first.name))
+  elseif added > 1 then
+    ns.Print(Format(L["Quest Route: %d quests to pick up added to the route."], added))
+  end
   return added
 end
 
@@ -328,7 +439,8 @@ function G.QuestWayList(sub)
     if e.noIcon then -- (none now)
     elseif sub then
       if e.sub == sub then
-        out[#out + 1] = { id = e.id, text = e.label, tip = e.tip, icon = e.icon, on = G.QuestToggleOn(e.id) }
+        out[#out + 1] = { id = e.id, text = e.label, tip = e.tip, icon = e.icon, on = G.QuestToggleOn(e.id),
+          why = G.QuestWayWhyNot(e.id) }
       end
     elseif e.sub then
       local mdef = G.QUEST_WAY_MENUS[e.sub]
@@ -337,7 +449,8 @@ function G.QuestWayList(sub)
         out[#out + 1] = { id = e.sub, text = mdef.label, tip = mdef.tip, icon = mdef.icon, menu = true }
       end
     else
-      out[#out + 1] = { id = e.id, text = e.label, tip = e.tip, icon = e.icon, on = G.QuestToggleOn(e.id) }
+      out[#out + 1] = { id = e.id, text = e.label, tip = e.tip, icon = e.icon, on = G.QuestToggleOn(e.id),
+        why = G.QuestWayWhyNot(e.id) }
     end
   end
   if not sub then
@@ -357,6 +470,8 @@ function G.QuestWayTip(b)
   elseif b.on == false then
     GameTooltip:AddLine(L["Off"], 0.6, 0.6, 0.6)
   end
+  -- (grayed, it can't be turned on now: why, in the tooltip's normal yellow; G.QuestWayWhyNot)
+  if b.why then GameTooltip:AddLine(b.why, 1, 0.82, 0, true) end
   -- (a menu: its toggles, each green when on, gray when off)
   if b.menu then
     for _, r in ipairs(G.QuestWayList(b.id)) do
@@ -520,7 +635,7 @@ local function RefreshList(m, list, pool)
   for i, r in ipairs(list) do
     local b = pool[i]
     if b then
-      b.id, b.on, b.text, b.tip, b.menu = r.id, r.on, r.text, r.tip, r.menu
+      b.id, b.on, b.text, b.tip, b.menu, b.why = r.id, r.on, r.text, r.tip, r.menu, r.why
       if b.iconPath ~= r.icon then
         G.SetButtonIcon(b.iconTex, r.icon)
         b.iconPath = r.icon

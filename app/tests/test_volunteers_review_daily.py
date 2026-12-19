@@ -11,6 +11,7 @@ import pytest
 
 from azerothgps import craftstations as CS
 from azerothgps import npcspots
+from azerothgps import volunteer_guards as VG
 from azerothgps import volunteer_review as VR
 from azerothgps.npcs import lua_text
 
@@ -142,7 +143,7 @@ def world(tmp_path, monkeypatch):
         obj("mailbox", -9060, 460, name="Mailbox", prec=60),         # a mailbox only hovered: listed (item 273)
         obj("herb", -9070, 470, name="Peacebloom"),                  # never
         notable("rare", 700, -9080, 480, "Mother Fang"),             # a look
-        notable("guard", 800, -9090, 490, "Stormwind Guard", cls="normal"),  # listed
+        notable("guard", 800, -9090, 490, "Stormwind Guard", cls="normal"),  # an older addon's guard: held
         flip(-9100, 500, 50.0, 62.5),
     ], reports=[{"kind": "route", "text": "the route went up the tower", "debug": "where: cont 0 x 1 y 2",
                  "version": "1.4.6", "at": T0}])
@@ -197,7 +198,8 @@ def test_ship_hold_and_never(world):
     assert by["mailbox"]["cat"] == "listed"
     assert by["herb"]["cat"] == "never"
     assert by[700]["cat"] == "look"
-    assert by[800]["cat"] == "listed" and by[800]["why"][0].startswith("guard")
+    # (1.4.16: a guard ships its place only once it's known to flag the other faction for PvP, test_volunteer_guards_1416)
+    assert by[800]["cat"] == "held" and by[800]["why"] == [VG.UNKNOWN]
     assert len([d for d in res["finds"] if d["row"]["id"] == 100]) == 1  # (the roaming sighting: no find)
 
     text = (world["addon"] / "Data" / "Npcs.lua").read_text(encoding="utf-8")

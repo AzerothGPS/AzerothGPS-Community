@@ -287,24 +287,24 @@ def test_the_buttons_are_the_newer_look():
     assert str(f.content.reset.agpsGoldState) == "normal"
 
 
-def test_options_help_s_what_s_new_and_the_popup_are_1_4_16_s():
-    # (1.4.16: Help's What's new list is 1.4.16's, as release.yml wants for the tag; the popup is Quick Search's key.
-    # Help's lines are text only, the Quest Route menu first)
+def test_options_help_s_what_s_new_is_1_4_17_s_and_the_popup_1_4_16_s():
+    # (1.4.17: Help's What's new list is 1.4.17's, as release.yml wants for the tag; the popup stays 1.4.16's Quick Search
+    # key, so nobody is asked twice. Help's lines are text only, quests to pick up first)
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
     assert str(W.VERSION) == "1.4.16"
-    # (a hotfix, 1.4.16.1, gives Help's list its own number for release.yml; its lines stay 1.4.16's)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.16", "1.4.16.1", "1.4.16.2", "1.4.16.3")
+    # (a hotfix, 1.4.17.1, gives Help's list its own number for release.yml; its lines stay 1.4.17's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.17", "1.4.17.1", "1.4.17.2", "1.4.17.3")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    assert lines[0].startswith("- Quest Route menu:")  # (the headline first)
-    for want in ("Turn-ins and Objectives", "Ctrl+S", "map layers", "extra map window", "enemy camps"):
+    assert lines[0].startswith("- Quest Route can also take you to quests you can pick up")  # (the headline first)
+    for want in ("Include quests to pick up", "packs of enemies", "guards", "arrow keeps pointing"):
         assert want in news, want
     assert len(lines) == 4 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.15's lines gone from Help; the Shopping List is on its own branch, no version yet)
-    assert "Routes show up sooner" not in news and "Blackrock Mountain" not in news
+    # (1.4.16's lines gone from Help; the Shopping List is on its own branch, no version yet)
+    assert "Quest Route menu:" not in news and "Ctrl+S" not in news and "map layers" not in news
     assert "shopping" not in news.lower()
-    # (no buttons in 1.4.16's list)
+    # (no buttons in 1.4.17's list)
     assert all(type(e) is str for e in O.WHATS_NEW.values())
     # (Help's lines are its own: none of them in a popup)
     _with_popup(lua)

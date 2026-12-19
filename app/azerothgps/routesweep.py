@@ -98,7 +98,7 @@ def sweep(trips: int = 60, seed: int | None = None, only: str | None = None, log
     lua, ns = _runtime()
     # (the other faction's guards and the zones' levels, for a character of a random faction and level)
     loader = lua.eval("function(src, name) return assert(load(src, '@' .. name)) end")
-    for name in ("Data/Hostile.lua", "Data/Zones.lua"):
+    for name in ("Data/Hostile.lua", "Data/VolunteerGuards.lua", "Data/Zones.lua"):
         loader((ADDON_DIR / name).read_text(encoding="utf-8"), name)("AzerothGPS", ns)
     lua.execute('SWEEP_SIDE, SWEEP_LEVEL = "A", 60; UnitLevel = function() return SWEEP_LEVEL end')
     ns.Nav = lua.eval("{ Faction = function() return SWEEP_SIDE end }")

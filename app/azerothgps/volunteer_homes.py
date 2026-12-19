@@ -31,6 +31,9 @@ spot that looks wrong is held) and ships them here:
   volunteer_caves.py): a spot where players went indoors or out with no way in known near, two of them (or Kooki3z)
   agreeing within a few yards: one more of its cave's ways in (Data/Caves.lua's row, its fifth field, at load), or a way
   in of its own where no cave is known (approved only: ns.CaveWaysFound), in Data/VolunteerPlaces.lua.
+- **The other faction's guards** (1.4.16, Kooki3z 2026-12-18: only NPCs that would flag a player of the other faction
+  for PvP): their places, circles of enemy ground where Data/Hostile.lua has none, in Data/VolunteerGuards.lua
+  (volunteer_guards.py: which guards count, the places, the file).
 - **Stations off the two continents** (Zephras Isle's cooking fires, forges, anvils): volunteer_review's own path into
   Data/CraftStations.lua, now on every shipped level (level_of).
 
@@ -48,6 +51,7 @@ from pathlib import Path
 from statistics import median
 
 from . import volunteer_dashboard as VD
+from . import volunteer_guards as VG
 from .paths import REPO
 
 HOMES_FILE = REPO / "overrides" / "volunteer_homes.json"
@@ -79,10 +83,11 @@ RANKS = {"elite": 1, "rareelite": 2, "worldboss": 3, "rare": 4}
 # The review's categories for these (volunteer_review.CATS' order)
 CATS = (("ship_mob", "enemies shipped"), ("ship_portal", "portals shipped"),
         ("ship_entrance", "dungeon ways in shipped"), ("ship_flight", "flight masters shipped"),
-        ("ship_enemy_spot", "enemy ground spots shipped"), ("ship_cave", "cave ways in shipped"))
+        ("ship_enemy_spot", "enemy ground spots shipped"), ("ship_cave", "cave ways in shipped"),
+        ("ship_guard", "guards in places shipped"))
 SHIP = frozenset(c for c, _ in CATS)
 COUNT_KEY = {"ship_mob": "mobs", "ship_portal": "portals", "ship_entrance": "entrances", "ship_flight": "flights",
-             "ship_enemy_spot": "enemy_spots", "ship_cave": "caves"}
+             "ship_enemy_spot": "enemy_spots", "ship_cave": "caves", "ship_guard": "guards"}
 # A regular game NPC hostile to its reporter, where it was seen (item 237, Kooki3z 2026-12-08: Talen at the Zoram
 # Strand, 81 yd from the dump's spawn): "enemy_spots" { id: [[cont, x, y], ...] }, read by hostile.py (Data/Hostile.lua:
 # enemy ground at the spot, for an NPC the dump makes one side's PvP NPC; `agps gen-addon-data`). A spot within
@@ -102,6 +107,7 @@ def load(path: Path | None = None) -> dict:
     doc.setdefault("enemy_spots", {})
     doc.setdefault("dungeons", {})  # (1.4.13: dungeons our data didn't have, { map: { "name": ... } })
     doc.setdefault("caves", [])  # (1.4.16: caves' ways in, [cont, x, y, its cave's key or "", name], volunteer_caves)
+    doc.setdefault("guards", [])  # (1.4.16: the other faction's guarded places, volunteer_guards.py)
     return doc
 
 
@@ -120,9 +126,10 @@ def save(doc: dict, path: Path | None = None) -> None:
     enemy = {k: sorted(v) for k, v in sorted(doc.get("enemy_spots", {}).items(), key=lambda kv: int(kv[0]))}
     dungeons = dict(sorted(doc.get("dungeons", {}).items(), key=lambda kv: int(kv[0])))
     caves = sorted(doc.get("caves", []), key=lambda c: (c[0], c[1], c[2]))
+    guards = sorted(doc.get("guards", []), key=lambda p: (p["cont"], p["side"], p["x"], p["y"]))
     parts = [("mobs", mobs), ("portals", portals), ("entrances", entrances), ("flights", flights),
              ("enemy_spots", enemy)] + ([("dungeons", dungeons)] if dungeons else []) \
-        + ([("caves", caves)] if caves else [])  # (no empty one: old files)
+        + ([("caves", caves)] if caves else []) + ([("guards", guards)] if guards else [])  # (no empty one: old files)
     lines = ["{"]
     for i, (name, body) in enumerate(parts):
         last = i == len(parts) - 1
@@ -428,6 +435,8 @@ def add_to_doc(doc: dict, d: dict) -> bool:
             return False
         have.append([p["cont"], p["x"], p["y"], p.get("cave") or "", p.get("name") or ""])
         return True
+    if d["cat"] == "ship_guard":
+        return VG.add_to_doc(doc, d)
     if d["cat"] == "ship_flight":
         if str(p["node"]) in doc["flights"]:
             return False
@@ -454,6 +463,8 @@ def describe(d: dict) -> str:
     if d["cat"] == "ship_cave":
         return f"way into {p.get('name') or 'a cave'} ({p.get('cave') or 'no cave known there'}, {p['x']:.0f}, " \
                f"{p['y']:.0f})"
+    if d["cat"] == "ship_guard":
+        return VG.describe(d)
     if d["cat"] == "ship_enemy_spot":
         return f"enemy ground at {p['name']} ({p['id']}, {p['x']:.0f}, {p['y']:.0f})"
     return f"flight master node {p['node']} ({p['name']})"
@@ -659,7 +670,8 @@ _PARTS = (("mobs", r"(\d+) more enem(?:y|ies) for the search", "more enemy for t
           ("flights", r"(\d+) flight masters?\b", "flight master", "flight masters"),
           ("enemy_spots", r"(\d+) other-faction NPCs? where routes now keep off",
            "other-faction NPC where routes now keep off", "other-faction NPCs where routes now keep off"),
-          ("caves", r"(\d+) cave ways? in", "cave way in", "cave ways in"))
+          ("caves", r"(\d+) cave ways? in", "cave way in", "cave ways in"),
+          ("guards", r"(\d+) guarded places? now avoided", "guarded place now avoided", "guarded places now avoided"))
 
 
 def bullet_text(counts: dict) -> str | None:

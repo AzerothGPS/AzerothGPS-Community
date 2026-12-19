@@ -1,4 +1,4 @@
-AzerothGPS 1.4.16
+AzerothGPS 1.4.17
 ================
 
 Car-GPS style navigation for World of Warcraft: a map window with routes along the roads,

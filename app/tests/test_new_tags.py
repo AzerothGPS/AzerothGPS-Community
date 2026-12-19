@@ -176,7 +176,8 @@ def test_hovering_a_setting_clears_its_new_and_its_sections_goes_with_the_last(g
         _hover(c[1] if key == "questLevelOrder" else _control(items[key]))
     assert _tab(O, "Routing")  # (1.4.10's Use boats, zeppelins, the tram, Permanent items only and Fly instead of a long walk, on Routing)
     for key in ("useBoats", "useZeppelins", "useTram", "teleportsPermanentOnly", "flyAllowance",
-                "questAddNew", "questAddTurnins"):  # (1.4.16, Routing, Quest Route: Add new quests / Add turn-ins)
+                "questAddNew", "questAddTurnins",  # (1.4.16, Routing, Quest Route: Add new quests / Add turn-ins)
+                "questIncludePickups"):  # (1.4.17, Routing, Quest Route: Include quests to pick up)
         _hover(_control(items[key]))
     assert _tab(O, "Routing")  # (1.4.10's Shopping list section, last on Routing since 2026-12-08)
     _hover(_control(items["shopButton"]))

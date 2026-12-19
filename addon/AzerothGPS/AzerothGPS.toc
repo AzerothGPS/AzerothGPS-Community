@@ -5,7 +5,7 @@
 ## Author: AzerothGPS
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 AzerothGPS
-## Version: 1.4.16
+## Version: 1.4.17
 ## IconTexture: Interface\AddOns\AzerothGPS\Media\Device
 ## SavedVariables: AzerothGPSDB, AzerothGPS_Collected
 ## LoadSavedVariablesFirst: 1
@@ -63,12 +63,14 @@ Data\AutoArt.lua
 Data\InteriorFloors.lua
 Data\CityPlaces.lua
 Data\Hostile.lua
+Data\VolunteerGuards.lua
 Data\Zones.lua
 Data\Pins.lua
 Data\GuideFloors.lua
 Data\NpcFloors.lua
 Data\Npcs.lua
 Data\Mobs.lua
+Data\MobAreas.lua
 Data\NpcRoam.lua
 Data\NpcKnown.lua
 Data\Elites.lua

@@ -226,6 +226,9 @@ ns.DEFAULTS = {
     -- fit; or the whole route made again with questAutoReroute on. Off: the Sprint icon pulses. Nav.QuestAddNew)
     questAddNew = true,
     questAddTurnins = true,
+    -- (1.4.17: the Quest Route also goes to the givers of quests you can pick up now, Questie's; off by default, grayed
+    -- without Questie. One of What's routed with questTurninsOnly, questObjectivesOnly, questTrackedOnly: QuestWays.lua)
+    questIncludePickups = false,
     volunteerRole = "none", -- Data volunteers: "none" (Neither: the default again since 1.4.7.1, opt-in), "scanner", "collector"
     -- (Volunteers.lua, 1.4.6; a pick in the setup or Options sets db.volunteerPicked)
     collectorReminder = true, -- a Collector reminded at login to upload records before they're swept (VolunteersReminder.lua, 1.4.9)
