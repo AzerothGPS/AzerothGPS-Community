@@ -251,6 +251,7 @@ def test_a_first_install_in_a_cinematic_gets_the_setup_when_it_ends():
     # (a player updating, a new character's cinematic: the volunteers' page alone waits for it too)
     lua, ns = _start(saved=UPGRADE)
     S = ns.Setup
+    ns.WhatsNew.POPUP = False  # (a release without a popup of its own: the volunteers' page the login's one)
     lua.execute("AGPS_CINEMATIC = true; InCinematic = function() return AGPS_CINEMATIC end")
     enter_world(lua, ns)
     assert popups(lua) == [] and S.volunteersWaiting is True and not ns.db.volunteerAsked
@@ -533,6 +534,7 @@ def test_a_player_updating_to_1_4_11_gets_no_whats_new_and_at_most_the_volunteer
     # one popup is the volunteers' page alone, once ever (1.4.6, item 194), and never the setup or the tutorial)
     lua, ns = _start(saved=saved)
     T, S, W = ns.Tutorial, ns.Setup, ns.WhatsNew
+    W.POPUP = False  # (a release without a popup of its own, as 1.4.11 to 1.4.15; 1.4.16's: test_whatsnew.py)
     assert W.Due() is False
     enter_world(lua, ns)
     assert W.Shown() is False and T.run is None
@@ -545,6 +547,7 @@ def test_a_player_updating_to_1_4_11_gets_no_whats_new_and_at_most_the_volunteer
     enter_world(lua, ns)
     assert popups(lua) == [] and T.run is None
     lua, ns = _relog(lua)
+    ns.WhatsNew.POPUP = False
     enter_world(lua, ns)
     assert popups(lua) == [] and ns.Tutorial.run is None and not ns.WhatsNew.Shown()
 

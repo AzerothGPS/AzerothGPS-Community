@@ -5,7 +5,7 @@
 ## Author: AzerothGPS
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 AzerothGPS
-## Version: 1.4.15.1
+## Version: 1.4.16
 ## IconTexture: Interface\AddOns\AzerothGPS\Media\Device
 ## SavedVariables: AzerothGPSDB, AzerothGPS_Collected
 ## LoadSavedVariablesFirst: 1
@@ -188,6 +188,7 @@ Choices.lua
 Tutorial.lua
 Setup.lua
 WhatsNew.lua
+QuickSearchKey.lua
 Faq.lua
 
 # The seamless map (issues #49, #57, #60, #61): its data and engine, run only when it's on (Atlas/Atlas.lua)

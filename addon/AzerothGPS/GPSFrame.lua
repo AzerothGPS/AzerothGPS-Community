@@ -23293,6 +23293,8 @@ function G.QuestRoute()
   -- left out stays out of every quest route until put back (the directions' Put Back, or Options > Routing > Quest
   -- Route). Every quest found left out isn't asked again any more: said, with where to put them back.
   if ns.Nav.ForgetGoneQuests and ns.Layers.LogQuests then ns.Nav.ForgetGoneQuests(ns.Layers.LogQuests()) end
+  -- (the Quest Route's own stops: made again when a quest is picked up or finished, N.OnWholeQuestRoute)
+  for _, d in ipairs(stops) do d.questLog = true end
   G.groupQuests = G.GroupQuestsOf(stops)
   -- (turn-ins only: no question, a group quest's turn-in is never left out)
   local ask = (only == "turnin") and {} or G.GroupQuestsToAsk(stops)
@@ -23344,7 +23346,7 @@ end
 function G.AutoQuestTick()
   G.autoQuestPending = nil
   local N = ns.Nav
-  if not (N.questRouteStale and N.QuestAutoReroute() and N.OnQuestRoute()) then return end
+  if not (N.questRouteStale and N.QuestAutoReroute() and N.OnWholeQuestRoute()) then return end
   local asking = G.askBox and G.askBox.IsShown and G.askBox:IsShown()
   if (InCombatLockdown and InCombatLockdown()) or asking then return G.AutoQuestRoute() end
   G.QuestRoute()

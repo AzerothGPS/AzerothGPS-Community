@@ -11011,9 +11011,9 @@ def test_a_question_popup_has_the_title_bar_and_the_logo_like_every_window(game)
 
 
 QUEST_STOPS = """{
-  { x = -600, y = -4180, cont = 1, name = "Q1", questRoute = true, quest = 101 },
-  { x = -800, y = -4400, cont = 1, name = "Turn in: Q2", questRoute = true, quest = 102, turnin = true },
-  { x = -900, y = -4100, cont = 1, name = "Q3", questRoute = true, quest = 103 },
+  { x = -600, y = -4180, cont = 1, name = "Q1", questRoute = true, questLog = true, quest = 101 },
+  { x = -800, y = -4400, cont = 1, name = "Turn in: Q2", questRoute = true, questLog = true, quest = 102, turnin = true },
+  { x = -900, y = -4100, cont = 1, name = "Q3", questRoute = true, questLog = true, quest = 103 },
 }"""
 
 

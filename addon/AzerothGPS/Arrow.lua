@@ -1228,7 +1228,7 @@ local function Update(dt)
     A.held, A.boardHeld = held, board
     textWait = 0
   end
-  if N.questRouteStale and not N.OnQuestRoute() then N.questRouteStale = nil end
+  if N.questRouteStale and not N.OnWholeQuestRoute() then N.questRouteStale = nil end
   if N.questRouteStale then
     stale:SetAlpha(0.55 + 0.45 * math.sin(GetTime() * 4))
     stale:Show()

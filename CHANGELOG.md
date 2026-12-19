@@ -2,24 +2,33 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.16 (in progress)
+## 1.4.16
+
+This one brings a new file, so restart the game fully after updating instead of just doing a /reload.
 
 ### New
 
+- Quest Route menu: Turn-ins and Objectives open their own options, with "Add new quests to the current quest route" and "Add turn-ins to the current quest route" (on by default): new quests and turn-ins slot into the route you're on.
+- Quick Search gets Ctrl+S when nothing else uses it. What's New and Options can put it on Ctrl+S instead of Toggle Sound, or on any key, and a map menu tip names the key.
+- Each map window (the GPS map, the extra map window and the minimap) keeps its own map layers.
 - Data volunteers now spot cave entrances the map doesn't know yet, and new ones are added in later updates.
 
 ### Added
 
 - Data volunteers found 62 more enemies for the search, 2 dungeon ways in and 6 other-faction NPCs where routes now keep off.
 - Search knows 102 more spots of known NPCs and 12 more places found by data volunteers.
-- Each map window (the GPS map, the extra map window and the minimap) keeps its own map layers.
+
+### Changed
+
+- The quest turn-in "?" on the map looks like the game's own: bolder and rounder, bright yellow-gold in a thin dark outline.
 
 ### Fixed
 
-- Walking routes keep out of the aggro range of enemy camps near your level, with Roads or shortcuts set toward Cut across too, bending round them when that's only a little longer.
+- Walking routes keep out of the aggro range of enemy camps near your level, going round them when that's only a little longer.
 - Other addons' map icons, like Questie's, now show on the extra map window too.
 - Riverglades: standing on the ground above the cave by the Twilight camp no longer shows the cave's map as if you were inside it.
 - With a fall spell (Slow Fall, Levitate) or expert jumping on, the quick route shows up first too, instead of half a minute of "Working out the route...".
+- Finishing a quest you're routing to (Route Here, a quest double-clicked) no longer starts a whole Quest Route with "Quest route: reroute by itself" on; that only remakes a Quest Route you started.
 - Talking to an NPC in a dungeon and picking a choice, like starting the Disciple of Naralex's escort in Wailing Caverns, no longer causes a Lua error.
 
 ## 1.4.15.1

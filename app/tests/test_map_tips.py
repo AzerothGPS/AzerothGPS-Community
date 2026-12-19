@@ -374,7 +374,7 @@ def test_with_a_controller_view_controls_opens_it_and_b_closes_it(g):
 # Item 274 (1.4.11, Kooki3z 2026-12-10): "instead of telling them where the setting is in options provide a button that
 # goes there for them". The tips that named an Options path, by id: each now has an Open Settings button to it.
 SETTING_TIPS = {"questHide", "shopping", "jumps", "rides", "centerMap", "extraWindow", "questRoute", "routeColor",
-                "tattoo", "controller", "fly"}
+                "tattoo", "controller", "fly", "searchKey"}
 
 
 def _tip(ns, tid):

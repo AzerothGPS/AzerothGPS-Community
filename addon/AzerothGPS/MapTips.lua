@@ -115,6 +115,9 @@ MT.TIPS = {
   { id = "search", title = L["Search Places"],
     text = L["Search Places finds NPCs, trainers and enemies by name."],
     more = L["Type a name, or a word like \"repair\" or \"mage trainer\", in Search Places (the magnifier in the map menu). Pick a result for a stop there, or click its Pin button to keep a pin on the map."] },
+  -- (1.4.16: Quick Search's key, named as it's bound now; its words set as it shows, MT.Fill and MT.SearchKeyWords)
+  { id = "searchKey", title = L["Quick Search"], fill = function(tip) MT.SearchKeyWords(tip) end,
+    section = { "Quick buttons", L["Keys"] } },
   { id = "import", title = L["Import and Share"],
     text = L["Paste TomTom /way lines into Import and Share to make them stops."],
     more = L["Paste TomTom /way lines to make them the route's stops, or copy or send your route to someone else. Copy your map data (herbs, ore, NPCs, pins, roads, walls) for other players, and import theirs.\n\nIn the map menu: Import and Share."] },
@@ -142,11 +145,31 @@ MT.TIPS = {
     more = L["Fly instead of a long walk lets a flight win when it's only a few minutes slower than walking. Set how many minutes in the settings, under Use flight paths."],
     setting = "flyAllowance" },
 }
+-- Quick Search's tip (1.4.16, Kooki3z: Ctrl+S "as a tip when opening map menu"): the key the player has on it now
+-- (Core.lua's ns.SearchKey, given once at login when free), or where to set one.
+function MT.SearchKeyWords(tip)
+  local SK = ns.SearchKey
+  local key = SK and SK.KeyText and SK.KeyText()
+  if key then
+    tip.text = Format(L["Tip: Press %s to search."], key)
+    tip.more = Format(L["Press %s anywhere to open the map with its search box ready to type in. Change the key in the game's Key Bindings, under AddOns."], key)
+  else
+    tip.text = L["Tip: Set a Quick Search key in Key Bindings > AddOns."]
+    tip.more = L["Set a key for Quick Search in the game's Key Bindings, under AddOns: it opens the map with its search box ready to type in."]
+  end
+end
+-- A tip's words brought up to date (a tip with `fill`), before it shows.
+function MT.Fill(tip)
+  if tip and tip.fill then pcall(tip.fill, tip) end
+  return tip
+end
 -- (a tip about a feature held back, its ns.FEATURE_* flag off (Core.lua): left out, the Shopping list until 1.4.11)
 for i = #MT.TIPS, 1, -1 do
   local f = MT.TIPS[i].feature
   if f and not ns[f] then table.remove(MT.TIPS, i) end
 end
+
+for _, tip in ipairs(MT.TIPS) do MT.Fill(tip) end
 
 local function S() return ns.settings and ns.settings.gps or {} end
 -- Tips on: the option, on by default.
@@ -365,7 +388,7 @@ function MT.OnMenuShow(G, hinted)
   local mb = G.mapButton
   if not (mb and mb:IsVisible()) then return nil end
   local i = MT.Next()
-  local tip = i and MT.TIPS[i]
+  local tip = i and MT.Fill(MT.TIPS[i])
   if not tip then return nil end
   f.tip, f.index = tip, i
   f.text:SetText(tip.text)
@@ -476,7 +499,7 @@ end
 function MT.OpenMore(G, i, keep)
   local f0 = G and G.tips
   i = i or (f0 and f0.index)
-  local tip = i and MT.TIPS[i]
+  local tip = i and MT.Fill(MT.TIPS[i])
   if not tip then return nil end
   local f = Popup()
   f:SetWindowTitle(tip.title)

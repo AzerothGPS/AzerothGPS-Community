@@ -241,6 +241,7 @@ local function Copy(d)
   return { x = d.x, y = d.y, cont = d.cont, name = d.name, icon = d.icon, corpse = d.corpse, questRoute = d.questRoute,
     tex = d.tex, boss = d.boss, enc = d.enc, z = z, zSource = zSource, groundZ = groundZ, guessZ = guessZ, quest = d.quest,
     turnin = d.turnin,
+    questLog = d.questLog, -- (the Quest Route's, made from the quest log: N.OnWholeQuestRoute)
     parts = d.parts, partAt = d.partAt, -- (a quest area in parts, Layers.QuestAreaSpots: the one chosen, OrderStops)
     inPart = d.inPart, -- (moved from its quest's icon to a part of its area: N.RefreshQuestParts)
     rxp = d.rxp, -- (a RestedXP step's: its key, RestedXP.lua)
@@ -2425,6 +2426,20 @@ function N.AddStop(d, fastest, force)
   return true
 end
 
+-- Put a stop in at place `at` (1: the next one; nil: last), the others kept in their order: a quest picked up or
+-- finished on a Quest Route (QuestWays.lua's G.AddQuestToRoute, 1.4.16). Copied as AddStop's are (its spot and height
+-- looked up in the background, N.StopCopy), not asked about zones too high (the route goes round them).
+function N.InsertQuestStop(d, at, force)
+  if Locked(force) then return false end
+  if #N.stops >= N.MAX_STOPS then return false end
+  local c = N.StopCopy(d)
+  c.icon = c.icon or N.NextMarker(N.stops)
+  c.listed = N.keepOrder or nil
+  table.insert(N.stops, math.max(1, math.min(at or (#N.stops + 1), #N.stops + 1)), c)
+  Changed()
+  return true
+end
+
 -- A guide step's text as the guide shows it, made a stop's name (Kooki3z 2026-11-30, for 1.4.5: "when following
 -- leveling guides dont say the step number as the destination, use the step title text like "Talk to Kanati" not
 -- "RestedXP: Step 89""): its color codes, textures, atlases and RestedXP's color tags taken out, a link's text kept
@@ -3588,6 +3603,18 @@ end
 function N.OnQuestRoute()
   for _, d in ipairs(N.stops) do
     if d.questRoute then return true end
+  end
+  return false
+end
+-- Whether the route is a Quest Route the player started (GPS.QuestRoute: its stops carry `questLog`, kept over a
+-- /reload), not a route to one quest whose stops are quest stops too (Route Here, the quest picked, a quest
+-- double-clicked in the log or on the map, another addon's quest stops). Only that one is made again when a quest is
+-- picked up or finished (the Sprint icon, "Quest route: reroute by itself"). Till 1.4.15 any quest stop counted: a
+-- quest finished on a route to it made the whole Quest Route by itself (Kooki3z 2026-12-17: "shouldn't happen outside
+-- a active quest route").
+function N.OnWholeQuestRoute()
+  for _, d in ipairs(N.stops) do
+    if d.questLog then return true end
   end
   return false
 end
@@ -12688,8 +12715,11 @@ function N.CheckQuestsDone(ids, seed)
     N.questsDoneSeen, N.questsDoneSeeded = {}, true
     seed = true
   end
-  local onRoute = not seed and N.OnQuestRoute()
-  local found
+  local onRoute = not seed and N.OnWholeQuestRoute()
+  -- (1.4.16, "Add turn-ins to the current quest route", `questAddTurnins`: on, the turn-in goes in by itself, put where it
+  -- fits (G.QueueQuestAdd) or the whole route made again ("reroute by itself" on); off, only the Sprint icon pulses)
+  local add, auto = N.QuestAddTurnins(), N.QuestAutoReroute()
+  local found, stale
   for _, id in ipairs(ids) do
     local done = Q.IsComplete(id)
     if not (secret and secret(done)) then -- (hidden in combat: looked at again after it)
@@ -12697,8 +12727,13 @@ function N.CheckQuestsDone(ids, seed)
         N.questsDoneSeen[id] = true
         if onRoute and not N.HasTurnIn(id) and N.QuestRouteTakes(id) then
           found = found or id
-          if not N.QuestAutoReroute() then
-            ns.Print(L["Quest complete: click the quest route button (Sprint) again to add its turn-in to your route."])
+          if add and not auto and ns.GPS and ns.GPS.QueueQuestAdd then
+            ns.GPS.QueueQuestAdd(id, "turnin")
+          else
+            stale = true
+            if not (add and auto) then
+              ns.Print(L["Quest complete: click the quest route button (Sprint) again to add its turn-in to your route."])
+            end
           end
         end
       elseif not done then
@@ -12706,7 +12741,7 @@ function N.CheckQuestsDone(ids, seed)
       end
     end
   end
-  if found then N.MarkQuestRouteStale() end
+  if stale then N.MarkQuestRouteStale(not add) end
   return found
 end
 -- Whether the quest route would take finished quest `id`'s turn-in: not one the player left out, and with "only tracked
@@ -12728,6 +12763,38 @@ function N.QuestRouteTakesNew()
   local st = ns.settings and ns.settings.gps
   return not (st and st.questTurninsOnly)
 end
+-- (1.4.16, Kooki3z 2026-12-17: "add toggles to include new quests and/or turn ins in the current quest route"; the Quest
+-- Route button's Objectives and Turn-ins menus, QuestWays.lua, and Options > Routing > Quest Route: one setting each)
+-- Whether a quest picked up on a Quest Route goes into it by itself (`questAddNew`), and a finished quest's turn-in
+-- (`questAddTurnins`). On (the default): put in where it fits best, the rest of the route kept (G.QueueQuestAdd), or
+-- the whole route made again with "Quest route: reroute by itself" on, as before. Off: the Sprint icon pulses in the
+-- directions till clicked, "reroute by itself" or not. Only ever inside a Quest Route the player made
+-- (N.OnWholeQuestRoute): never one started.
+function N.QuestAddNew()
+  local st = ns.settings and ns.settings.gps
+  return not (st and st.questAddNew == false)
+end
+function N.QuestAddTurnins()
+  local st = ns.settings and ns.settings.gps
+  return not (st and st.questAddTurnins == false)
+end
+-- A quest picked up (QUEST_ACCEPTED; `id` its questID, nil when the event hasn't it): on a Quest Route that takes new
+-- quests, put in (G.QueueQuestAdd), the route made again ("reroute by itself"), or the Sprint icon pulsing. True when
+-- the Quest Route was told.
+function N.OnQuestPickedUp(id)
+  if not (N.OnWholeQuestRoute() and N.QuestRouteTakesNew()) then return false end
+  local add, auto = N.QuestAddNew(), N.QuestAutoReroute()
+  if add and not auto and id and ns.GPS and ns.GPS.QueueQuestAdd then
+    ns.GPS.QueueQuestAdd(id, "new")
+    return true
+  end
+  -- (the arrow window shows the Sprint icon until rebuilt; or rebuilt by itself, both options on)
+  N.MarkQuestRouteStale(not add)
+  if not (add and auto) then
+    ns.Print(L["New quest: click the quest route button (Sprint) again to add it to your route."])
+  end
+  return true
+end
 -- The quest route lacks a quest picked up or finished: the Sprint icon pulses in the directions, or with the option on
 -- (asked 2026-11-12, `questAutoReroute`, Options > Routing; offered once at the icon's first click,
 -- GPS.QuestRerouteClick) the quest route is made again by itself (GPS.AutoQuestRoute: after a moment, not in combat).
@@ -12735,9 +12802,11 @@ function N.QuestAutoReroute()
   local st = ns.settings and ns.settings.gps
   return st and st.questAutoReroute and true or false
 end
-function N.MarkQuestRouteStale()
+-- (`noAuto`: only the Sprint icon, never made again by itself: "Add new quests" or "Add turn-ins" off)
+function N.MarkQuestRouteStale(noAuto)
+  if not N.OnWholeQuestRoute() then return end -- (a route to one quest: nothing to make again)
   N.questRouteStale = true
-  if N.QuestAutoReroute() and ns.GPS and ns.GPS.AutoQuestRoute then ns.GPS.AutoQuestRoute() end
+  if not noAuto and N.QuestAutoReroute() and ns.GPS and ns.GPS.AutoQuestRoute then ns.GPS.AutoQuestRoute() end
 end
 -- A quest's turn-in stop's name ("Turn in: <quest>"), and whether a name is one.
 function N.TurnInName(title)

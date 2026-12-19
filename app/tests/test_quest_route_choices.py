@@ -253,14 +253,20 @@ def test_only_tracked_quests_holds_on_a_reroute(game, quests):
                 "v = AGPS_QL[1].v + 0.005 }")
     for how in _reroute_every_way(lua, ns):
         assert _names(ns) == ["Spiders", "Wolves"], how
-    # an untracked quest finished: no reroute asked for (its turn-in wouldn't be taken)
+    # an untracked quest finished: no reroute asked for (its turn-in wouldn't be taken). (Add turn-ins to the current
+    # quest route off, 1.4.16: the Sprint icon as before; on, the default, test_quest_route_add_1416.py)
+    add = st.questAddTurnins
+    st.questAddTurnins = False
     N.questRouteStale = None
     N.CheckQuestsDone(lua.eval("{ 531, 532, 533 }"), True)
     lua.execute("AGPS_QL[2].done = true")
     assert N.CheckQuestsDone(lua.eval("{ 531, 532, 533 }")) is None and not N.questRouteStale
     # a tracked one finished: asked for
     lua.execute("AGPS_QL[1].done = true")
-    assert N.CheckQuestsDone(lua.eval("{ 531, 532, 533 }")) == 531 and N.questRouteStale
+    try:
+        assert N.CheckQuestsDone(lua.eval("{ 531, 532, 533 }")) == 531 and N.questRouteStale
+    finally:
+        st.questAddTurnins = add
 
 
 def _stops(lua, *qs):

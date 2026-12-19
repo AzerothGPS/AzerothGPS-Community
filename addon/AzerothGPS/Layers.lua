@@ -4553,13 +4553,12 @@ function Lay.Init()
     elseif event == "QUEST_ACCEPTED" then
       -- on a quest route: it doesn't have the new quest yet
       questCache, areaLists = {}, {}
-      -- (not on one made "Turn-ins only": a quest picked up has nothing to turn in yet)
-      if ns.Nav and ns.Nav.OnQuestRoute and ns.Nav.OnQuestRoute() and ns.Nav.QuestRouteTakesNew() then
-        -- (the arrow window shows the Sprint icon until rebuilt; or rebuilt by itself, the option on)
-        ns.Nav.MarkQuestRouteStale()
-        if not ns.Nav.QuestAutoReroute() then
-          ns.Print(L["New quest: click the quest route button (Sprint) again to add it to your route."])
-        end
+      -- (not on one made "Turn-ins only": a quest picked up has nothing to turn in yet. Its questID: the event's second
+      -- value (questLogIndex, questID), else its only one; Nav.OnQuestPickedUp puts it in, or the Sprint icon pulses)
+      if ns.Nav and ns.Nav.OnQuestPickedUp then
+        local id
+        if not (ns.IsSecret and (ns.IsSecret(a) or ns.IsSecret(unit))) then id = tonumber(a) or tonumber(unit) end
+        ns.Nav.OnQuestPickedUp(id)
       end
     elseif event == "LOOT_OPENED" or event == "LOOT_READY" then
       pcall(Lay.OnLootOpened, GetTime())
