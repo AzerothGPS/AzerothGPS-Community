@@ -4494,7 +4494,10 @@ function Lay.Init()
     for _, fn in ipairs({ "SelectOption", "SelectOptionByIndex" }) do
       if C_GossipInfo[fn] then
         hooksecurefunc(C_GossipInfo, fn, function()
+          -- (inside a dungeon the game hides other units' names, a secret value, and one can't be a table key: no
+          -- name then, 1.4.16, Kooki3z's error starting the Disciple of Naralex's escort in Wailing Caverns)
           local npc = UnitName("npc")
+          if ns.IsSecret(npc) then npc = nil end
           pickedAt = npc and guides[npc] and GetTime() or -math.huge
         end)
       end
@@ -4529,7 +4532,7 @@ function Lay.Init()
       Lay.OnQuestLogUpdate()
     elseif event == "DYNAMIC_GOSSIP_POI_UPDATED" then
       local npc = UnitName("npc")
-      if npc then guides[npc] = true end
+      if npc and not ns.IsSecret(npc) then guides[npc] = true end -- (a hidden name: no key, as above)
       Lay.RevealCity()
       Lay.OnGossipPoi()
     elseif event == "GOSSIP_SHOW" or event == "GOSSIP_CLOSED" then
