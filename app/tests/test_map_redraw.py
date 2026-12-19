@@ -7953,7 +7953,7 @@ def test_a_finished_searchs_recalculation_runs_in_the_background_while_on_the_ro
         p = ns.perf["route calculation"]
         return p.n if p is not None else 0
 
-    def pump_until_done(most=400):
+    def pump_until_done(most=3000):  # (cold, the first route takes ~600 slices of 5 ms: earlier tests on the worker warm it)
         for _ in range(most):
             lua.execute("AGPS_T = AGPS_T + 0.1")
             G.Update()
@@ -8037,7 +8037,7 @@ def test_the_stretches_between_stops_fill_in_the_background(game):
             r = N.route
             return bool(r and r.length and r.stretches and len(list(r.stretches.values())) >= 3)
 
-        def settle(most=600):
+        def settle(most=3000):  # (cold: ~600 slices; returns as soon as it's done)
             for _ in range(most):
                 lua.execute("AGPS_T = AGPS_T + 0.1")
                 G.Update()
@@ -8075,7 +8075,7 @@ def test_the_fastest_order_is_worked_out_in_the_background_while_moving(game):
         N.SetStops(lua.eval("{ { x = 1600.0, y = 240.0, cont = 0, name = 'the Ruins' }, "
                             "{ x = 507.0, y = 1594.0, cont = 0, name = 'Sepulcher' } }"), False, "red")
         G.Follow()
-        for _ in range(600):
+        for _ in range(3000):  # (cold: ~600 slices; breaks as soon as it's done)
             lua.execute("AGPS_T = AGPS_T + 0.1")
             G.Update()
             if R.HasWork():
@@ -8095,7 +8095,7 @@ def test_the_fastest_order_is_worked_out_in_the_background_while_moving(game):
         finally:
             lua.execute("AGPS_NS.Nav.Plan = AGPS_PLAN_REAL")
         assert R.HasWork()  # (the reorder queued)
-        for _ in range(200):
+        for _ in range(3000):
             if R.HasWork():
                 R.Pump(clock() + 5, clock)
             else:
