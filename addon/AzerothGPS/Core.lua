@@ -222,6 +222,10 @@ ns.DEFAULTS = {
     questObjectivesOnly = false, -- the quest route: only the objectives, no turn-ins
     questLevelOrder = "off", -- the quest route by level: "off" (fastest), "low" (lowest first); Nav.QuestBands
     questAutoReroute = false, -- the quest route made again by itself on a quest picked up or finished (Nav.MarkQuestRouteStale)
+    -- (1.4.16: on a Quest Route, a quest picked up and a finished quest's turn-in put into it by themselves, where they
+    -- fit; or the whole route made again with questAutoReroute on. Off: the Sprint icon pulses. Nav.QuestAddNew)
+    questAddNew = true,
+    questAddTurnins = true,
     volunteerRole = "none", -- Data volunteers: "none" (Neither: the default again since 1.4.7.1, opt-in), "scanner", "collector"
     -- (Volunteers.lua, 1.4.6; a pick in the setup or Options sets db.volunteerPicked)
     collectorReminder = true, -- a Collector reminded at login to upload records before they're swept (VolunteersReminder.lua, 1.4.9)
@@ -714,6 +718,136 @@ end
 function AzerothGPS_QuickSearch()
   if not ns.settings then return end
   if ns.GPS and ns.GPS.QuickSearch then return ns.GPS.QuickSearch() end
+end
+-- Quick Search's default key (1.4.16, Kooki3z: "default keybindings for search function to be ctrl+s (as long as the
+-- player doesn't have a ctrl+s keybinding already)"). Offered once for the account (ns.db.searchKeyOffered, set
+-- whether or not the key was given: a player who takes it off never gets it back), at login, out of combat (a fight
+-- at login: when it ends, PLAYER_REGEN_ENABLED). The map menu's tip names the key (MapTips.lua's "searchKey").
+local SK = { KEY = "CTRL-S", BINDING = "AZEROTHGPS_SEARCH" }
+ns.SearchKey = SK
+-- The rule, all here: Quick Search has no key and nothing is on CTRL-S. (The game's own defaults put CTRL-S on Toggle
+-- Sound, its wtf/defaultbindings.wtf: a player who never changed that keeps it and isn't given the key.)
+function SK.CanBind()
+  if GetBindingKey(SK.BINDING) then return false end
+  local action = GetBindingAction(SK.KEY)
+  return action == nil or action == ""
+end
+-- The game's bindings read in yet: Escape's game menu is always on a key once they are.
+function SK.Loaded()
+  return GetBindingKey("TOGGLEGAMEMENU") ~= nil
+end
+-- "bound" (the key given and saved), "kept" (offered, the rule said no), "done" (offered before), "wait" (in a fight:
+-- again as it ends), or nil (no bindings to read yet: again next login).
+function SK.Offer()
+  local db = ns.db
+  if not db then return nil end
+  if db.searchKeyOffered then return "done" end
+  if not (GetBindingKey and GetBindingAction and SetBinding) then return nil end
+  if InCombatLockdown and InCombatLockdown() then
+    SK.pending = true
+    return "wait"
+  end
+  SK.pending = nil
+  if not SK.Loaded() then return nil end
+  db.searchKeyOffered = true
+  if not SK.CanBind() then return "kept" end
+  local ok, set = pcall(SetBinding, SK.KEY, SK.BINDING)
+  if not ok or set == false then return "kept" end
+  if SaveBindings and GetCurrentBindingSet then pcall(SaveBindings, GetCurrentBindingSet()) end
+  return "bound"
+end
+-- The player's own choice (1.4.16, Kooki3z: "make it a whatsnew question off by default if the user would rather have
+-- ctrl+s do a quick search", "allow setting another binding on that page as well"): What's New's and Options' Quick
+-- search key rows (QuickSearchKey.lua). Ctrl+S on: CTRL-S is Quick Search's, whatever was on it (normally the game's
+-- Toggle Sound) remembered in ns.db.searchKeyCtrlSWas; off, or another key picked: CTRL-S back to Toggle Sound when
+-- that's what it was, else left free. Out of combat only: in a fight the change waits for its end (SK.later).
+local function Locked() return (InCombatLockdown and InCombatLockdown()) and true or false end
+local function SaveKeys()
+  if SaveBindings and GetCurrentBindingSet then pcall(SaveBindings, GetCurrentBindingSet()) end
+end
+function SK.Changed()
+  if SK.onChange then pcall(SK.onChange) end
+end
+-- CTRL-S on Quick Search now.
+function SK.CtrlSOn()
+  return (GetBindingAction and GetBindingAction(SK.KEY) == SK.BINDING) and true or false
+end
+-- Every key Quick Search has, let go.
+local function Unbind()
+  local key, n = GetBindingKey(SK.BINDING), 0
+  while key and n < 20 do
+    SetBinding(key)
+    n = n + 1
+    key = GetBindingKey(SK.BINDING)
+  end
+end
+-- CTRL-S, when it's Quick Search's, given back: Toggle Sound when that's what it had, else nothing.
+local function ReleaseCtrlS()
+  if not SK.CtrlSOn() then return end
+  local db = ns.db
+  if db and db.searchKeyCtrlSWas == "TOGGLESOUND" then SetBinding(SK.KEY, "TOGGLESOUND") else SetBinding(SK.KEY) end
+  if db then db.searchKeyCtrlSWas = nil end
+end
+local function Later(fn)
+  SK.later = fn
+  return "wait"
+end
+-- The Ctrl+S box: "done", or "wait" (in a fight: done as it ends).
+function SK.SetCtrlS(on)
+  if Locked() then return Later(function() return SK.SetCtrlS(on) end) end
+  SK.later = nil
+  if on then
+    if not SK.CtrlSOn() then
+      local before = GetBindingAction(SK.KEY) or ""
+      if ns.db then ns.db.searchKeyCtrlSWas = before end
+      Unbind() -- (another key it had: Ctrl+S instead)
+      SetBinding(SK.KEY, SK.BINDING)
+    end
+  else
+    ReleaseCtrlS()
+  end
+  SaveKeys()
+  SK.Changed()
+  return "done"
+end
+-- A key picked for Quick Search (Set Key): "done"; "conflict" and the action on it now (asked first: `replace` true
+-- once the player says Replace); "wait" (in a fight); "bad" (the game refused it).
+function SK.SetKey(key, replace)
+  if type(key) ~= "string" or key == "" then return "bad" end
+  local before = GetBindingAction(key) or ""
+  if before ~= "" and before ~= SK.BINDING and not replace then return "conflict", before end
+  if Locked() then return Later(function() return SK.SetKey(key, true) end) end
+  if key == SK.KEY then return SK.SetCtrlS(true) end
+  SK.later = nil
+  ReleaseCtrlS() -- (a key of their own: the Ctrl+S box off)
+  Unbind()
+  local ok, set = pcall(SetBinding, key, SK.BINDING)
+  SaveKeys()
+  SK.Changed()
+  if not ok or set == false then return "bad" end
+  return "done"
+end
+-- Clear (or Set Key's right-click): Quick Search without a key, CTRL-S given back. "done" or "wait".
+function SK.ClearKey()
+  if Locked() then return Later(SK.ClearKey) end
+  SK.later = nil
+  ReleaseCtrlS()
+  Unbind()
+  SaveKeys()
+  SK.Changed()
+  return "done"
+end
+-- The change a fight put off, now (PLAYER_REGEN_ENABLED).
+function SK.RunLater()
+  local fn = SK.later
+  SK.later = nil
+  if fn then pcall(fn) end
+end
+-- Quick Search's key as the game writes it ("Ctrl-S"), or nil: none.
+function SK.KeyText()
+  local key = GetBindingKey and GetBindingKey(SK.BINDING)
+  if not key or key == "" then return nil end
+  return GetBindingText and GetBindingText(key) or key
 end
 -- Switch Map Layout (item 277, 1.4.11): the map's two saved layouts, size, place and zoom (GPSFrame's
 -- G.SwitchMapLayout)
@@ -3173,6 +3307,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     Start("tutorial", ns.Tutorial and ns.Tutorial.Init)
     Start("setup", ns.Setup and ns.Setup.Init)
     Start("whatsnew", ns.WhatsNew and ns.WhatsNew.Init)
+    Start("Quick Search key", ns.SearchKey and ns.SearchKey.Offer) -- (1.4.16: CTRL-S, once, when free)
     -- (how full the saved file is, a few seconds in: the counting off the login's own frame)
     Start("saved data", function() C_Timer.After(5, function() pcall(ns.SavedNoticeLater) end) end)
     -- (a player from before 1.2.2, the arrow locked: asked once whether to unlock it, Arrow's A.OfferUnlock)
@@ -3195,6 +3330,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
   elseif event == "PLAYER_REGEN_ENABLED" then
     CombatChanged(false)
+    if ns.SearchKey and ns.SearchKey.pending then pcall(ns.SearchKey.Offer) end -- (put off by a fight at login)
+    if ns.SearchKey and ns.SearchKey.later then ns.SearchKey.RunLater() end -- (a key change put off by a fight)
   elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
     ns.FitPortraits() -- (the portraits' pixels changed)
     if ns.GPS and ns.GPS.ApplySettings then ns.GPS.ApplySettings() end -- (the map's size fitted to the screen again)

@@ -2226,9 +2226,9 @@ def test_a_quest_finished_on_a_quest_route_without_its_turn_in_pulses_the_sprint
     said = lambda: lua.eval("AGPS_SAID")  # noqa: E731
     N.questRouteStale, N.questsDoneSeeded = None, None
     N.SetStops(lua.eval("""{
-      { x = -600, y = -4180, cont = 1, name = "Q1", questRoute = true, quest = 1 },
-      { x = -800, y = -4400, cont = 1, name = "Turn in: Q2", questRoute = true, quest = 2, turnin = true },
-      { x = -900, y = -4100, cont = 1, name = "Q3", questRoute = true, quest = 3 },
+      { x = -600, y = -4180, cont = 1, name = "Q1", questRoute = true, questLog = true, quest = 1 },
+      { x = -800, y = -4400, cont = 1, name = "Turn in: Q2", questRoute = true, questLog = true, quest = 2, turnin = true },
+      { x = -900, y = -4100, cont = 1, name = "Q3", questRoute = true, questLog = true, quest = 3 },
     }"""))
     # already finished at the first look of the session: no news
     lua.execute("AGPS_DONE[2] = true")

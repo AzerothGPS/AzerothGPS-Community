@@ -1,7 +1,9 @@
-"""What's New in v1.4.15 (WhatsNew.lua): NO POPUP this release (as in 1.4.14) (Kooki3z 2026-12-12: "no What's New panel this
-time"). Nobody updating to 1.4.15 gets a popup at login, whatever their stamp (an older one never brings back 1.4.10's);
-Options > Help's What's New and /agps whatsnew show Options > Help, where the release's text lines are (O.WHATS_NEW: six
-lines, farming first). A first install still gets the setup, never both.
+"""What's New in v1.4.16 (WhatsNew.lua): a popup again (Kooki3z 2026-12-18: "make it a whatsnew question off by default
+if the user would rather have ctrl+s do a quick search"): its line and Quick Search's key row (QuickSearchKey.lua: the
+Ctrl+S box, off by default, Set Key and Clear; test_quick_search_key.py has the row itself), no picture. Skipped for a
+player whose CTRL-S is already Quick Search's. A release without a popup (W.POPUP false, 1.4.11 to 1.4.15) showed
+Options > Help instead, where the release's text lines are (O.WHATS_NEW). A first install still gets the setup, never
+both.
 
 The popup itself is kept for a release that has one again (W.POPUP, W.LINE, W.IMAGE, W.SETTINGS): those tests put a
 popup in with _with_popup, 1.4.3's center map picture standing in for a release's own. As 1.4.10's: a line, a picture
@@ -45,6 +47,7 @@ def _with_popup(lua):
       W.POPUP = true
       W.LINE = "%s"
       W.IMAGE = "%s"
+      W.ROWS = {}
       W.window = nil
     """ % (POPUP_LINE, POPUP_IMAGE.replace("\\", "\\\\")))
 
@@ -69,32 +72,63 @@ def _tick(lua, cb, on):
     lua.globals().AGPS_CLICK(cb)
 
 
-@pytest.mark.parametrize("older", [None, "1.4.4", "1.4.9", "1.4.10", "1.4.11", "1.4.12", "1.4.13", "1.4.14"])
-def test_a_player_updating_to_1_4_15_gets_no_popup(older):
-    # (Kooki3z 2026-12-12: "no What's New panel this time": not at login, and an older stamp never brings back an older
-    # release's popup; the stamp is left as it was)
-    # (the volunteers' one-time question already answered: a login without What's New may ask it, Setup.lua)
+@pytest.mark.parametrize("older", [None, "1.4.10", "1.4.15"])
+def test_a_player_updating_to_1_4_16_gets_the_quick_search_question_once(older):
+    # (Kooki3z 2026-12-18: "make it a whatsnew question off by default if the user would rather have ctrl+s do a quick
+    # search": the line, the Quick Search key row, its Ctrl+S box off; once, stamped)
     seen = "" if older is None else ', whatsNewSeen = "%s"' % older
     saved = UPDATING.replace("chars = {} }", "chars = {}, volunteerAsked = true, volunteerPicked = true%s }" % seen)
     lua, ns = _start(saved=saved)
     W, S = ns.WhatsNew, ns.Setup
-    assert W.VERSION == "1.4.15" and W.POPUP is False
-    assert S.Due() is False and W.Due() is False
+    assert W.VERSION == "1.4.16" and W.POPUP is True and W.IMAGE is None
+    assert S.Due() is False and W.Due() is True
     _login(lua, ns)
-    assert not W.Shown() and not S.Shown() and W.window is None and W.asked is None
-    assert ns.db.whatsNewSeen == older
-    W.MaybeShow()  # (nor after a fight or the tutorial)
-    assert not W.Shown()
+    assert W.Shown() and ns.db.whatsNewSeen == "1.4.16"
+    c = W.window.content
+    assert str(c.line._text).startswith("Quick Search opens the map")
+    rows = list(c.rows.values())
+    assert len(rows) == 1 and str(rows[0].agpsRow) == "quickSearchKey"
+    r = rows[0]
+    assert str(r.ctrlS.label._text) == "Use Ctrl+S for Quick Search (replaces the game's Toggle Sound key)"
+    assert not r.ctrlS.GetChecked(r.ctrlS)  # (off by default)
+    assert str(r.set._text) == "Set Key" and str(r.clear._text) == "Clear"
+    assert r.set.agpsGold and r.clear.agpsGold
+    # (the window holds the line and the row)
+    f = W.window
+    assert f._h >= -f.top + 8 + c.height + 16 + 22 + 14 - 0.5
+    _close(f)
     lua, ns = _relog(lua)
     _login(lua, ns)
     assert not ns.WhatsNew.Shown() and ns.WhatsNew.Due() is False
+
+
+def test_skipped_when_ctrl_s_is_already_quick_searchs():
+    # (Kooki3z's own: CTRL-S on Quick Search already: nothing to ask, no popup, no stamp)
+    pre = """
+      AGPS_KEYS = { ESCAPE = "TOGGLEGAMEMENU", ["CTRL-S"] = "AZEROTHGPS_SEARCH" }
+      GetBindingAction = function(k) return AGPS_KEYS[k] or "" end
+      GetBindingKey = function(a) for k, v in pairs(AGPS_KEYS) do if v == a then return k end end return nil end
+    """
+    saved = UPDATING.replace("chars = {} }", 'chars = {}, volunteerAsked = true, volunteerPicked = true }')
+    lua, ns = _start(saved=saved)
+    lua.execute(pre)
+    W = ns.WhatsNew
+    assert W.Skip() is True and W.Due() is False
+    _login(lua, ns)
+    assert not W.Shown() and ns.db.whatsNewSeen is None
+    # (Options > Help's What's New still opens it, the box shown ticked)
+    assert W.Open() is True
+    r = list(W.window.content.rows.values())[0]
+    assert r.ctrlS.GetChecked(r.ctrlS)
+    _close(W.window)
 
 
 def test_1_4_11_has_no_popup_line_or_picture_and_help_shows_the_lines_instead():
     from pathlib import Path
     lua, ns = _start(saved=UPDATING)
     W, O = ns.WhatsNew, ns.Options
-    assert W.LINE is None and W.IMAGE is None and len(W.SETTINGS) == 0
+    W.POPUP = False  # (a release without a popup, as 1.4.11 to 1.4.15)
+    assert W.IMAGE is None and len(W.SETTINGS) == 0
     media = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Media" / "WhatsNew"
     assert sorted(p.name for p in media.iterdir()) == ["centerMap.tga", "centerMapArt.tga"]  # (no farm1411, no panels1410)
     locales = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Locales"
@@ -124,11 +158,11 @@ def test_a_release_with_a_popup_shows_it_once_to_a_player_updating():
     _login(lua, ns)
     f = W.window
     assert W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.15" and S.Shown() is False
+    assert ns.db.whatsNewSeen == W.VERSION and S.Shown() is False
     assert str(f.close._text) == "Close" and f.content.reset is None  # (no settings: no Reset Defaults)
     assert str(f.content.line._text) == POPUP_LINE
     texts = [str(w._text) for w in lua.eval("AGPS_WIDGETS").values() if w._text]
-    assert "What's new in v1.4.15" in texts
+    assert "What's new in v%s" % W.VERSION in texts
     # (the picture: its own pixels of the canvas, never filtered above LINEAR)
     img = f.content.image
     assert str(img._tex).endswith("centerMap") and str(img._filter) == "LINEAR"
@@ -147,7 +181,7 @@ def test_a_first_install_gets_the_setup_without_a_what_s_new_page_never_both():
     assert S.Due() is True and W.Due() is False
     _login(lua, ns)
     assert S.Shown() and not W.Shown()
-    assert ns.db.whatsNewSeen == "1.4.15"  # (set as the setup opens)
+    assert ns.db.whatsNewSeen == W.VERSION  # (set as the setup opens)
     click = lua.globals().AGPS_CLICK
     f = S.window
     while S.Shown():
@@ -253,24 +287,24 @@ def test_the_buttons_are_the_newer_look():
     assert str(f.content.reset.agpsGoldState) == "normal"
 
 
-def test_options_help_s_what_s_new_and_the_popup_are_1_4_15_s():
-    # (1.4.15: Help's What's new list is 1.4.15's, as release.yml wants for the tag; no popup again. Help's lines are
-    # text only, the quick route first)
+def test_options_help_s_what_s_new_and_the_popup_are_1_4_16_s():
+    # (1.4.16: Help's What's new list is 1.4.16's, as release.yml wants for the tag; the popup is Quick Search's key.
+    # Help's lines are text only, the Quest Route menu first)
     lua, ns = _start(saved=UPDATING)
     O, W = ns.Options, ns.WhatsNew
-    assert str(W.VERSION) == "1.4.15"
-    # (a hotfix, 1.4.15.1, gives Help's list its own number for release.yml; its lines stay 1.4.15's)
-    assert str(O.WHATS_NEW_VERSION) in ("1.4.15", "1.4.15.1", "1.4.15.2", "1.4.15.3")
+    assert str(W.VERSION) == "1.4.16"
+    # (a hotfix, 1.4.16.1, gives Help's list its own number for release.yml; its lines stay 1.4.16's)
+    assert str(O.WHATS_NEW_VERSION) in ("1.4.16", "1.4.16.1", "1.4.16.2", "1.4.16.3")
     lines = [str(O.NewsText(x)) for x in O.WHATS_NEW.values()]
     news = " ".join(lines)
-    assert lines[0].startswith("- Routes show up sooner:")  # (the headline first)
-    for want in ("faster one", "Quest turn-ins (?)", "Blackrock Mountain", "Ironforge"):
+    assert lines[0].startswith("- Quest Route menu:")  # (the headline first)
+    for want in ("Turn-ins and Objectives", "Ctrl+S", "map layers", "extra map window", "enemy camps"):
         assert want in news, want
-    assert len(lines) == 3 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
-    # (1.4.14's lines gone from Help; the Shopping List is on its own branch, no version yet)
-    assert "Smoother play" not in news and "Ghostmaw" not in news
+    assert len(lines) == 4 and all(len(x) <= 130 for x in lines)  # (short: the CHANGELOG has the full list)
+    # (1.4.15's lines gone from Help; the Shopping List is on its own branch, no version yet)
+    assert "Routes show up sooner" not in news and "Blackrock Mountain" not in news
     assert "shopping" not in news.lower()
-    # (no buttons in 1.4.15's list)
+    # (no buttons in 1.4.16's list)
     assert all(type(e) is str for e in O.WHATS_NEW.values())
     # (Help's lines are its own: none of them in a popup)
     _with_popup(lua)
@@ -283,7 +317,7 @@ def test_options_help_and_the_command_open_it_again_and_it_works_in_world_map_mo
     lua, ns = _start(saved=UPDATING)
     _with_popup(lua)
     W, O = ns.WhatsNew, ns.Options
-    ns.db.whatsNewSeen = "1.4.15"
+    ns.db.whatsNewSeen = W.VERSION
     O.Show()
     O.ShowPage("Help")
     click = lua.globals().AGPS_CLICK
@@ -387,3 +421,62 @@ def test_the_1410_panels_fill_the_picture_with_a_dark_gap_between_them():
     assert area >= 0.9 * W * H  # (the panels fill the picture; only the gaps between)
     # (the No-Go crop's top edge stays under the route's coils at the top of his shot, item 266)
     assert w.PANELS_SHOTS["nogo"][1][1] >= 125
+
+
+@pytest.mark.parametrize("faction, spot", [("Horde", (1950.0, -4750.0, 1)), ("Alliance", (-8900.0, 560.0, 0))])
+def test_1_4_16_s_search_examples_are_each_found(faction, spot):
+    # (Kooki3z 2026-12-18: "add a bullet list of examples for search items to this", "a vendor, a enemy, an anvil,
+    # etc": one bullet a kind, the kind then an example in quotes; every example found, by either faction)
+    import re
+    lua, ns = _start(saved=UPDATING)
+    ns.Nav.FUN = False
+    ns.CharDB().faction = faction
+    lua.execute("AGPS_POS = { %s, %s, %s }" % spot)
+    W = ns.WhatsNew
+    lines = [str(x) for x in W.ExampleLines().values()]
+    assert lines == ['- An NPC by name: "Gazlowe"', '- A vendor, by what they sell: "Refreshing Spring Water"',
+                     '- An enemy: "Defias Bandit"', '- An object: "Anvil"', '- A service: "Flight master"',
+                     '- A place: "Booty Bay"']
+
+    def found(text, ok):
+        res = ns.GPS.SearchPlaces(text, 12)
+        hits = [res[i] for i in range(1, len(res) + 1)]
+        assert any(ok(e) for e in hits), (text, [(str(e.name), str(e.sub)) for e in hits])
+
+    want = [
+        lambda e: str(e.name) == "Gazlowe",
+        lambda e: str(e.sub).startswith("Sells Refreshing Spring Water"),
+        lambda e: e.mob and str(e.name) == "Defias Bandit",
+        lambda e: str(e.name) == "Anvil",
+        lambda e: "Flight master" in str(e.sub) or "Master" in str(e.sub),
+        lambda e: str(e.name).startswith("Booty Bay"),
+    ]
+    for line, ok in zip(lines, want):
+        found(re.search(r'"(.*)"', line).group(1), ok)
+
+
+def test_1_4_16_s_page_shows_the_examples_over_options_and_fits_them():
+    # (Kooki3z's screenshot: Options showed through the text, the same strata with Options' frames up to level 500; the
+    # page over it now, and tall enough for the line, the examples and the key row with Close at the bottom right)
+    lua, ns = _start(saved=UPDATING)
+    W, O = ns.WhatsNew, ns.Options
+    O.Show()
+    O.ShowPage("Help")
+    lua.globals().AGPS_CLICK(O.whatsNewButton)
+    f = W.window
+    assert W.Shown()
+    rank = {"BACKGROUND": 1, "LOW": 2, "MEDIUM": 3, "HIGH": 4, "DIALOG": 5, "FULLSCREEN": 6, "FULLSCREEN_DIALOG": 7}
+    of = lua.eval("AzerothGPSOptions")
+    assert rank[str(f.GetFrameStrata(f))] > rank[str(of.GetFrameStrata(of))]
+    assert f.bg is not None and f.bg._shown is not False  # (its own solid fill)
+    c = f.content
+    text = str(c.examples._text)
+    assert text.count("\n") == len(W.EXAMPLES) - 1 and str(c.tryHead._text) == "Try typing:"
+    # (the row under the examples, the window holding all of it and Close under it)
+    r = list(c.rows.values())[0]
+    ry = r._pts["TOPLEFT"][5]
+    assert -ry >= 8 + 18 + len(W.EXAMPLES) * W.EXAMPLE_LINE_H
+    assert c.height >= -ry + r.GetHeight(r)
+    assert f._h >= -f.top + 8 + c.height + 16 + 22 + 14 - 0.5
+    assert str(f.close._pt[1]) == "BOTTOMRIGHT"
+    _close(f)

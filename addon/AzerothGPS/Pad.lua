@@ -805,7 +805,8 @@ function Pad.HintTargets()
   -- goes back to)
   if g and g.QuestWaysOpen and g.QuestWaysOpen() then
     add(g.QuestWaysSel(), "select")
-    add(g.questWays.owner, "back")
+    -- (on a menu's toggle, Turn-ins' or Objectives': Back's over its menu's icon, 1.4.16)
+    add(g.QuestWaySubSel and g.QuestWaySubSel() and g.QuestWayMenuIcon() or g.questWays.owner, "back")
     return out
   end
   -- (a map menu button's settings flyout out, MenuFlyouts.lua: A's over the line picked, Back's over its button)
@@ -2238,7 +2239,7 @@ function Pad.MenuButtons()
   end
   -- (the Quest Route button's toggle icons out, QuestWays.lua: theirs, as Quick Find's)
   if g.QuestWaysOpen and g.QuestWaysOpen() then
-    for _, b in ipairs(g.QuestWaysButtons()) do add(b) end
+    for _, b in ipairs(g.QuestWaysAllButtons and g.QuestWaysAllButtons() or g.QuestWaysButtons()) do add(b) end
     if #out > 0 then return out end
   end
   -- (a flyout in Quick Find's open, Ammo's arrows and bullets: its buttons)

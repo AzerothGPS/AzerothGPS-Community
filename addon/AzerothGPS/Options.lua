@@ -467,6 +467,8 @@ O.NEW_TAGS = {
   -- 1.4.15
   layerQuestTurnins = "1.4.15", -- (Map icons: Quest turn-ins (?), under Quests; Kooki3z)
   roughFirst = "1.4.15", -- (Performance, Working out routes: Show a quick route first; WorldGrid's WG.RoughFirst)
+  -- 1.4.16
+  questAddNew = "1.4.16", questAddTurnins = "1.4.16", -- (Routing, Quest Route: Add new quests / Add turn-ins to the current quest route; Kooki3z)
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
@@ -666,12 +668,13 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.15.1"
+O.WHATS_NEW_VERSION = "1.4.16"
 O.WHATS_NEW = {
-  -- (1.4.15: the quick route first; no What's New popup again; text only)
-  L["- Routes show up sooner: a quick route comes first, and the map says when it's looking for a faster one."],
-  L["- Map Layers: Quest turn-ins (?) shows or hides the turn-in marks, now sharp at every icon size."],
-  L["- Routes keep your floor in Blackrock Mountain and take the winding path back up in Ironforge, not through the rock."],
+  -- (1.4.16: the Quest Route menu first; text only, the popup has Quick Search's key)
+  L["- Quest Route menu: Turn-ins and Objectives menus, and new quests and turn-ins slot into the route you're on."],
+  L["- Quick Search can use Ctrl+S or a key of your choice, and the map menu tells you which key opens it."],
+  L["- Each map window keeps its own map layers, and other addons' icons show on the extra map window too."],
+  L["- Walking routes keep out of the aggro range of enemy camps near your level."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
@@ -3917,6 +3920,21 @@ local function BuildWindow()
   Key("questAutoReroute")
   check(L["Quest route: reroute by itself"], L["When you pick up or finish a quest on a quest route, the route is made again with it by itself, as clicking the pulsing Sprint icon in the directions does. Off: the icon pulses until you click it. (Either way, quests you left out stay out until you put them back.)"],
     function() return GPS().questAutoReroute end, function(v) GPS().questAutoReroute = v end)
+  -- (1.4.16, Kooki3z 2026-12-17: "add toggles to include new quests and/or turn ins in the current quest route"; the
+  -- Quest Route button's Objectives and Turn-ins menus are a second control, QuestWays.lua. Inside a Quest Route only:
+  -- Nav.OnQuestPickedUp, Nav.CheckQuestsDone)
+  Key("questAddNew")
+  check(L["Add new quests to the current quest route"], L["While you're on a Quest Route, a quest you pick up has its objectives put into the route where they fit best, the rest of the route kept as it is (with \"Quest route: reroute by itself\" on, the whole route is made again instead). Off: the Sprint icon in the directions pulses until you click it. It never starts a Quest Route."],
+    function() return GPS().questAddNew ~= false end, function(v)
+      GPS().questAddNew = v
+      QuestToggle("addNew", v)
+    end)
+  Key("questAddTurnins")
+  check(L["Add turn-ins to the current quest route"], L["While you're on a Quest Route, a quest whose objectives you finish has its turn-in put into the route where it fits best, the rest of the route kept as it is (with \"Quest route: reroute by itself\" on, the whole route is made again instead). Off: the Sprint icon in the directions pulses until you click it. It never starts a Quest Route."],
+    function() return GPS().questAddTurnins ~= false end, function(v)
+      GPS().questAddTurnins = v
+      QuestToggle("addTurnins", v)
+    end)
   Key("questPickRoute")
   check(L["Quest route: the quest you pick"], L["Pick a quest in your quest log or in the objective tracker (click it to focus it) and the route goes to that quest's objectives and turn-in. Off: only the Quest Route button makes a quest route."],
     function() return GPS().questPickRoute end, function(v) GPS().questPickRoute = v end)
@@ -3935,7 +3953,7 @@ local function BuildWindow()
     place(list, 42, 4)
     local back = Button(page, L["Put Back All"], 140, function()
       ns.Nav.PutBackAllQuests()
-      if ns.Nav.OnQuestRoute() then ns.Nav.MarkQuestRouteStale() end -- (the Sprint icon pulses, or remade by itself)
+      if ns.Nav.OnWholeQuestRoute() then ns.Nav.MarkQuestRouteStale() end -- (the Sprint icon pulses, or remade by itself)
     end)
     back:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -4179,8 +4197,14 @@ local function BuildWindow()
   place(KeyBind(page, L["Show/hide key"]))
   -- (asked 2026-11-14: Quick Search, the map open and its search box ready: Core.lua's AzerothGPS_QuickSearch)
   O.QUICK_SEARCH_BINDING = "AZEROTHGPS_SEARCH"
-  place(KeyBind(page, L["Quick search key"], O.QUICK_SEARCH_BINDING,
-    L["Click, then press a key (Shift, Ctrl or Alt with it if you like). It opens the map with its search box ready, so you can type a place at once. Escape cancels, right-click clears it. Also in the game's Key Bindings, under AddOns."]))
+  -- (1.4.16: the Ctrl+S box, Set Key and Clear, a key another action has asked about first: QuickSearchKey.lua's row,
+  -- the same as What's New's)
+  local qk = ns.QuickSearchKey and ns.QuickSearchKey.Row(page)
+  if qk then
+    AddText(group, qk.ctrlS.label:GetText())
+    place(qk, ns.QuickSearchKey.H)
+    O.quickSearchRow = qk
+  end
   -- (issue #20: an accidental press mid-fight can't pop the map up)
   -- (1.4.2, Kooki3z 2026-11-27: StreetView's buttons and other companions' in the map menu, GPSFrame's G.SyncCompanions)
   Key("companionsInMenu")

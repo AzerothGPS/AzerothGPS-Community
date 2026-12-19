@@ -2,7 +2,9 @@
 blurry right now"). The game's own (Interface\\GossipFrame\\ActiveQuestIcon) is 16 px art: the map draws it 16 px times
 Icon size (20 at Medium, 24 at Large, 32 at Extra large), so the client blew it up by its LINEAR filter (nothing above
 LINEAR may be asked: it crashes WoW Forever), and it blurred. Drawn here from numbers alone, nothing of the game's: a
-gold "?" (lighter at the top) in a dark outline, as the game's quest marks look.
+gold "?" (lighter at the top) in a dark outline, as the game's quest marks look. 1.4.16 (Kooki3z: "make our quest turn
+in icon closer to this", the game's and Questie's "?"): a bold round hook, a short leaning stem and a round dot, bright
+yellow deepening to orange gold, a thin near-black outline; hinted to whole pixels, the smallest sizes drawn by hand.
 
 Media/QuestMarks/TurnIn_<px>.tga at each of ICON_PX pixels, drawn at that size (8 times over, averaged down: its edges
 smooth, never resampled in the game), in the top-left corner of the smallest square power-of-two canvas that holds it
@@ -21,48 +23,214 @@ MARKS_DIR = Path(__file__).resolve().parents[2] / "addon" / "AzerothGPS" / "Medi
 ICON_PX = RING_SIZES  # (the map icons' sizes: 16 times each Icon size among them)
 SUPER = 8  # (drawn this many times over each way, then averaged down)
 
-TOP = (255, 236, 120)  # (the "?": its gold, lighter at the top)
-BOTTOM = (240, 170, 0)
-OUTLINE = (40, 22, 0)
+# The "?"'s colors, as the game's quest marks (its own ActiveQuestIcon and Questie's): a bright yellow lighter at the
+# top, deepening to an orange gold down the stem; the dot bright again; a thin near-black outline.
+GOLD = ((0.0, (255, 240, 64)), (0.30, (254, 200, 20)), (0.70, (249, 160, 26)))  # (down the hook and stem: v, color)
+DOT_IN, DOT_OUT = (255, 240, 60), (250, 200, 24)  # (the dot: its middle, its rim)
+OUTLINE = (35, 30, 30)
+BEVEL = 0.86  # (the fill's edge this much of its color, full a pixel or so in: a soft bevel)
+
+# The glyph in units of its fill height (outline not counted), y down, x from the bowl's left side: a wide round hook
+# whose top is its thickest, a left end rounded a little below the bowl's middle, the stroke swinging down and left
+# from the right side into a short stem leaning a little, and a round dot under it, left of the bowl's middle.
+BOWL_CX, BOWL_RX = 0.305, 0.205  # (the hook's centerline: its middle across and half width)
+RY, START, END = 0.19, 198, -38  # (its half height; its left end and right end, in degrees round from the right)
+HALF_TOP, HALF_END, HALF_RIGHT = 0.112, 0.09, 0.108  # (the stroke's half width at its top, left end, right side)
+STEM_X, STEM_W = 0.275, 0.205 # (the stem's middle across and width)
+BEND_Y = 0.21  # (below the hook's middle, where the stem begins)
+LEAN = 0.04  # (the stem's top this much right of its foot: the lean)
+DOT_D = 0.235  # (the dot's width; its foot is the fill's foot)
+GAP = 0.06  # (between the stem's foot and the dot: at least a pixel, the outlines meet over it)
 
 
-def _centerline() -> list[tuple[float, float]]:
-    """The "?"'s stroke (without its dot) as points in a 1 x 1 box, y down: the hook's arc from its left end over the
-    top round to the right, then down to the stem's foot."""
-    cx, cy, r = 0.5, 0.33, 0.19
+# The smallest sizes drawn by hand, pixel by pixel (# the gold, + gold half in the outline's color: a rounded corner;
+# the outline goes round both, the dot's rows after the blank one): too few pixels for the curves above to land well.
+# The same hook, counter, stem and dot.
+HAND = {
+    10: (
+        "..........",
+        "...+##+...",
+        "..##..##..",
+        "..+...##..",
+        ".....##...",
+        "....##....",
+        "..........",
+        "....##....",
+        "....##....",
+        "..........",
+    ),
+    12: (
+        "............",
+        "....+##+....",
+        "...######...",
+        "...##..##...",
+        "...+..###...",
+        ".....##+....",
+        ".....##.....",
+        ".....##.....",
+        "............",
+        ".....##.....",
+        ".....##.....",
+        "............",
+    ),
+    14: (
+        "..............",
+        "....+####+....",
+        "...########...",
+        "...###..###...",
+        "...##...###...",
+        "...+...###+...",
+        "......###.....",
+        ".....+###.....",
+        ".....###......",
+        "..............",
+        ".....+#+......",
+        ".....###......",
+        ".....+#+......",
+        "..............",
+    ),
+}
+
+
+def _bezier(p0, p1, p2, p3, k: int) -> list[tuple[float, float]]:
+    """k points along the cubic Bezier p0..p3."""
+    t = np.linspace(0, 1, k)[:, None]
+    p = (1 - t) ** 3 * np.array(p0) + 3 * (1 - t) ** 2 * t * np.array(p1) + 3 * (1 - t) * t * t * np.array(p2) \
+        + t ** 3 * np.array(p3)
+    return [tuple(q) for q in p]
+
+
+def _layout(n: int) -> dict:
+    """The glyph's numbers in pixels at n px, hinted: the outline a whole number of pixels, the fill's top and foot, the
+    stem's sides and the dot's sides on pixel edges (the parts small sizes are read by)."""
+    margin = int(0.04 * n)  # (none up to 24 px: every pixel for the glyph)
+    o = max(1, round((n - 2 * margin) / 20))  # (the outline: 1 px up to the medium sizes, as the game's)
+    top = margin + o
+    f = n - 2 * (margin + o)  # (the fill's height)
+    stem_w = max(2, round(STEM_W * f))
+    dot_d = max(3, round(DOT_D * f))
+    gap = max(1, round(GAP * f))
+    width = 2 * (BOWL_CX + 0.0) * f  # (the hook's outer width: its left side to its right)
+    x0 = (n - width) / 2
+    stem_left = x0 + STEM_X * f - stem_w / 2
+    x0 += round(stem_left) - stem_left
+    foot = top + f
+    stem_x = x0 + STEM_X * f
+    dot_x = stem_x + (dot_d - stem_w) % 2 / 2  # (both on pixel edges: the dot half a pixel right if need be)
+    return dict(o=o, top=top, f=f, x0=x0, stem_w=stem_w, dot_d=dot_d, foot=foot, stem_x=stem_x, dot_x=dot_x,
+                stem_foot=foot - dot_d - gap)
+
+
+def _stroke(n: int, L: dict) -> list[tuple[float, float, float]]:
+    """The hook and stem's centerline in pixels, each point with the stroke's half width there."""
+    f, x0, top = L["f"], L["x0"], L["top"]
+    cx = x0 + BOWL_CX * f
+    rx = BOWL_RX * f
+    cy = top + HALF_TOP * f + RY * f  # (its top's outer edge on the fill's top)
+    ry = cy - top - HALF_TOP * f
     pts = []
-    for i in range(25):  # (from 200 degrees, left and a little down, clockwise over the top to 35 degrees below right)
-        a = np.radians(200 - i * (235 / 24))
-        pts.append((cx + r * np.cos(a), cy - r * np.sin(a)))
-    pts.append((0.5, 0.56))  # (the hook's tail in to the middle)
-    pts.append((0.5, 0.66))  # (the stem's foot)
+    for a in np.linspace(START, END, 46):  # (from the left end, a little below the middle, over the top to right-below)
+        r = np.radians(a)
+        if a >= 90:
+            h = HALF_END + (HALF_TOP - HALF_END) * (1 - (a - 90) / (START - 90)) ** 0.7
+        else:
+            h = HALF_TOP + (HALF_RIGHT - HALF_TOP) * (90 - a) / (90 - END)
+        pts.append((cx + rx * np.cos(r), cy - ry * np.sin(r), h * f))
+    sx, half = L["stem_x"], L["stem_w"] / 2
+    end = L["stem_foot"] - half  # (the stem's round foot ends at stem_foot)
+    p0 = pts[-1][:2]
+    mid = (sx + LEAN * f, cy + BEND_Y * f)  # (where the swing down from the right side meets the stem)
+    r = np.radians(END)
+    tx, ty = rx * np.sin(r), ry * np.cos(r)  # (the hook's heading at its end: down and left)
+    k = 0.06 * f / np.hypot(tx, ty)
+    down = (sx - mid[0], end - mid[1])  # (the stem's own heading, to its foot)
+    j = 0.06 * f / np.hypot(*down)
+    bend = _bezier(p0, (p0[0] + tx * k, p0[1] + ty * k), (mid[0] - down[0] * j, mid[1] - down[1] * j), mid, 14)
+    for i, (x, y) in enumerate(bend[1:], 1):
+        t = i / (len(bend) - 1)
+        pts.append((x, y, (HALF_RIGHT * f) * (1 - t) + half * t))
+    if end > mid[1]:  # (the stem's foot on whole pixels, where it meets the dot)
+        pts.append((sx, end, half))
     return pts
 
 
-def _distance(x: np.ndarray, y: np.ndarray, pts) -> np.ndarray:
-    """Each grid point's distance to the polyline `pts`."""
-    d = np.full(x.shape, np.inf)
-    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+def _sdf_stroke(x: np.ndarray, y: np.ndarray, pts) -> np.ndarray:
+    """Each grid point's distance outside the stroke (negative inside): a round-ended pen of changing width."""
+    d = np.full(np.broadcast(x, y).shape, np.inf)
+    for (ax, ay, ar), (bx, by, br) in zip(pts, pts[1:]):
         vx, vy = bx - ax, by - ay
-        t = np.clip(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1)
-        d = np.minimum(d, np.hypot(x - (ax + t * vx), y - (ay + t * vy)))
+        t = np.clip(((x - ax) * vx + (y - ay) * vy) / max(vx * vx + vy * vy, 1e-12), 0, 1)
+        d = np.minimum(d, np.hypot(x - (ax + t * vx), y - (ay + t * vy)) - (ar + t * (br - ar)))
     return d
+
+
+def _mix(c0, c1, k):
+    return np.array(c0, float) * (1 - k) + np.array(c1, float) * k
+
+
+def _gold(v: np.ndarray) -> np.ndarray:
+    """The gold at each v down the fill (0 its top, 1 its foot): RGB, one more axis."""
+    v = np.asarray(v, float)[..., None]
+    (v0, c0), (v1, c1), (v2, c2) = GOLD
+    return np.where(v <= v1, _mix(c0, c1, np.clip((v - v0) / (v1 - v0), 0, 1)),
+                    _mix(c1, c2, np.clip((v - v1) / (v2 - v1), 0, 1)))
+
+
+def _hand(n: int) -> np.ndarray:
+    """The "?" of HAND[n], n x n RGBA: its gold (the dot's below its blank row), each pixel at the gold's edge a little
+    deeper; the outline every pixel beside it, half seen where it only touches a corner (the round look)."""
+    rows = HAND[n]
+    fill = np.array([[c in "#+" for c in r] for r in rows])
+    soft = np.array([[c == "+" for c in r] for r in rows])
+    ys = np.nonzero(fill.any(axis=1))[0]
+    top, foot = ys[0], ys[-1]
+    blank = [y for y in range(top, foot) if not fill[y].any()]
+    dot_top = blank[-1] + 1
+    pad = np.pad(fill, 1)
+    side = pad[:-2, 1:-1] | pad[2:, 1:-1] | pad[1:-1, :-2] | pad[1:-1, 2:]
+    corner = pad[:-2, :-2] | pad[:-2, 2:] | pad[2:, :-2] | pad[2:, 2:]
+    edge = fill & ~(pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:])
+    out = np.zeros((n, n, 4), np.uint8)
+    for y in range(n):
+        v = (y + 0.5 - top) / (foot + 1 - top)
+        for x in range(n):
+            if fill[y, x]:
+                if y >= dot_top:
+                    c = _mix(DOT_IN, DOT_OUT, 0.5 if edge[y, x] else 0.0)
+                else:
+                    c = _gold(np.array(v))
+                    if edge[y, x]:
+                        c = c * (BEVEL + 1) / 2
+                if soft[y, x]:
+                    c = _mix(c, OUTLINE, 0.5)
+                out[y, x] = (*np.clip(c + 0.5, 0, 255).astype(np.uint8), 255)
+            elif side[y, x] or corner[y, x]:
+                out[y, x] = (*OUTLINE, 255 if side[y, x] else 120)
+    return out
 
 
 def turnin(n: int) -> np.ndarray:
     """The "?", n x n RGBA."""
+    if n in HAND:
+        return _hand(n)
+    L = _layout(n)
     m = n * SUPER
-    g = (np.arange(m) + 0.5) / m
+    g = (np.arange(m) + 0.5) / SUPER  # (in pixels)
     x, y = g[None, :], g[:, None]
-    stroke = _distance(x, y, _centerline())
-    dot = np.hypot(x - 0.5, y - 0.83)
-    half = 0.075  # (the stroke's half width)
-    dot_r = 0.085
-    edge = max(0.06, 1.2 / n)  # (the outline: at least a pixel and a bit, wherever it's drawn)
-    fill = (stroke <= half) | (dot <= dot_r)
-    line = (stroke <= half + edge) | (dot <= dot_r + edge)
-    k = np.clip((y - 0.1) / 0.8, 0, 1)[..., None]
-    gold = np.array(TOP, float) * (1 - k) + np.array(BOTTOM, float) * k
+    stroke = _sdf_stroke(x, y, _stroke(n, L))
+    r = L["dot_d"] / 2
+    dcx, dcy = L["dot_x"], L["foot"] - r
+    dot = np.hypot(x - dcx, (y - dcy)) - r
+    sdf = np.minimum(stroke, dot)
+    o = L["o"]
+    fill, line = sdf <= 0, sdf <= o
+    # the gold down the stroke, the dot lighter in its middle; each a little deeper at its edge (the bevel)
+    v = np.clip((y - L["top"]) / L["f"], 0, 1)
+    gold = _gold(v)
+    dk = np.clip(np.hypot(x - dcx, (y - dcy) * 1.1) / r, 0, 1) ** 2
+    gold = np.where((dot < stroke)[..., None], _mix(DOT_IN, DOT_OUT, dk[..., None]), gold)
+    depth = np.clip(-sdf / max(1.0, 0.06 * L["f"]), 0, 1)
+    gold = gold * (BEVEL + (1 - BEVEL) * depth)[..., None]
     rgb = np.zeros((m, m, 3))
     rgb[...] = OUTLINE
     rgb = np.where(fill[..., None], gold, rgb)

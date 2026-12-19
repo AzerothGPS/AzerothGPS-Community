@@ -8,6 +8,9 @@ opening the submenu in 1.3.14".
 - X pops the icons out (as its right-click); the map menu's focus ring moves over them as over Quick Find's (up and
   right the next, down and left the one before, round at the ends), starting on the first; A turns the one in focus on
   or off (saved, as a click does) and they stay out; B (or X again) puts them in, the focus back on the button.
+- 1.4.16: A on Turn-ins or Objectives (the menus Turn-ins only and Objectives only moved into, with the two new toggles)
+  pops its toggles out, the focus on the first; the D-pad moves over them, A toggles, B puts them in with the focus back
+  on the menu's icon, and B again puts everything in (test_quest_route_add_1416.py has the menus' own tests).
 
 The quest log is test_quest_route_choices.py's stub; the pad test_controller.py's.
 """
@@ -150,7 +153,7 @@ def test_x_pops_out_the_icons_and_the_d_pad_moves_over_them_from_the_first(padme
     _press(lua, "PADDUP")
     _press(lua, "PADDRIGHT")
     _press(lua, "PADDUP")
-    assert _sel(ns) == "objectives" and same(P.focus, icons[3])
+    assert _sel(ns) == "objectivesMenu" and same(P.focus, icons[3])  # (Objectives only's menu, 1.4.16)
     _press(lua, "PADDDOWN")
     _press(lua, "PADDLEFT")
     _press(lua, "PADDDOWN")
@@ -179,12 +182,16 @@ def test_a_toggles_the_icon_in_focus_and_they_stay_out(padmenu):
     # another of its group: the first one off, shown at once
     _press(lua, "PADDDOWN")
     _press(lua, "PADDDOWN")
-    assert _sel(ns) == "turnins"
+    assert _sel(ns) == "turninsMenu"
+    _press(lua, "PAD1")  # (its menu's toggles out, the focus on the first: Turn-ins only)
+    assert _sel(ns) == "turnins" and st.questTurninsOnly is False
     _press(lua, "PAD1")
     assert st.questTurninsOnly is True and st.questTrackedOnly is False
     assert not tracked.ring._shown and tracked.iconTex._desat
     assert len(N.stops) == 0  # (no quest route: only saved)
     # on a quest route: A remakes it at once, the icons still out
+    _press(lua, "PAD2")  # (B: the menu's toggles in, the focus back on its icon; again: all in)
+    assert G.QuestWaysOpen() and _sel(ns) == "turninsMenu"
     _press(lua, "PAD2")
     assert not G.QuestWaysOpen() and same(P.focus, qr)
     G.QuestRoute()
@@ -193,9 +200,11 @@ def test_a_toggles_the_icon_in_focus_and_they_stay_out(padmenu):
     _press(lua, "PAD3")
     for _ in range(2):
         _press(lua, "PADDUP")
+    _press(lua, "PAD1")  # (Turn-ins: its toggles out)
     _press(lua, "PAD1")  # (Turn-ins only off: every quest again)
     assert G.QuestWaysOpen() and st.questTurninsOnly is False and len(_names(ns)) == 4
-    # B: in, the focus back on the button
+    # B: the menu's toggles in; B again: in, the focus back on the button
+    _press(lua, "PAD2")
     _press(lua, "PAD2")
     assert not G.QuestWaysOpen() and same(P.focus, qr)
 

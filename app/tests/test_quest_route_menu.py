@@ -21,6 +21,11 @@ button, expand into more icons with on/off toggles".
   untouched (as Quick Find) puts them away.
 - They come out wherever the button is: the column going up, the row going right, the world map, the map grown out of
   the minimap square.
+- 1.4.16 (Kooki3z 2026-12-17: "in the quest route menu, extend the options to a sub menu to turn in and objectives, add
+  current options to it and add toggles to include new quests and/or turn ins in the current quest route"): Turn-ins
+  only and Objectives only moved into two menus of their own, Turn-ins and Objectives, in their old places in the row;
+  clicked, a menu's toggles come out of it the other way (as a Map Layers group's layers), with the two new ones: Add
+  turn-ins to the current quest route, Add new quests to the current quest route (test_quest_route_add_1416.py).
 
 The quest log is test_quest_route_choices.py's stub: its quests around Brill on Tirisfal Glades' map.
 """
@@ -31,7 +36,12 @@ from test_map_redraw import MM_SETUP, MM_TEARDOWN, _expand_setup, _tick
 from test_quest_route_choices import BRILL, _names, _order, game, quests  # noqa: F401
 
 WAYS = ["fastest", "low", "turnins", "objectives", "tracked", "zone"]
-ICON_WAYS = WAYS  # (the flyout's toggles; About to turn gray first removed, item 197)
+# (the row's icons, 1.4.16: Turn-ins only and Objectives only in their menus, Turn-ins and Objectives, in their places;
+# About to turn gray first removed, item 197)
+ICON_WAYS = ["fastest", "low", "turninsMenu", "objectivesMenu", "tracked", "zone"]
+# (each menu's toggles, in their order out of it; the two new ones last)
+MENUS = {"turninsMenu": ["turnins", "addTurnins"], "objectivesMenu": ["objectives", "addNew"]}
+MENU_OF = {w: m for m, ws in MENUS.items() for w in ws}
 ALL4 = ["Boars", "Spiders", "Turn in: Letter", "Wolves"]
 ICONS = {
     "fastest": "Interface\\Icons\\INV_Boots_02",
@@ -41,6 +51,10 @@ ICONS = {
     "tracked": "Interface\\Icons\\INV_Misc_Eye_01",
     "zone": "Interface\\Icons\\INV_Misc_Map_01",
     "options": "Interface\\Icons\\INV_Misc_Gear_01",
+    "turninsMenu": "Interface\\Icons\\INV_Misc_Coin_02",
+    "objectivesMenu": "Interface\\Icons\\INV_Sword_04",
+    "addTurnins": "Interface\\Icons\\INV_Letter_15",
+    "addNew": "Interface\\Icons\\INV_Misc_Note_02",
 }
 TIPS = {
     "fastest": "Visits your quests in the quickest order.",
@@ -50,6 +64,10 @@ TIPS = {
     "tracked": "Only goes to the quests you're tracking.",
     "zone": "Only goes to quests in the zone you're in.",
     "options": "Opens the Quest Route settings.",
+    "turninsMenu": "Click for the Quest Route's turn-in options.",
+    "objectivesMenu": "Click for the Quest Route's objective options.",
+    "addTurnins": "Finished quests' turn-ins go into the Quest Route you're on.",
+    "addNew": "Quests you pick up go into the Quest Route you're on.",
 }
 
 
@@ -67,13 +85,29 @@ def _left_click(ns):
     b._scripts.OnClick(b, "LeftButton")
 
 
-def _icons(ns):
-    """The icons out, in their order from the button."""
+def _row(ns):
+    """The row's icons out, in their order from the button."""
     b = ns.GPS.QuestWaysButtons()
     return [b[i] for i in range(1, len(b) + 1)]
 
 
+def _sub(ns):
+    """The open menu's toggles out, in their order from its icon."""
+    b = ns.GPS.QuestWaySubButtons()
+    return [b[i] for i in range(1, len(b) + 1)]
+
+
+def _icons(ns):
+    """Every icon out: the row's, then the open menu's."""
+    return _row(ns) + _sub(ns)
+
+
 def _icon(ns, way):
+    """Icon `way`; one in a menu: its menu opened first (a click on the menu's icon), as the player gets to it."""
+    menu = MENU_OF.get(way)
+    if menu and str(ns.GPS.questWays.sub) != menu:
+        (m,) = [b for b in _row(ns) if b.id == menu]
+        m._scripts.OnClick(m, "LeftButton")
     (b,) = [b for b in _icons(ns) if b.id == way]
     return b
 
@@ -93,18 +127,33 @@ def _lit(b):
     return None
 
 
-def _checked(ns):
-    """The ids whose icon shows on, as drawn (each toggle's icon on or off, never in between)."""
-    out = []
-    for b in _icons(ns):
-        if b.id == "options":
-            assert not b.ring._shown and not b.iconTex._desat
-            continue
-        look = _lit(b)
-        assert look is not None, b.id
-        if look:
-            out.append(str(b.id))
-    return out
+def _checked(ns, ways=WAYS):
+    """The ids of `ways` whose icon shows on, as drawn (each toggle's icon on or off, never in between), in WAYS' order:
+    the row's, and each menu's (opened to look, then as it was)."""
+    G = ns.GPS
+    was = G.questWays.sub
+    seen = {}
+
+    def look(icons):
+        for b in icons:
+            if b.id == "options" or b.menu:
+                # (neither on nor off: full color; a menu's gold ring lit only while its toggles are out)
+                assert not b.iconTex._desat and b.iconTex._alpha == 1
+                assert bool(b.ring._shown) == (b.menu is not None and str(G.questWays.sub) == str(b.id)), b.id
+                continue
+            lit = _lit(b)
+            assert lit is not None, b.id
+            seen[str(b.id)] = lit
+
+    look(_row(ns))
+    for menu in MENUS:
+        G.OpenQuestWaySub(menu)
+        look(_sub(ns))
+    if was:
+        G.OpenQuestWaySub(was)
+    else:
+        G.CloseQuestWaySub()
+    return [w for w in WAYS + ["addTurnins", "addNew"] if w in ways and seen.get(w)]
 
 
 def _on(ns):
@@ -144,15 +193,27 @@ def test_right_click_pops_out_the_toggle_icons_and_left_click_is_the_route_by_th
     _right_click(ns)
     assert G.QuestWaysOpen() and len(N.stops) == 0  # (the icons only: no route yet)
     icons = _icons(ns)
-    assert [str(i.id) for i in icons] == ICON_WAYS + ["options"]
+    assert [str(i.id) for i in icons] == ICON_WAYS + ["options"]  # (no menu's toggles out yet)
     for i in icons:
         # Quick Find's round buttons: the round frame and a round icon, on the button's own parent, its picture each
         assert i.agpsArt is not None and i.agpsArt.units == 26 and i.agpsArt.mask is not None
         assert same(i.GetParent(i), b.GetParent(b))
         assert str(i.iconTex.agpsSrc) == ICONS[str(i.id)], i.id  # (drawn at its size where shipped so)
     texts = {str(i.id): str(i.text) for i in icons}
-    assert texts["fastest"] == "Fastest order" and texts["turnins"] == "Turn-ins only"
-    assert texts["options"] == "Quest Route options..."
+    assert texts["fastest"] == "Fastest order" and texts["turninsMenu"] == "Turn-ins"
+    assert texts["objectivesMenu"] == "Objectives" and texts["options"] == "Quest Route options..."
+    # each menu's toggles: out of its icon, the same round buttons, Turn-ins only and Objectives only among them
+    for menu, ways in MENUS.items():
+        _icon(ns, ways[0])
+        sub = _sub(ns)
+        assert [str(i.id) for i in sub] == ways
+        for i in sub:
+            assert i.agpsArt is not None and i.agpsArt.units == 26 and same(i.GetParent(i), b.GetParent(b))
+            assert str(i.iconTex.agpsSrc) == ICONS[str(i.id)], i.id
+        assert [str(i.text) for i in sub] == (["Turn-ins only", "Add turn-ins to the current quest route"]
+                                              if menu == "turninsMenu" else
+                                              ["Objectives only", "Add new quests to the current quest route"])
+    G.CloseQuestWaySub()
     # the saved options as lit icons: by default only Fastest order; Quest Route options is neither
     assert _checked(ns) == ["fastest"]
     # right-click again: in; a click anywhere else puts them in too
@@ -213,8 +274,8 @@ def test_the_tooltips_name_say_what_and_on_or_off(menu):
         assert ("line", "Right-click: choose how it routes") in lines
         _right_click(ns)
         for way, name, on in (("fastest", "Fastest order", True), ("turnins", "Turn-ins only", False)):
+            i = _icon(ns, way)  # (a menu's toggle: its menu opened first, which shows the last tooltip again)
             lines.clear()
-            i = _icon(ns, way)
             i._scripts.OnEnter(i)
             assert lines[0] == ("title", name) and len(lines) == 3, lines
             assert lines[2] == ("line", "On" if on else "Off")
@@ -226,12 +287,11 @@ def test_the_tooltips_name_say_what_and_on_or_off(menu):
         assert lines[1] == ("line", TIPS["fastest"])
         # each icon its own short line (Kooki3z: the Options page's longer text "made no sense" here)
         for way, tip in TIPS.items():
+            i = _icon(ns, way)  # (a menu's toggle: its menu opened first, which shows the last tooltip again)
             lines.clear()
-            i = _icon(ns, way)
             i._scripts.OnEnter(i)
             assert lines[1] == ("line", tip), way
         # clicked: its tooltip says so at once
-        lines.clear()
         t = _icon(ns, "turnins")
         t._scripts.OnEnter(t)
         lines.clear()
@@ -243,6 +303,18 @@ def test_the_tooltips_name_say_what_and_on_or_off(menu):
         o._scripts.OnEnter(o)
         assert lines[0] == ("title", "Quest Route options...") and ("line", "On") not in lines
         assert ("line", "Off") not in lines and lines[1] == ("line", "Opens the Quest Route settings.")
+        # a menu (1.4.16): its name, what it's for, then its toggles by name, each green when on, gray when off
+        colors = []
+        lua.globals().GameTooltip.AddLine = lambda self, text, r=None, *a: (lines.append(("line", str(text))),
+                                                                              colors.append(r))
+        for menu, ways in MENUS.items():
+            (mi,) = [b for b in _row(ns) if b.id == menu]
+            lines.clear()
+            colors.clear()
+            mi._scripts.OnEnter(mi)
+            names = [str(G.QuestWayEntry(w).label) for w in ways]
+            assert lines == [("title", str(mi.text)), ("line", TIPS[menu])] + [("line", n) for n in names], lines
+            assert colors[1:] == [0.3 if G.QuestToggleOn(w) else 0.6 for w in ways]
     finally:
         lua.execute("GameTooltip.SetText, GameTooltip.AddLine = AGPS_OLD_TIP.S, AGPS_OLD_TIP.A")
 

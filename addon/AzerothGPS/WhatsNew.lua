@@ -13,15 +13,22 @@
 -- the first-run setup (Setup.lua) instead (no What's New page since 1.4.5, item 167); the setup opening sets the stamp
 -- too: nobody sees it twice. Any time again: Options > Help's What's New, or /agps whatsnew. Options > Help's What's
 -- new list (Options.lua's O.WHATS_NEW) is separate: the latest release's lines.
+--
+-- 1.4.16's popup (Kooki3z 2026-12-18: "make it a whatsnew question off by default if the user would rather have ctrl+s
+-- do a quick search", "allow setting another binding on that page as well"): its line, no picture, and Quick Search's
+-- key row (W.ROWS: QuickSearchKey.lua's, the same as Options'): the Ctrl+S box, off by default, and Set Key / Clear.
+-- Skipped for a player whose CTRL-S is already on Quick Search (W.Skip): nothing to ask them, no stamp set.
 local _, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 
 local W = {}
 ns.WhatsNew = W
 
-W.VERSION = "1.4.15"
-W.POPUP = false -- (1.4.11 to 1.4.15: no popup; true again for a release with one)
-W.LINE = nil -- (the popup's line, an L key: none in 1.4.11)
+W.VERSION = "1.4.16"
+W.POPUP = true -- (1.4.11 to 1.4.15: no popup; 1.4.16's: Quick Search's key)
+W.LINE = "Quick Search opens the map with its search box ready to type in. Give it Ctrl+S, or any key you like." -- (an L key)
+W.LINE_TEXT = L["Quick Search opens the map with its search box ready to type in. Give it Ctrl+S, or any key you like."] -- (W.LINE named for the translations; Build reads L[W.LINE])
+W.STRATA = "FULLSCREEN_DIALOG" -- (over Options and the map: W.Window)
 W.DELAY = 6 -- seconds after the world is entered (as the setup's)
 W.W, W.H = 580, 300 -- (the least; grown to the content, W.Window: wide enough for the picture at its own pixels)
 -- The picture: Media/WhatsNew/<name> (whatsnewart.py's), its pixels in the top left of a power-of-two canvas. None in
@@ -32,6 +39,37 @@ W.IMAGE_CANVAS = { 512, 512 } -- (whatsnewart.py's canvas)
 -- The new settings shown live, in order: { key, label, tip } (tick boxes, Options' own labels and tips); Reset
 -- Defaults resets these. None in 1.4.11.
 W.SETTINGS = {}
+-- Things to type, under the line (1.4.16, Kooki3z: "add a bullet list of examples for search items to this", "a vendor,
+-- a enemy, an anvil, etc"): { the kind's line (an L key with the example's %s), the example (its name in the client's
+-- language where the game gives one) }. Each found by the search (test_whatsnew.py checks them).
+W.EXAMPLES = {
+  { L["An NPC by name: \"%s\""], function() return ns.NpcName(3391, "Gazlowe") end },
+  { L["A vendor, by what they sell: \"%s\""], function() return ns.ItemName(159, "Refreshing Spring Water") end },
+  { L["An enemy: \"%s\""], function() return ns.NpcName(116, "Defias Bandit") end },
+  { L["An object: \"%s\""], function() return L["Anvil"] end },
+  { L["A service: \"%s\""], function() return L["Flight master"] end },
+  { L["A place: \"%s\""], function() return ns.PlaceName("Booty Bay") end },
+}
+W.EXAMPLE_LINE_H = 16 -- (a bullet's height)
+-- The examples' lines, "- " each.
+function W.ExampleLines()
+  local out = {}
+  for _, ex in ipairs(W.EXAMPLES) do
+    local ok, name = pcall(ex[2])
+    out[#out + 1] = "- " .. (ns.Format or string.format)(ex[1], ok and name or "")
+  end
+  return out
+end
+-- Rows of their own under the settings, in order: { name, builder(parent) -> frame with .Refresh } (1.4.16: Quick
+-- Search's key, QuickSearchKey.lua's QK.Row).
+W.ROWS = {
+  { "quickSearchKey", function(parent) return ns.QuickSearchKey and ns.QuickSearchKey.Row(parent) end },
+}
+-- The popup not wanted by this player (1.4.16: CTRL-S already Quick Search's).
+function W.Skip()
+  local SK = ns.SearchKey
+  return (SK and SK.CtrlSOn and SK.CtrlSOn()) and true or false
+end
 W.KEYS = {}
 for i, s in ipairs(W.SETTINGS) do W.KEYS[i] = s[1] end
 
@@ -174,14 +212,50 @@ function W.Build(parent, x, y, w)
   c.line:SetText(W.LINE and L[W.LINE] or "")
   local iw = math.min(W.IMAGE_W, w - 24)
   local ih = math.floor(iw * W.IMAGE_PX[2] / W.IMAGE_PX[1] + 0.5)
+  if not W.IMAGE then iw, ih = 0, 0 end -- (no picture: 1.4.16's)
   local lineH = (c.line.GetStringHeight and c.line:GetStringHeight()) or 0
   -- (at least the lines its length needs at about 6 pixels a letter: the client may not have laid it out yet)
   local text = c.line.GetText and c.line:GetText() or ""
   local need = math.ceil((#text * 6) / math.max(100, w)) * 14
   if lineH < need then lineH = need end
   if lineH < 28 then lineH = 28 end
-  local glow = W.GLOW[#W.GLOW][1]
+  local glow = W.IMAGE and W.GLOW[#W.GLOW][1] or 0
   local top = lineH + 10 + glow
+  c.controls = {}
+  c.rows = {}
+  if not W.IMAGE then
+    -- (no picture: the examples, then the rows, straight under the line)
+    c.height = lineH
+    local yy = -(lineH + 8)
+    if #W.EXAMPLES > 0 then
+      c.tryHead = c:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+      c.tryHead:SetPoint("TOPLEFT", c, "TOPLEFT", 0, yy)
+      c.tryHead:SetText(L["Try typing:"])
+      yy = yy - 18
+      local lines = W.ExampleLines()
+      c.examples = c:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+      c.examples:SetPoint("TOPLEFT", c, "TOPLEFT", 12, yy)
+      c.examples:SetWidth(w - 12)
+      c.examples:SetJustifyH("LEFT")
+      if c.examples.SetSpacing then c.examples:SetSpacing(2) end
+      c.examples:SetText(table.concat(lines, "\n"))
+      yy = yy - #lines * W.EXAMPLE_LINE_H - 12
+    end
+    for _, row in ipairs(W.ROWS) do
+      local ok, r = pcall(row[2], c)
+      if ok and r then
+        r:SetPoint("TOPLEFT", c, "TOPLEFT", 0, yy)
+        r.agpsRow = row[1]
+        c.rows[#c.rows + 1] = r
+        yy = yy - (r:GetHeight() or 0) - 8
+      end
+    end
+    c.height = -yy
+    c:SetHeight(c.height)
+    W.contents[#W.contents + 1] = c
+    W.SyncContent(c)
+    return c
+  end
   c.image = c:CreateTexture(nil, "ARTWORK")
   c.image:SetSize(iw, ih)
   c.image:SetPoint("TOP", c, "TOP", 0, -top)
@@ -202,7 +276,6 @@ function W.Build(parent, x, y, w)
     t:SetPoint("BOTTOMRIGHT", c.image, "BOTTOMRIGHT", pad, -pad)
     c.glow[#c.glow + 1] = t
   end
-  c.controls = {}
   c.height = top + ih + glow -- (the line, the picture in its glow: no gap under it without settings)
   if #W.SETTINGS > 0 then
     -- (the settings: one block, centered under the picture)
@@ -234,6 +307,8 @@ function W.Build(parent, x, y, w)
 end
 function W.SyncContent(c)
   for _, ctl in ipairs(c.controls) do ctl.Sync() end
+  for _, r in ipairs(c.rows or {}) do if r.Refresh then pcall(r.Refresh) end end
+  if not c.image then return end
   local want = W.ImageFor()
   local known = want ~= nil and W.ImageKnown(want)
   if c.image and c.imagePath ~= want and known then -- (never filtered above LINEAR)
@@ -260,7 +335,10 @@ end
 ---------------------------------------------------------------------------
 function W.Window()
   if W.window then return W.window end
-  local f = ns.Window("AzerothGPSWhatsNew", W.W, W.H, string.format(L["What's new in v%s"], W.VERSION), "DIALOG")
+  -- (over Options, which it's opened from: the same strata had Options' own frames, levels up to its border's 500, drawn
+  -- through it; Kooki3z 2026-12-18's screenshot, "Sections" and check boxes showing through the text)
+  local f = ns.Window("AzerothGPSWhatsNew", W.W, W.H, string.format(L["What's new in v%s"], W.VERSION),
+    W.STRATA)
   f.content = W.Build(f, 18, f.top - 8, W.W - 36)
   -- (tall enough for the content and the buttons under it, in every language: item 37)
   f:SetHeight(math.max(W.H, -f.top + 8 + f.content.height + 16 + 22 + 14))
@@ -309,6 +387,7 @@ function W.Due()
   local db = DB()
   if not db or db.whatsNewSeen == W.VERSION then return false end
   if ns.Setup and ns.Setup.Due and ns.Setup.Due() then return false end
+  if W.Skip and W.Skip() then return false end
   return true
 end
 function W.MaybeShow()

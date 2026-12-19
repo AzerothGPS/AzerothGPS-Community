@@ -43,7 +43,8 @@ def _live_optional(ns):
     return [k for k in OPTIONAL_KNOBS if ns.Options.KNOB_BY_KEY[k] is not None]
 # Settings that were a slash command only (or the Quick buttons page's "On" column only) and have a control now.
 # (cityGrid and worldGrid: their Grid system (beta) options removed, item 74: always on, no control)
-NEW = ["roughFirst",  # (1.4.15, Kooki3z: Show a quick route first, Performance)
+NEW = ["questAddNew", "questAddTurnins",  # (1.4.16, Kooki3z: Add new quests / Add turn-ins to the current quest route, Routing)
+       "roughFirst",  # (1.4.15, Kooki3z: Show a quick route first, Performance)
        "questAreaFillOpacity",  # (1.4.13, Kooki3z: Quest area fill opacity, Map icons)
        "avoidNoGo",  # (1.4.10, Track C item 17: Avoid my no-go areas, NoGo.lua)
        "layerMailboxes", "iconYdMailboxes",  # (1.4.11, item 273: Map icons' Mailboxes and its slider)
@@ -147,7 +148,7 @@ HOME = {
     "Opacity": "alpha fadeMoving movingAlpha combatHideMap combatAlpha combatHideArrow arrowCombatAlpha "
                "clickThroughMoving clickThroughCombat",
     "Routing": "useFlights flyAllowance flightMapRing useHearthstone useTeleports teleportsPermanentOnly usePartyPortals useBoats useZeppelins useTram avoidHighZones avoidHostile avoidElites eliteOffset avoidNoGo showAvoided buildingGrid allowSwim useWaterWalking useClassSpells expertJumper jumpDivineShield jumpDivineProtection jumpBlessingOfProtection jumpIceBlock safeDropYd roadTolerance fastestOrder "
-               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questPickRoute navCloseClears guidePick guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf shopButton shopBank shopAutoBuy shopSpendPct shopRepair shopReminder",
+               "cityKeepOrder importKeepOrder questZoneOnly questTrackedOnly questTurninsOnly questObjectivesOnly questLevelOrder questAutoReroute questAddNew questAddTurnins questPickRoute navCloseClears guidePick guideStepsAhead acceptWay acceptMapPins acceptShared shareRouteSpf shopButton shopBank shopAutoBuy shopSpendPct shopRepair shopReminder",
     "Directions": "arrowShown arrowLocked arrowEase arrowToStop arrowTilt arrowStyle arrowTattoo arrowPx arrowBg dirShown dirLocked dirStopsOnly arrowSnap arrowSide dirTextScale dirTextStyle dirBg "
                   "questing targetNpcButton targetNpcMarkSolo targetNpcMarkGroup waypointUI waypointUIPins",
     "Quick buttons": "companionsInMenu svFlightOffer keyBlockedInCombat",  # (2026-11-19: the keys with the buttons)
@@ -222,7 +223,13 @@ def test_the_quest_route_menus_toggles_are_a_second_control(game):
     lua, ns = game
     home = {k: page for page, keys in HOME.items() for k in keys.split()}
     keys = {str(e.key) for e in ns.GPS.QUEST_WAYS.values() if e.key}
-    assert keys == {"questLevelOrder", "questTurninsOnly", "questObjectivesOnly", "questTrackedOnly", "questZoneOnly"}
+    # (1.4.16: Add new quests and Add turn-ins to the current quest route, in the Objectives and Turn-ins menus)
+    assert keys == {"questLevelOrder", "questTurninsOnly", "questObjectivesOnly", "questTrackedOnly", "questZoneOnly",
+                    "questAddNew", "questAddTurnins"}
+    # (the same wording in both places)
+    for e in ns.GPS.QUEST_WAYS.values():
+        if e.key in ("questAddNew", "questAddTurnins"):
+            assert str(e.label) == str(ns.Options.SettingSpec(e.key).spec.label), e.key
     assert {k: home[k] for k in keys} == {k: "Routing" for k in keys}
     assert keys <= set(ns.DEFAULTS.gps.keys())
 

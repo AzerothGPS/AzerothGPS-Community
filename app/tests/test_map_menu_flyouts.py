@@ -50,7 +50,8 @@ worldGrid zoom""".split() + ["farmNodeCooldown", "farmRespawnMin", "farmLoopNode
     "mapTips"] + [  # (1.4.10, item 252: a tip when the map menu opens, MapTips.lua)
     "perfPreset", "perfAuto", "perfBackgroundMs", "perfRouteMs", "perfLoadMs", "perfLinkMs", "perfWaterMs", "perfOutlineMs",
     "perfGlideHz", "perfMinimapHz", "perfLoopAhead", "perfStillSeconds", "perfLoadLater"] + [  # (1.4.12: Options > Performance's presets and knobs, added)
-    "questAreaFillOpacity"]  # (1.4.13: Quest area fill opacity, added)
+    "questAreaFillOpacity"] + [  # (1.4.13: Quest area fill opacity, added)
+    "questAddNew", "questAddTurnins"]  # (1.4.16: Add new quests / Add turn-ins to the current quest route, added)
 
 
 @pytest.fixture(scope="module")
