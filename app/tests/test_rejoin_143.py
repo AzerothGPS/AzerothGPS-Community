@@ -62,6 +62,9 @@ class Trip:
         lua.execute(f"AGPS_POS = {{ {a[0]}, {a[1]}, {cont} }}; AGPS_T = 900")
         R.WARM, R.SYNC_WALKS = True, False
         N.TRIP_RECHECK = False  # (the timed whole-trip re-check: its plans aren't the stray's; test_trip_recheck.py)
+        # (a stray just past the edge kept a moment first, 1.4.17's Nav.OffGrace: off here, these strays' own way back on
+        # at once; the grace's own walk is test_steady_reroute_1417.py's)
+        N.OFF_GRACE_SECONDS = 0
         real = lua.eval("function() return os.clock() * 1000 end")
         R.WarmUp(cont, a[0], a[1])
         while R.HasWork():
@@ -122,9 +125,10 @@ class Trip:
                     f"AGPS_POS[1], AGPS_POS[2] = {self.pos[0]}, {self.pos[1]}")
         N.Status(self.pos[0], self.pos[1], self.sc["cont"])
         # (what the arrow shows: its text after Nav.Status, before the frame's background slice, whose finished search
-        # may drop the route (Nav.Invalidate) till the next Status puts the one kept back)
-        r = N.route
-        self.shown = not (r is None or N.StandIn() or N.warming)
+        # may drop the route (Nav.Invalidate) till the next Status puts the one kept back. The route held while it's
+        # worked out again counts, 1.4.17's Nav.Shown: drawn and followed meanwhile)
+        r = N.Shown(N.route, self.pos[0], self.pos[1], self.sc["cont"])
+        self.shown = not (r is None or N.StandInShown() or (N.warming and N.holding is None))
         G.PumpSearches()
 
     def at(self, s):
@@ -848,7 +852,10 @@ def test_repeated_strays_keep_one_reroute_job_at_a_time_and_memory_bounded():
         print(f"{frames / FPS:.0f} s, live {live0 / 1024:.1f} -> {live1 / 1024:.1f} MB, targets {targets}", stats)
         assert frames / FPS >= 120
         assert stats["rejoins"] + stats["legReplans"] >= 4  # (strayed and came back, again and again)
-        assert stats["rejoinChecksDropped"] >= 1  # (a check superseded by the stray after it)
+        # (checks of the way back on made, and dropped once the stray after it superseded one. Whether a check is still
+        # waiting when the next stray comes hangs on the instruction clock: an empty loop added to Nav.Status took this
+        # walk from 3 ways back on and a leg (one check dropped) to 4 ways back on (none dropped), 1.4.17)
+        assert stats["rejoinChecksDropped"] + stats["rejoinChecksKept"] >= 1
         assert int(lua.eval("AGPS_REROUTE_MAX")) == 1
         assert live1 - live0 < 1024, f"{(live1 - live0) / 1024:.2f} MB more held after {frames / FPS:.0f} s"
         assert targets <= int(WG.CACHE)
@@ -887,5 +894,61 @@ def test_a_stray_past_the_planned_drop_goes_on_to_the_bank_not_back_to_the_ledge
         assert r.length < 60, f"{r.length:.0f} yd for a bank {math.hypot(end[0] - 1627.3, end[1] + 4376.1):.0f} yd off"
         near_drop = min(math.hypot(x - dx0, y - dy0) for x, y in rp)
         assert near_drop > 40, f"back up to the ledge's drop ({near_drop:.0f} yd from it)"
+    finally:
+        trip.stop()
+
+
+def test_a_stray_while_the_last_way_back_on_is_checked_drops_that_check():
+    # (the repeated strays' walk above leaves it to the instruction clock whether a check is still waiting when the next
+    # stray comes, 1.4.17: here it is made to. The same walk till a way back on's check is queued (SLOW_CHECK_LUA holds
+    # it 15 s of game time), then straight over to the road's other side while it waits: that stray's own way back on
+    # drops the check, one reroute job at a time)
+    trip = Trip(GOLD_ROAD)
+    lua, ns = trip.lua, trip.ns
+    N = ns.Nav
+    ns.settings.gps.roadTolerance = 0
+    lua.execute(SLOW_CHECK_LUA)
+    count = lua.eval("AGPS_COUNT_REROUTES")
+    checking = lua.eval("function() for _, j in ipairs(AGPS_NS.Router.JobList()) do"
+                        " if j.key:find('^rejoin:check:') then return true end end return false end")
+
+    def stat(k):
+        return int(N.stats[k] or 0) if N.stats else 0
+
+    def frame(s, o):
+        x, y, dx, dy, u = trip.at(s)
+        trip.pos[:] = [x - dy * o, y + dx * o]
+        trip.indoors = u
+        trip.frame()
+        assert count() <= 1, list(lua.eval("AGPS_REROUTE_OVER").values())
+
+    try:
+        total = trip.cum[-1]
+        s, seg, side, o, queued = 0.0, 0, 1, 0.0, False
+        while not queued and s < total - 200:  # (the walk above, till a check waits)
+            stray = seg % 2 == 1
+            dur = 18.0 if stray else 12.0
+            off = 30 + 10 * ((seg // 2) % 3)
+            for k in range(int(dur * FPS)):
+                s += WALK / FPS
+                t = k / FPS
+                o = off * side * min(1.0, t / 6.0, max(0.0, (dur - t) / 6.0)) if stray else 0.0
+                frame(s, o)
+                if checking():
+                    queued = True
+                    break
+            if stray:
+                side = -side
+            seg += 1
+        assert queued, N.stats
+        dropped, start = stat("rejoinChecksDropped"), o
+        to = -40.0 if start >= 0 else 40.0
+        for k in range(int(12.0 * FPS)):  # (over to the other side, 40 yd off, while the check waits)
+            s += WALK / FPS
+            frame(s, start + (to - start) * min(1.0, k / FPS / 4.0))
+            if stat("rejoinChecksDropped") > dropped:
+                break
+        assert stat("rejoinChecksDropped") > dropped, dict(N.stats)
+        assert int(lua.eval("AGPS_REROUTE_MAX")) == 1
     finally:
         trip.stop()

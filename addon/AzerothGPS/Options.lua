@@ -469,6 +469,8 @@ O.NEW_TAGS = {
   roughFirst = "1.4.15", -- (Performance, Working out routes: Show a quick route first; WorldGrid's WG.RoughFirst)
   -- 1.4.16
   questAddNew = "1.4.16", questAddTurnins = "1.4.16", -- (Routing, Quest Route: Add new quests / Add turn-ins to the current quest route; Kooki3z)
+  -- 1.4.17
+  questIncludePickups = "1.4.17", -- (Routing, Quest Route: Include quests to pick up, Questie's; Kooki3z)
 }
 -- (the Shopping list held for 1.4.11, item 264: its settings have no rows while ns.FEATURE_SHOPPING is off, Core.lua,
 -- so no tags)
@@ -668,13 +670,13 @@ O.LANGUAGES = { { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Espa\19
 -- onText (said beside it while set), ready (optional: false while set but not working yet, e.g. new art before a
 -- relog), waitText (said then, and in the button's tooltip) }.
 -- (the What's New popup, WhatsNew.lua, has its own settings and art: it reads no entry here)
-O.WHATS_NEW_VERSION = "1.4.16"
+O.WHATS_NEW_VERSION = "1.4.17"
 O.WHATS_NEW = {
-  -- (1.4.16: the Quest Route menu first; text only, the popup has Quick Search's key)
-  L["- Quest Route menu: Turn-ins and Objectives menus, and new quests and turn-ins slot into the route you're on."],
-  L["- Quick Search can use Ctrl+S or a key of your choice, and the map menu tells you which key opens it."],
-  L["- Each map window keeps its own map layers, and other addons' icons show on the extra map window too."],
-  L["- Walking routes keep out of the aggro range of enemy camps near your level."],
+  -- (1.4.17: quests to pick up first; text only, the popup is still 1.4.16's Quick Search key)
+  L["- Quest Route can also take you to quests you can pick up now: Include quests to pick up (needs Questie)."],
+  L["- Walking routes steer around packs of enemies and no longer bend for a single enemy at your level."],
+  L["- Routes keep away from more of the other faction's guards, found by data volunteers."],
+  L["- While a route is worked out again, the arrow keeps pointing and the route line stays bright."],
 }
 -- An entry's text (a line, or a table's `text`).
 function O.NewsText(e) return type(e) == "table" and e.text or e end
@@ -3904,6 +3906,14 @@ local function BuildWindow()
       GPS().questObjectivesOnly = v
       QuestToggle("objectives", v)
     end)
+  -- (1.4.17, Kooki3z 2026-12-18: the quests you can pick up now, Questie's (QuestieData.lua's QZ.Available,
+  -- Layers.PickupStops); one of the group above, G.SetQuestToggle. Grayed without Questie: never on, G.QuestWayWhyNot)
+  Key("questIncludePickups")
+  check(L["Include quests to pick up"], L["The Quest Route button also goes to the quest givers of quests you can pick up now, as Questie shows them: not done or in your log yet, for your faction, race and class, the quests before them done, and at your level (not gray). Each is a \"Pick up\" stop, done once you accept its quest. Only on your continent, the nearest few (with \"only this zone\", in this zone). Turns off \"only turn-ins\", \"only objectives\" and \"only tracked quests\". Needs Questie installed: it knows which quests you can pick up."],
+    function() return ns.GPS.QuestToggleOn and ns.GPS.QuestToggleOn("pickups") end, function(v)
+      GPS().questIncludePickups = (v and not ns.GPS.QuestWayWhyNot("pickups")) and true or false
+      QuestToggle("pickups", v)
+    end, function() return not (ns.GPS.QuestWayWhyNot and ns.GPS.QuestWayWhyNot("pickups")) end)
   -- (players' request relayed by Kooki3z 2026-11-21: "Be able to prioritize quests by level (i.e. prefer lower level or
   -- quests that are about to turn grey)": Nav.QuestBands, the stops in level bands, the fastest order within each)
   Key("questLevelOrder")
@@ -3924,7 +3934,7 @@ local function BuildWindow()
   -- Quest Route button's Objectives and Turn-ins menus are a second control, QuestWays.lua. Inside a Quest Route only:
   -- Nav.OnQuestPickedUp, Nav.CheckQuestsDone)
   Key("questAddNew")
-  check(L["Add new quests to the current quest route"], L["While you're on a Quest Route, a quest you pick up has its objectives put into the route where they fit best, the rest of the route kept as it is (with \"Quest route: reroute by itself\" on, the whole route is made again instead). Off: the Sprint icon in the directions pulses until you click it. It never starts a Quest Route."],
+  check(L["Add new quests to the current quest route"], L["While you're on a Quest Route, a quest you've just picked up has its objectives put into the route where they fit best, the rest of the route kept as it is (with \"Quest route: reroute by itself\" on, the whole route is made again instead). Off: the Sprint icon in the directions pulses until you click it. It never starts a Quest Route. For quests you haven't picked up yet: \"Include quests to pick up\"."],
     function() return GPS().questAddNew ~= false end, function(v)
       GPS().questAddNew = v
       QuestToggle("addNew", v)

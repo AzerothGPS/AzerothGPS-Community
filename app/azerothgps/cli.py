@@ -1573,7 +1573,9 @@ def _npcs_guide(args) -> int:
 
 
 def cmd_mobs(args) -> int:
-    """Every enemy mob, for the search (Data/Mobs.lua), and the elite areas routes avoid (Data/Elites.lua)."""
+    """Every enemy mob, for the search (Data/Mobs.lua), the elite areas routes avoid (Data/Elites.lua), and the enemy
+    areas the walks weigh (Data/MobAreas.lua, 1.4.17)."""
+    from . import mobareas as MA
     from . import volunteer_homes as VH
     from .mobs import (ELITES_FILE, FILE, build, elite_areas, elites_lua, gathered_camps, gathered_counts,
                        gathered_elites, lua_text)
@@ -1602,6 +1604,11 @@ def cmd_mobs(args) -> int:
         print(f"wrote {FILE} ({FILE.stat().st_size // 1024} KB)")
         ELITES_FILE.write_text(elites_lua(areas), encoding="utf-8", newline="\n")
         print(f"wrote {ELITES_FILE} ({ELITES_FILE.stat().st_size // 1024} KB)")
+        # (after Mobs.lua: its camps' levels and the volunteers' camps are the areas' too)
+        MA.refresh(FILE.parent.parent, raw=mobs)
+        st = MA.stats(MA.spawns_of(FILE.read_text(encoding="utf-8"), mobs))
+        areas = FILE.parent / MA.FILE_NAME
+        print(f"wrote {areas} ({areas.stat().st_size // 1024} KB): " + ", ".join(f"{v} {k}" for k, v in st.items()))
     return 0
 
 

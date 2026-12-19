@@ -8502,11 +8502,11 @@ def test_road_tolerance_keeps_to_the_roads_or_cuts_across(game):
             return off
         # (no mob camps: 1.4.10's lean from camps about the player's level, test_mob_camps.py, grows as the tolerance
         # goes down, and some of Tirisfal's are about the harness's level 14; this is the road preference alone)
-        mobs, ns.MobsPacked = ns.MobsPacked, ""
+        mobs, ns.MobAreasPacked = ns.MobAreasPacked, ""
         try:
             keep, usual, cut = offroad(-10), offroad(0), offroad(10)
         finally:
-            ns.MobsPacked = mobs
+            ns.MobAreasPacked = mobs
         assert keep < usual < cut and cut > 2 * usual, (keep, usual, cut)
     finally:
         st.roadTolerance = 3
@@ -8565,11 +8565,12 @@ def test_a_route_just_asked_for_gets_the_warm_ups_bigger_slices(game):
         """)
 
 
-def test_a_new_route_still_being_checked_shows_faded_with_a_line(game):
+def test_a_new_route_still_being_checked_says_so_with_the_line_at_full_strength(game):
     # (asked 2026-10-08, "Show it, marked": from Lakeshire's town hall to Darkshire the long way by the roads, 7.6k yd,
-    # shows first and the walk over the pass, 1.8k, lands a few seconds on, QA v116-ov-a) meanwhile the route is drawn
-    # faded and the directions say it's being checked, in one of N.CHECKING_LINES; settled, neither, and not again for
-    # these stops when a reroute's searches run
+    # shows first and the walk over the pass, 1.8k, lands a few seconds on, QA v116-ov-a) meanwhile the directions say
+    # it's being checked, in one of N.CHECKING_LINES; settled, not, and not again for these stops when a reroute's
+    # searches run. The line itself at full strength throughout since 1.4.17 (Kooki3z: "no longer showing the route line
+    # and going to a faded line while it recalculates"): the small gray line in the directions is the only mark
     import time
     lua, ns = game
     G, N, R = ns.GPS, ns.Nav, ns.Router
@@ -8600,14 +8601,14 @@ def test_a_new_route_still_being_checked_shows_faded_with_a_line(game):
                 assert "Greasing the goblins for a shortcut..." in status, status
                 G.Follow()
                 G.Update()
-                faded = faded or G.routeFade == G.CHECKING_ALPHA
+                faded = faded or G.routeFade != 1
             elif N.route is not None and seen_checking:
                 seen_settled = True
                 assert "Greasing" not in status and N.route.totalYards < 2600, status
                 G.Update()
                 assert G.routeFade == 1
                 break
-        assert seen_checking and faded and seen_settled
+        assert seen_checking and not faded and seen_settled
         N.route.pending = True  # (a reroute's search as the player walks on: not faded again for these stops)
         assert not N.Checking()
         N.CHECKING_LINES = lua.eval("{}")

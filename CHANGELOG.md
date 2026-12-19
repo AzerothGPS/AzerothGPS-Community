@@ -2,7 +2,22 @@
 
 Each version's section is its release notes (GitHub and CurseForge).
 
-## 1.4.17 (in progress)
+## 1.4.17
+
+This one brings new files, so restart the game fully after updating instead of just doing a /reload.
+
+### New
+
+- Quest Route can also take you to quests you can pick up now: turn on "Include quests to pick up" in its menu (needs Questie).
+- Routes keep away from more of the other faction's guards: data volunteers now find the guards that would flag you for PvP where our maps had none.
+
+### Changed
+
+- Walking routes steer around packs of enemies and no longer bend for a single enemy at your level.
+
+### Fixed
+
+- While a route is recalculated, the arrow keeps pointing and the route line stays bright instead of fading, and cutting a corner no longer recalculates it.
 
 ## 1.4.16
 

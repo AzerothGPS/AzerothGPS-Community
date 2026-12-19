@@ -30,8 +30,8 @@ def grid_cliff():
     ns.WorldGrid.Set(True)
     # (no mob camps: the Stormsnouts and Hecklefangs by the wall (levels 18-20) are 4 over the harness's 14, and 1.4.16
     # keeps a walk out of their aggro reach, 160.8 yd down for 150; this is the cliff's way down alone)
-    packed = ns.MobsPacked
-    ns.MobsPacked = ""
+    packed = ns.MobAreasPacked
+    ns.MobAreasPacked = ""
     ns.db.tracks = lua.eval(WALL)
     ns.Passability.RefreshWalls()
 
@@ -47,7 +47,7 @@ def grid_cliff():
 
     yield lua, ns, be, route
     ns.db.tracks = lua.eval("{}")
-    ns.MobsPacked = packed
+    ns.MobAreasPacked = packed
     ns.Passability.RefreshWalls()
     ns.WorldGrid.Set(False)
 

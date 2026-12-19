@@ -1,5 +1,5 @@
 {
- "next": "1.4.16",
+ "next": "1.4.17",
  "options": {
   "acceptMapPins": {
    "control": true,
@@ -769,6 +769,14 @@
   "point": {
    "default": "{1=BOTTOM,2=UIParent,3=BOTTOM,4=495,5=191}"
   },
+  "questAddNew": {
+   "control": true,
+   "default": true
+  },
+  "questAddTurnins": {
+   "control": true,
+   "default": true
+  },
   "questAreaFillOpacity": {
    "control": true,
    "default": 20,
@@ -1168,5 +1176,5 @@
    "default": 524.288
   }
  },
- "release": "1.4.15.1"
+ "release": "1.4.16"
 }

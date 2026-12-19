@@ -242,6 +242,7 @@ local function Copy(d)
     tex = d.tex, boss = d.boss, enc = d.enc, z = z, zSource = zSource, groundZ = groundZ, guessZ = guessZ, quest = d.quest,
     turnin = d.turnin,
     questLog = d.questLog, -- (the Quest Route's, made from the quest log: N.OnWholeQuestRoute)
+    pickup = d.pickup, questLevel = d.questLevel, -- (a quest to pick up, its giver's: Layers.PickupStops, 1.4.17)
     parts = d.parts, partAt = d.partAt, -- (a quest area in parts, Layers.QuestAreaSpots: the one chosen, OrderStops)
     inPart = d.inPart, -- (moved from its quest's icon to a part of its area: N.RefreshQuestParts)
     rxp = d.rxp, -- (a RestedXP step's: its key, RestedXP.lua)
@@ -335,6 +336,7 @@ local function Changed()
   if N.loop and N.PrepareLoopStops then N.PrepareLoopStops() end -- (a big loop's next few stops made ready)
   N.dest = N.stops[1]
   N.route, N.arrivedAt = nil, nil
+  N.holding = nil -- (another trip's or stops' route: never held, N.Held)
   version = version + 1
   N.freshAt = GetTime and GetTime() or nil
   N.ResetStutter() -- (another trip: routed in full again; its later stretches are new)
@@ -3629,8 +3631,12 @@ end
 -- is: a quest's spot moves on as its objectives are done (its next one), and a removed stop matched by place (40 yd,
 -- till 1.3.12) came back there. The group quests left out on the popup are GPS.groupChoice's, saved the same way.
 N.questDropped = {}
+-- (a quest to pick up taken off a route, 1.4.17: not offered again this session, never saved; its quest isn't in the
+-- log, so N.ForgetGoneQuests would let a saved one go at once. questID -> true)
+N.pickupDropped = {}
 function N.QuestDropped(d)
   if not (d and d.quest) then return false end
+  if d.pickup then return N.pickupDropped[d.quest] == true end
   for _, e in ipairs(N.questDropped or {}) do
     if e.quest == d.quest and (e.turnin or false) == (d.turnin or false) then return true end
   end
@@ -3750,7 +3756,12 @@ end
 function N.RemoveStop(i)
   local d = N.stops[i]
   if not d then return end
-  if d.questRoute and d.quest and not N.QuestDropped(d) then
+  if d.questRoute and d.quest and d.pickup then
+    if not N.pickupDropped[d.quest] and ns.Print then
+      ns.Print(Format(L["Quest Route: %s won't be offered to pick up again this session."], d.name or "?"))
+    end
+    N.pickupDropped[d.quest] = true
+  elseif d.questRoute and d.quest and not N.QuestDropped(d) then
     N.questDropped = N.questDropped or {}
     local list = N.questDropped
     list[#list + 1] = { quest = d.quest, turnin = d.turnin or nil, name = d.name }
@@ -8556,6 +8567,91 @@ function Follow(r, px, py, ahead)
   r.followAt = GetTime() -- (N.WayBand: a fall since)
   return true
 end
+-- Just past the route's edge (1.4.17, the same ask: "this happens often"): the reroutes Kooki3z's client kept
+-- (ns.db.reroutes, 2026-12-18, Riverglades, mounted) were 155 "off the route" in 26 minutes, one every 4 s at the median,
+-- half of them landing with him back within 30 yd of the route: a corner cut on a mount took him over OFF_ROUTE_YD for a
+-- moment, and the leg was searched again each time. Off by no more than OFF_GRACE_SHARE of the tolerance there (N.OffRouteAt,
+-- x and y alone: off by the floor or a jump is worked out again at once, as before), the route is kept OFF_GRACE_SECONDS
+-- first; back within it meanwhile, nothing was worked out. Further off, or still off after that: as before. Looked at
+-- again only once the player has moved TRIM_MOVED_YD (N.Route): no cost a frame.
+N.OFF_GRACE_SHARE, N.OFF_GRACE_SECONDS = 1.5, 2.5
+N.offGrace = nil -- { r = the route, at = GetTime() it began, x, y = where it was last looked at }
+function N.OffGrace(r, px, py, now)
+  if not (N.OFF_GRACE_SECONDS and N.OFF_GRACE_SECONDS > 0) then return false end
+  local og = N.offGrace
+  if og and og.r ~= r then og = nil end
+  local at = N.OffRouteAt(r, px, py)
+  if not (at and at.offRoute and at.yards <= at.tolerance * N.OFF_GRACE_SHARE) then
+    N.offGrace = nil
+    return false
+  end
+  if not og then
+    og = { r = r, at = now }
+    N.offGrace = og
+  end
+  og.x, og.y = px, py
+  return now - og.at < N.OFF_GRACE_SECONDS
+end
+-- Steady while the route is worked out again (1.4.17, Kooki3z: "when recalculating a route, really need to minimize
+-- dropping arrow direction and no longer showing the route line and going to a faded line while it recalculates this
+-- happens often"). The last settled route shown (N.held.good, noted by N.Route) stays on the map, in the arrow and in
+-- the directions, at full strength, while its stops' route is worked out again (N.route pending, or none yet with
+-- N.warming: off it and a way back on or its leg searched again, a finished search's recalculation, a floor jump); the
+-- directions say so in one small gray line (N.WorkingText). The new route is drawn in its place the frame it lands.
+-- Only a route of these stops (its version): a stop reached or added is routed as ever, the stand-in unfaded and the
+-- arrow at the stop meanwhile (Arrow.lua). Not held HOLD_FAR_YD off it, after HOLD_SECONDS, nor on another level. Off
+-- it within that: drawn as it was, the arrow along its way ahead from the nearest point (Turns.Target). Looked at again
+-- only once the player has moved TRIM_MOVED_YD: no cost a frame.
+N.HOLD_SECONDS, N.HOLD_FAR_YD = 60, 150
+N.held = {} -- { good = the route, trip, since = GetTime() the hold began, x, y = where it was last looked at, ok }
+N.holding = nil -- (the route held now, N.Shown's: drawn and followed in N.route's place)
+function N.NoteShown(r)
+  if r and not r.pending and not r.flying then
+    local h = N.held
+    if h.good ~= r then h.good, h.ok = r, nil end
+    h.trip, h.since, h.x = N.trip, nil, nil
+  end
+end
+function N.Held(px, py, cont)
+  local h, r = N.held, N.route
+  local g = h.good
+  if not (g and N.dest and px and py) or N.paused or g == r or h.trip ~= N.trip then return nil end
+  if not ((r and r.pending) or (r == nil and N.warming)) then return nil end
+  if g.version ~= version or g.flying or (cont and g.cont ~= N.PlayerLevel(cont)) then return nil end
+  local now = GetTime()
+  h.since = h.since or now
+  if now - h.since >= N.HOLD_SECONDS then return nil end
+  if not h.x or (px - h.x) ^ 2 + (py - h.y) ^ 2 >= N.TRIM_MOVED_YD ^ 2 then
+    h.x, h.y = px, py
+    local at = N.OffRouteAt(g, px, py)
+    -- (looked at only, never followed: Follow would trim it and move its commit, and the stray's own Rejoin and
+    -- KeepRejoin compare against it as it was)
+    h.ok = at ~= nil and at.yards <= N.HOLD_FAR_YD
+  end
+  return h.ok and g or nil
+end
+-- The route to draw and follow: `r` (N.Route's), or the one held while it's worked out again (N.Held).
+function N.Shown(r, px, py, cont)
+  local h = N.Held(px or N.playerX, py or N.playerY, cont)
+  N.holding = h
+  return h or r
+end
+-- The route followed now without looking again: the one held (N.Shown's last), else N.route.
+function N.ShownRoute()
+  local h, r = N.holding, N.route
+  if h and (h == r or (r and not r.pending)) then N.holding, h = nil, nil end -- (landed since: the new one)
+  return h or r
+end
+-- The stand-in drawn faded (GPSFrame's G.RouteFaded): only a trip's first look, before any route of it was shown; a
+-- recalculation's stand-in is drawn at full strength, and none while a route is held (N.Holding).
+function N.StandInFaded()
+  local h = N.held
+  return N.StandIn() and not N.holding and (h.good == nil or h.trip ~= N.trip) or false
+end
+-- The stand-in in the directions and the arrow ("Working out the route...", no turns): not while a route is held.
+function N.StandInShown()
+  return N.StandIn() and not N.holding or false
+end
 -- After following route `r` at its piece bi (bt along, `consumed` yards on), the player at (px, py): the commit kept up
 -- (`cm`: the way's floor here, how far along), dropped where floors no longer stack, or made where they start to: only
 -- on the route shown (or kept) with its stops, and only where the match is the player's floor (`tz`, the floor followed,
@@ -10477,10 +10573,22 @@ function N.Route(px, py, cont)
     end
     return r
   end
+  -- (a little off it, waiting out its grace, not moved since: as it is, nothing looked at again; N.OffGrace)
+  local og = N.offGrace
+  if og and og.r == r and same and now - og.at < N.OFF_GRACE_SECONDS
+      and (px - og.x) ^ 2 + (py - og.y) ^ 2 < N.TRIM_MOVED_YD ^ 2 then
+    return r
+  end
   -- moving along the route: just follow it (no recalculation)
   if same and age < FOLLOW_MAX_AGE and Follow(r, px, py) then
     N.routeX, N.routeY, N.trimX, N.trimY = px, py, px, py
     N.LeashBack() -- (back on it: a later stray's holds start afresh)
+    N.offGrace = nil
+    return r
+  end
+  -- (just past its edge: kept a moment, N.OffGrace)
+  if same and age < FOLLOW_MAX_AGE and r.version == version and not r.pending and not r.flying
+      and N.OffGrace(r, px, py, now) then
     return r
   end
   -- the route so far, to compare with (also after Invalidate)
@@ -10761,12 +10869,14 @@ function N.Route(px, py, cont)
   if coroutine.running() or not debugprofilestop then
     local r = RouteNow(px, py, cont)
     if not coroutine.running() then KickWait(r) end
+    N.NoteShown(r) -- (the last settled route: held while the next is worked out, N.Held)
     return r
   end
   local t0 = debugprofilestop()
   local r = RouteNow(px, py, cont)
   N.RouteWork(debugprofilestop() - t0)
   KickWait(r)
+  N.NoteShown(r)
   return r
 end
 
@@ -11070,7 +11180,8 @@ function N.QuestBands(stops)
   if not (mode and Lay and Lay.QuestLevel) then return nil end
   local levels, low = {}, nil
   for i, d in ipairs(stops) do
-    local lvl = d.questRoute and d.quest and Lay.QuestLevel(d.quest)
+    -- (a quest to pick up: its level in Questie's data, Layers.PickupStops; the log hasn't it)
+    local lvl = d.questRoute and d.quest and (d.questLevel or Lay.QuestLevel(d.quest))
     if lvl then
       levels[i] = lvl
       low = math.min(low or lvl, lvl)
@@ -11436,8 +11547,8 @@ N.PART_PICK_STOPS = 3
 N.partLook = { at = -math.huge } -- (the last look: when, the stops' version, Layers.areaGen, where the player was)
 -- (a stop whose parts are its quest's area's: not a turn-in, a dungeon's way in, a guide's step or a corpse)
 function N.PartsStop(d)
-  return d and d.quest and not d.turnin and not d.dungeon and not d.corpse and not d.guideStep and not d.areaFallback
-    and true or false
+  return d and d.quest and not d.turnin and not d.pickup and not d.dungeon and not d.corpse and not d.guideStep
+    and not d.areaFallback and true or false
 end
 -- Straight-line yards from p to q (another continent's: far, 1e7).
 function N.StraightYd(p, q)
@@ -12123,7 +12234,7 @@ N.BOARD = {
 -- The list is shared by the frame's askers: read it, don't change it.
 N.stepsMemo = nil
 function N.Steps()
-  local r = N.route
+  local r = N.ShownRoute()
   local R = ns.Router
   if not (R and R.WARM and not R.SYNC_WALKS) then return N.StepsWork() end -- (the tests' way: worked out each time)
   local m = N.stepsMemo
@@ -12139,7 +12250,7 @@ function N.Steps()
   return steps
 end
 function N.StepsWork()
-  local r = N.route
+  local r = N.ShownRoute()
   if not r or not r.stretches then return {} end
   local steps = {}
   local count = #N.stops
@@ -12657,6 +12768,14 @@ end
 function N.QuestStopDone(d)
   local id = d and d.quest
   if not id then return false end
+  -- (a quest to pick up, 1.4.17: done once it's in the log, accepted; or turned in already. Never by its absence)
+  if d.pickup then
+    local Q = C_QuestLog
+    local on = Q and Q.IsOnQuest and Q.IsOnQuest(id) -- (not InLog: one dropped earlier this session, picked up again)
+    if on and not (ns.IsSecret and ns.IsSecret(on)) then return true end
+    local QZ = ns.QuestieData
+    return QZ and QZ.QuestDone and QZ.QuestDone(id) or false
+  end
   local on = InLog(id)
   if on == false then return true end
   if d.turnin then return false end
@@ -12921,6 +13040,12 @@ function N.QuestCheck(px, py, cont)
     -- once its spot's been reached the route waits there (QuestPaused), and leaving leads back.
     if N.QuestStopDone(d) then
       d.questDone = true
+      N.questing, N.questTurnIn = nil, nil
+      N.areaQuests = at[1] and at or nil
+      return
+    end
+    -- (a quest to pick up: no objectives to show yet; at its giver the stop waits, CheckArrival, till it's accepted)
+    if d.pickup then
       N.questing, N.questTurnIn = nil, nil
       N.areaQuests = at[1] and at or nil
       return
@@ -14199,6 +14324,8 @@ function N.Status(px, py, cont)
   if r and N.RouteDone(d, px, py) and CheckArrival(px, py, cont) then return L["|cff40ff40Arrived|r"] end
   if r then N.WatchFollowing(r, cont) end -- (low performance: paused when not followed, N.AUTO_PAUSE_*)
   if N.paused then return N.PausedText() end
+  r = N.Shown(r, px, py, cont) -- (worked out again: the route shown till now, held, N.Held)
+  local holding = N.holding ~= nil
   if not r then
     if not N.warming then N.AskSkipped() end -- (rides removed: put back?)
     -- (no way but up or down a cliff: the spot can't be walked to, said so, never a line up it. Kooki3z
@@ -14209,13 +14336,16 @@ function N.Status(px, py, cont)
     return N.warming and (N.LoadingText() or N.WorkingText()) or L["No way there found"]
   end
   if N.RedAsking() then return N.RED_ASK_TEXT end -- (not shown until kept)
-  if d and d.areaFallback and not N.StandIn() then -- (N.CheckQuestAreaFallback: the quest's area, not its spot)
+  if d and d.areaFallback and not N.StandInShown() then -- (N.CheckQuestAreaFallback: the quest's area, not its spot)
     return L["Route to the quest area (the exact spot can't be reached)"] .. " - " .. N.FormatDistance(r.length)
   end
-  -- (a stand-in while world routing's searches land, N.StandIn: no distances or turns from it, it's not the way)
-  if N.StandInGivenUp() then return L["No way found yet"] end -- (not the faded line for good: STAND_IN_MAX_SECONDS)
-  if N.StandIn() then return N.WorkingText() end
-  working, workingAt, workingSince = nil, nil, nil -- (the next time: picked again)
+  -- (a stand-in while world routing's searches land, N.StandIn: no distances or turns from it, it's not the way. A route
+  -- held meanwhile, N.Held: its own, "Working out the route..." under them)
+  if not holding then
+    if N.StandInGivenUp() then return L["No way found yet"] end -- (not the faded line for good: STAND_IN_MAX_SECONDS)
+    if N.StandIn() then return N.WorkingText() end
+    working, workingAt, workingSince = nil, nil, nil -- (the next time: picked again)
+  end
   local cur, walk, mount, mounted, ability = N.Speeds()
   local head = N.FormatDistance(r.length)
   -- (at the route's end, not arrived (a floor off, known): the floor's hint, not "0 yd" (N.RouteDone). Or right under
@@ -14293,7 +14423,11 @@ function N.Status(px, py, cont)
   if stuck then head = head .. "\n|cffffd100" .. stuck .. "|r" end
   local into = N.IntoBuildingText(px, py, cont) -- (a stop up a floor with no road there: the way on, in words)
   if into then head = head .. "\n" .. into end
-  if N.Checking() then head = head .. "\n|cff9d9d9d" .. N.CheckingText() .. "|r" end -- (the route shown faded meanwhile)
+  if holding then
+    head = head .. "\n|cff9d9d9d" .. N.WorkingText() .. "|r" -- (the route shown till now, held: N.Held)
+  elseif N.Checking() then
+    head = head .. "\n|cff9d9d9d" .. N.CheckingText() .. "|r" -- (the route drawn as ever meanwhile, 1.4.17)
+  end
   local better = N.ImprovingText() -- (rough first: a faster route still looked for, or just found; N.Improving)
   if better then head = head .. "\n|cff9d9d9d" .. better .. "|r" end
   if legsLeft then

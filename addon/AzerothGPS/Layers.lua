@@ -3141,6 +3141,146 @@ function Lay.AtQuestNpc(stop)
   if s.id then stop.npcId, stop.npcName = s.id, s.name end -- (an object's (Questie's): no Target button)
   return stop
 end
+
+-- Quests to pick up (1.4.17, the Quest Route's "Include quests to pick up", QuestWays.lua) -------------------------
+-- The volunteers' NPC sightings kept this install (AzerothGPS_Collected, only while volunteering), by creature id:
+-- { [id] = { { name, cont, x, y, z }, ... } }. Made once per Quest Route's look (Lay.PickupStops), not per quest.
+local function VolunteerNpcs()
+  local out = {}
+  local col = rawget(_G, "AzerothGPS_Collected")
+  local recs = type(col) == "table" and type(col.records) == "table" and col.records
+  if not (recs and ns.Volunteers and ns.Volunteers.On and ns.Volunteers.On()) then return out end
+  for _, r in pairs(recs) do
+    local id = type(r) == "table" and (r.t == nil or r.t == "n") and tonumber(r.id)
+    if id and r.cont and r.x and r.y then
+      out[id] = out[id] or {}
+      local l = out[id]
+      l[#l + 1] = { name = r.name, cont = r.cont, x = r.x, y = r.y, z = r.z }
+    end
+  end
+  return out
+end
+-- Where quest `qid` is picked up, the nearest to the player (`pcont`, `px`, `py`): its givers by Questie's data (who
+-- starts it, QuestieData's QZ.QuestNpcs), each NPC at our own spots first, as QuestieData's rule is (the shipped
+-- spawns, else where the player talked to it, else the volunteers' sightings), and only with none of those at
+-- Questie's (no height, `noHeight`); an object (a "Wanted" poster) at Questie's. Never one of the other faction's
+-- (Questie's friendlyToFaction), never another continent. `vol`: VolunteerNpcs()'s. { id (an NPC's), object, name,
+-- cont, x, y, z, noHeight, d2 (squared yards from the player) } or nil.
+function Lay.QuestGiverSpot(qid, pcont, px, py, vol)
+  local QZ = ns.QuestieData
+  local t = QZ and QZ.QuestNpcs and QZ.QuestNpcs(qid, "startedBy")
+  if not (t and pcont and px and py) then return nil end
+  local base = Geo.Base(pcont)
+  local ok, faction = pcall(UnitFactionGroup or error, "player")
+  local other = ok and (faction == "Horde" and "A" or faction == "Alliance" and "H") or nil
+  local best
+  local function try(id, obj, name, lv, sx, sy, sz, noHeight)
+    if not (lv and sx and sy) or Geo.Base(lv) ~= base then return end
+    local d2 = (sx - px) ^ 2 + (sy - py) ^ 2
+    if not best or d2 < best.d2 then
+      best = { id = id, object = obj, name = name, cont = lv, x = sx, y = sy, z = sz, noHeight = noHeight, d2 = d2 }
+    end
+  end
+  local _, byId = Lay.ShippedNpcs()
+  local npcs = NpcDB() or {}
+  vol = vol or {}
+  for _, id in ipairs(t.npcs) do
+    local q = QZ.Npc(id)
+    if not (q and other and q.side == other) then
+      local n, any = byId[id], false
+      if n then
+        local nm = ns.NpcName and ns.NpcName(id, n.name) or n.name
+        local sp = n.spawns
+        for i = 1, #sp - 3, 4 do
+          any = true
+          try(id, nil, nm, sp[i], sp[i + 1], sp[i + 2], sp[i + 3])
+        end
+      end
+      local met = not any and npcs[id]
+      if type(met) == "table" and not met.imported then
+        if met.cont then any = true try(id, nil, met.name, met.cont, met.x, met.y, met.z) end
+        for _, s in ipairs(met.spots or {}) do
+          any = true
+          try(id, nil, met.name, s.cont, s.x, s.y, s.z)
+        end
+      end
+      if not any then
+        for _, s in ipairs(vol[id] or {}) do
+          any = true
+          try(id, nil, s.name, s.cont, s.x, s.y, s.z)
+        end
+      end
+      if not any and q then
+        for _, s in ipairs(q.spots or {}) do try(id, nil, q.name, s.cont, s.x, s.y, nil, true) end
+      end
+    end
+  end
+  if not best then
+    for _, id in ipairs(t.objects) do
+      local o = QZ.Object(id)
+      for _, s in ipairs(o and o.spots or {}) do try(nil, id, o.name, s.cont, s.x, s.y, nil, true) end
+    end
+  end
+  return best
+end
+-- Whether (x, y) on `cont` is in zone `zone` (Lay.ZoneOf's: a city counts as its zone), as "only this zone" reads it.
+local function InZone(zone, cont, x, y)
+  local R = ns.Router
+  local at = R and R.ZoneAt and R.ZoneAt(Geo.Base(cont), x, y) or 0
+  if at == 0 then at = ns.GPS and ns.GPS.LocateWorld and ns.GPS.LocateWorld(Geo.Base(cont), x, y) end
+  return Lay.ZoneOf(at) == zone
+end
+-- The Quest Route's stops at the quests the character can pick up now (QuestieData's QZ.Available): each its giver
+-- (Lay.QuestGiverSpot), "Pick up: <quest>" with the game's "!" (Nav's N.QUEST_BANG), `pickup` (done once the quest is
+-- accepted, Nav.QuestStopDone), its quest's level (`questLevel`, for "Lowest level first", Nav.QuestBands). On the
+-- player's continent only; `onlyZone` ("This zone only"): in the player's zone. The nearest PICKUP_MAX, the nearest
+-- first. Not the ones the player took off a route this session (Nav's N.pickupDropped). Nil while Questie's quests are
+-- still being looked through (the first look; QZ.Available starts it); {} without Questie.
+Lay.PICKUP_MAX = 12
+function Lay.PickupStops(onlyZone)
+  local QZ = ns.QuestieData
+  if not (QZ and QZ.PickupsReady and QZ.PickupsReady()) then return {} end
+  local set = QZ.Available()
+  if not set then return nil end
+  local px, py, pcont = Geo.PlayerWorld()
+  if not px then return {} end
+  local myZone = onlyZone and Lay.ZoneOf(C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
+  local log = {}
+  for _, id in ipairs(Lay.LogQuests()) do log[id] = true end
+  local N = ns.Nav
+  local dropped = N and N.pickupDropped or {}
+  local vol = VolunteerNpcs()
+  local ids = {}
+  for id in pairs(set) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local found = {}
+  for _, id in ipairs(ids) do
+    if not log[id] and not dropped[id] then
+      local s = Lay.QuestGiverSpot(id, pcont, px, py, vol)
+      if s and (not myZone or InZone(myZone, s.cont, s.x, s.y)) then
+        s.quest = id
+        found[#found + 1] = s
+      end
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.d2 ~= b.d2 then return a.d2 < b.d2 end
+    return a.quest < b.quest
+  end)
+  local bang = N and N.QUEST_BANG or "Interface\\GossipFrame\\AvailableQuestIcon"
+  local out = {}
+  for i = 1, math.min(#found, Lay.PICKUP_MAX) do
+    local s = found[i]
+    local brief = QZ.QuestBrief(s.quest)
+    local title = brief and brief.name or QuestTitle(s.quest) or string.format(L["Quest %d"], s.quest)
+    local lvl = brief and brief.level
+    if lvl == -1 then lvl = nil end -- (one at your level: no band of its own)
+    out[#out + 1] = { x = s.x, y = s.y, cont = s.cont, z = s.z, noHeight = s.noHeight,
+      name = string.format(L["Pick up: %s"], title), questRoute = true, quest = s.quest, pickup = true, tex = bang,
+      questLevel = lvl, npcId = s.id, npcName = s.id and s.name or nil }
+  end
+  return out
+end
 -- The NPC at a spot with no NPC of its own (Kooki3z, 2026-11-22, "consider /way points too": a /way, a guide's step):
 -- the shipped NPCs' spawns and the ones talked to (ns.db.npcs) within `r` of (x, y) on `level`'s continent. With
 -- `name` (the waypoint's text), only those it names: their name or title, or the text holding their name ("Talk to
@@ -4473,6 +4613,10 @@ end
 
 function Lay.Init()
   if Lay.frame then return end
+  -- (the quests to pick up looked through ahead, the option on, once Questie has started: QuestieData's QZ.WarmPickups)
+  if ns.QuestieData and C_Timer and C_Timer.After then
+    C_Timer.After(ns.QuestieData.WARM_DELAY, function() ns.QuestieData.WarmPickups() end)
+  end
   local f = CreateFrame("Frame")
   Lay.frame = f
   f:RegisterEvent("UNIT_SPELLCAST_SENT")
@@ -4528,6 +4672,8 @@ function Lay.Init()
       local id = tonumber(unit)
       if id and ns.Nav and ns.Nav.OnQuestGone then ns.Nav.OnQuestGone(id, QuestTitle(id)) end
       questCache, areaLists = {}, {}
+      -- (a quest turned in: its next ones may be there to pick up now, QuestieData's QZ.PickupsChanged)
+      if event == "QUEST_TURNED_IN" and ns.QuestieData then ns.QuestieData.PickupsChanged("turnedin", id) end
     elseif event == "QUEST_LOG_UPDATE" then
       Lay.OnQuestLogUpdate()
     elseif event == "DYNAMIC_GOSSIP_POI_UPDATED" then
@@ -4548,7 +4694,10 @@ function Lay.Init()
       pcall(Lay.OnMerchantUpdate)
     elseif event == "PLAYER_LEVEL_UP" then -- (newLevel, ...: not a unit)
       -- (a moment later: UnitLevel can still say the old level during the event)
-      local up = function() if ns.Nav and ns.Nav.OnLevelUp then ns.Nav.OnLevelUp() end end
+      local up = function()
+        if ns.Nav and ns.Nav.OnLevelUp then ns.Nav.OnLevelUp() end
+        if ns.QuestieData then ns.QuestieData.PickupsChanged("level") end -- (quests to pick up at the new level)
+      end
       if C_Timer and C_Timer.After then C_Timer.After(1, up) else up() end
     elseif event == "QUEST_ACCEPTED" then
       -- on a quest route: it doesn't have the new quest yet
@@ -4558,6 +4707,8 @@ function Lay.Init()
       if ns.Nav and ns.Nav.OnQuestPickedUp then
         local id
         if not (ns.IsSecret and (ns.IsSecret(a) or ns.IsSecret(unit))) then id = tonumber(a) or tonumber(unit) end
+        -- (a quest to pick up no more, QuestieData's QZ.PickupsChanged; its "Pick up" stop done, Nav.QuestStopDone)
+        if ns.QuestieData then ns.QuestieData.PickupsChanged("accepted", id) end
         ns.Nav.OnQuestPickedUp(id)
       end
     elseif event == "LOOT_OPENED" or event == "LOOT_READY" then

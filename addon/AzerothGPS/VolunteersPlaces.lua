@@ -15,7 +15,8 @@
 -- NPCs worth their own line (`notable`, type "u"), beside their NPC records: rares and rare elites (every sighting's
 -- spot, height and time: their spawn points and paths), bosses (a world boss, a skull level, a boss frame's unit; a
 -- kill from ENCOUNTER_END / BOSS_KILL: just that it's there, at the player's spot), elites out in the world (an elite
--- area's reach), flight masters (their taxi node), spirit healers, innkeepers, guards; librarians (kind "library": WoW
+-- area's reach), flight masters (their taxi node), spirit healers, innkeepers, guards (1.4.16: whether they'd flag a
+-- player of the other faction for PvP, in `ex`: V.GuardEx); librarians (kind "library": WoW
 -- Forever's library books are turned in to them, beside the game's own Library spell focus, an object nobody sees) and
 -- barbers.
 --
@@ -257,8 +258,31 @@ V.NPC_WORDS = { { "<innkeeper>", "inn" }, { "flight master", "flight" }, { "wind
 V.NPC_TITLE_KINDS = { { "librarian", "library" }, { "barber", "barber" } }
 -- (and by id: the library books' librarians, Owen Thadd in Undercity and Garion Wendell in Stormwind, whatever title)
 V.NPC_ID_KINDS = { [211022] = "library", [211033] = "library" }
--- The kind a looked-at NPC is (its classification, level, name and title), or nil.
-function V.NotableKind(cls, level, name, title, react, inst)
+-- A guard's line says whether it would flag a player of the other faction for PvP (1.4.16, Kooki3z 2026-12-18: guard
+-- importing "should only be for NPCs that would flag players of the opposing faction for PvP"), in its `ex`: GUARD_EX.a
+-- or .h, PvP flagged (UnitIsPVP) and of the Alliance or the Horde (UnitFactionGroup); .none, not flagged or of neither
+-- (a monster's "guardian", a goblin town's); nil when the client didn't say (a hidden value). The review ships only the
+-- first two's places (volunteer_guards.py). Asked only of an NPC with a guard's name, once per look (V.Note's throttle).
+V.GUARD_EX = { a = 1, h = 2, none = 3 }
+function V.IsGuardName(name)
+  local low = tostring(name or ""):lower()
+  for _, w in ipairs(V.NPC_WORDS) do
+    if w[2] == "guard" and low:find(w[1]) then return true end
+  end
+  return false
+end
+function V.GuardEx(unit)
+  if type(UnitIsPVP) ~= "function" then return nil end
+  local ok, pvp = pcall(UnitIsPVP, unit)
+  if not ok or (ns.IsSecret and ns.IsSecret(pvp)) then return nil end
+  local f = V.Faction and V.Faction(unit)
+  if pvp and (f == "a" or f == "h") then return V.GUARD_EX[f] end
+  if f == nil and pvp then return nil end -- (its faction hidden: not known)
+  return V.GUARD_EX.none
+end
+-- The kind a looked-at NPC is (its classification, level, name and title), or nil. `pvpGuard`: a guard that would flag
+-- the other faction (V.GuardEx's a or h): one hostile to the player too (the other faction's guards, 1.4.16).
+function V.NotableKind(cls, level, name, title, react, inst, pvpGuard)
   if cls == "worldboss" or level == -1 then return "boss" end
   if cls == "rare" or cls == "rareelite" then return cls end
   local low, tl = tostring(name or ""):lower(), tostring(title or ""):lower()
@@ -270,7 +294,7 @@ function V.NotableKind(cls, level, name, title, react, inst)
   for _, w in ipairs(V.NPC_WORDS) do
     if (w[2] == "inn" or w[2] == "flight") and tl:find(w[1]) then return w[2] end
     if w[2] == "spirit" and low:find(w[1]) then return w[2] end
-    if w[2] == "guard" and low:find(w[1]) and (react or 0) >= 4 then return w[2] end
+    if w[2] == "guard" and low:find(w[1]) and ((react or 0) >= 4 or pvpGuard) then return w[2] end
   end
   if cls == "elite" and not inst and react and react <= 4 then return "elite" end
   return nil
@@ -291,10 +315,12 @@ function V.NoteNotable(unit, id, name, level, prec)
   local title = V.TitleOf and V.TitleOf(unit)
   local react = Safe(UnitReaction, unit, "player")
   local inst = (IsInInstance and Safe(IsInInstance)) and true or false
-  local kind = V.NotableKind(cls, level, name, title, react, inst)
+  local guardEx = V.IsGuardName(name) and V.GuardEx(unit) or nil
+  local kind = V.NotableKind(cls, level, name, title, react, inst,
+    guardEx == V.GUARD_EX.a or guardEx == V.GUARD_EX.h)
   if not kind and (react or 0) >= 4 then kind = V.NPC_ID_KINDS[id] end
   if not kind then return nil end
-  return V.NoteKind(kind, id, name, level, prec, cls)
+  return V.NoteKind(kind, id, name, level, prec, cls, kind == "guard" and guardEx or nil)
 end
 -- An NPC the player is talking to (a window's "npc"), of `kind`.
 function V.NoteTalking(kind, ex)

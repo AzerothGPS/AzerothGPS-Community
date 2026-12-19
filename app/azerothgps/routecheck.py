@@ -49,7 +49,8 @@ def _runtime(faction: str | None = None):
                  "Data/Capitals.lua", "Passability.lua", "Router.lua"):
         loader((ADDON_DIR / name).read_text(encoding="utf-8"), name)("AzerothGPS", ns)
     if faction:
-        loader((ADDON_DIR / "Data/Hostile.lua").read_text(encoding="utf-8"), "Data/Hostile.lua")("AzerothGPS", ns)
+        for name in ("Data/Hostile.lua", "Data/VolunteerGuards.lua"):  # (the volunteers' guards after the dump's)
+            loader((ADDON_DIR / name).read_text(encoding="utf-8"), name)("AzerothGPS", ns)
         ns.Nav = lua.eval("function(side) return { Faction = function() return side end } end")(faction)
     ns.Router.SYNC_WALKS = True
     return lua, ns

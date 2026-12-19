@@ -154,6 +154,7 @@ def test_a_raised_tolerance_keeps_following_the_route_a_stray_would_have_left(le
     r = trip(lua, ns, BRILL)
     x, y = far_off(r, 50)
     N.REJOIN_FIRST = False
+    N.OFF_GRACE_SECONDS = 0  # (worked out again at once just past the edge: 1.4.17's grace is its own test)
     at(lua, 5)  # (past REROUTE_SECONDS, within FOLLOW_MAX_AGE: followed while on it)
     A.SetOffRouteTolerance("Leash", 80)
     assert same(lua, N.Route(x, y, 0), r)  # (followed, 50 yd off)
@@ -164,6 +165,7 @@ def test_a_raised_tolerance_keeps_following_the_route_a_stray_would_have_left(le
     at(lua, 10)
     x, y, _ = beside(r, 50, 0.9)  # (on a little: moved past REROUTE_MOVED_YD)
     assert not same(lua, N.Route(x, y, 0), r)
+    N.OFF_GRACE_SECONDS = 2.5
 
 
 def test_road_tolerance_read_and_set_for_the_session_in_the_options_bounds(leash_env):

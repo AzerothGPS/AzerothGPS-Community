@@ -19,8 +19,10 @@ finds of `agps volunteers import` went into the data by hand. The review:
      `name_problem`; a spot outside its map's bounds (Data/Maps.lua) or zone; a new NPC whose reaction is unknown,
      or whose side no reporter of a known faction proved (`proven_side`: a new NPC ships "A", "H" or "B" by it).
      Rares and bosses are listed for a look (no shipped home);
-   - **listed, never shipped**: guards (hostile.py's FOREVER_GUARDS are hand-made circles, not NPC spots), enemy
-     NPCs (Data/Mobs.lua is the dump's), objects with no shipped home (meeting stones, portals, braziers),
+   - **the other faction's guards** (1.4.16): only those that would flag a player of the other faction for PvP, by
+     place, into Data/VolunteerGuards.lua's enemy ground (volunteer_guards.py); the rest listed as rejected, or held
+     till a 1.4.16 client's sighting says;
+   - **listed, never shipped**: enemy NPCs (Data/Mobs.lua is the dump's), objects with no shipped home (meeting stones, portals, braziers),
      links, and anything on a map the data has no level for. Pins, herbs and ore never ship (Data/Pins.lua stays
      empty: test_shipped_data); route flips are listed as possible floor issues; new problem reports become issues
      (`volunteers.file_reports`, deduped by its filed list).
@@ -43,9 +45,11 @@ from collections import Counter
 from pathlib import Path
 
 from . import craftstations as CS
+from . import mobareas as MA
 from . import npcspots
 from . import volunteer_caves as VC
 from . import volunteer_dashboard as VD
+from . import volunteer_guards as VG
 from . import volunteer_homes as VH
 from . import volunteers as VO
 from .mobs import ELITE_RANKS, refresh_elites
@@ -303,8 +307,11 @@ def _decide(row: dict, g: list[dict], shipped, maps: dict, approved: bool) -> di
     side = None
     x, y, z = row["x"], row["y"], row["height"]
     if key0[0] == "npc":
-        if sub == "guard":
-            return dict(d, cat="listed", why=["guard (FOREVER_GUARDS are hand-made circles)"])
+        if VG.is_guard(row, g):
+            # (1.4.16: a PvP guard of a faction ships its place, guard_places below; Kooki3z 2026-12-18)
+            fg = (getattr(shipped, "npc_info", {}).get(row["id"]) or {}).get("fg") or next(
+                (i["r"]["fg"] for i in g if i["r"].get("fg")), None)
+            return VG.decide(d, row, g, shipped, fg, cont, mapid, level_of, approved)
         hostile = NEVER_FRIENDLY.get(row["id"]) or next((n for n in NEVER_FRIENDLY.values() if n == row["name"]), None)
         if hostile:
             return dict(d, cat="listed", why=[NEVER_FRIENDLY_WHY.format(hostile)])
@@ -802,6 +809,7 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
     shipped.entrances = VH.instance_entrances(data)  # (the dungeons' ways in: volunteer_homes.decide_link)
     shipped.transit = VH.transit_maps(data)  # (the Deeprun Tram's map: never a new dungeon, 1.4.13)
     shipped.factions = reporter_factions(items, _npc_sides(data))  # (a new NPC's side: proven_side)
+    shipped.guard_circles, shipped.guard_ids = VG.hostile_guards(data)  # (the guards we ship: volunteer_guards)
     known_groups: list[list[dict]] = []  # (1.4.7: the regular game's NPCs we don't ship: known, skipped)
     pairs = VD.find_groups(items, shipped, need, known_groups)
 
@@ -880,10 +888,19 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
                             **({"rejected": True} if e.get("rejected") else {}),
                             **({"failed_check": e["failed_check"]} if e.get("failed_check") else {})}
 
+    # the guards that count, by place (1.4.16): covered ones listed, ones short of the ship rule held
+    for d in finds:
+        if d["cat"] == "ship_guard" and state.finds[d["key"]].get("approved"):
+            d["payload"]["me"] = True  # (one Kooki3z approved: its place is trusted, as his own sighting)
+    VG.guard_places(finds, shipped.guard_circles, HOLD_BELOW, hdoc)
+    for d in finds:
+        if d.get("guard"):
+            state.finds[d["key"]].update(status=d["cat"], why=d["why"])
+
     # ship
     shipped_now = {"npcs": 0, "spots": 0, "places": 0}
     homes_now = {"mobs": 0, "portals": 0, "entrances": 0, "flights": 0, "enemy_spots": 0,
-                 "caves": 0}  # (volunteer_homes; the caves' ways in, volunteer_caves)
+                 "caves": 0, "guards": 0}  # (volunteer_homes; the caves' ways in, volunteer_caves)
     for d in finds:
         if d["cat"] in ("ship_npc", "ship_station") and add_to_doc(doc, d):
             d["new_in_data"] = True
@@ -930,6 +947,12 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
             bullet = "\n".join(b for b in (bullet, homes_bullet) if b) or None
         if VH.write_mobs(addon, hdoc):
             changed.append("addon/AzerothGPS/Data/Mobs.lua")
+            # (the enemy areas the walks weigh with the new camps, 1.4.17; from the dump too, so only where it is)
+            got = MA.refresh(addon)
+            if got:
+                changed.append("addon/AzerothGPS/Data/" + MA.FILE_NAME)
+            elif got is None:
+                log("enemies shipped: run `agps mobs --write` where the dump is for Data/" + MA.FILE_NAME)
         # (an elite shipped: Data/Elites.lua's areas with it, 1.4.13; built from the dump, so only where it is: else
         # the next `agps mobs --write` takes it from overrides/volunteer_homes.json)
         if any(d["cat"] == "ship_mob" and d.get("new_in_data") and d["payload"]["rank"] in ELITE_RANKS
@@ -941,6 +964,8 @@ def review(cache: Path, out: Path | None = None, *, addon: Path = ADDON_DIR, sta
                 log("an elite shipped: run `agps mobs --write` where the dump is for Data/Elites.lua")
         if VH.write_places(addon, hdoc):
             changed.append("addon/AzerothGPS/Data/" + VH.PLACES_FILE)
+        if VG.write_guards(addon, hdoc):
+            changed.append("addon/AzerothGPS/Data/" + VG.GUARDS_FILE)
         # (the new ids' roam, else a client keeps sending sightings about their spots: npc_roam.shipped_ids reads
         # Npcs.lua and Mobs.lua, so a homes-only run's new enemies need it too: #1124)
         if any(f in changed for f in ("addon/AzerothGPS/Data/Npcs.lua", "addon/AzerothGPS/Data/Mobs.lua")) \
@@ -1085,11 +1110,8 @@ def summary(res: dict) -> str:
         L += ["## Listed, not shipped", ""]
         for why, n in sorted(Counter(d["why"][0] for d in listed).items()):
             L.append(f"- {why}: {n}")
-        guards = [d for d in listed if d["why"][0].startswith("guard") and not d["before"]]
-        for d in guards:
-            r = d["row"]
-            L.append(f"  - guard {r['name']} ({r['id']}), {_where(r)}")
         L.append("")
+    L += VG.summary_lines(finds, dry)
 
     never = [d for d in finds if d["cat"] == "never"]
     L += ["## Never shipped", "", f"Pins, herbs and ore: {len(never)} seen, none written (Data/Pins.lua stays empty).",
