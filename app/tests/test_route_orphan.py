@@ -59,9 +59,16 @@ def test_his_stop_settles_after_his_session_s_trips():
 
 def test_a_route_left_waiting_on_nothing_is_worked_out_again():
     lua, ns = _game()
-    N, WG = ns.Nav, ns.WorldGrid
+    N, WG, R = ns.Nav, ns.WorldGrid, ns.Router
     assert _trip(lua, ns, BEFORE[0], 1200) is not None
-    _frames(lua, ns, 40)  # (the trip's own redos after its last search done, Nav's `later`: over before his state is set)
+    # (the trip's own redos after its last search done, Nav's `later`, and its rough-first replan (`route:<version>`):
+    # over before his state is set. A fixed 40 frames was enough at full speed; on a slow or busy CI runner the replan
+    # was still queued, landed and unpended the route itself, and no orphan was counted (#1547's run, 2026-12-18).
+    # Slower still, the city grid's background build lands there and the route is worked out once more)
+    _frames(lua, ns, 40)
+    settled = lambda: (not R.HasWork() and (WG.jobCount or 0) == 0
+                       and N.route is not None and not N.route.pending)
+    assert settled() or _frames(lua, ns, 3000, settled) is not None, "\n".join(str(x) for x in N.WaitReport().values())
     # (his state: the route pending, nothing queued for it, as a search dropped from under it leaves it)
     N.route.pending = True
     orphans = WG.stats.orphans or 0
